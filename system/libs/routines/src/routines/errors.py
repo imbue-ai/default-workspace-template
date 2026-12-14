@@ -18,6 +18,14 @@ class DefinitionValidationError(RoutinesError, ValueError):
     """A definition file that does not say what a routine is."""
 
 
+class BrokenDefinitionError(DefinitionValidationError):
+    """A change to a routine whose definition file does not load, which has to be fixed before anything else."""
+
+    def __init__(self, routine_id: str, reason: str | None) -> None:
+        self.routine_id = routine_id
+        super().__init__(f"{routine_id} is broken ({reason}); fix its file first.")
+
+
 class RoutineNotFoundError(RoutinesError, KeyError):
     """No definition by that id."""
 
@@ -31,6 +39,23 @@ class RoutineNotFoundError(RoutinesError, KeyError):
 
 class RoutineExistsError(RoutinesError, ValueError):
     """A definition by that id already exists."""
+
+
+class AppOwnedRoutineError(RoutinesError, RuntimeError):
+    """A change that would rewrite or delete a definition file inside an app's directory."""
+
+    def __init__(self, routine_id: str, app_package: str) -> None:
+        self.routine_id = routine_id
+        self.app_package = app_package
+        super().__init__(
+            f"{routine_id} belongs to the app in system/apps/{app_package}/, so only its schedule and its on/off "
+            "switch can be changed here. Anything else, removing it included, is a change to that app: edit or "
+            f"delete system/apps/{app_package}/routines/{routine_id}.toml as part of changing the app."
+        )
+
+
+class DuplicateRoutineError(RoutinesError, RuntimeError):
+    """More than one definition file has the routine's id, so no one of them can be changed in its name."""
 
 
 class RunInFlightError(RoutinesError, RuntimeError):
@@ -49,8 +74,14 @@ class ChatAppError(RoutinesError, RuntimeError):
     """The chat app could not be reached, or refused."""
 
 
-class ChatCreateError(RoutinesError, RuntimeError):
-    """The routine's chat could not be created."""
+class ChatAppNoAnswerError(ChatAppError):
+    """The chat app gave no answer: it could not be reached, the connection dropped, or it could not take the call
+    yet."""
+
+
+class ChatAppNoRouteError(ChatAppNoAnswerError):
+    """The chat app answered 404 for a route of the recurring chats: one older than the route, which an update is
+    replacing, or one that will never have it."""
 
 
 class RunNotFoundError(RoutinesError, KeyError):

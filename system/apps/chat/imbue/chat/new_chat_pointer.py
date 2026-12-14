@@ -1,6 +1,6 @@
 """Pointing a person at the chat list's New chat button, when another app's page asks for it.
 
-The onboarding checklist's "Work in parallel by starting a new chat" entry sends the workspace
+The onboarding checklist's "Work in parallel" entry sends the workspace
 ``onboarding:show-new-chat-pointer``; the shell posts it here, because this app's manifest registers the type
 (``[[message_handlers]]``), with the client whose page sent it. The button is the chat root's, so only the chat root
 can point at it: this app asks the shell, through one ``show`` op, to put the chat root on that client's screen at a
@@ -11,11 +11,6 @@ forward, whatever chat it shows, and the root keeps that chat; with none on scre
 
 from typing import Final
 
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import Response
 from loguru import logger
@@ -28,6 +23,11 @@ from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowPath
 
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat.auto_open import CHAT_ROOT_PAGE
 from imbue.chat.shell_client import chat_show_args
 from imbue.chat.state import get_state

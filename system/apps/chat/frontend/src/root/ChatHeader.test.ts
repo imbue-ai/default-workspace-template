@@ -8,12 +8,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const verbs = vi.hoisted(() => ({
   stopChat: vi.fn(async (_chatId: string) => undefined),
   startChat: vi.fn(async (_chatId: string) => undefined),
+  restartChat: vi.fn(async (_chatId: string) => undefined),
   renameChat: vi.fn(async (_chatId: string, _title: string) => undefined),
   makeMainChat: vi.fn(async (_chatId: string) => undefined),
   // A delete still under way: it never settles within the test.
   destroyChat: vi.fn((_chatId: string) => new Promise<undefined>(() => undefined)),
 }));
-vi.mock("./verbs", () => verbs);
+vi.mock("./verbs", async (importActual) => ({ ...(await importActual<typeof import("./verbs")>()), ...verbs }));
 
 import m from "mithril";
 import { ChatDrawer } from "./ChatDrawer";
@@ -54,6 +55,7 @@ describe("the chat header", () => {
     const menuRows = [...document.querySelectorAll<HTMLElement>(".chat-header-menu [data-menu-row]")];
     expect(menuRows.map((menuRow) => menuRow.getAttribute("data-menu-row"))).toEqual([
       "rename",
+      "restart",
       "delete",
       "copy-reference",
       "explain-element",
@@ -124,8 +126,20 @@ describe("the chat header", () => {
   });
 
   it.each([
-    { device: "a touchscreen", isTouch: true, height: "h-11", otherHeight: "h-9", buttonSize: "size-9" },
-    { device: "a mouse", isTouch: false, height: "h-9", otherHeight: "h-11", buttonSize: "size-7" },
+    {
+      device: "a touchscreen",
+      isTouch: true,
+      height: "h-control-touch",
+      otherHeight: "h-control-md",
+      buttonSize: "size-control-touch",
+    },
+    {
+      device: "a mouse",
+      isTouch: false,
+      height: "h-control-md",
+      otherHeight: "h-control-touch",
+      buttonSize: "size-control-sm",
+    },
   ])("is $height with $buttonSize buttons under $device", ({ isTouch, height, otherHeight, buttonSize }) => {
     root = document.createElement("div");
     document.body.appendChild(root);

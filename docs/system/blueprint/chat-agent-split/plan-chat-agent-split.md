@@ -112,6 +112,8 @@ Each decision below was settled during design, with the rationale given at the t
 12. **tk step records follow the chat, not the agent.**
     tk scopes step records by creator, and the creator is the chat's id (`MINDS_CHAT_ID`, falling back to the agent's name outside the chat app), so a successor sees its predecessor's open steps as its own and decides which still apply; the handoff closes nothing.
     Keying on the chat id also fixes the rename bug the name-based scoping had: `mngr rename` changes `MNGR_AGENT_NAME` under a running process, which stranded the steps created after a rename.
+    In a recurring chat (MIND-706) step records follow the recurrence instead: every agent of a recurrence carries its recurrence id as `MINDS_RECURRENCE_ID`, and tk stamps and lists a step by that id, so the agent a switch inside the recurrence creates still sees its predecessor's open steps, and the next recurrence starts with none.
+    Regular tickets keep the chat's id as their creator, and an agent with no recurrence id scopes its steps by the chat's id as above.
 13. **Rebind and handoff are different operations** behind one user-facing gesture ("switch provider").
     Rebind keeps the agent, its transcript, its tk steps, and its model settings; a handoff replaces the agent.
     Where a harness cannot resume a session under a swapped credential, a rebind falls back to a handoff.
@@ -570,10 +572,11 @@ The record's `handoff` entry persists the phase, the target, the pre-minted id, 
 
 - `draining` resumes by re-checking the queue.
 - `summarizing` resumes by re-checking the summary's freshness, then the proceed conditions.
-- `switching` resumes by checking, in order: does the old agent carry the archival name (else the one rename that also sets its labels); is it stopped (else stop it, alongside the next check); does an agent with the pre-minted id exist; is `final_event_count` recorded.
+- `switching` resumes by checking, in order: does the old agent carry the archival name (else the one rename that also sets its labels); stop it, alongside the next check, whatever its tracked state reads (the drain restarts a claude agent, and the observe stream can report that restart's stop after the new process is up; `mngr stop` of a stopped agent does nothing); does an agent with the pre-minted id exist; is `final_event_count` recorded.
 - If an agent with the pre-minted id exists and is running or stopped, it is adopted as the new active agent and the handoff completes.
   If the create left something mngr refuses to reuse (`mngr create --id` raises `DuplicateAgentIdOnHostError` for an id present on the host), the partial agent is destroyed and the create rerun under the same id.
 - `failed` resumes as failed.
+- A member whose entry has ended that the observe stream reports running is stopped, on the event that reports it and on every full listing, so one a switch's stop missed, or one left running before a restart, is found.
 
 Reconciliation is chosen over replay because every step is idempotent when checked against mngr's own state, and because a replayed step could double-send the summary request or double-archive.
 

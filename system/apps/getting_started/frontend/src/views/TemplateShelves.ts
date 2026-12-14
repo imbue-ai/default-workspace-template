@@ -1,23 +1,25 @@
 /**
- * The "Start from a template" cards and rails of the page: a card is a template's drawing
- * in a 3:2 frame with its title and byline under it; a shelf is a heading over a sideways rail of
- * cards that shows three and a half at a time, pages one visible width with an arrow in the gutter
- * at each end, and scrolls freely with the trackpad. The arrows sit outside the scrolling area, so
- * the cards run to the rail's edge with nothing over them. Picking a card is the page's
- * business (it shows the detail page), so both components only report the pick.
+ * The "Start from a template" cards and rails of the page: a card is a template's drawing (or a
+ * published app's icon) in a 3:2 frame with its title and byline under it; a shelf is a heading
+ * over a sideways rail of cards that shows three and a half at a time, pages one visible width
+ * with an arrow in the gutter at each end, and scrolls freely with the trackpad. The arrows sit
+ * outside the scrolling area, so the cards run to the rail's edge with nothing over them. Picking
+ * a card is the page's business (it shows the detail page), so both components only report the
+ * pick.
  *
  * The rail arithmetic (which arrows to show, where a page lands) is exported as pure functions so
  * it can be tested without a DOM.
  */
 
 import m from "mithril";
-import type { CatalogTemplate, ResolvedShelf } from "../models/TemplateCatalog";
+import type { CatalogListing, ResolvedShelf } from "../models/TemplateCatalog";
+import { listingKey } from "../models/TemplateCatalog";
 import { TemplateArt } from "./TemplateArt";
 import { HOVER_LIFT_GROUP } from "./hoverLift";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 
 const CARD_FALLBACK_GLYPH_SIZE = 20;
-const RAIL_ARROW_GLYPH_SIZE = 20;
+const RAIL_ARROW_GLYPH_SIZE = 16;
 
 // A card is sized so the rail shows exactly three and a half: with three gap-6 gaps before the
 // half one, 3.5w + 3 gaps is the rail's width. The sliced card is what says the rail scrolls.
@@ -33,8 +35,8 @@ const CARD_WIDTH_CLASS =
 // The three layers a rail row stacks, innermost first: the cards (no z-index of their own, though
 // a hovered one's scale still promotes it), the edge fade over them, and the paging arrows over
 // that. Spelled out because paint order alone cannot express it -- see railFade.
-const RAIL_FADE_LAYER = "z-10";
-const RAIL_ARROW_LAYER = "z-20";
+const RAIL_FADE_LAYER = "z-1";
+const RAIL_ARROW_LAYER = "z-2";
 
 /** What a rail measures about itself, read off the scroll container. */
 export interface RailExtent {
@@ -67,39 +69,52 @@ export function railArrowTop(artCentre: number): string {
 }
 
 export interface TemplateCardAttrs {
-  template: CatalogTemplate;
+  listing: CatalogListing;
   // Whether the card fills its grid cell (a search result) rather than taking a rail's card width.
   isFill: boolean;
-  onPick: (template: CatalogTemplate) => void;
+  onPick: (listing: CatalogListing) => void;
 }
 
-/** One template as a card: its drawing (or a glyph when there is none or it failed to load), its title, its byline. */
+/** What a card says under its picture: the listing's title and who published it. */
+export function listingCaption(listing: CatalogListing): { title: string; author: string } {
+  const { title, author } = listing.kind === "template" ? listing.template : listing.app;
+  return { title, author };
+}
+
+/** The attribute a card and the detail page mark themselves with: ``data-template`` with the slug, or
+ *  ``data-app`` with the app's name. */
+export function listingMarker(listing: CatalogListing): Record<string, string> {
+  return listing.kind === "template" ? { "data-template": listing.template.slug } : { "data-app": listing.app.name };
+}
+
+/** One template or app as a card: its picture (or a glyph when there is none or it failed to load), its title, its byline. */
 export function TemplateCard(): m.Component<TemplateCardAttrs> {
   return {
     view(vnode) {
-      const { template, isFill, onPick } = vnode.attrs;
+      const { listing, isFill, onPick } = vnode.attrs;
+      const caption = listingCaption(listing);
       return m(
         "button",
         {
           type: "button",
-          "data-template": template.slug,
+          ...listingMarker(listing),
           class:
-            "new-tab-template-card group shrink-0 snap-start cursor-pointer text-left " +
+            "new-tab-template-card group shrink-0 snap-start cursor-pointer rounded-md text-left focus-ring-gap " +
             (isFill ? "w-full" : CARD_WIDTH_CLASS),
-          onclick: () => onPick(template),
+          onclick: () => onPick(listing),
         },
         [
           m(TemplateArt, {
-            template,
+            listing,
             // The whole card is the target, so the title and byline lift the drawing too; the
             // "Start something" tiles wear the same lift.
-            frameClass: `${HOVER_LIFT_GROUP} rounded-lg`,
+            frameClass: `${HOVER_LIFT_GROUP} rounded-md`,
             glyphSize: CARD_FALLBACK_GLYPH_SIZE,
           }),
-          m("span", { class: "mt-2 block truncate text-(length:--font-size-body) text-primary" }, template.title),
-          template.author === ""
+          m("span", { class: "mt-2 block truncate type-title text-content" }, caption.title),
+          caption.author === ""
             ? null
-            : m("span", { class: "type-helper block truncate text-faint" }, `by ${template.author}`),
+            : m("span", { class: "type-caption block truncate text-content-subtlest" }, `by ${caption.author}`),
         ],
       );
     },
@@ -108,7 +123,7 @@ export function TemplateCard(): m.Component<TemplateCardAttrs> {
 
 export interface TemplateShelvesAttrs {
   shelves: readonly ResolvedShelf[];
-  onPick: (template: CatalogTemplate) => void;
+  onPick: (listing: CatalogListing) => void;
 }
 
 /** The catalog's rows as rails of cards, each with the paging arrows its scroll position calls for. */
@@ -185,7 +200,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         // covers the pointer, the tab order and assistive tech in one go.
         class:
           `new-tab-template-rail-arrow group absolute inset-y-0 ${edge} w-full ` +
-          "transition-opacity duration-(--dur-slow) ease-[ease] focus-visible:outline-none " +
+          "transition-opacity duration-slow ease-out focus-visible:outline-none " +
           (canPage ? "cursor-pointer opacity-100" : "opacity-0"),
         disabled: !canPage,
         "aria-label": isRight ? "Show more templates" : "Show previous templates",
@@ -201,11 +216,11 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
         "span",
         {
           class:
-            `new-tab-template-rail-arrow-circle absolute ${edge} flex h-6 w-6 -translate-y-1/2 items-center ` +
-            "justify-center rounded-full text-secondary transition-[background-color,color] " +
-            "duration-(--dur-base) ease-[ease] group-hover:bg-fill-hover group-hover:text-primary " +
-            "group-active:bg-fill-active group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +
-            "group-focus-visible:outline-accent",
+            `new-tab-template-rail-arrow-circle absolute ${edge} flex size-control-sm -translate-y-1/2 items-center ` +
+            "justify-center rounded-full text-content-subtle transition-[background-color,color] " +
+            "duration-base ease-out group-hover:bg-neutral-hover group-hover:text-content " +
+            "group-active:bg-neutral-pressed group-focus-visible:outline-2 group-focus-visible:outline-offset-2 " +
+            "group-focus-visible:outline-border-focused",
           style: { top: railArrowTop(artCentre) },
         },
         m.trust(icon(isRight ? "chevron-right" : "chevron-left", { size: RAIL_ARROW_GLYPH_SIZE })),
@@ -239,7 +254,7 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
     return m("div", {
       class:
         `new-tab-template-rail-fade-${isEnd ? "end" : "start"} ${RAIL_FADE_LAYER} pointer-events-none ` +
-        `absolute inset-y-0 w-7.5 transition-opacity duration-(--dur-slow) ease-[ease] ` +
+        `absolute inset-y-0 w-7.5 transition-opacity duration-slow ease-out ` +
         (isEnd ? "right-5" : "left-5"),
       // Written as a style rather than an opacity-* utility on purpose: the utilities did not take
       // on this element (the class landed but the computed opacity stayed 0), and an inline style
@@ -250,10 +265,10 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
     });
   }
 
-  function shelfView(shelf: ResolvedShelf, onPick: (template: CatalogTemplate) => void): m.Vnode {
+  function shelfView(shelf: ResolvedShelf, onPick: (listing: CatalogListing) => void): m.Vnode {
     const paging = railPaging(railExtentByShelf.get(shelf.key) ?? { scrollLeft: 0, clientWidth: 0, scrollWidth: 0 });
     return m("section", { key: shelf.key, class: "new-tab-template-shelf mt-4 first:mt-0", "data-shelf": shelf.key }, [
-      m("h3", { class: "type-label px-2 text-primary" }, shelf.title),
+      m("h3", { class: "type-label px-2 text-content" }, shelf.title),
       // The row hangs its slivers out past the page column so the arrows sit in the page's margin:
       // -mx-6 back, w-5 slivers and the scroller's px-3 forward leave the cards at the heading's
       // own px-2. -mx-6 is the most the page can give, being exactly the page's padding; past
@@ -280,7 +295,9 @@ export function TemplateShelves(): m.Component<TemplateShelvesAttrs> {
             onupdate: (vnode: m.VnodeDOM) => measureRail(shelf.key, vnode.dom as HTMLElement),
             onscroll: (event: Event) => measureRail(shelf.key, event.currentTarget as HTMLElement),
           },
-          shelf.templates.map((template) => m(TemplateCard, { key: template.slug, template, isFill: false, onPick })),
+          shelf.listings.map((listing) =>
+            m(TemplateCard, { key: listingKey(listing), listing, isFill: false, onPick }),
+          ),
         ),
         railGutter(shelf, 1, paging.canPageRight),
       ]),

@@ -16,6 +16,7 @@ from screen.browser_names import is_valid_browser_name
 from screen.errors import InvalidBrowserNameError
 from screen.errors import InvalidDroppedFileNameError
 from screen.errors import InvalidRunCommandError
+from screen.errors import InvalidScreenSizeError
 from screen.errors import InvalidStartUrlError
 from screen.errors import WindowToolError
 
@@ -94,10 +95,12 @@ MAX_BROWSERS: Final[int] = 1
 # A blank page has nothing to geolocate and nothing to consent to: an agent navigates the moment it attaches, and
 # a human types an address.
 BROWSER_HOME_URL: Final[str] = "about:blank"
-# How Chromium's processes and windows are told apart from everything else on the Screen: the executable names a
-# Fortress build runs under, and the markers its WM_CLASS carries.
-CHROMIUM_EXECUTABLE_NAMES: Final[frozenset[str]] = frozenset({"chrome", "chromium", "chromium-browser", "tilion"})
+# How Chromium's windows are told apart from everything else on the Screen: the markers its WM_CLASS carries (its
+# processes go by oom_priority's ``bands.CHROMIUM_EXECUTABLE_NAMES``).
 CHROMIUM_WINDOW_CLASS_MARKERS: Final[tuple[str, ...]] = ("chrome", "chromium", "tilion", "fortress")
+# The WM_WINDOW_ROLE Chromium gives a tabbed browser window. Its pop-ups, app windows and DevTools windows carry
+# ``pop-up``, and its dialogs (a file chooser among them) another role or none.
+CHROMIUM_MAIN_WINDOW_ROLE: Final[str] = "browser"
 
 # A start page is an absolute http(s) URL with a host; the length bound keeps a query string from smuggling in an
 # unbounded value.
@@ -124,6 +127,7 @@ DOWNLOAD_FOLDER_RELATIVE_PATH: Final[Path] = Path("data/Downloads")
 MAX_DROPPED_FILE_NAME_BYTES: Final[int] = 255
 # The file manager a drop opens the desktop folder in (XFCE's own), since the folder's icons are off.
 FILE_MANAGER_COMMAND: Final[str] = "thunar"
+PLAYWRIGHT_CLI_COMMAND: Final[str] = "playwright-cli"
 _PATH_SEPARATORS: Final[frozenset[str]] = frozenset({"/", "\\", "\x00"})
 
 
@@ -186,6 +190,15 @@ class BrowserName(str):
     @classmethod
     def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
         return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+@pure
+def parse_size_argument(value: str) -> tuple[int, int]:
+    """``WxH``, as the ``screen size`` command and ``SCREEN_FIXED_SIZE`` take it."""
+    width_text, separator, height_text = value.lower().partition("x")
+    if not separator or not width_text.isdigit() or not height_text.isdigit():
+        raise InvalidScreenSizeError(f"a size is WIDTHxHEIGHT, such as 1280x720, not {value!r}")
+    return int(width_text), int(height_text)
 
 
 @pure

@@ -1,11 +1,13 @@
 """Whether a reply draft is one the transcript already holds, for every harness that offers drafts.
 
 A draft stays on screen until the reply it previews lands in the transcript, and a source of
-drafts keeps showing a reply for a moment after that (a terminal between turns, a live
-connection until its turn ends), so each draft is compared with the latest replies the
-transcript holds and dropped when it matches one. The comparison ignores everything but
+drafts keeps showing a reply for a moment after that (a terminal until something is drawn under
+the reply, a live connection until its turn ends), so each draft is compared with the latest
+replies the transcript holds and dropped when it matches one. The comparison ignores everything but
 letters and digits, and code-fence languages, since a draft read back off a terminal cannot
-restore heading levels, fence languages, or list markers exactly.
+restore heading levels, fence languages, or list markers exactly. It also ignores the numbers
+of ordered list items: a terminal counts them up whatever the reply wrote, so a list written
+``1. 1. 1.`` is read back ``1. 2. 3.``.
 """
 
 import re
@@ -21,12 +23,14 @@ _COMPARED_PREFIX_CHARS: Final[int] = 80
 _NON_ALPHANUMERIC_PATTERN: Final[re.Pattern[str]] = re.compile(r"[\W_]+")
 # A code fence's info string (its language), which a terminal never shows.
 _CODE_FENCE_INFO_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\s*```)[^\n]*$", re.MULTILINE)
+_LIST_ITEM_NUMBER_PATTERN: Final[re.Pattern[str]] = re.compile(r"^(\s*)\d+[.)](?=\s)", re.MULTILINE)
 
 
 @pure
 def comparison_key(text: str) -> str:
-    """The text as the draft comparison sees it: its letters and digits, lowercased, without fence languages."""
-    return _NON_ALPHANUMERIC_PATTERN.sub("", _CODE_FENCE_INFO_PATTERN.sub(r"\1", text)).lower()
+    """The text as the draft comparison sees it: its letters and digits, lowercased, without fence languages or list item numbers."""
+    without_fence_languages = _CODE_FENCE_INFO_PATTERN.sub(r"\1", text)
+    return _NON_ALPHANUMERIC_PATTERN.sub("", _LIST_ITEM_NUMBER_PATTERN.sub(r"\1", without_fence_languages)).lower()
 
 
 @pure

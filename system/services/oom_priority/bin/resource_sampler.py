@@ -3,16 +3,19 @@
 
 Every few seconds this walks ``/proc`` once, works out how busy the CPU was since the
 last walk and how much memory is in use, rewrites the recent file the system monitor
-app's graphs read, appends a line per closed minute to the day of history, and records
+app's graphs read, appends a line per closed minute to the day of history, records
 a busy stretch (CPU above 90% for at least two minutes) with the chats and programs that
-caused it (``oom_priority.resource_sampler`` has the policy;
-``docs/system/specs/system-monitor.md`` the design).
+caused it, records which chats and programs hold the most memory every ten minutes, and
+records a memory stretch (memory above 85% for a minute) with who held it
+(``oom_priority.resource_sampler`` has the policy; ``docs/system/specs/system-monitor.md``
+the design). The same walk raises every Chromium process into the browser band
+(``oom_priority.bands.raise_chromium_into_browser_band``), so it also writes ``oom_score_adj``.
 
 Logs only when something changes: the first reading, a stretch opening or closing, a
 walk that starts failing or recovers.
 
-Self-contained beyond the stdlib-only ``oom_priority`` package (imported via a
-``sys.path`` insert), since supervisord runs this under a plain ``python3``.
+Self-contained beyond the stdlib-only ``oom_priority`` and ``supervisord_client`` packages
+(imported via ``sys.path`` inserts), since supervisord runs this under a plain ``python3``.
 """
 
 import argparse
@@ -21,11 +24,17 @@ import sys
 import threading
 from pathlib import Path
 
-# import-path: no-venv -- its only import beyond the standard library is the stdlib-only `oom_priority`
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `supervisord_client`
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `supervisord_client`
+sys.path.insert(
+    0,
+    str(Path(__file__).resolve().parents[3] / "libs" / "supervisord_client" / "src"),
+)
 
-from oom_priority import resource_sampler, supervisor_rpc
+from oom_priority import resource_sampler
 from oom_priority.cgroup_meminfo import HOST_MEMINFO_PATH
+from supervisord_client.rpc import SUPERVISOR_SOCKET
 
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
@@ -36,9 +45,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--proc", type=Path, default=resource_sampler.PROC)
     parser.add_argument("--cgroup-dir", type=Path, default=resource_sampler.CGROUP_DIR)
     parser.add_argument("--host-meminfo", type=Path, default=HOST_MEMINFO_PATH)
-    parser.add_argument(
-        "--supervisor-socket", type=Path, default=supervisor_rpc.SUPERVISOR_SOCKET
-    )
+    parser.add_argument("--supervisor-socket", type=Path, default=SUPERVISOR_SOCKET)
     parser.add_argument(
         "--interval-seconds",
         type=float,
@@ -68,6 +75,7 @@ class _Loop:
         self.rounds = 0
         self.was_failing = False
         self.was_open = False
+        self.was_memory_open = False
 
     def run_round(self) -> bool:
         """One round; False once the loop should stop (only with ``--rounds``)."""
@@ -96,6 +104,12 @@ class _Loop:
                     event["peak"],
                 )
             self.was_open = is_open
+            is_memory_open = self.sampler.memory_stretches.is_open
+            if is_memory_open != self.was_memory_open:
+                logging.info(
+                    "memory stretch %s", "opened" if is_memory_open else "closed"
+                )
+            self.was_memory_open = is_memory_open
         return self.args.rounds <= 0 or self.rounds < self.args.rounds
 
 

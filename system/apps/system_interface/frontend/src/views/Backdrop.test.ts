@@ -36,6 +36,8 @@ function render(overrides: Partial<BackdropAttrs> = {}): HTMLElement {
     selectedShortcutKey: null,
     openMenuWindowId: null,
     floatingEntries: [],
+    isAvatarHeld: false,
+    avatarLandingCount: 0,
     openEntryMenuWindowId: null,
     sizeMenuTrigger: () => ({}),
     onEntryClick: vi.fn(),
@@ -123,6 +125,26 @@ describe("the stage while viewing", () => {
     await store.stopViewing();
     expect(stageOf(render()).hasAttribute("inert")).toBe(false);
   });
+
+  it("draws a fullscreen window's always-shown Exit fullscreen button on the viewer's own desktop alone", async () => {
+    store.setThemeMetrics(METRICS, { isPhone: false, isTouch: true });
+    store.toggleFullscreen("win-2");
+    const touchExitOf = (root: HTMLElement, windowId: string): Element | null =>
+      root.querySelector(
+        `[data-window-id="${windowId}"][data-window-state="FULLSCREEN"] [data-fullscreen-touch-exit]`,
+      );
+    expect(touchExitOf(render(), "win-2")).not.toBeNull();
+    unmountViews();
+
+    api.writeLayout("alice", api.ownerLayoutClientId, {
+      updated_at: "2026-10-29T00:00:01Z",
+      placements: [placementRecord("win-a", { state: "FULLSCREEN" })],
+    });
+    await store.switchDesktop("alice");
+    const viewed = render();
+    expect(viewed.querySelector('[data-window-id="win-a"][data-window-state="FULLSCREEN"]')).not.toBeNull();
+    expect(viewed.querySelector("[data-fullscreen-touch-exit]")).toBeNull();
+  });
 });
 
 describe("Share in a window's title bar", () => {
@@ -138,13 +160,20 @@ describe("Share in a window's title bar", () => {
     expect(shareOf(render({ isAppShareOffered: false }), "win-2")).toBeNull();
   });
 
-  it("is drawn for a critical app such as the chat or the terminal, and never for an internal one", () => {
+  it("is drawn for a critical app, and never for an internal one", () => {
     socket.deliver().onAppsUpdated([appRecord("docs", { critical: true })]);
     expect(shareOf(render({ isAppShareOffered: true }), "win-2")).not.toBeNull();
     unmountViews();
 
     socket.deliver().onAppsUpdated([appRecord("docs", { internal: true })]);
     expect(shareOf(render({ isAppShareOffered: true }), "win-2")).toBeNull();
+  });
+
+  it("is not drawn for an app that is part of the workspace itself", () => {
+    socket.deliver().onAppsUpdated([appRecord("docs", { system: true })]);
+    const root = render({ isAppShareOffered: true });
+    expect(root.querySelector('[data-window-id="win-2"] [data-window-control="refresh"]')).not.toBeNull();
+    expect(shareOf(root, "win-2")).toBeNull();
   });
 
   it("is not drawn on a window whose app the shell no longer lists", () => {

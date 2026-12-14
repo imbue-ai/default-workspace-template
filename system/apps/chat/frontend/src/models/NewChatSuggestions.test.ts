@@ -74,10 +74,10 @@ afterEach(() => {
 describe("actionSuggestionsOf", () => {
   it("keeps the suggestions whose action this page knows, in the order answered", () => {
     expect(actionSuggestionsOf(ALL_FOUR)).toEqual([
-      { ...NEW_CHAT, is_recommended: false },
-      { ...PHONE, is_recommended: false },
       { ...BUILD_APP, is_recommended: false },
       { ...CONNECT_DATA, is_recommended: false },
+      { ...PHONE, is_recommended: false },
+      { ...NEW_CHAT, is_recommended: false },
     ]);
   });
 
@@ -101,9 +101,9 @@ describe("the new-chat strip", () => {
 
     expect(requests).toEqual([{ method: "GET", url: "/api/suggestions/new-chat", params: { chat_id: CHAT } }]);
     expect(getNewChatSuggestions(CHAT)?.map((suggestion) => suggestion.action)).toEqual<SuggestionAction[]>([
-      "new_chat_coach",
-      "phone_access",
       "build_app_coach",
+      "connect_data_request",
+      "phone_access",
     ]);
     // Later looks read nothing more.
     await look();
@@ -127,7 +127,7 @@ describe("the new-chat strip", () => {
   it("shows the first three suggestions the page can act on, skipping the others before it counts", async () => {
     await look({ canActOn: (suggestion) => suggestion.action !== "phone_access" });
 
-    expect(shownIds()).toEqual(["new_chat", "build_app", "connect_data"]);
+    expect(shownIds()).toEqual(["build_app", "connect_data", "new_chat"]);
 
     await look({ canActOn: (suggestion) => suggestion.action === "build_app_coach" });
     expect(shownIds()).toEqual(["build_app"]);
@@ -146,7 +146,7 @@ describe("the new-chat strip", () => {
 
   it("goes for good on the chat's first message", async () => {
     await look();
-    expect(shownIds()).toEqual(["new_chat", "phone_access", "build_app"]);
+    expect(shownIds()).toEqual(["build_app", "connect_data", "phone_access"]);
 
     reconcileNewChatSuggestions(CHAT, facts({ hasUserMessage: true }));
     expect(getNewChatSuggestions(CHAT)).toBeNull();
@@ -173,7 +173,7 @@ describe("the new-chat strip", () => {
     // Switched on: the read the first look asked for goes out now.
     await look();
     expect(requests).toHaveLength(1);
-    expect(shownIds()).toEqual(["new_chat", "phone_access", "build_app"]);
+    expect(shownIds()).toEqual(["build_app", "connect_data", "phone_access"]);
   });
 
   it("reads again what it shows when a switch changes somewhere, keeping the strip up meanwhile", async () => {
@@ -183,7 +183,7 @@ describe("the new-chat strip", () => {
     for (const listener of settingsListeners) listener();
     reconcileNewChatSuggestions(CHAT, facts());
 
-    expect(shownIds()).toEqual(["new_chat", "phone_access", "build_app"]);
+    expect(shownIds()).toEqual(["build_app", "connect_data", "phone_access"]);
     await settle();
     reconcileNewChatSuggestions(CHAT, facts());
     expect(requests).toHaveLength(2);
@@ -204,7 +204,7 @@ describe("the new-chat strip", () => {
     vi.advanceTimersByTime(RETRY_DELAY_MS);
     await look();
     expect(requests).toHaveLength(1);
-    expect(shownIds()).toEqual(["new_chat", "phone_access", "build_app"]);
+    expect(shownIds()).toEqual(["build_app", "connect_data", "phone_access"]);
   });
 
   it("is never drawn in a room", async () => {

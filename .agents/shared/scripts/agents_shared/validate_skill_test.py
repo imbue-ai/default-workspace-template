@@ -16,13 +16,30 @@ from agents_shared import validate_skill
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
-_PYPROJECT = """\
+_PROJECT_TABLE = """\
 [project]
 name = "{project}"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = []
+"""
 
+_PYPROJECT = (
+    _PROJECT_TABLE
+    + """
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+{backend_settings}
+"""
+)
+
+# The shape skills had before uv's own build backend.
+_HATCHLING_PYPROJECT = (
+    _PROJECT_TABLE
+    + """
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -30,6 +47,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["{package}"]
 """
+)
+
+_FLAT_LAYOUT = 'module-root = ""'
 
 
 _ENTRY_MODULE = (
@@ -60,7 +80,13 @@ def _write_skill(
         if frontmatter_override is not None
         else (f"---\nname: {name}\ndescription: {description}{meta}\n---\n")
     )
-    body = "\n".join(f"line {i}" for i in range(body_lines))
+    module = name.replace("-", "_")
+    # Names every script these tests write into a skill, so each one is linked from SKILL.md.
+    scripts_line = (
+        f"Run `scripts/run.py`, `scripts/run.sh`, `scripts/{module}.py`, `scripts/helpers.py` "
+        f"or `python/{module}_skill/run.py`."
+    )
+    body = "\n".join([scripts_line, *(f"line {i}" for i in range(body_lines - 1))])
     (skill / "SKILL.md").write_text(fm + body)
     if include_scripts is None:
         include_scripts = metadata_crystallized
@@ -74,7 +100,9 @@ def _write_skill(
             "def helper() -> None:\n    pass\n"
         )
         (project / "pyproject.toml").write_text(
-            _PYPROJECT.format(project=f"{name}-skill", package=package)
+            _PYPROJECT.format(
+                project=f"{name}-skill", backend_settings=_FLAT_LAYOUT
+            )
         )
         (skill / "scripts").mkdir()
         (skill / "scripts" / "run.py").write_text(f"from {package} import cli\n")
@@ -142,21 +170,52 @@ def test_scripts_without_a_pyproject_are_invalid(tmp_path: Path) -> None:
 def test_a_project_not_named_for_the_skill_is_invalid(tmp_path: Path) -> None:
     skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
     (skill / "python" / "pyproject.toml").write_text(
-        _PYPROJECT.format(project="my-scripts", package="my_skill_skill")
+        _PYPROJECT.format(project="my-scripts", backend_settings=_FLAT_LAYOUT)
     )
     error = validate_skill.validate(skill)
     assert error is not None
     assert "'my-skill-skill'" in error
 
 
-def test_a_package_not_named_for_the_skill_is_invalid(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("pyproject", "built"),
+    [
+        (
+            _PYPROJECT.format(
+                project="my-skill-skill",
+                backend_settings=_FLAT_LAYOUT + '\nmodule-name = "helpers"',
+            ),
+            "['helpers']",
+        ),
+        # With no module-root, uv's backend looks for the package under src/.
+        (
+            _PYPROJECT.format(
+                project="my-skill-skill", backend_settings="namespace = false"
+            ),
+            "['src/my_skill_skill']",
+        ),
+    ],
+)
+def test_a_package_not_named_for_the_skill_is_invalid(
+    tmp_path: Path, pyproject: str, built: str
+) -> None:
+    skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
+    (skill / "python" / "pyproject.toml").write_text(pyproject)
+    error = validate_skill.validate(skill)
+    assert error is not None
+    assert f"builds the packages {built}" in error
+    assert "'my_skill_skill'" in error
+
+
+def test_a_skill_built_with_another_backend_is_invalid(tmp_path: Path) -> None:
     skill = _write_skill(tmp_path, "my-skill", include_scripts=True)
     (skill / "python" / "pyproject.toml").write_text(
-        _PYPROJECT.format(project="my-skill-skill", package="helpers")
+        _HATCHLING_PYPROJECT.format(project="my-skill-skill", package="my_skill_skill")
     )
     error = validate_skill.validate(skill)
     assert error is not None
-    assert "'my_skill_skill'" in error
+    assert "builds with 'hatchling.build'" in error
+    assert 'build-backend = "uv_build"' in error
 
 
 def test_a_shell_only_scripts_dir_needs_no_python_project(tmp_path: Path) -> None:
@@ -343,7 +402,7 @@ def test_name_too_long(tmp_path: Path) -> None:
     assert "length" in error
 
 
-# --- Runnability check (check_runnable) -------------------------------------
+# The runnability check (check_runnable).
 
 
 class _RecordingRunner:
@@ -520,3 +579,71 @@ def test_every_built_in_skill_with_python_names_its_project_and_package(
 @pytest.mark.parametrize("skill", _SKILLS_WITH_PYTHON, ids=lambda path: path.name)
 def test_every_built_in_skill_with_python_is_runnable(skill: Path) -> None:
     assert validate_skill.check_runnable(skill) is None
+
+
+# Skills the workspace keeps as they came: the listed ones, and an installed app's
+
+
+def _write_app_with_a_skill(repo_root: Path, name: str, origin: str, upstream_url: str, skill: str) -> None:
+    records = repo_root / "system" / "config" / "apps"
+    records.mkdir(parents=True, exist_ok=True)
+    (records / f"{name}.toml").write_text(
+        f'name = "{name}"\npackage = "{name}"\nport = 8084\norigin = "{origin}"\nupstream_url = "{upstream_url}"\n'
+    )
+    skill_dir = repo_root / "system" / "apps" / name / "skills" / skill
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(f"---\nname: {skill}\ndescription: test\n---\n")
+    link = repo_root / ".agents" / "skills" / skill
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(f"../../system/apps/{name}/skills/{skill}")
+
+
+def test_an_installed_apps_skills_are_kept_as_they_came_and_an_owned_apps_are_not(tmp_path: Path) -> None:
+    _write_app_with_a_skill(tmp_path, "notes", "installed", "https://github.com/alice/notes", "weekly-review")
+    _write_app_with_a_skill(tmp_path, "digest", "local", "", "morning-digest")
+    agents_dir = tmp_path / ".agents"
+    (agents_dir / "third-party-skills.toml").write_text(
+        '[skills]\npdf = "https://github.com/anthropics/skills/tree/main/skills/pdf"\n'
+    )
+
+    assert validate_skill.third_party_skills(agents_dir) == {
+        "weekly-review": "https://github.com/alice/notes",
+        "pdf": "https://github.com/anthropics/skills/tree/main/skills/pdf",
+    }
+    # By its entry under skills/, and by the directory inside the app that the entry links to.
+    assert validate_skill.is_third_party_skill(agents_dir / "skills" / "weekly-review") is True
+    assert validate_skill.is_third_party_skill((agents_dir / "skills" / "weekly-review").resolve()) is True
+    assert validate_skill.is_third_party_skill(agents_dir / "skills" / "morning-digest") is False
+    assert validate_skill.is_third_party_skill((agents_dir / "skills" / "morning-digest").resolve()) is False
+
+
+def test_a_skill_an_owned_app_carries_is_checked_against_the_repository_it_is_in(tmp_path: Path) -> None:
+    _write_app_with_a_skill(tmp_path, "digest", "local", "", "morning-digest")
+    link = tmp_path / ".agents" / "skills" / "morning-digest"
+    skill_md = link / "SKILL.md"
+    skill_md.write_text(skill_md.read_text() + "\nThe record is `system/config/apps/digest.toml`.\n")
+
+    # By its entry under skills/, and by the directory inside the app that the entry links to.
+    assert validate_skill.validate(link) is None
+    assert validate_skill.validate(link.resolve()) is None
+
+    skill_md.write_text(skill_md.read_text() + "\nRead `system/config/apps/absent.toml` too.\n")
+
+    error = validate_skill.validate(link)
+    assert error is not None
+    assert "system/config/apps/absent.toml, which does not exist" in error
+    assert "digest.toml" not in error
+
+
+def test_a_listed_skill_is_kept_as_it_came_in_a_checkout_whose_directory_is_named_apps(tmp_path: Path) -> None:
+    agents_dir = tmp_path / "apps" / ".agents"
+    (agents_dir / "skills" / "pdf").mkdir(parents=True)
+    (agents_dir / "third-party-skills.toml").write_text(
+        '[skills]\npdf = "https://github.com/anthropics/skills/tree/main/skills/pdf"\n'
+    )
+
+    assert validate_skill.is_third_party_skill(agents_dir / "skills" / "pdf") is True
+
+
+def test_a_tree_with_no_app_records_and_no_listing_keeps_no_skill_as_it_came(tmp_path: Path) -> None:
+    assert validate_skill.third_party_skills(tmp_path / ".agents") == {}

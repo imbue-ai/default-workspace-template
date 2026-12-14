@@ -143,7 +143,7 @@ const mocks = vi.hoisted(() => {
       onProblem(problem: unknown): void;
     },
     // What the probe at mount says of the speech model: on this device unless a test says otherwise.
-    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" })),
+    speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
     // The page's speech models: a real query client and a stand-in for the models over it, both made afresh
     // for each dictation test.
@@ -320,7 +320,7 @@ vi.mock("@imbue/workspace-voice/src/support", async (importOriginal) => ({
   isDictationSupported: () => mocks.isDictationSupported,
   pageDictationOptions: (_storage: unknown, _basePath: string, _pageUrl: string, deviceClass: string) => {
     mocks.dictationDeviceClasses.push(deviceClass);
-    return { engineId: "moonshine-base", preferredDevice: null, assetBase: "https://chat.test/assets/voice/" };
+    return { engineId: "moonshine-base", assetBase: "https://chat.test/assets/voice/" };
   },
 }));
 vi.mock("@imbue/workspace-voice/src/downloadProbe", () => ({
@@ -330,6 +330,7 @@ vi.mock("@imbue/workspace-voice/src/readyChime", () => ({ createReadyChime: () =
 
 import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { jsonBlock } from "@imbue/workspace-ui/src/element_reference";
+import type { SpeechModel } from "@imbue/workspace-voice/src/speechModel";
 import { isApplePlatform } from "@imbue/workspace-voice/src/support";
 import { EngineLoadError } from "@imbue/workspace-voice/src/workerClient";
 import { handoffStateFixture } from "../models/chatSnapshotFixture";
@@ -341,6 +342,8 @@ import { setSwitchSending } from "../models/PendingLane";
 import {
   MAX_TEXTAREA_HEIGHT_PX,
   MessageInput,
+  focusComposer,
+  focusComposerUnasked,
   prependToComposer,
   raiseFailureNotice,
   restoreComposerDraft,
@@ -349,6 +352,9 @@ import {
   submitSuggestion,
   takeComposerDraft,
 } from "./MessageInput";
+import { ComposerAddMenu } from "./ComposerAddMenu";
+import type { ComposerAddMenuAttrs } from "./ComposerAddMenu";
+import { CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 
 type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unknown; text?: unknown };
 
@@ -356,11 +362,11 @@ type AnyVnode = { tag?: unknown; attrs?: Record<string, unknown>; children?: unk
  *  the test's client, which the test settles through ``loads``; discovery answers when the test says. */
 interface FakeSpeechModels {
   /** Every load a request started, in order, each for the test to settle. */
-  readonly loads: { resolve(model: { device: "wasm" }): void; reject(error: Error): void }[];
+  readonly loads: { resolve(model: SpeechModel): void; reject(error: Error): void }[];
   finishDiscovery(): void;
-  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<{ device: "wasm" }> };
+  loadQueryOptions(): { queryKey: readonly unknown[]; queryFn: () => Promise<SpeechModel> };
   progressQueryKey(): readonly unknown[];
-  request: ReturnType<typeof vi.fn<() => Promise<{ device: "wasm" }>>>;
+  request: ReturnType<typeof vi.fn<() => Promise<SpeechModel>>>;
   discover: ReturnType<typeof vi.fn<(options: unknown, isDownloaded: boolean) => Promise<void>>>;
 }
 
@@ -443,6 +449,26 @@ function findEscapeGuard(node: unknown): (() => void) | undefined {
     return findEscapeGuard(rendered);
   }
   return findEscapeGuard(vnode.children);
+}
+
+/** The attrs the composer hands its + menu. Walks the raw vnodes, since flatten() draws a closure component in its
+ *  place and drops the component's own vnode. */
+function composerAddMenuAttrs(node: unknown): ComposerAddMenuAttrs | undefined {
+  if (node === null || node === undefined || typeof node !== "object") {
+    return undefined;
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = composerAddMenuAttrs(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const vnode = node as AnyVnode;
+  if (vnode.tag === ComposerAddMenu) {
+    return vnode.attrs as unknown as ComposerAddMenuAttrs;
+  }
+  return composerAddMenuAttrs(vnode.children);
 }
 
 /** Let queued promise callbacks run. The notice's buttons are `() => void action()`, which is
@@ -622,7 +648,7 @@ describe("MessageInput send guard", () => {
   });
 });
 
-describe("MessageInput Enter during an input-method composition", () => {
+describe("MessageInput Enter", () => {
   beforeEach(() => {
     mocks.sendMessage.mockClear();
     mocks.agent.harness = "claude";
@@ -650,28 +676,65 @@ describe("MessageInput Enter during an input-method composition", () => {
     return preventDefault;
   }
 
-  it("neither sends nor takes the keystroke from the input method", async () => {
-    const component = MessageInput();
-    typeDraft(component, "share the wo'r'k's'pa'ce");
+  describe("during an input-method composition", () => {
+    it("neither sends nor takes the keystroke from the input method", async () => {
+      const component = MessageInput();
+      typeDraft(component, "share the wo'r'k's'pa'ce");
 
-    const preventDefault = pressEnter(component, { isComposing: true });
-    await flushAsync();
+      const preventDefault = pressEnter(component, { isComposing: true });
+      await flushAsync();
 
-    expect(mocks.sendMessage).not.toHaveBeenCalled();
-    expect(preventDefault).not.toHaveBeenCalled();
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
+    it("sends the finished draft once, on the Enter that follows the composition", async () => {
+      const component = MessageInput();
+      typeDraft(component, "share the wo'r'k's'pa'ce");
+      pressEnter(component, { isComposing: true });
+      typeDraft(component, "share the workspace");
+
+      pressEnter(component, {});
+      await flushAsync();
+
+      expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+      expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
+    });
   });
 
-  it("sends the finished draft once, on the Enter that follows the composition", async () => {
-    const component = MessageInput();
-    typeDraft(component, "share the wo'r'k's'pa'ce");
-    pressEnter(component, { isComposing: true });
-    typeDraft(component, "share the workspace");
+  describe("on a touchscreen", () => {
+    beforeEach(() => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
+    });
 
-    pressEnter(component, {});
-    await flushAsync();
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
 
-    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "share the workspace", expect.stringMatching(/^m-/));
+    it("leaves the return key to break the line instead of sending", async () => {
+      const component = MessageInput();
+      typeDraft(component, "first line");
+
+      const preventDefault = pressEnter(component, {});
+      await flushAsync();
+
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Cmd", { metaKey: true }],
+      ["Ctrl", { ctrlKey: true }],
+    ])("still sends on %s+Enter from an attached keyboard", async (_chord, modifier) => {
+      const component = MessageInput();
+      typeDraft(component, "first line");
+
+      const preventDefault = pressEnter(component, modifier);
+      await flushAsync();
+
+      expect(preventDefault).toHaveBeenCalled();
+      expect(mocks.sendMessage).toHaveBeenCalledWith("agent-1", "first line", expect.stringMatching(/^m-/));
+    });
   });
 });
 
@@ -710,6 +773,30 @@ describe("MessageInput placeholder", () => {
     } finally {
       mocks.isRoom = false;
       mocks.switching.handoff = null;
+    }
+  });
+
+  it("names the composer for a screen reader whatever its placeholder says", () => {
+    const textarea = () => findByTag(MessageInput().view!({ attrs: { chatId: "agent-1" } } as never), "textarea");
+    const idle = textarea();
+    mocks.agent.activity_state = "THINKING";
+    const queueing = textarea();
+    mocks.isRoom = true;
+    try {
+      const room = textarea();
+
+      expect([idle, queueing, room].map((drawn) => drawn?.attrs?.placeholder)).toEqual([
+        "Type a message...",
+        "Type to queue more messages...",
+        "Message (tag @agent to ask the agent)",
+      ]);
+      expect([idle, queueing, room].map((drawn) => drawn?.attrs?.["aria-label"])).toEqual([
+        "Message",
+        "Message",
+        "Message",
+      ]);
+    } finally {
+      mocks.isRoom = false;
     }
   });
 });
@@ -2439,6 +2526,47 @@ describe("setComposerHint", () => {
   });
 });
 
+describe("the keyboard handed to the page with no gesture in it", () => {
+  let leaveTextbox: (() => void) | null = null;
+
+  afterEach(() => {
+    leaveTextbox?.();
+    leaveTextbox = null;
+    vi.unstubAllGlobals();
+  });
+
+  /** A text box standing in for the one mithril would make, mounted as the page's composer; the focus its own
+   *  mounting takes is not counted. */
+  function mountedTextbox() {
+    const textarea = { style: {}, scrollHeight: 28, clientHeight: 28, disabled: false, focus: vi.fn() };
+    const attrs = findByTag(MessageInput().view!({ attrs: { chatId: "agent-1" } } as never), "textarea")!.attrs!;
+    (attrs.oncreate as (vnode: unknown) => void)({ dom: textarea });
+    leaveTextbox = attrs.onremove as () => void;
+    textarea.focus.mockClear();
+    return textarea;
+  }
+
+  it("goes into the composer on a desktop", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const textarea = mountedTextbox();
+
+    expect(focusComposerUnasked()).toBe(true);
+
+    expect(textarea.focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays out of the composer on a touch device, where a gesture in the page still puts it there", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === TOUCH_MEDIA_QUERY }));
+    const textarea = mountedTextbox();
+
+    expect(focusComposerUnasked()).toBe(false);
+    expect(textarea.focus).not.toHaveBeenCalled();
+
+    expect(focusComposer()).toBe(true);
+    expect(textarea.focus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a draft changed from outside the composer", () => {
   const CHAT = "agent-picking";
 
@@ -2607,6 +2735,45 @@ describe("submitSuggestion", () => {
   });
 });
 
+describe("the + menu's Connect your data", () => {
+  const CHAT = "agent-connecting";
+
+  beforeEach(() => {
+    mocks.sendMessage.mockClear();
+    mocks.agent.harness = "claude";
+    mocks.agent.activity_state = undefined;
+    mocks.getComposerAttachments.mockReturnValue([]);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    mocks.isRoom = false;
+  });
+
+  const render = (component: m.Component<{ chatId: string | null }>) =>
+    component.view!({ attrs: { chatId: CHAT } } as never);
+
+  it("sends the chat's agent a request for help connecting the user's data, as a picked suggestion is sent", async () => {
+    const component = MessageInput();
+    const onConnectData = composerAddMenuAttrs(render(component))?.onConnectData;
+    expect(onConnectData).toEqual(expect.any(Function));
+
+    onConnectData!();
+    render(component);
+    await flushAsync();
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, CONNECT_DATA_REQUEST_TEXT, expect.stringMatching(/^m-/));
+    expect(CONNECT_DATA_REQUEST_TEXT).toBe("Can you help me connect my data?");
+  });
+
+  it("is left out of a room, where the untagged request would reach no agent", () => {
+    mocks.isRoom = true;
+
+    expect(composerAddMenuAttrs(render(MessageInput()))?.onConnectData).toBeNull();
+  });
+});
+
 describe("prependToComposer with an element reference", () => {
   const REFERENCE_ID = "REF-aaaaaaaaaaa";
   // The fields the chat reads off a reference; the rest of a real one locates nothing here.
@@ -2690,7 +2857,8 @@ describe("MessageInput on a chat awaiting its first send with nothing signed in"
 
     expect(renderedText(tree)).toContain("Connect an AI provider to start chatting.");
     expect(findByTag(tree, "textarea")?.attrs?.disabled).toBe(true);
-    // Send keeps its place opposite the disabled paperclip, greyed out.
+    // Send keeps its place opposite the disabled +, greyed out.
+    expect(findByAttr(tree, "aria-label", "Add")?.attrs?.disabled).toBe(true);
     expect(findByAttr(tree, "aria-label", "Send message")?.attrs?.disabled).toBe(true);
     const chooseButton = findButton(tree, "Choose a provider");
     expect(chooseButton).toBeDefined();
@@ -2978,9 +3146,9 @@ describe("MessageInput on a chat whose account was signed out", () => {
 
 describe("MessageInput dictation", () => {
   const CHAT = "agent-dictating";
-  const LOAD_KEY = ["speech-model", "moonshine-base", null];
-  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base", null];
-  const LOADED = { device: "wasm" } as const;
+  const LOAD_KEY = ["speech-model", "moonshine-base"];
+  const PROGRESS_KEY = ["speech-model-progress", "moonshine-base"];
+  const LOADED: SpeechModel = { engineId: "moonshine-base" };
 
   /** The page's speech models over the test's query client, standing in for the worker. */
   function fakeSpeechModels(): FakeSpeechModels {
@@ -2992,7 +3160,7 @@ describe("MessageInput dictation", () => {
     const loadQueryOptions = () => ({
       queryKey: LOAD_KEY,
       queryFn: () =>
-        new Promise<{ device: "wasm" }>((resolve, reject) => {
+        new Promise<SpeechModel>((resolve, reject) => {
           loads.push({ resolve, reject });
         }),
     });
@@ -3013,7 +3181,7 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
     const { createVoiceQueryClient } = await vi.importActual<typeof import("@imbue/workspace-voice/src/speechModel")>(
@@ -3068,7 +3236,7 @@ describe("MessageInput dictation", () => {
   /** A composer on a page whose speech model is not loaded, once the page knows it: the probe has answered
    *  (``isDownloaded``), and so has discovery unless ``isDiscovered`` is false. */
   async function composerWithoutModel({ isDownloaded = false, isDiscovered = true } = {}) {
-    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 250_000_000, device: "wasm" });
+    mocks.speechModelProbe.mockResolvedValue({ isDownloaded, totalBytes: 66_910_619 });
     const mounted = unmountedComposer();
     putOnPage(mounted.render);
     await settled();
@@ -3205,7 +3373,11 @@ describe("MessageInput dictation", () => {
     expect(findByTag(render(), "textarea")?.attrs?.readonly).toBe(false);
   });
 
-  it("finishes the words first when Enter comes while dictating, then sends once", async () => {
+  it.each([
+    ["a desktop", false],
+    ["a touchscreen", true],
+  ])("finishes the words first when Enter comes while dictating on %s, then sends once", async (_device, isTouch) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
     const { render } = composer();
     startDictating(render);
     mocks.dictationEvents!.onFinalWords("Ship it.");
@@ -3503,7 +3675,7 @@ describe("MessageInput dictation", () => {
       expect(findByTag(tree, "textarea")?.attrs?.readonly).toBe(false);
       expect(findByClass(tree, "dictation-setup-badge")).toBeUndefined();
       // The buttons beside the box stay live, and nothing listens.
-      expect(findByAttr(tree, "aria-label", "Attach files")?.attrs?.disabled).toBe(false);
+      expect(findByAttr(tree, "aria-label", "Add")?.attrs?.disabled).toBe(false);
       expect(mic(tree).attrs!.disabled).toBe(false);
       expect(mocks.dictation).toBeNull();
     });
@@ -3848,7 +4020,7 @@ describe("MessageInput dictation", () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
       stopDictationWhenHidden();
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
 
       const tree = render();
@@ -3864,7 +4036,7 @@ describe("MessageInput dictation", () => {
     it("takes a failed load's notice down once the model is seen loaded", async () => {
       const { render } = await composerWithoutModel();
       pressMic(render);
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(render(), "message-input-dictation-notice")!.attrs!["data-dictation-problem"]).toBe("engine");
       // What the worker's word that another panel's load finished does to the page's cache.
@@ -3960,7 +4132,7 @@ describe("MessageInput dictation", () => {
       expect(isLoadShown(asking.render())).toBe(true);
       expect(isLoadShown(other.render())).toBe(false);
       expect(micState(other.render())).toBe("load-needed");
-      mocks.speechModels.loads[0].reject(new EngineLoadError("no WebGPU adapter", null));
+      mocks.speechModels.loads[0].reject(new EngineLoadError("the engine ran out of memory", null));
       await settled();
       expect(findByClass(asking.render(), "message-input-dictation-notice")).toBeDefined();
       expect(findByClass(other.render(), "message-input-dictation-notice")).toBeUndefined();

@@ -1,9 +1,12 @@
+import threading
 import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
 from app_registration import forward_port
+from disk_headroom.full import is_disk_full_error
 from loguru import logger
 from pydantic import AliasChoices
 from pydantic import ConfigDict
@@ -21,11 +24,13 @@ from app_manifest.manifest import LaunchPathMethod
 from app_manifest.manifest import MessageHandler
 from app_manifest.manifest import Pin
 from app_manifest.manifest import ThemingMode
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import as_default_shortcut_list
 from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppDescription
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
+from app_manifest.primitives import ChatMessagePath
 from app_manifest.primitives import DisplayName
 from app_manifest.primitives import LaunchParamName
 from app_manifest.primitives import LaunchPathId
@@ -58,6 +63,9 @@ SHELL_MODULE_PATHS: Final[tuple[Path, ...]] = (
 
 # Registration is one local file write; past this it is suspicious.
 REGISTRATION_SLOW_SECONDS: Final[float] = 2.0
+# How long a registration the full disk refused waits before its first retry, and the most it waits between two.
+REGISTRATION_RETRY_FIRST_SECONDS: Final[float] = 2.0
+REGISTRATION_RETRY_MAX_SECONDS: Final[float] = 30.0
 
 
 class RegistryLaunchPath(FrozenModel):
@@ -103,8 +111,9 @@ class RegistryLaunchPath(FrozenModel):
 class RegistryRow(FrozenModel):
     """One ``[[apps]]`` row of data/.state/apps.toml, with the defaults absent keys read as (contracts.md section 3).
 
-    Unknown keys are ignored rather than rejected: the registry outlives any one release of the
-    reader, and a key a newer registration script added must not hide an app from an older shell.
+    Unknown keys, on the row and in its ``window`` table, are ignored rather than rejected: the registry
+    outlives any one release of the reader, and a key a newer registration script added must not hide an
+    app from an older shell.
     """
 
     model_config = ConfigDict(frozen=True, extra="ignore", arbitrary_types_allowed=False)
@@ -169,9 +178,34 @@ class RegistryRow(FrozenModel):
         default=None,
         description="The app's pinned taskbar entry, when its manifest declares one",
     )
+    window: WindowSettings = Field(
+        default_factory=WindowSettings,
+        description="How the shell draws the app's windows and what a person may do with them; an absent table, or "
+        "an absent key in it, reads as the standard window's",
+    )
     window_closed_path: LaunchPathValue | None = Field(
         default=None,
         description="Where the shell posts a closed window of the app; absent means no post",
+    )
+    suggestion_settings_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app reads and changes the workspace's suggestion switches; absent on every app "
+        "but the one that holds them",
+    )
+    cloud_connections_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app reads and changes whether the workspace's agents load their provider accounts' "
+        "cloud connections; absent on every app but the one that holds that setting",
+    )
+    chat_message_path: ChatMessagePath | None = Field(
+        default=None,
+        description="Where the app takes a message for one of the workspace's chats, with {chat_id} for the chat; "
+        "absent on every app but the one that holds the chats",
+    )
+    first_run_provider_step_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app answers whether the first run's provider page is still owed; absent on every "
+        "app but the one that serves that page",
     )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),
@@ -192,9 +226,17 @@ class RegistryRow(FrozenModel):
     def _read_one_default_shortcut_as_a_list(cls, value: object) -> object:
         return as_default_shortcut_list(value)
 
+    @field_validator("window", mode="before")
+    @classmethod
+    def _drop_unknown_window_keys(cls, value: object) -> object:
+        if not isinstance(value, dict):
+            return value
+        return {key: setting for key, setting in value.items() if key in WindowSettings.model_fields}
+
 
 def read_registry(path: Path) -> list[RegistryRow]:
-    """Every valid row of the registry at ``path``, in file order; a row that fails validation is logged and skipped.
+    """Every valid row of the registry at ``path``, in file order; a row that fails validation is logged and skipped,
+    and the machine origin's row is left out, since it is no app.
 
     Raises RegistryReadError when the file itself cannot be read or parsed. A missing file is an empty registry.
     """
@@ -213,6 +255,9 @@ def read_registry(path: Path) -> list[RegistryRow]:
         raise RegistryReadError(f"registry {path} has an 'apps' key that is not an array of tables")
     rows: list[RegistryRow] = []
     for row_idx, raw_row in enumerate(raw_rows):
+        # The machine origin's row names an origin of the share and no app, under a name no app may take.
+        if isinstance(raw_row, dict) and raw_row.get("name") == forward_port.MACHINE_ORIGIN_NAME:
+            continue
         try:
             rows.append(RegistryRow.model_validate(raw_row))
         except ValidationError as e:
@@ -249,7 +294,17 @@ def register_app(manifest_path: Path, app_url: AppUrl) -> None:
     AppRegistrationError when the manifest or the registration is refused.
 
     Every app's entry point calls this at startup, from the repo root (the supervisord program lines
-    of apps with no entry point run the script directly).
+    of apps with no entry point run the script directly). A disk too full to write the row is not a
+    refusal: the app starts with its row as it was, and a thread writes the row once there is room.
+    """
+    register_or_retry_while_disk_full(lambda: register_app_now(manifest_path, app_url), str(manifest_path))
+
+
+def register_app_now(manifest_path: Path, app_url: AppUrl) -> None:
+    """``register_app`` without the retry: a full disk raises AppRegistrationError like any refusal.
+
+    For an entry point that replaces itself with another program once registered (``os.exec*``), which
+    would discard a retry thread; its failed start is retried by supervisord instead.
     """
     started_at = time.monotonic()
     try:
@@ -259,3 +314,54 @@ def register_app(manifest_path: Path, app_url: AppUrl) -> None:
     elapsed = time.monotonic() - started_at
     if elapsed > REGISTRATION_SLOW_SECONDS:
         logger.warning("Registered {} slowly, in {:.1f}s", manifest_path, elapsed)
+
+
+def register_or_retry_while_disk_full(
+    register: Callable[[], None],
+    description: str,
+    stop: threading.Event | None = None,
+    first_delay_seconds: float = REGISTRATION_RETRY_FIRST_SECONDS,
+    max_delay_seconds: float = REGISTRATION_RETRY_MAX_SECONDS,
+) -> threading.Thread | None:
+    """Run ``register`` now; when the disk is full, retry it on a daemon thread (returned) until it lands.
+
+    Any other AppRegistrationError raises at once. The thread backs off from ``first_delay_seconds`` to
+    ``max_delay_seconds`` and ends when the registration lands, fails some other way (logged), or
+    ``stop`` is set.
+    """
+    try:
+        register()
+    except AppRegistrationError as e:
+        if not is_disk_full_error(e):
+            raise
+        logger.warning("Could not register {}: the disk is full. Retrying until there is room.", description)
+        retry = threading.Thread(
+            target=_retry_registration,
+            args=(register, description, stop or threading.Event(), first_delay_seconds, max_delay_seconds),
+            name=f"register-retry-{description}",
+            daemon=True,
+        )
+        retry.start()
+        return retry
+    return None
+
+
+def _retry_registration(
+    register: Callable[[], None],
+    description: str,
+    stop: threading.Event,
+    first_delay_seconds: float,
+    max_delay_seconds: float,
+) -> None:
+    delay_seconds = first_delay_seconds
+    while not stop.wait(delay_seconds):
+        try:
+            register()
+        except AppRegistrationError as e:
+            if is_disk_full_error(e):
+                delay_seconds = min(delay_seconds * 2, max_delay_seconds)
+                continue
+            logger.opt(exception=e).error("Gave up registering {}", description)
+            return
+        logger.info("Registered {} once the disk had room", description)
+        return

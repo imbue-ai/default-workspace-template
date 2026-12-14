@@ -66,7 +66,7 @@ The diff should not include excessive changes, or changes unrelated to the user'
     - If the codebase uses specific import/export patterns (e.g., relative vs. absolute imports), new code should use the same patterns
 - The diff should integrate functionally with existing code by adding invocations, updating invocations, replacing code with newly defined functions or variables, removing duplicate code when a new piece replaces it, etc.
 - Prefer using existing library/dependency APIs over custom implementations when the library provides (or will provide) the needed functionality.
-- Tests should be given the correct decorators (ex: @pytest.mark.acceptance for tests that require network access/credentials and @pytest.mark.browser for tests that drive a browser, @pytest.mark.frontend for tests that read an app's frontend source, and @pytest.mark.real_claude for tests that run the real claude binary: the test gate selects by these markers, so in the chat app and the shell an unmarked one is skipped when only a frontend changed)
+- Tests should be given the correct decorators (ex: @pytest.mark.acceptance for tests that require network access/credentials and @pytest.mark.browser for tests that drive a browser, @pytest.mark.frontend for tests that read an app's frontend source, @pytest.mark.real_claude for tests that run the real claude binary, and @pytest.mark.real_codex for tests that run the real codex binary: the test gate selects by these markers, so in the chat app and the shell an unmarked one is skipped when only a frontend changed)
 - Tests should be placed in the correctly named file (ex: *_test.py for unit tests, test_*.py for integration/acceptance/release tests)
 
 **Examples:**
@@ -88,6 +88,28 @@ The diff should not include excessive changes, or changes unrelated to the user'
 - Acceptable comments explain current behavior without referencing changes:
     - Acceptable: '# Multiply by 3x' instead of '# Reduced factor from 5x to 3x'
     - Acceptable: '# Handle edge case' instead of '# Fixed edge case bug'
+
+---
+
+## skill_hygiene
+
+Apply the skill authoring guide to skill markdown the diff adds or changes. **Read `docs/system/skill_authoring_guide.md` for the criteria and rationale** -- the guide is the source of truth; this category does not restate it. `.agents/shared/references/spec-summary.md` adds this repository's packaging rules, and `.agents/shared/references/glossary.md` its product terms.
+
+It covers markdown an agent reads under `.agents/`: `SKILL.md` files, their references, the shared references under `.agents/shared/`, and the harden worker's references.
+
+Judge what no script can decide:
+- A `SKILL.md` written as the full manual instead of standing instructions, a step list, and steps that name their references.
+- Instructions, file paths or other body content in a `description`, or a description in the first or second person.
+- Version-bound text outside an old-patterns reference.
+- A term that drifts from the guide's glossary or from `.agents/shared/references/glossary.md`.
+- A fixed procedure left as prose that should be a script.
+- A file outside a skill that names a file inside it other than its SKILL.md, a shared reference that names a file built on it other than the files it was split into, or any file named by description in place of its path.
+
+**Exceptions:**
+- Size, reachability, depth, paths and contents lists are `validate_skill.py`'s to check; do not report them here.
+- Skip the skills `.agents/third-party-skills.toml` lists.
+- Skip the criteria a skill is exempt from (`exempt-checks` in its frontmatter `metadata`).
+- Judge only what the diff adds. Do not report text the diff left alone.
 
 ---
 

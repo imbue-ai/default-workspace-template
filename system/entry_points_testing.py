@@ -53,12 +53,6 @@ BARE_MODULES = (
     / "scripts"
     / "agents_shared"
     / "resolve_template_base.py",
-    REPO_ROOT
-    / ".agents"
-    / "shared"
-    / "scripts"
-    / "agents_shared"
-    / "preview_wrapper_server.py",
 )
 
 # The only directories bare code may put on sys.path: where the bare packages and the
@@ -68,8 +62,10 @@ BARE_SEARCH_PATHS = (
     UPDATE_SELF_SCRIPTS.parent / "python",
     REPO_ROOT / "system" / "libs" / "tk_command_parsing" / "src",
     REPO_ROOT / "system" / "services" / "oom_priority" / "src",
+    REPO_ROOT / "system" / "libs" / "supervisord_client" / "src",
     REPO_ROOT / "system" / "libs" / "chat_background_tasks" / "src",
     REPO_ROOT / "system" / "libs" / "app_registration" / "src",
+    REPO_ROOT / "system" / "libs" / "workspace_update_control" / "src",
 )
 
 # Bare scripts outside the bare packages (standalone scripts, and stubs of stdlib-only
@@ -80,6 +76,8 @@ STANDALONE_BARE_SCRIPTS = (
     REPO_ROOT / "catalog" / "build_catalog_from_export.py",
     REPO_ROOT / "system" / "apps" / "datalib" / "launch_datalib_http.py",
     SYSTEM_SCRIPTS / "forward_port.py",
+    SYSTEM_SCRIPTS / "update_dispatcher_tick.py",
+    SYSTEM_SCRIPTS / "install_update_dispatcher_cron.py",
 )
 
 # ``python -c`` source taking an entry's path: imports the entry the way running it would (its

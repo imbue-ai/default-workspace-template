@@ -45,7 +45,9 @@ Reply with exactly this message:
 ```
 ## Describe the problem you want to solve. Provide lots of context!
 
-Describe something your current apps don't quite do, a task that takes too long, or any other problem you're facing right now.
+What’s annoying, overwhelming, or tedious in your digital life? Go ahead and complain--I’ll help you build something that makes it better.
+
+*Example: I feel scattered. My todos are in a million different places, and I can never find things when I need them. I want a command center that pulls everything into one place and tells me what to do next.*
 
 **Prefer to talk? Tap the mic and think out loud.**
 ```
@@ -159,10 +161,10 @@ Only a message that is plainly something else, such as a question for you or a r
 
 ## Path C: "See what Studio can do"
 
-Open the Getting Started app beside the chat:
+Open the Getting Started app in a window of its own, in front, where any app opens, and leave the chat where it is. Run this command:
 
 ```bash
-uv run --no-sync workspace-layout open getting-started --beside
+uv run --no-sync workspace-layout open getting-started
 ```
 
 Then reply with exactly this message:
@@ -180,7 +182,7 @@ Sure! Here is a list of some of the features in Studio:
 
 Feel free to ask me for more details about any of them!
 
-I've also opened the **Getting Started** app next to our chat. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
+I've also opened the **Getting Started** app in its own window. It has some simple ways to get started, as well as templates and apps other people built that you can get started with immediately or use as a starting point for your own apps and ideas.
 ```
 
 If the command failed, leave out the last paragraph, since nothing was opened, and do not retry it.

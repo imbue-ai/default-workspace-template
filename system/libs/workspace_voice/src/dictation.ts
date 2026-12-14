@@ -12,7 +12,7 @@
  * tail. One dictation runs per workspace: a start anywhere stops the dictation running anywhere else.
  */
 
-import type { Device, EngineId } from "./engines";
+import type { EngineId } from "./engines";
 import { engineSpec, engineWindowSeconds } from "./engines";
 import { MICROPHONE_CONSTRAINTS, describeMicrophoneError, isMicrophoneAllowedByFrame } from "./microphone";
 import type { MicrophoneProblem } from "./microphone";
@@ -54,9 +54,6 @@ export interface DictationOptions {
   engineId: EngineId;
   /** Where the page serves the voice runtime's files, as an absolute URL ending in a slash. */
   assetBase: string;
-  /** A device to insist on (a touch device's WebAssembly, or an evaluation's override); null lets the worker
-   *  pick. */
-  preferredDevice: Device | null;
 }
 
 /** What every page of the workspace hears a dictation start on. */

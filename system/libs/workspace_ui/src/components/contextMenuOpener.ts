@@ -12,9 +12,9 @@ import type { ContextMenuRow, ContextMenuSubmenuChildRow } from "../context_menu
 import { anchorForPoint } from "../menu-position";
 import { createMenu, type Menu, type MenuRow } from "./menu";
 
-/** The shared Menu's row kinds the element menu leaves out on purpose: each holds a Mithril view or a value with
- *  nothing to pick, which a page without the framework cannot be handed. */
-type MenuOnlyRowKind = "value" | "custom";
+/** The shared Menu's row kinds the element menu leaves out on purpose: each holds a Mithril view, a value with
+ *  nothing to pick, or a section's label over rows, none of which a right-click menu's rows need. */
+type MenuOnlyRowKind = "value" | "custom" | "section" | "header";
 
 type MustBeNever<Kind extends never> = Kind;
 

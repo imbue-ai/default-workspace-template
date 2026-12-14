@@ -7,8 +7,7 @@ from typing import assert_never
 
 from app_manifest.manifest import PinStyle
 from app_manifest.primitives import AppName
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
+from disk_headroom.full import is_disk_full_error
 from flask import Flask
 from flask import request
 from flask.typing import ResponseReturnValue
@@ -18,7 +17,6 @@ from workspace_layout.answers import ClientsListing
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
-from workspace_layout.identity import is_owner_participant
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import parse_op_body
@@ -34,8 +32,13 @@ from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
 
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.presence import utc_now
+from imbue.system_interface.request_helpers import answer_disk_full
 from imbue.system_interface.shell.api_models import AppRunningState
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
@@ -105,6 +108,8 @@ from imbue.system_interface.shell.tray_feed import speakers_client_ids
 
 
 def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
+    if is_disk_full_error(error):
+        return answer_disk_full(error)
     match error:
         case (
             UnknownAppError()
@@ -145,7 +150,7 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             return detail_response(str(error), HTTP_INTERNAL_ERROR)
 
 
-def _answer_layout_value_error(error: InvalidLayoutValueError) -> ResponseReturnValue:
+def _answer_layout_value_error(error: InvalidLayoutValueError | InvalidIdentityValueError) -> ResponseReturnValue:
     """A value off the layout wire's rule (an id, a requester) in a request: the caller's to fix."""
     return detail_response(str(error), HTTP_BAD_REQUEST)
 
@@ -462,13 +467,15 @@ def layout_broadcast() -> ResponseReturnValue:
 
 
 def get_tour() -> ResponseReturnValue:
-    """Whether the show-around tour has run in this workspace, the card it resumes at, and whether it is finished."""
+    """Whether the show-around tour has run in this workspace, the card it resumes at, whether it is finished, and
+    whether the onboarding checklist has been put on screen."""
     return model_response(get_state().shell.tour.read())
 
 
 def set_tour() -> ResponseReturnValue:
-    """Record that the tour has run, where it resumes, and whether it is finished (or clear them all, so a fresh visit
-    offers it again). A record written finished also sets the ``tour_finished`` marker."""
+    """Record that the tour has run, where it resumes, whether it is finished, and whether the checklist has been put
+    on screen (or clear them, ``is_checklist_offered`` false included, so a fresh visit offers the checklist again).
+    A record written finished also sets the ``tour_finished`` marker."""
     get_state().shell.tour.write(parse_request_body(TourProgress))
     return model_response(get_state().shell.tour.read())
 
@@ -490,6 +497,7 @@ def register_shell_routes(application: Flask) -> None:
     """Register every shell route of desktop contracts.md sections 5, 6, and 8 on ``application``."""
     application.register_error_handler(ShellError, _answer_shell_error)
     application.register_error_handler(InvalidLayoutValueError, _answer_layout_value_error)
+    application.register_error_handler(InvalidIdentityValueError, _answer_layout_value_error)
     register_desktop_routes(application)
     register_theme_routes(application)
     application.add_url_rule(

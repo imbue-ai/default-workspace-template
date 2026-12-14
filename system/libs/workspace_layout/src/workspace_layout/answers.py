@@ -12,6 +12,7 @@ from typing import TypeVar
 from app_manifest.manifest import DefaultShortcut
 from app_manifest.manifest import MessageHandler
 from app_manifest.manifest import Pin
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
@@ -122,6 +123,10 @@ class InventoryApp(FrozenModel):
     label: str = Field(description="The unguessable origin label")
     url: AppUrl = Field(description="Where the app is reachable from inside the workspace")
     internal: bool = Field(description="Hidden from every open surface")
+    system: bool = Field(
+        default=False,
+        description="Part of the workspace itself rather than an app built on it; false from an older shell",
+    )
     program: str = Field(description="The supervisord program that runs the app; empty for none")
     critical: bool = Field(description="Whether the workspace never stops the app")
     stop_when_no_windows: bool = Field(description="Whether the app is stopped once no window shows it")
@@ -135,6 +140,11 @@ class InventoryApp(FrozenModel):
     )
     launcher_rank: int | None = Field(description="Where the app sits in the launcher")
     pin: Pin | None = Field(description="The app's pinned taskbar entry")
+    window: WindowSettings = Field(
+        default_factory=WindowSettings,
+        description="How the shell draws the app's windows and what a person may do with them; the standard "
+        "window's from an older shell",
+    )
     message_handlers: tuple[MessageHandler, ...] = Field(description="The message types the app handles")
     is_running: bool = Field(description="Derived from supervisord or a TCP probe, never stored")
     share_url: str | None = Field(

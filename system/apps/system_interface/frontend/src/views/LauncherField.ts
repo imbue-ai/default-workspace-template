@@ -7,7 +7,8 @@
  * and tells its owner how far it rose so the menu can sit above it. Its keys are the menu's (plan
  * section 4.8): the arrows move the highlight (the caret, once the text has lines), Enter runs the
  * highlight, Ctrl+Enter (Cmd+Enter on a Mac) runs the secondary text action, and Escape clears the
- * text, then closes.
+ * text, then closes. While a text sent from it is on its way the field holds that text and turns a
+ * spinner: it takes no key and opens no menu, so the text can neither change nor be sent twice.
  */
 
 import type { ChordKeyEvent } from "@imbue/workspace-ui/src/keybindings";
@@ -16,11 +17,13 @@ import m from "mithril";
 import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { fieldShellClass } from "@imbue/workspace-ui/src/components/Input";
 import { isMessageText } from "../reducers/launcherRows";
 import { glyph } from "./glyphs";
 
 export const LAUNCHER_PLACEHOLDER = "Open an app or send a message";
-const FIELD_GLYPH_SIZE = 14;
+export const LAUNCHER_SENDING_LABEL = "Sending";
+const FIELD_GLYPH_SIZE = 16;
 /** The field's own emblem: a plus rather than a magnifier, since the field starts things at least as
  *  often as it finds them. The same size and the same weight as the plus a free-text row wears in the
  *  menu above -- one mark in two places, not two marks. */
@@ -31,6 +34,8 @@ export const MAX_FIELD_LINES = 8;
 export interface LauncherFieldAttrs {
   readonly query: string;
   readonly isOpen: boolean;
+  /** The field's text is on its way to an app. */
+  readonly isSending: boolean;
   readonly onOpen: () => void;
   readonly onClose: () => void;
   readonly onQuery: (query: string) => void;
@@ -84,33 +89,60 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
 
   return {
     view(vnode) {
-      const { query, isOpen, onOpen, onClose, onQuery } = vnode.attrs;
+      const { query, isOpen, isSending, onOpen, onClose, onQuery } = vnode.attrs;
+      // What stands at the field's right: the spinner while its text is on its way, else the clear button.
+      const trailing = isSending
+        ? m("span", {
+            role: "status",
+            "aria-label": LAUNCHER_SENDING_LABEL,
+            class: "launcher-sending spinner spinner--sm",
+          })
+        : query === ""
+          ? null
+          : m(
+              Button,
+              {
+                variant: "ghost",
+                icon: true,
+                xs: true,
+                "aria-label": "Clear",
+                extra: "launcher-clear",
+                onclick: () => onQuery(""),
+              },
+              m.trust(icon("close", { size: FIELD_GLYPH_SIZE })),
+            );
       const field = m(
         "div",
         {
           "data-launcher-field": "",
+          "data-sending": isSending ? "" : undefined,
+          "aria-busy": isSending ? "true" : undefined,
           ...partAttrs("launcher-field"),
-          class:
-            // Fully round, and padded so its mark lands under the mark of the menu row above it: a
-            // card row's glyph sits 14px inside the card's border, so the field's mark wants 14 too.
-            "launcher-field absolute inset-x-0 bottom-0 flex min-h-9 items-end gap-2 rounded-full " +
-            // A heavier edge than a panel seam: this is a control you type into, and it has to read
-            // as one against a bar of the same colour. Open is a ring OUTSIDE that edge rather than
-            // a recolouring of it, so the box does not change weight as it opens.
-            "border border-strong bg-surface pr-2.5 pl-3.5 " +
-            (isOpen ? "ring-2 ring-accent" : ""),
+          // Open is the focus ring on the field's edge, as a focused field's is.
+          class: fieldShellClass({
+            multiline: true,
+            open: isOpen,
+            extra: "launcher-field absolute inset-x-0 bottom-0",
+          }),
         },
         [
-          m("span", { class: "flex h-8.5 shrink-0 items-center text-faint" }, m.trust(glyph("plus", FIELD_MARK_SIZE))),
+          // One line tall, so the mark and what trails the text stay on the last line as the field grows.
+          m(
+            "span",
+            { class: "flex h-5.25 shrink-0 items-center text-content-subtlest" },
+            m.trust(glyph("plus", FIELD_MARK_SIZE)),
+          ),
           m("textarea", {
             rows: 1,
             "aria-label": LAUNCHER_PLACEHOLDER,
             placeholder: LAUNCHER_PLACEHOLDER,
             value: query,
+            readonly: isSending,
             class:
-              // Body text rather than a row's: this is a line being written, not an entry in a list.
-              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-1.75 leading-5 " +
-              "text-(length:--font-size-body) text-primary outline-none placeholder:text-secondary",
+              // Body text: this is a line being written. Quieter while it is being sent.
+              "launcher-input min-w-0 flex-1 resize-none overflow-y-auto bg-transparent " +
+              "type-body outline-none placeholder:text-content-subtlest " +
+              (isSending ? "text-content-subtle" : "text-content"),
             oncreate: (created: m.VnodeDOM) => fit(created.dom as HTMLTextAreaElement, vnode.attrs),
             // A row that ran closed the menu under a focused field: the focus goes with it, so the next keys do not
             // land in the field, and a click on the field (already focused, so no focus event) opens the menu again.
@@ -119,13 +151,14 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               if (!vnode.attrs.isOpen && document.activeElement === updated.dom)
                 (updated.dom as HTMLTextAreaElement).blur();
             },
-            onfocus: onOpen,
-            onclick: onOpen,
+            onfocus: isSending ? undefined : onOpen,
+            onclick: isSending ? undefined : onOpen,
             oninput: (event: InputEvent) => {
               onQuery((event.target as HTMLTextAreaElement).value);
               onOpen();
             },
             onkeydown: (event: KeyboardEvent) => {
+              if (isSending) return;
               if (event.key === "Escape") {
                 // Handled here in two steps; the document's Escape (which closes the launcher) must not see it.
                 event.preventDefault();
@@ -157,31 +190,15 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
               }
             },
           }),
-          query === ""
-            ? null
-            : m(
-                "span",
-                { class: "flex h-8.5 shrink-0 items-center" },
-                m(
-                  Button,
-                  {
-                    variant: "ghost",
-                    icon: true,
-                    xs: true,
-                    "aria-label": "Clear",
-                    extra: "launcher-clear",
-                    onclick: () => onQuery(""),
-                  },
-                  m.trust(icon("close", { size: FIELD_GLYPH_SIZE })),
-                ),
-              ),
+          trailing === null ? null : m("span", { class: "flex h-5.25 shrink-0 items-center" }, trailing),
         ],
       );
       // The field keeps a one-row footprint and grows upward out of it, so the taskbar's height and its entries'
       // places hold whatever the text's length. The slot is a flex item in the taskbar's flow.
       return m(
         "div",
-        { class: "launcher-field-slot relative h-9 w-(--desk-launcher-field-width) max-w-[40vw] shrink-0" },
+        { class: "launcher-field-slot relative h-control-md w-(--desk-launcher-field-width) max-w-[40vw] shrink-0" },
+
         field,
       );
     },

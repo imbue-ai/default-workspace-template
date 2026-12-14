@@ -1,6 +1,6 @@
 ---
 name: launch-custom-agent
-description: Launch a coding agent that works in the user's OWN repo or directory instead of this workspace's checkout. Use when a technical user wants an agent on their own codebase, with their own AGENTS.md, skills, and conventions -- the agent runs vanilla, free of this workspace's chat instructions, but still shows up as a chat in the Imbue Studio UI, bills through a signed-in provider account, and can notify the user.
+description: Launch a coding agent that works in the user's OWN repo or directory instead of this workspace's checkout. Use when a technical user wants an agent on their own codebase, with their own AGENTS.md, skills, and conventions, free of this workspace's chat instructions.
 metadata:
   author: imbue
 ---
@@ -44,7 +44,7 @@ uv run --no-sync .agents/skills/launch-custom-agent/python/launch_custom_agent_s
     --message "<the user's task, verbatim or lightly cleaned up>"
 ```
 
-Other flags: `--account <id>`, `--harness <claude|codex|pi-coding|opencode|antigravity>`,
+Other flags: `--account <id>`, `--harness <claude|codex|pi-coding|opencode|antigravity|grok>`,
 `--branch <spec>`, `--display-name <name>`, `--message-file <path>`. The script
 validates the inputs, binds the agent to the account the way a chat is bound, runs
 the `mngr create`, and prints the agent id and work dir. It refuses a taken name, a

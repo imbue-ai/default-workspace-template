@@ -2,13 +2,14 @@
 
 Pure functions over the frozen ``Desktop``, ``Window``, ``DesktopLayout``, and ``WindowPlacement`` records that
 both the routes and the agent ops use: open, close, focus, minimize, restore, maximize, snap, place, detach,
-reattach, and the shortcut edits, plus the geometry rules (cascade, fit, snap zones, un-snap, the grid, the
-nearest free cell, reading order, and the render-time placement of shortcuts). Every rule the frontend also
+reattach, and the shortcut edits, plus the geometry rules (cascade, the open frame, fit, snap zones, un-snap, the
+grid, the nearest free cell, reading order, and the render-time placement of shortcuts). Every rule the frontend also
 applies is written once here and once in TypeScript against the same constants and the shared vectors in
 ``docs/system/blueprint/desktop-interface/geometry_vectors.json``, which ``desktop_document_test.py`` runs.
 """
 
 import math
+from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
@@ -20,6 +21,8 @@ from urllib.parse import urlsplit
 from app_manifest.manifest import DefaultShortcut
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
@@ -65,8 +68,14 @@ CASCADE_HEIGHT: Final[float] = 0.7
 CASCADE_CYCLE: Final[int] = 6
 
 # Where a pinned window first shows (pinned-taskbar-entries plan section 4.3): most of the backdrop, a margin in on
-# every side, so the welcome chat is what a new workspace opens on; the tour's resize card snaps it to the right half.
+# every side, so the welcome chat is what a new workspace opens on. On a large backdrop it is shrunk about its centre
+# to at most a size in pixels, so the chat opens as a window there rather than filling the screen.
 PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.05, y=0.05, width=0.9, height=0.9)
+PINNED_WINDOW_MAX_WIDTH_PIXELS: Final[float] = 1400.0
+PINNED_WINDOW_MAX_HEIGHT_PIXELS: Final[float] = 1000.0
+
+# How far in from the backdrop's edges a window whose app declares a corner to open in (``opens_at``) first shows.
+OPEN_CORNER_INSET_PIXELS: Final[float] = 16.0
 
 # The snap frames (fixed).
 SNAPPED_LEFT_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=0.5, height=1.0)
@@ -833,13 +842,41 @@ def default_placement(window_id: WindowId, stored_count: int) -> WindowPlacement
 
 
 @pure
-def with_pinned_windows_placed(layout: DesktopLayout, desktop: Desktop) -> DesktopLayout:
-    """The layout with a placement for each pinned window the client has never placed: at the pinned frame, normal,
-    minimized, at the bottom of the stack in opening order. What a client's layout reads as, so the first restore
-    of a pinned window lands there rather than at the cascade; the same object when every pinned window is placed."""
+def _fraction_capped_at_pixels(fraction: float, backdrop_length: float, max_pixels: float) -> float:
+    if fraction * backdrop_length <= max_pixels:
+        return fraction
+    return max_pixels / backdrop_length
+
+
+@pure
+def pinned_window_frame(backdrop: BackdropSize | None) -> Frame:
+    """Where a pinned window a client has never placed first shows on the client's backdrop: the pinned frame shrunk
+    about its centre to at most the pinned window's largest size, or the pinned frame itself while the backdrop's
+    size is unknown."""
+    if backdrop is None:
+        return PINNED_WINDOW_FRAME
+    width = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.width, backdrop.width, PINNED_WINDOW_MAX_WIDTH_PIXELS)
+    height = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.height, backdrop.height, PINNED_WINDOW_MAX_HEIGHT_PIXELS)
+    return Frame(
+        x=PINNED_WINDOW_FRAME.x + (PINNED_WINDOW_FRAME.width - width) / 2,
+        y=PINNED_WINDOW_FRAME.y + (PINNED_WINDOW_FRAME.height - height) / 2,
+        width=width,
+        height=height,
+    )
+
+
+@pure
+def with_pinned_windows_placed(
+    layout: DesktopLayout, desktop: Desktop, backdrop: BackdropSize | None
+) -> DesktopLayout:
+    """The layout with a placement for each pinned window the client has never placed: at the pinned frame for the
+    client's backdrop, normal, minimized, at the bottom of the stack in opening order. What a client's layout reads
+    as, so the first restore of a pinned window lands there rather than at the cascade; the same object when every
+    pinned window is placed."""
     placed = {placement.window_id for placement in layout.placements}
+    frame = pinned_window_frame(backdrop)
     missing = tuple(
-        WindowPlacement(window_id=window.id, frame=PINNED_WINDOW_FRAME, state=WindowState.NORMAL, is_minimized=True)
+        WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True)
         for window in desktop.windows
         if window.is_pinned and window.id not in placed
     )
@@ -849,11 +886,81 @@ def with_pinned_windows_placed(layout: DesktopLayout, desktop: Desktop) -> Deskt
 
 
 @pure
-def opened_placement(window_id: WindowId, stored_count: int, is_minimized: bool) -> WindowPlacement:
-    """The placement an open writes for the requesting client: the cascade frame, normal, shown unless the open
-    asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
+def is_open_frame_declared(settings: WindowSettings) -> bool:
+    return (
+        settings.opens_at is not WindowOpensAt.CASCADE
+        or settings.open_width is not None
+        or settings.open_height is not None
+    )
+
+
+@pure
+def open_frame(settings: WindowSettings, backdrop: BackdropSize | None, placed_count: int) -> Frame:
+    """Where a window of an app with ``settings`` first shows on a client's backdrop, ``placed_count`` windows
+    already placed there: the cascade frame, at the width and height the app declares in pixels (each at most the
+    backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET_PIXELS`` in from the backdrop's edges. The cascade
+    frame itself while the backdrop's size is unknown, since a size in pixels means nothing without it."""
+    cascade = cascade_frame(placed_count)
+    if backdrop is None or not is_open_frame_declared(settings):
+        return cascade
+    width = cascade.width if settings.open_width is None else min(settings.open_width / backdrop.width, 1.0)
+    height = cascade.height if settings.open_height is None else min(settings.open_height / backdrop.height, 1.0)
+    match settings.opens_at:
+        case WindowOpensAt.CASCADE:
+            return clamp_frame_into_unit_square(cascade.x, cascade.y, width, height)
+        case WindowOpensAt.BOTTOM_LEFT:
+            return clamp_frame_into_unit_square(
+                OPEN_CORNER_INSET_PIXELS / backdrop.width,
+                1.0 - height - OPEN_CORNER_INSET_PIXELS / backdrop.height,
+                width,
+                height,
+            )
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+@pure
+def with_declared_windows_placed(
+    layout: DesktopLayout,
+    desktop: Desktop,
+    backdrop: BackdropSize | None,
+    settings_by_app: Mapping[AppName, WindowSettings],
+) -> DesktopLayout:
+    """The layout with a placement for each window the client has never placed whose app declares where or at what
+    size its windows first show, but a pinned one, whose first frame is the pinned frame: at its ``open_frame`` for
+    the client's backdrop, normal, minimized, at the bottom of the stack in opening order. What a client's layout
+    reads as, so the first restore of such a window lands where its app says rather than at the cascade; the same
+    object when there is none, and while the backdrop's size is unknown."""
+    if backdrop is None:
+        return layout
+    placed = {placement.window_id for placement in layout.placements}
+    missing: list[WindowPlacement] = []
+    for window in desktop.windows:
+        settings = settings_by_app.get(window.app)
+        if window.is_pinned or window.id in placed or settings is None or not is_open_frame_declared(settings):
+            continue
+        frame = open_frame(settings, backdrop, len(layout.placements))
+        missing.append(WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True))
+    if not missing:
+        return layout
+    return layout.model_copy_update(to_update(layout.field_ref().placements, (*missing, *layout.placements)))
+
+
+@pure
+def opened_placement(
+    window_id: WindowId,
+    placed_count: int,
+    is_minimized: bool,
+    settings: WindowSettings,
+    backdrop: BackdropSize | None,
+) -> WindowPlacement:
+    """The placement an open writes for the requesting client: at the window's ``open_frame``, normal, shown unless
+    the open asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
     return WindowPlacement(
-        window_id=window_id, frame=cascade_frame(stored_count), state=WindowState.NORMAL, is_minimized=is_minimized
+        window_id=window_id,
+        frame=open_frame(settings, backdrop, placed_count),
+        state=WindowState.NORMAL,
+        is_minimized=is_minimized,
     )
 
 
@@ -990,9 +1097,17 @@ def _with_placement_in_place(layout: DesktopLayout, placement: WindowPlacement) 
 
 
 @pure
-def with_window_placed_on_open(layout: DesktopLayout, window_id: WindowId, is_minimized: bool) -> DesktopLayout:
-    """The layout with a just-opened window on top of the stack, at the cascade frame, shown or minimized."""
-    return _with_placement_on_top(layout, opened_placement(window_id, len(layout.placements), is_minimized))
+def with_window_placed_on_open(
+    layout: DesktopLayout,
+    window_id: WindowId,
+    is_minimized: bool,
+    settings: WindowSettings,
+    backdrop: BackdropSize | None,
+) -> DesktopLayout:
+    """The layout with a just-opened window on top of the stack, at its ``open_frame`` for the windows placed before
+    it (a placement the layout read with for it does not count), shown or minimized."""
+    placed_before = sum(1 for placement in layout.placements if placement.window_id != window_id)
+    return _with_placement_on_top(layout, opened_placement(window_id, placed_before, is_minimized, settings, backdrop))
 
 
 # Every verb that shows a window on the desktop brings a pulled-out one back: the desktop is where it is
@@ -1065,16 +1180,22 @@ def with_window_state(layout: DesktopLayout, window_id: WindowId, state: WindowS
 
 
 @pure
-def with_windows_side_by_side(layout: DesktopLayout, shown_id: WindowId, beside_id: WindowId) -> DesktopLayout:
+def with_windows_side_by_side(
+    layout: DesktopLayout, shown_id: WindowId, beside_id: WindowId, unsnappable_ids: AbstractSet[WindowId]
+) -> DesktopLayout:
     """The two windows snapped to the backdrop's halves, the shown one on top (the multiplayer spec, section 9.2):
     the shown window takes the half its frame's centre is already on (the right when it is minimized or has never
-    been placed), and the window it is laid out beside takes the other."""
+    been placed), and the window it is laid out beside takes the other. A window in ``unsnappable_ids`` (its app
+    declares ``can_maximize = false``) keeps its frame and state, and the other still takes its half."""
     is_placed = any(placement.window_id == shown_id for placement in layout.placements)
     shown = placement_of(layout, shown_id)
     is_shown_right = not is_placed or shown.is_minimized or shown.frame.x + shown.frame.width / 2 >= 0.5
     shown_state = WindowState.SNAPPED_RIGHT if is_shown_right else WindowState.SNAPPED_LEFT
     beside_state = WindowState.SNAPPED_LEFT if is_shown_right else WindowState.SNAPPED_RIGHT
-    return with_window_state(with_window_state(layout, beside_id, beside_state), shown_id, shown_state)
+    beside_laid_out = layout if beside_id in unsnappable_ids else with_window_state(layout, beside_id, beside_state)
+    if shown_id in unsnappable_ids:
+        return with_window_raised(beside_laid_out, shown_id)
+    return with_window_state(beside_laid_out, shown_id, shown_state)
 
 
 @pure

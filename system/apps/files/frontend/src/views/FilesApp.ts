@@ -7,15 +7,17 @@
 
 import m from "mithril";
 
+import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { alertDotIcon, icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { createMenu, type Menu, type MenuRow } from "@imbue/workspace-ui/src/components/menu";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 
 import { formatItemCount, formatSize } from "../models/format";
-import { DEFAULT_PREFERENCES } from "../models/preferences";
+import { DEFAULT_PREFERENCES, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../models/preferences";
 import type { Shortcut } from "../models/FilesModel";
 import {
   describeShare,
@@ -41,6 +43,11 @@ import { cornerBadge, fileIconSvg } from "./FileIcon";
 import { ColumnView, IconView, ListView } from "./FolderViews";
 import { iconButton } from "./iconButton";
 import { handleKeydown } from "./keyboard";
+import { emptyState, listRowClass, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { breadcrumb } from "@imbue/workspace-ui/src/components/breadcrumb";
+import { meter } from "@imbue/workspace-ui/src/components/meter";
+import { popoverCardClass } from "@imbue/workspace-ui/src/components/popover";
+import { ResizeHandle } from "@imbue/workspace-ui/src/components/ResizeHandle";
 
 const SHORTCUT_ICONS: Record<string, IconName> = {
   workspace: "house",
@@ -61,6 +68,9 @@ const SORT_LABELS: Record<SortKey, string> = {
 };
 
 // Sidebar
+
+/** A row down the side: a place to go, read as body text, on the row height and radius every list here shares. */
+const SIDEBAR_ROW_LAYOUT = "flex h-control-row w-full shrink-0 items-center gap-2 px-2 text-left type-body";
 
 const CONNECTED_INFO =
   "Files and folders shared from your computers. A synced one has a copy here; the rest open live from your computer while it's awake.";
@@ -96,15 +106,21 @@ function sidebarRow(app: FilesController, row: SidebarRow, isCurrent: boolean): 
       ...(row.tooltip === undefined
         ? {}
         : hoverTooltipAttrs(row.tooltip.text, "right", { maxWidth: 260, detail: row.tooltip.detail })),
-      class: `flex h-7 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-(length:--font-size-row) ${
+      class:
         model.dropTarget === row.path
-          ? "bg-accent-light outline-2 -outline-offset-2 outline-accent"
+          ? listRowClass({
+              current: true,
+              extra: `${SIDEBAR_ROW_LAYOUT} outline-2 -outline-offset-2 outline-border-focused`,
+            })
           : isCurrent
-            ? "bg-fill-active text-primary"
-            : row.isFaint === true
-              ? "text-faint hover:bg-fill-hover hover:text-secondary"
-              : "text-secondary hover:bg-fill-hover hover:text-primary"
-      }`,
+            ? listRowClass({ current: true, extra: SIDEBAR_ROW_LAYOUT })
+            : listRowClass({
+                extra: `${SIDEBAR_ROW_LAYOUT} ${
+                  row.isFaint === true
+                    ? "text-content-subtlest hover:text-content-subtle"
+                    : "text-content-subtle hover:text-content"
+                }`,
+              }),
       onclick: () => {
         if (row.onOpen !== undefined) row.onOpen();
         else model.navigate(row.path, { startColumns: true });
@@ -113,11 +129,21 @@ function sidebarRow(app: FilesController, row: SidebarRow, isCurrent: boolean): 
     },
     [
       row.iconBadge === undefined
-        ? m.trust(icon(row.icon, { size: 16, className: "shrink-0" }))
+        ? sidebarGlyph(row.icon)
         : sharedItemIcon(row.label, row.icon === "folder", row.iconBadge, row.isFaint === true),
       m("span.files-sidebar-label", { class: "min-w-0 flex-1 truncate" }, row.label),
       row.badges ?? null,
     ],
+  );
+}
+
+/** A sidebar row's interface icon, centred in the width a shared item's picture takes, so every row's label starts
+ *  at the same place. */
+function sidebarGlyph(name: IconName): m.Vnode {
+  return m(
+    "span",
+    { class: "flex size-icon-lg shrink-0 items-center justify-center" },
+    m.trust(icon(name, { size: 16 })),
   );
 }
 
@@ -128,28 +154,23 @@ function sharedItemIcon(name: string, isFolder: boolean, badge: ShareBadge, isFa
     "span.files-share-icon",
     {
       "data-share-badge": badge,
-      class: `relative flex shrink-0 ${isFaint ? "opacity-50" : ""}`,
+      class: `relative flex shrink-0 ${isFaint ? "opacity-dimmed" : ""}`,
     },
-    [m.trust(fileIconSvg(name, isFolder, 18)), cornerBadge(badge, 18)],
+    [m.trust(fileIconSvg(name, isFolder, 20)), cornerBadge(badge, 20)],
   );
 }
 
 function mark(kind: string, label: string, body: m.Children, extra: string): m.Vnode {
-  return m("span.files-share-mark", { "data-mark": kind, "aria-label": label, class: `flex shrink-0 ${extra}` }, body);
+  return m("span.files-share-mark", { "data-mark": kind, "aria-label": label, class: `shrink-0 ${extra}` }, body);
 }
 
 /** A filled disc with an exclamation: the share's sync stopped and needs a look. */
 function failedMark(): m.Vnode {
-  return mark("failed", "Sync stopped", m.trust(alertDotIcon(12)), "text-warning");
+  return mark("failed", "Sync stopped", m.trust(alertDotIcon(12)), "flex text-content-warning");
 }
 
 function readOnlyMark(): m.Vnode {
-  return mark(
-    "read-only",
-    "Read-only",
-    "Read-only",
-    "h-4 items-center rounded-full border border-border px-1 type-tag text-faint",
-  );
+  return mark("read-only", "Read-only", "Read-only", badgeClass("neutral"));
 }
 
 function shareRow(app: FilesController, connections: Connections, share: Share): SidebarRow {
@@ -172,37 +193,9 @@ function shareRow(app: FilesController, connections: Connections, share: Share):
 function sectionHeading(label: string, extra: m.Children = null): m.Vnode {
   return m(
     "div.files-sidebar-heading",
-    { class: "flex h-8 shrink-0 items-center gap-1 px-2 pt-3 pb-1 type-section text-faint" },
+    { class: "flex h-8 shrink-0 items-center gap-1 px-2 pt-3 pb-1 type-title text-content-subtlest" },
     [m("span", { class: "min-w-0 flex-1 truncate" }, label), extra],
   );
-}
-
-/** The handle on the sidebar's edge: dragging it sets the width, a double-click puts the default back. */
-function resizeHandle(app: FilesController): m.Vnode {
-  const model = app.model;
-  return m("div.files-sidebar-resize", {
-    role: "separator",
-    "aria-orientation": "vertical",
-    "aria-label": "Resize sidebar",
-    class: "absolute inset-y-0 -right-1 z-(--z-content) w-2 cursor-col-resize",
-    onpointerdown: (event: PointerEvent) => {
-      event.preventDefault();
-      const handle = event.currentTarget as HTMLElement;
-      handle.setPointerCapture(event.pointerId);
-      const startX = event.clientX;
-      const startWidth = model.preferences.sidebarWidth;
-      const widthAt = (moveEvent: PointerEvent): number => startWidth + moveEvent.clientX - startX;
-      const onMove = (moveEvent: PointerEvent): void => model.setSidebarWidth(widthAt(moveEvent), false);
-      const onUp = (upEvent: PointerEvent): void => {
-        handle.removeEventListener("pointermove", onMove);
-        handle.removeEventListener("pointerup", onUp);
-        model.setSidebarWidth(widthAt(upEvent), true);
-      };
-      handle.addEventListener("pointermove", onMove);
-      handle.addEventListener("pointerup", onUp);
-    },
-    ondblclick: () => model.setSidebarWidth(DEFAULT_PREFERENCES.sidebarWidth, true),
-  });
 }
 
 function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
@@ -231,13 +224,17 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
           model.connectionsError ??
           (connections === null ? "Looking…" : app.opensLocalFiles ? null : NOTHING_CONNECTED);
         connectedBody =
-          empty === null ? null : m("div.files-connected-empty", { class: "px-2 py-1 type-helper text-faint" }, empty);
+          empty === null
+            ? null
+            : m("div.files-connected-empty", { class: "px-2 py-1 type-caption text-content-subtlest" }, empty);
       }
       return m(
         "nav.files-sidebar",
         {
-          class: `flex shrink-0 flex-col bg-surface ${
-            floating ? "fixed inset-y-0 left-0 z-(--z-overlay) max-w-[85vw] shadow-overlay" : "relative"
+          class: `flex shrink-0 flex-col ${
+            floating
+              ? "fixed inset-y-0 left-0 z-overlay max-w-[85vw] bg-surface-overlay shadow-overlay"
+              : "relative border-r border-border bg-surface"
           }`,
           style: `width:${model.preferences.sidebarWidth}px`,
         },
@@ -252,10 +249,11 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
                   {
                     tabindex: 0,
                     "aria-label": CONNECTED_INFO,
-                    class: "flex shrink-0 cursor-help text-faint hover:text-secondary",
+                    class:
+                      "flex shrink-0 cursor-help rounded-full text-content-subtlest hover:text-content-subtle focus-ring-gap",
                     ...hoverTooltipAttrs(CONNECTED_INFO, "right", { maxWidth: 220 }),
                   },
-                  m.trust(icon("info", { size: 13 })),
+                  m.trust(icon("info", { size: 16 })),
                 ),
               ]),
               connectedBody,
@@ -265,22 +263,30 @@ function Sidebar(): m.Component<{ app: FilesController; floating: boolean }> {
                     {
                       type: "button",
                       "data-action": "manage-connected",
-                      class:
-                        "flex h-7 w-full shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-(length:--font-size-row) text-faint hover:bg-fill-hover hover:text-primary",
+                      class: listRowClass({
+                        extra: `${SIDEBAR_ROW_LAYOUT} text-content-subtlest hover:text-content`,
+                      }),
                       onclick: () => {
                         app.isSidebarOpen = false;
                         app.manageConnected();
                       },
                     },
-                    [
-                      m.trust(icon("plus", { size: 16, className: "shrink-0" })),
-                      m("span", { class: "truncate" }, "Manage connected files"),
-                    ],
+                    [sidebarGlyph("plus"), m("span", { class: "truncate" }, "Manage connected files")],
                   )
                 : null,
             ]),
           ]),
-          resizeHandle(app),
+          m(ResizeHandle, {
+            edge: "right",
+            width: model.preferences.sidebarWidth,
+            min: MIN_SIDEBAR_WIDTH,
+            max: MAX_SIDEBAR_WIDTH,
+            onResize: (width) => model.setSidebarWidth(width, false),
+            onCommit: (width) => model.setSidebarWidth(width, true),
+            onReset: () => model.setSidebarWidth(DEFAULT_PREFERENCES.sidebarWidth, true),
+            label: "Resize sidebar",
+            extra: "files-sidebar-resize",
+          }),
         ],
       );
     },
@@ -324,34 +330,24 @@ function Breadcrumb(): m.Component<{ app: FilesController }> {
     view({ attrs: { app } }) {
       const model = app.model;
       const crumbs = crumbsOf(model.folder, model.connections);
-      return m(
-        "div.files-breadcrumb",
-        { class: "flex min-w-0 flex-1 items-center overflow-x-auto [scrollbar-width:none]" },
-        crumbs.map((crumb, index) => {
-          const isLast = index === crumbs.length - 1;
-          return m.fragment({ key: `${index}:${crumb.path}` }, [
-            index === 0 ? null : m.trust(icon("chevron-right", { size: 12, className: "shrink-0 text-faint" })),
-            m(
-              "button.files-crumb",
-              {
-                type: "button",
-                "data-crumb": crumb.path,
-                [DROP_FOLDER_ATTR]: crumb.path,
-                class: `shrink-0 cursor-pointer rounded-md px-1.5 py-1 whitespace-nowrap text-(length:--font-size-row) ${
-                  model.dropTarget === crumb.path
-                    ? "bg-accent-light text-primary"
-                    : isLast
-                      ? "font-semibold text-primary"
-                      : "text-secondary hover:bg-fill-hover hover:text-primary"
-                }`,
-                onclick: () => {
-                  if (crumb.path !== model.folder) model.navigate(crumb.path);
-                },
-              },
-              crumb.label,
-            ),
-          ]);
-        }),
+      // The list is as wide as its crumbs, so the strip scrolls instead of cutting them short.
+      return breadcrumb(
+        crumbs.map((crumb) => ({
+          label: crumb.label,
+          onclick: () => {
+            if (crumb.path !== model.folder) model.navigate(crumb.path);
+          },
+          attrs: {
+            "data-crumb": crumb.path,
+            [DROP_FOLDER_ATTR]: crumb.path,
+            class: model.dropTarget === crumb.path ? "bg-surface-selected text-content" : undefined,
+          },
+        })),
+        {
+          label: "Folder path",
+          extra: "w-max",
+          navExtra: "files-breadcrumb flex-1 overflow-x-auto [scrollbar-width:none]",
+        },
       );
     },
   };
@@ -384,7 +380,7 @@ function Toolbar(): m.Component<{ app: FilesController }> {
               kind: "action" as const,
               key: `sort-${key}`,
               label: SORT_LABELS[key],
-              trailing: sort.key === key ? m.trust(icon("check", { size: 14 })) : null,
+              trailing: sort.key === key ? m.trust(icon("check", { size: 16 })) : null,
               keepsOpen: true,
               onSelect: () => model.setSort({ key, descending: sort.key === key ? sort.descending : false }),
             })),
@@ -431,7 +427,7 @@ function Toolbar(): m.Component<{ app: FilesController }> {
         ),
         optionsMenu.view(optionRows),
       ]);
-      return m("header.files-toolbar", { class: "flex shrink-0 items-center gap-1 bg-surface px-3 py-1" }, [
+      return m("header.files-toolbar", { class: TOOLBAR_CLASS }, [
         app.isNarrow
           ? iconButton("Show sidebar", "panel-left", {
               "data-action": "sidebar",
@@ -484,27 +480,28 @@ function FolderBody(): m.Component<{ app: FilesController }> {
 /** A strip above a copy's entries saying its sync stopped. */
 export function syncBanner(notice: SyncNotice): m.Vnode {
   return m(
-    "div.files-sync-notice",
+    "div",
     {
       role: "status",
-      class: "mx-3 mt-3 flex items-start gap-2 rounded-lg bg-warning-surface/50 px-3 py-2 type-helper",
+      class: `${bannerClass("files-sync-notice", "warning")} mx-3 mt-3`,
     },
     [
-      m.trust(alertDotIcon(14, "mt-0.5 shrink-0 text-warning")),
-      m("div", [
-        m("div", { class: "font-medium text-primary" }, notice.title),
-        m("div", { class: "text-secondary" }, notice.detail),
+      m.trust(alertDotIcon(16, "shrink-0 text-content-warning")),
+      m("div", { class: "min-w-0" }, [
+        m("div", { class: "type-label" }, notice.title),
+        m("div", { class: "type-caption" }, notice.detail),
       ]),
     ],
   );
 }
 
 function message(title: string, detail: string, retry?: () => void): m.Vnode {
-  return m("div.files-empty", { class: "flex flex-col items-center gap-1 px-6 pt-20 text-center" }, [
-    m("div", { class: "type-label text-secondary" }, title),
-    detail === "" ? null : m("div", { class: "max-w-[360px] type-helper text-faint" }, detail),
-    retry === undefined ? null : m(Button, { sm: true, extra: "mt-3", onclick: retry }, "Try again"),
-  ]);
+  return emptyState(
+    "files-empty px-6 pt-20",
+    title,
+    detail,
+    retry === undefined ? null : { label: "Try again", onclick: retry },
+  );
 }
 
 // The uploads
@@ -525,18 +522,22 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
         : failed > 0
           ? `${failed} upload${failed === 1 ? "" : "s"} failed`
           : `Uploaded ${formatItemCount(done)}`;
-      const percent = total === 0 ? 100 : Math.round((loaded / total) * 100);
       return m(
         "section.files-uploads",
         {
-          class:
-            "fixed right-4 bottom-10 z-(--z-sticky) flex w-[320px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-xl border border-default bg-surface shadow-overlay",
+          class: popoverCardClass(
+            "fixed right-4 bottom-10 z-floating flex w-[320px] max-w-[calc(100vw-var(--spacing)*8)] flex-col overflow-hidden",
+          ),
         },
         [
           m("div", { class: "flex items-center gap-2 px-3 pt-2.5 pb-2" }, [
             m("div", { class: "min-w-0 flex-1" }, [
-              m("div.files-uploads-summary", { class: "type-label text-primary" }, summary),
-              m("div", { class: "type-helper text-faint" }, `${formatSize(loaded)} of ${formatSize(total)}`),
+              m("div.files-uploads-summary", { class: "type-label text-content" }, summary),
+              m(
+                "div",
+                { class: "type-caption text-content-subtlest" },
+                `${formatSize(loaded)} of ${formatSize(total)}`,
+              ),
             ]),
             busy
               ? m(Button, { sm: true, variant: "ghost", onclick: () => uploads.cancelAll() }, "Cancel")
@@ -551,34 +552,34 @@ function UploadPanel(): m.Component<{ app: FilesController }> {
                   "Done",
                 ),
           ]),
-          m(
-            "div",
-            { class: "mx-3 mb-2 h-1 overflow-hidden rounded-full bg-fill-hover" },
-            m("div", {
-              class: `h-full rounded-full ${failed > 0 && !busy ? "bg-danger" : "bg-accent"}`,
-              style: `width:${percent}%`,
-            }),
-          ),
+          meter({
+            value: total === 0 ? 1 : loaded / total,
+            tone: failed > 0 && !busy ? "danger" : "primary",
+            label: "Upload progress",
+            extra: "mx-3 mb-2 shrink-0",
+          }),
           m(
             "ul",
-            { class: "m-0 max-h-[180px] list-none overflow-y-auto border-t border-subtle p-0 py-1" },
+            { class: "m-0 max-h-45 list-none overflow-y-auto border-t border-border-subtle p-0 py-1" },
             uploads.items.map((item) =>
               m(
                 "li.files-upload",
-                { key: item.id, "data-status": item.status, class: "flex items-center gap-2 px-3 py-1 type-helper" },
+                { key: item.id, "data-status": item.status, class: "flex items-center gap-2 px-3 py-1 type-caption" },
                 [
                   m(
                     "span",
-                    { class: "min-w-0 flex-1 truncate text-primary", title: item.error ?? item.name },
+                    { class: "min-w-0 flex-1 truncate text-content", title: item.error ?? item.name },
                     item.name,
                   ),
                   m(
                     "span",
-                    { class: `shrink-0 ${item.status === "failed" ? "text-danger" : "text-faint"}` },
+                    {
+                      class: `shrink-0 ${item.status === "failed" ? "text-content-danger" : "text-content-subtlest"}`,
+                    },
                     item.status === "uploading"
                       ? `${Math.round((item.loaded / Math.max(item.file.size, 1)) * 100)}%`
                       : item.status === "done"
-                        ? m.trust(icon("check", { size: 13, className: "text-success" }))
+                        ? m.trust(icon("check", { size: 16, className: "text-content-success" }))
                         : item.status === "failed"
                           ? "Failed"
                           : item.status === "canceled"
@@ -680,16 +681,18 @@ export function FilesApp(): m.Component<{ app: FilesController }> {
     view({ attrs: { app } }) {
       const model = app.model;
       const fileDropOnFolder = model.dropTarget !== null && model.dropTarget === model.folder;
-      return m("div.files-app", { class: "flex h-screen min-h-0 bg-surface text-primary" }, [
+      return m("div.files-app", { class: "flex h-svh min-h-0 bg-surface text-content" }, [
         app.isNarrow ? null : m(Sidebar, { app, floating: false }),
-        m("div", { class: `flex min-w-0 flex-1 flex-col ${app.isNarrow ? "" : "border-l border-default"}` }, [
+        m("div", { class: "flex min-w-0 flex-1 flex-col" }, [
           m(Toolbar, { app }),
           m(
             "main.files-folder",
             {
               [FOLDER_SURFACE_ATTR]: model.folder,
               class: `relative min-h-0 flex-1 ${app.viewMode === "columns" ? "overflow-hidden" : "overflow-y-auto"} ${
-                fileDropOnFolder ? "bg-accent-light/50 outline-2 -outline-offset-4 outline-accent outline-dashed" : ""
+                fileDropOnFolder
+                  ? "bg-surface-selected outline-2 -outline-offset-4 outline-border-focused outline-dashed"
+                  : ""
               }`,
               onclick: () => {
                 if (model.selection.length > 0) model.clearSelection();
@@ -702,7 +705,7 @@ export function FilesApp(): m.Component<{ app: FilesController }> {
         app.isNarrow && app.isSidebarOpen
           ? [
               m("div.files-sidebar-scrim", {
-                class: "fixed inset-0 z-(--z-overlay) bg-black/20",
+                class: "fixed inset-0 z-overlay bg-scrim",
                 onclick: () => (app.isSidebarOpen = false),
               }),
               m(Sidebar, { app, floating: true }),

@@ -340,6 +340,27 @@ describe("hoverTooltipAttrs", () => {
     unhoverTooltip(plain);
   });
 
+  it("keeps a bubble on one line for a trigger that asks, and wraps the next one again", () => {
+    vi.useFakeTimers();
+    m.render(
+      root,
+      m("button", { ...hoverTooltipAttrs("CPU 42% at 14:02", "below", { wrap: "nowrap", maxWidth: 120 }) }),
+    );
+    const oneLine = root.firstElementChild as HTMLElement;
+    hoverTooltip(oneLine);
+    const bubble = document.querySelector<HTMLElement>(".hover-tooltip")!;
+    expect(bubble.style.whiteSpace).toBe("nowrap");
+    expect(bubble.style.maxWidth).toBe("none");
+    unhoverTooltip(oneLine);
+
+    m.render(root, m("button", { ...hoverTooltipAttrs("Plan") }));
+    const plain = root.firstElementChild as HTMLElement;
+    hoverTooltip(plain);
+    expect(bubble.style.whiteSpace).toBe("");
+    expect(bubble.style.maxWidth).toBe("");
+    unhoverTooltip(plain);
+  });
+
   it("stops offering a tooltip an imperative caller takes back", () => {
     vi.useFakeTimers();
     const button = document.createElement("button");

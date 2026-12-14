@@ -8,13 +8,15 @@
  * so that what the root kept of the page that was there goes with it. A hidden frame is
  * told ``hidden`` and a shown one ``shown`` through the page's embed API (the two documents
  * share an origin), which is what the page keys its presence reports on, so a chat held here
- * but not on screen counts as open-but-hidden, like a minimized window's page.
+ * but not on screen counts as open-but-hidden, like a minimized window's page. Creating a frame
+ * starts the read of its chat's transcript beside the page's own load (``transcriptPrefetch.ts``).
  */
 
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { getBasePath } from "@imbue/workspace-ui/src/base-path";
 import type { ChatPageEmbedApi } from "../embedApi";
 import { handHandshakeDown } from "./relay";
+import type { TranscriptPrefetch } from "./transcriptPrefetch";
 
 export const MAX_HELD_FRAMES = 4;
 
@@ -43,6 +45,7 @@ export class InnerFramePool {
    *  makes whatever it holds a fresh page. */
   constructor(
     private readonly container: HTMLElement,
+    private readonly transcripts: TranscriptPrefetch,
     private readonly onPageGone: (inner: Window) => void = () => undefined,
   ) {}
 
@@ -111,6 +114,7 @@ export class InnerFramePool {
     const inner = held.frame.contentWindow;
     held.frame.remove();
     this.held.delete(chatId);
+    this.transcripts.drop(chatId);
     if (this.shownChatId === chatId) this.shownChatId = null;
     if (inner !== null) this.onPageGone(inner);
   }
@@ -120,6 +124,7 @@ export class InnerFramePool {
   }
 
   private create(chatId: string): void {
+    this.transcripts.start(chatId);
     const frame = document.createElement("iframe");
     frame.src = `${getBasePath()}/${encodeURIComponent(chatId)}`;
     frame.title = "Chat";
@@ -131,7 +136,8 @@ export class InnerFramePool {
     const held: HeldFrame = { frame, lastShownAt: Date.now(), isLoaded: false };
     frame.addEventListener("load", () => {
       held.isLoaded = true;
-      // Before the handshake, which a page that has an agent working answers by saying so again.
+      // Before the handshake, which a page that has an agent working, or holds the avatar out of sight,
+      // answers by saying so again.
       if (frame.contentWindow !== null) this.onPageGone(frame.contentWindow);
       this.api(chatId)?.setCompact(this.isCompact);
       this.introduce(chatId);
@@ -156,6 +162,24 @@ export class InnerFramePool {
     const api = this.api(chatId);
     if (api === null) return false;
     api.hintComposer(hint);
+    return true;
+  }
+
+  /** Attach ``files`` to what the shown chat's composer holds; false when no loaded chat is shown. */
+  attachToShown(files: readonly File[]): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.attachFiles(files);
+    return true;
+  }
+
+  /** Hand the keyboard to the shown chat's page (``ChatPageEmbedApi.focus``); false when no loaded chat is shown. */
+  focusShown(): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.focus();
     return true;
   }
 

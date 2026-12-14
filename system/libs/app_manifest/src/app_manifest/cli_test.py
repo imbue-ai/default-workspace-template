@@ -16,6 +16,8 @@ from app_manifest.testing import init_git_repository
 from app_manifest.testing import run_git
 from app_manifest.testing import selection_lock
 from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_app_record
+from app_manifest.testing import write_app_skill
 from app_manifest.testing import write_repo_file
 from app_manifest.testing import write_supervisord_dropin
 
@@ -149,7 +151,7 @@ def test_footprint_for_a_path_describes_a_skill_and_names_the_app_that_owns_it(
     assert scope["wiring"] == []
     assert scope["references"] == []
     assert scope["context"] == ["system/apps/news/"]
-    assert scope["conventions"][0] == ".agents/shared/worker/references/type-skill.md"
+    assert scope["conventions"][0] == ".agents/skills/harden-worker/references/type-skill.md"
 
 
 def test_footprint_refuses_both_a_manifest_and_a_path(tmp_path: Path) -> None:
@@ -409,10 +411,10 @@ def test_select_tests_in_a_fresh_worktree_builds_the_frontends_before_an_apps_te
 
     assert in_worktree.exit_code == 0, in_worktree.output
     assert in_built_tree.exit_code == 0, in_built_tree.output
-    build = ["(cd system && npm ci)", "(cd system && npm run build)"]
+    build = ["uv run --no-sync app-manifest ensure-frontends"]
     # git leaves the ignored built modules out of the worktree, so the notes run there builds them.
     worktree_commands = [line for line in in_worktree.output.splitlines() if not line.startswith("#")]
-    assert worktree_commands[:2] == build
+    assert worktree_commands[:1] == build
     assert "uv run --no-sync pytest system/apps/notes" in worktree_commands
     assert not set(build) & set(in_built_tree.output.splitlines())
 
@@ -437,6 +439,28 @@ def test_select_tests_over_a_diff_refuses_a_working_tree_with_uncommitted_change
     assert "run.log" not in dirty.output
     assert committed.exit_code == 0, committed.output
     assert "uv run --no-sync pytest system/libs/midlib" in committed.output.splitlines()
+
+
+def test_select_tests_over_a_diff_refuses_an_untracked_file_an_outside_excludes_file_lists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An excludes file set through the environment for one command does not take a file the
+    user left unsaved out of the check, and the refusal says to commit it, not to remove it."""
+    build_selection_workspace(tmp_path)
+    _branch_with_changes(tmp_path, {".agents/skills/refresh/scripts/refresh.py": "VALUE = 2\n"})
+    write_repo_file(tmp_path, "notes/draft.md", "the user's draft\n")
+    excludes = tmp_path.parent / f"{tmp_path.name}-excludes"
+    excludes.write_text("/notes/\n")
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.excludesFile")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(excludes))
+
+    result = _run_cli(["select-tests", "--repo-root", str(tmp_path), "--diff-base", "main"])
+
+    assert result.exit_code != 0
+    assert "notes/draft.md" in result.output
+    assert "commit of their own" in result.output
+    assert "remove" not in result.output
 
 
 def test_select_tests_over_a_diff_to_an_earlier_commit_ignores_the_working_tree(
@@ -984,3 +1008,128 @@ def test_pass_scope_refuses_a_creation_that_is_not_type_and_name(tmp_path: Path)
 
     assert result.exit_code != 0
     assert "widget:news" in result.output
+
+
+def _news_as_a_user_app(repo_root: Path) -> None:
+    """The news workspace with a record for the app, which lists the refresh skill, and a skill
+    the app carries. The manifest keeps its own ``[[references]]``, which nothing reads."""
+    build_news_workspace(repo_root)
+    write_app_record(repo_root, "news", "news", {".agents/skills/news-refresh": "Calls POST /api/ingest"})
+    write_app_skill(repo_root, "news", "news-digest")
+
+
+def _reference_rows(repo_root: Path, for_path: str) -> list[dict[str, str]]:
+    result = _run_cli(["references", "--for-path", for_path, "--repo-root", str(repo_root)])
+    assert result.exit_code == 0, result.output
+    return [json.loads(line) for line in result.output.splitlines() if line.strip()]
+
+
+def test_references_reads_a_user_apps_record_and_names_the_app_that_carries_a_skill(tmp_path: Path) -> None:
+    _news_as_a_user_app(tmp_path)
+
+    assert _reference_rows(tmp_path, ".agents/skills/news-refresh/SKILL.md") == [
+        {
+            "app": "news",
+            "manifest": "system/apps/news/app.toml",
+            "path": ".agents/skills/news-refresh",
+            "note": "Calls POST /api/ingest",
+        }
+    ]
+    # Only the manifest lists the script, and a user app's manifest is not where its references are.
+    assert _reference_rows(tmp_path, "system/scripts/run_news.sh") == []
+    assert [row["path"] for row in _reference_rows(tmp_path, ".agents/skills/news-digest")] == [
+        ".agents/skills/news-digest"
+    ]
+    assert [row["path"] for row in _reference_rows(tmp_path, "system/apps/news/skills/news-digest/SKILL.md")] == [
+        "system/apps/news/skills/news-digest"
+    ]
+
+
+def test_footprint_of_a_user_app_carries_its_record_and_the_links_to_its_skills(tmp_path: Path) -> None:
+    _news_as_a_user_app(tmp_path)
+
+    result = _run_cli(["footprint", "system/apps/news/app.toml", "--repo-root", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    scope = json.loads(result.output)
+    assert scope["primary"] == ["system/apps/news/", "system/config/apps/news.toml", ".agents/skills/news-digest"]
+    assert [reference["path"] for reference in scope["references"]] == [".agents/skills/news-refresh"]
+    # The manifest's globs, read from the app's own directory.
+    assert scope["exclude"][-2:] == ["system/apps/news/docs/generated/**", "system/apps/news/data/**"]
+
+
+def test_footprint_reports_a_record_reference_that_names_nothing(tmp_path: Path) -> None:
+    build_news_workspace(tmp_path)
+    write_app_record(tmp_path, "news", "news", {".agents/skills/missing": ""})
+
+    result = _run_cli(["footprint", "system/apps/news/app.toml", "--repo-root", str(tmp_path)])
+
+    assert result.exit_code != 0
+    assert "system/config/apps/news.toml is invalid" in result.output
+    assert "'.agents/skills/missing' does not exist" in result.output
+
+
+def test_pass_scope_resolves_a_carried_skill_to_the_app_that_carries_it(tmp_path: Path) -> None:
+    _news_as_a_user_app(tmp_path)
+    init_git_repository(tmp_path)
+    base_sha = commit_everything(tmp_path, "base")
+    write_repo_file(tmp_path, "system/apps/news/skills/news-digest/SKILL.md", "# news digest, edited\n")
+    commit_everything(tmp_path, "the skill changes")
+
+    result = _run_cli(
+        ["pass-scope", "--creation", "skill:news-digest", "--repo-root", str(tmp_path), "--diff-base", base_sha]
+    )
+
+    assert result.exit_code == 0, result.output
+    scope = json.loads(result.output)
+    assert [creation["creation"] for creation in scope["creations"]] == [
+        {"type": "app", "name": "news", "package": "news", "manifest": "system/apps/news/app.toml"}
+    ]
+    assert scope["diff"]["inside_footprint"] == ["system/apps/news/skills/news-digest/SKILL.md"]
+    assert scope["diff"]["outside_footprint"] == []
+
+
+def _build_workspace_with_a_built_app(repo_root: Path) -> None:
+    init_git_repository(repo_root)
+    write_repo_file(repo_root, ".gitignore", "data/\n")
+    write_repo_file(repo_root, "system/supervisord.conf", "")
+    commit_everything(repo_root, "Initial workspace commit")
+    write_app_manifest(repo_root, "news", 'name = "news"\ndisplay_name = "News"\nicon = "icon.svg"\n', True)
+    write_app_record(repo_root, "news", "news", {})
+    commit_everything(repo_root, "Build news")
+
+
+def test_harden_status_lists_a_pass_until_mark_hardened_records_it(tmp_path: Path) -> None:
+    _build_workspace_with_a_built_app(tmp_path)
+
+    owed = _run_cli(["harden-status", "--repo-root", str(tmp_path), "--format", "json"])
+
+    assert owed.exit_code == 0, owed.output
+    (owed_pass,) = json.loads(owed.output)["passes"]
+    assert [(creation["creation"], creation["state"]) for creation in owed_pass["creations"]] == [
+        ("app:news", "UNMARKED")
+    ]
+
+    marked = _run_cli(["mark-hardened", "app:news", "--operation", "crystallize", "--repo-root", str(tmp_path)])
+
+    assert marked.exit_code == 0, marked.output
+    assert marked.output.strip() == "wrote data/.state/hardening/app/news.json"
+    settled = _run_cli(["harden-status", "--repo-root", str(tmp_path), "--format", "json"])
+    assert json.loads(settled.output) == {
+        "template_base": run_git(tmp_path, ("rev-parse", "HEAD~1")).strip(),
+        "passes": [],
+        "hardened": ["app:news"],
+    }
+    assert _run_cli(["harden-status", "--repo-root", str(tmp_path)]).output == "no pass owed\nhardened: app:news\n"
+
+
+def test_mark_hardened_names_the_creation_it_could_not_mark(tmp_path: Path) -> None:
+    _build_workspace_with_a_built_app(tmp_path)
+
+    result = _run_cli(
+        ["mark-hardened", "app:news", "skill:gone", "--operation", "update", "--repo-root", str(tmp_path)]
+    )
+
+    assert result.exit_code != 0
+    assert "skill:gone" in result.output
+    assert (tmp_path / "data/.state/hardening/app/news.json").is_file()

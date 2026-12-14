@@ -40,6 +40,17 @@ params = [{name = "url", label = "Start page", required = false}]
 # sink and its neko stream, so a second instance cannot run beside the live one; a change to the Screen
 # is verified live (the update-app skill's refresh), never on a throwaway copy.
 
+# The ports the stack holds beside the service's own, which no program line registers and nothing is bound to
+# while the stack is stopped: the CDP proxy agents drive Chromium through, and neko's HTTP and WebSocket.
+# app-install gives no user app a port declared here. The code binds the numbers in src/screen/primitives.py.
+[[ports]]
+name = "cdp-proxy"
+number = 8083
+
+[[ports]]
+name = "neko"
+number = 8091
+
 # The four programs of the stack the service starts on demand, and the listener that ends them
 # together; each lives in its own drop-in beside system/supervisord.conf.d/screen.conf.
 [wiring]

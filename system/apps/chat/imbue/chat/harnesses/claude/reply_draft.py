@@ -13,10 +13,15 @@ the row after it: the word-wrap rule that made it is exactly that the next row's
 would have overflowed it. Rows the markdown itself breaks (list items, headings, quotes,
 tables, code) are left alone.
 
-What the pane shows is a draft only while it is not a reply the transcript already holds:
-between turns, while a tool runs, and in the moment after a block lands, the last
-assistant block on screen is one the chat has, so it is compared with the latest replies
-of the transcript and dropped when it matches one (``reply_draft_matching``).
+What the pane shows is a draft only while Claude is writing it. Claude keeps finished replies on
+screen, the previous turn's above the message the user last sent and this turn's above its tool
+calls, and mngr's ``extract_message_region`` reads none of them. A read that finds no reply being
+written shows nothing, rather than what was stitched before, and so does one whose rows continue
+nothing stitched: a tool's output that fills the pane reads like the tail of a long reply.
+
+A reply stays the last thing on screen for a while after it lands (until the next tool call is
+drawn, and while the turn's Stop hooks run), so it is compared with the latest replies of the
+transcript and dropped when it matches one (``reply_draft_matching``).
 """
 
 import re
@@ -105,9 +110,11 @@ class ClaudeReplyDraft(MutableModel):
     def read(self, pane_text: str, landed_reply_texts: Sequence[str]) -> str:
         """Fold one pane capture in and return the draft to show, or "" when there is none."""
         region = extract_message_region(pane_text)
-        if region is not None:
-            region_lines, has_marker = region
-            self._buffer.ingest_block(convert_block_to_markdown(region_lines), has_marker)
+        if region is None:
+            return ""
+        region_lines, has_marker = region
+        if not self._buffer.ingest_block(convert_block_to_markdown(region_lines), has_marker):
+            return ""
         draft_text = "\n".join(unwrap_soft_wrapped_rows(self._buffer.body_lines, pane_width_of(pane_text))).strip()
         if is_landed_reply(draft_text, landed_reply_texts):
             return ""

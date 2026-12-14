@@ -166,46 +166,51 @@ export function installElementContextMenu(options: ContextMenuOptions): () => vo
 
 // The framework-free renderer
 
-// The colours, radius and font are the workspace theme's (the page kit's ``workspace_theme.css`` sets them), so the
-// menu looks like the shared Menu a built-in app draws; each falls back to a fixed value on a page without the kit.
+// The design system's menu, in tokens with their defaults as fallbacks: this card is drawn on pages an agent built,
+// which may not load the tokens (docs/system/design-system.md).
 const CARD_STYLE = [
   "position: fixed",
   "z-index: 2147483000",
   "min-width: 180px",
   "max-width: 320px",
   "padding: 4px 0",
-  "border: 1px solid var(--c-border, rgba(0, 0, 0, 0.15))",
-  "border-radius: var(--radius-md, 8px)",
-  "background: var(--c-surface, #ffffff)",
-  "color: var(--c-text-primary, #1a1a1a)",
-  "box-shadow: var(--c-shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.18))",
-  "font: var(--font-size-row, 13px)/1.4 var(--font-sans, ui-sans-serif, system-ui, sans-serif)",
+  "border: 1px solid var(--color-border, #e9e4da)",
+  "border-radius: var(--radius-xl, 16px)",
+  "background: var(--color-surface-overlay, #ffffff)",
+  "color: var(--color-content, #25211a)",
+  "box-shadow: var(--shadow-overlay, 0 2px 6px -1px rgb(38 33 26 / 0.1), 0 8px 24px -4px rgb(38 33 26 / 0.12))",
+  'font-family: var(--font-sans, "ABC Diatype", system-ui, sans-serif)',
+  "font-size: 14px",
+  "line-height: 20px",
 ].join("; ");
 const ROW_STYLE = [
   "display: flex",
   "align-items: center",
-  "gap: 6px",
-  "width: 100%",
-  "padding: 6px 12px",
+  "gap: 8px",
+  "width: calc(100% - 8px)",
+  "height: var(--control-row, 32px)",
+  "margin: 0 4px",
+  "padding: 0 8px",
   "border: 0",
+  "border-radius: var(--radius-lg, 12px)",
   "background: transparent",
   "color: inherit",
   "font: inherit",
   "text-align: left",
   "cursor: pointer",
 ].join("; ");
-const DISABLED_ROW_STYLE = `${ROW_STYLE}; color: var(--c-text-faint, #9a9a9a); cursor: default`;
+const DISABLED_ROW_STYLE = `${ROW_STYLE}; color: var(--color-content-subtlest, #706c64); cursor: default`;
 /** The colour of each tone that has one; the default tone keeps the card's. Every other tone has an entry, so one
  *  added to the shared Menu fails the build here until it is given its colour. */
 const ROW_COLOR_BY_TONE: Readonly<Record<Exclude<NonNullable<ContextMenuActionRow["tone"]>, "default">, string>> = {
-  danger: "var(--c-danger, #c62828)",
-  quiet: "var(--c-text-faint, #6b6b6b)",
+  danger: "var(--color-content-danger, #b93839)",
+  quiet: "var(--color-content-subtlest, #706c64)",
 };
-const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--c-border-faint, rgba(0, 0, 0, 0.1))";
-const HOVER_BACKGROUND = "var(--c-fill-hover, rgba(0, 0, 0, 0.06))";
+const DIVIDER_STYLE = "margin: 4px 0; border: 0; border-top: 1px solid var(--color-border, #e9e4da)";
+const HOVER_BACKGROUND = "var(--_state-hover-neutral, #f4f0e6)";
 const GLYPH_STYLE = "display: inline-flex; flex: none; width: 1em; justify-content: center";
 /** The size a row's icon is drawn at, the shared Menu's. */
-const ROW_ICON_SIZE = 14;
+const ROW_ICON_SIZE = 16;
 /** The theme contract's parts (``themes/parts.ts``), which a theme's own rules select. */
 const THEME_PART_ATTR = "data-part";
 /** Gap kept between the card and each viewport edge. */

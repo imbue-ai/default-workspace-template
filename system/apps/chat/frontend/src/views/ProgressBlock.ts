@@ -4,7 +4,7 @@
  *
  * The section is a flat, ordered list of timeline items produced by the
  * transcript walk (see turn-grouping): step nodes, ungrouped work/prose runs
- * (including a step's ejected closing prose), and chips. Step nodes carry their
+ * (including a step's ejected closing prose), generated images, and chips. Step nodes carry their
  * own grouped events; expanding a step reveals that grouped work. The wrap-up
  * reply renders below the timeline. Every piece stands on the stretch's line
  * (see agent-rail), which runs through the step bullets as it does through the
@@ -22,14 +22,15 @@ import { renderAssistantRun, renderPermissionItem, renderUserMessage, stretchRun
 import { STRETCH_PIECES_CLASS } from "./machine-bubbles";
 import type { StepNode, StepStatus, TimelineItem } from "./turn-grouping";
 import { renderHandoffNode } from "./handoff-node";
+import { renderGeneratedImagesItem } from "./tool-result-images";
 import {
   TIMELINE_BODY_CLASS,
-  TIMELINE_CHEVRON_CLASS,
   TIMELINE_NODE_CLASS,
   TIMELINE_STEPS_CLASS,
   renderTimelineBullet,
   renderTimelineTitleText,
-  timelineChevronStateClass,
+  renderTimelineChevron,
+  TIMELINE_NODE_SPACING_CLASS,
   timelineSpinnerBullet,
   timelineTitleClass,
   type TimelineTone,
@@ -99,7 +100,7 @@ function renderStepCaption(step: StepNode, isExpanded: boolean, draft: Assistant
       ? m(
           "div",
           // Faint, matching the greyed-out title of the closed step it belongs to.
-          { class: "pv-tl-summary mt-[3px] pl-0.5 text-(length:--font-size-helper) leading-normal text-faint" },
+          { class: "pv-tl-summary mt-0.5 pl-0.5 type-caption text-content-subtlest" },
           step.summary,
         )
       : null;
@@ -127,7 +128,7 @@ function renderExpandedStepBody(
   // The stretch's line already runs down the left of every node, so a second
   // vertical line inside an opened step would read as a nested timeline that is
   // not one. Its p and tool-block child rules stay in style.css.
-  return m("div", { class: "pv-expanded markdown-content mt-2.5 text-(length:--font-size-body)" }, children);
+  return m("div", { class: "pv-expanded markdown-content mt-2.5 type-body" }, children);
 }
 
 export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
@@ -158,7 +159,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       "pv-tl-node",
       `pv-tl-node--${step.status}`,
       "pv-tl-node--step",
-      is_last ? "pv-tl-node--last pb-0" : "pb-[18px]",
+      is_last ? "pv-tl-node--last pb-0" : TIMELINE_NODE_SPACING_CLASS,
       TIMELINE_NODE_CLASS,
     ].join(" ");
 
@@ -173,16 +174,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
             disabled: !canExpand,
             onclick: canExpand ? () => toggleBlockExpanded(stepKey(step.ticket_id)) : undefined,
           },
-          [
-            renderTimelineTitleText(step.title),
-            canExpand
-              ? m(
-                  "span",
-                  { class: `${TIMELINE_CHEVRON_CLASS} ${timelineChevronStateClass(isExpanded)}` },
-                  m.trust("&rsaquo;"),
-                )
-              : null,
-          ],
+          [renderTimelineTitleText(step.title), canExpand ? renderTimelineChevron(isExpanded) : null],
         ),
         renderStepCaption(step, isExpanded, draft),
         isExpanded
@@ -248,6 +240,11 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
           );
           return;
         }
+        if (item.kind === "generated_images") {
+          // Images a call generated, lifted out of its step so they show while the step stays folded.
+          pieces.push(renderGeneratedImagesItem(item.event, item.results, chatId));
+          return;
+        }
         // A chip that landed inside an open handoff.
         pieces.push(
           m(
@@ -280,7 +277,7 @@ export function ProgressBlock(): m.Component<ProgressBlockAttrs> {
       return m(
         "div",
         {
-          class: `progress-block ${STRETCH_PIECES_CLASS} text-(length:--font-size-body) leading-normal text-primary`,
+          class: `progress-block ${STRETCH_PIECES_CLASS} type-body text-content`,
           id,
         },
         [

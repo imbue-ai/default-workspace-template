@@ -13,6 +13,8 @@ Signals, and where each comes from:
   the page itself through the chat app's presence route and aggregated by the
   ``PresenceTracker`` (open while any instance has an unexpired visible or hidden
   report, visible while any instance's last report says so),
+- **input** -- a person pressing a key or the pointer in the chat's page, reported on the
+  same route,
 - **messaged** -- a message sent through the chat app's send route; drives a
   recency ranking across all chats, newest-first,
 - **running** -- the chat's mngr lifecycle state, pushed in from the observe
@@ -21,9 +23,13 @@ Signals, and where each comes from:
   ``mngr message`` or by another agent), and staying in one marks the chat
   mid-turn, which suspends its staleness climb until the turn ends. The chat app
   also reports a chat waiting on one of its harness's own background tasks as
-  mid-turn, but not one waiting only on ``run_in_background`` commands.
+  mid-turn, but not one waiting only on ``run_in_background`` commands,
+- **idle recurring** -- a chat a key points at whose status is ``idle``, named by the
+  caller's ``list_idle_recurring_chat_ids`` on every pass. The workspace's own
+  programs start a recurring chat, never a user directly, so while it is idle it is
+  placed at ``bands.IDLE_RECURRING_CHAT`` and none of the signals above protects it.
 
-Idle time is measured against the most recent of those events, wall-clock, with
+Idle time is measured against the most recent message, input, or running edge, wall-clock, with
 the agent's own process-start time as a floor so a freshly revived chat counts as
 fresh. Across a system-interface restart the message stamps are re-seeded from
 the durable client-activity log (``seed_last_message_times``), so a restart does
@@ -38,7 +44,7 @@ process exists.
 
 Re-tagging is event-driven plus a slow sweep, and once started, every pass runs
 on one background thread. The events (a presence report that changes whether a chat is
-open or visible, a send, a lifecycle change) cover everything that *raises* a
+open or visible or carries input, a send, a lifecycle change) cover everything that *raises* a
 chat's protection; each only asks the pass thread for a pass, so no request waits
 on one and a burst of them costs one pass. The sweep exists because staleness is
 the one signal that changes with no event to announce it -- a chat crosses a ramp
@@ -87,6 +93,10 @@ MIN_PASS_INTERVAL_SECONDS: Final[float] = 2.0
 _SLOW_PASS_WARN_SECONDS: Final[float] = 5.0
 
 
+def _no_idle_recurring_chats() -> tuple[ChatId, ...]:
+    return ()
+
+
 class ChatOomPrioritizer:
     """Holds chat activity state and re-tags each chat's ``oom_score_adj``.
 
@@ -104,6 +114,11 @@ class ChatOomPrioritizer:
     time is compared against filesystem mtimes and seeded log timestamps.
     ``presence`` holds the per-instance presence reports the open and visible
     signals are read from; one on the same clock is built when none is given.
+    ``list_idle_recurring_chat_ids`` returns the chats a key points at whose status
+    word is ``idle``, as the chat app answers every chat's status, and trusted as it is.
+    Each pass places those chats at ``bands.IDLE_RECURRING_CHAT`` whatever their other
+    signals, and every other chat by its signals; a chat that turns idle with no event to ask
+    for a pass gets there at the next sweep. The default names no chat.
     """
 
     def __init__(
@@ -117,8 +132,10 @@ class ChatOomPrioritizer:
         sweep_interval_seconds: float = SWEEP_INTERVAL_SECONDS,
         min_pass_interval_seconds: float = MIN_PASS_INTERVAL_SECONDS,
         presence: PresenceTracker | None = None,
+        list_idle_recurring_chat_ids: Callable[[], Iterable[ChatId]] = _no_idle_recurring_chats,
     ) -> None:
         self._list_chat_ids = list_chat_ids
+        self._list_idle_recurring_chat_ids = list_idle_recurring_chat_ids
         self._resolve_pids_by_chat_id = resolve_pids_by_chat_id
         self._set_adj = set_adj
         self._resolve_process_started_at = resolve_process_started_at
@@ -130,7 +147,7 @@ class ChatOomPrioritizer:
         # chat_id -> time of its most recent message, for recency ranking.
         self._last_message_at: dict[ChatId, float] = {}
         # chat_id -> time of its most recent engagement of *any* kind (messaged,
-        # switched to, or entered a running state), for the staleness clock.
+        # input in its page, or either edge of a turn), for the staleness clock.
         self._last_engaged_at: dict[ChatId, float] = {}
         # Chats whose active agent is in a running lifecycle state, i.e. mid-turn.
         self._running: set[ChatId] = set()
@@ -185,19 +202,21 @@ class ChatOomPrioritizer:
         below it (self-healing: the page's heartbeat corrects any missed one). Non-chat
         ids are accepted and ignored by the pass, which only iterates the managed chats.
 
-        Engagement is stamped on the *transition* into visibility, not for
-        everything currently visible: a window left visible and untouched is not
-        continuing engagement, and re-stamping it every heartbeat would make it
-        permanently fresh. A report that leaves the chat as open and as visible as
-        it was (the heartbeat, almost always) asks for no pass: every band it would
-        write is already written, and a page that vanished unannounced stops
-        counting by expiry, which the sweep notices.
+        Engagement is stamped on a person's input in the page, never on visibility: a page
+        becomes visible again without anyone there (a heartbeat returning after its report
+        expired, a reload, a desktop switch), and a window left visible and untouched is not
+        continuing engagement. A report that leaves the chat as open and as visible as
+        it was (the heartbeat, almost always) asks for no pass unless it stamped: every band it
+        would write is already written, and a page that vanished unannounced stops counting by
+        expiry, which the sweep notices.
         """
         transition = self._presence.record(chat_id, report)
-        if transition.is_newly_visible:
+        if report.is_input:
             now = self._clock()
             with self._lock:
-                self._stamp_engagement_locked(chat_id, now)
+                self._stamp_engagement_locked(chat_id, now, "input in its page")
+            self.reapply()
+            return transition
         if transition.is_open_changed or transition.is_visible_changed:
             self.reapply()
         return transition
@@ -206,7 +225,7 @@ class ChatOomPrioritizer:
         """Stamp a chat as just-messaged so it ranks newest, then re-tag every chat."""
         now = self._clock()
         with self._lock:
-            self._stamp_message_locked(chat_id, now)
+            self._stamp_message_locked(chat_id, now, "a message")
         self.reapply()
 
     def forget_chat(self, chat_id: ChatId) -> None:
@@ -236,7 +255,8 @@ class ChatOomPrioritizer:
             if new_running == self._running:
                 return
             for chat_id in new_running ^ self._running:
-                self._stamp_engagement_locked(chat_id, now)
+                cause = "its turn started" if chat_id in new_running else "its turn ended"
+                self._stamp_engagement_locked(chat_id, now, cause)
             self._running = new_running
         self.reapply()
 
@@ -306,6 +326,7 @@ class ChatOomPrioritizer:
         open_ids = self._presence.open_chat_ids()
         visible_ids = self._presence.visible_chat_ids()
         chat_ids = list(self._list_chat_ids())
+        idle_recurring_ids = set(self._list_idle_recurring_chat_ids())
 
         # Rank the chats that have been messaged, newest first (rank 0 = most
         # recent). A chat never messaged this session is absent from this map, so
@@ -331,34 +352,45 @@ class ChatOomPrioritizer:
                 recency_rank=rank_by_id.get(chat_id),
                 idle_seconds=self._idle_seconds(chat_id, last_engaged_at, now),
                 is_mid_turn=chat_id in running_ids,
+                is_idle_recurring=chat_id in idle_recurring_ids,
             )
             for pid in pids:
                 set_adj(pid, adj)
 
-    def _idle_seconds(self, chat_id: ChatId, last_engaged_at: dict[ChatId, float], now: float) -> float | None:
-        """How long ``chat_id`` has gone without engagement, or None if unknown.
+    def last_engaged_at(self, chat_id: ChatId) -> float | None:
+        """When ``chat_id`` was last engaged with, the clock its staleness is measured on, or None if unknown.
 
-        The chat's own process-start time floors the answer: a chat revived a
-        minute ago is fresh whatever its message history says, and for a chat we
-        have no recorded engagement for at all it is the only evidence available
-        -- an untouched process that started days ago is genuinely abandoned.
+        Any chat id is answered, a worker's included: its turns' edges are stamped like a chat's."""
+        with self._lock:
+            stamped = self._last_engaged_at.get(chat_id)
+        return self._latest_engagement(chat_id, stamped)
+
+    def _latest_engagement(self, chat_id: ChatId, stamped: float | None) -> float | None:
+        """The later of a chat's engagement stamp and its process's start, or None when neither is known.
+
+        The process-start time floors the answer: a chat revived a minute ago is fresh whatever its
+        message history says, and for a chat we have no recorded engagement for at all it is the only
+        evidence available -- an untouched process that started days ago is genuinely abandoned.
         """
-        candidates = [
-            at for at in (last_engaged_at.get(chat_id), self._resolve_process_started_at(chat_id)) if at is not None
-        ]
-        if not candidates:
-            return None
-        return max(0.0, now - max(candidates))
+        candidates = [at for at in (stamped, self._resolve_process_started_at(chat_id)) if at is not None]
+        return max(candidates) if candidates else None
 
-    def _stamp_engagement_locked(self, chat_id: ChatId, at: float) -> None:
-        """Record engagement with ``chat_id``, never moving the stamp backwards."""
+    def _idle_seconds(self, chat_id: ChatId, last_engaged_at: dict[ChatId, float], now: float) -> float | None:
+        """How long ``chat_id`` has gone without engagement, or None if unknown."""
+        latest = self._latest_engagement(chat_id, last_engaged_at.get(chat_id))
+        return None if latest is None else max(0.0, now - latest)
+
+    def _stamp_engagement_locked(self, chat_id: ChatId, at: float, cause: str | None = None) -> None:
+        """Record engagement with ``chat_id``, never moving the stamp backwards; a ``cause`` is logged."""
         previous = self._last_engaged_at.get(chat_id)
         if previous is None or at > previous:
             self._last_engaged_at[chat_id] = at
+        if cause is not None:
+            logger.debug("Chat {} counts as in use: {}", chat_id, cause)
 
-    def _stamp_message_locked(self, chat_id: ChatId, at: float) -> None:
-        """Record a message to ``chat_id`` (which is also engagement with it)."""
+    def _stamp_message_locked(self, chat_id: ChatId, at: float, cause: str | None = None) -> None:
+        """Record a message to ``chat_id`` (which is also engagement with it); a ``cause`` is logged."""
         previous = self._last_message_at.get(chat_id)
         if previous is None or at > previous:
             self._last_message_at[chat_id] = at
-        self._stamp_engagement_locked(chat_id, at)
+        self._stamp_engagement_locked(chat_id, at, cause)

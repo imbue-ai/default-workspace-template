@@ -20,6 +20,7 @@ from typing import Final
 
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowSettings
 from app_manifest.manifest import load_manifest
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
@@ -29,8 +30,6 @@ from app_manifest.registry import read_registry
 from flask import Flask
 from flask import request
 from loguru import logger
-from workspace_layout.identity import IDENTITY_HEADER
-from workspace_layout.identity import RequestIdentity
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
@@ -46,6 +45,8 @@ from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Window
 from workspace_layout.records import WindowPlacement
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.server import create_application
 from imbue.system_interface.shell.data_types import ClientStateReport
@@ -106,7 +107,14 @@ def registry_row_toml(
     launch_presets: Mapping[str, Mapping[str, str]] | None = None,
     # The ``[pin]`` table as ``(path, style, scope, default_mode)``.
     pin: tuple[str, str, str, str] | None = None,
+    window: WindowSettings | None = None,
     window_closed_path: str | None = None,
+    suggestion_settings_path: str | None = None,
+    cloud_connections_path: str | None = None,
+    chat_message_path: str | None = None,
+    first_run_provider_step_path: str | None = None,
+    # The SVG markup the app registered as its icon; it may hold double quotes, and no single quote.
+    icon: str | None = None,
     stop_when_no_windows: bool = False,
     uses_microphone: bool = False,
     seeds_shortcuts: bool = True,
@@ -145,8 +153,23 @@ def registry_row_toml(
         lines.append(
             f'pin = {{ path = "{path}", style = "{style}", scope = "{scope}", default_mode = "{default_mode}" }}'
         )
+    if window is not None:
+        settings = ", ".join(
+            f"{key} = {json.dumps(value)}" for key, value in window.model_dump(mode="json", exclude_none=True).items()
+        )
+        lines.append(f"window = {{ {settings} }}")
     if window_closed_path is not None:
         lines.append(f'window_closed_path = "{window_closed_path}"')
+    if suggestion_settings_path is not None:
+        lines.append(f'suggestion_settings_path = "{suggestion_settings_path}"')
+    if cloud_connections_path is not None:
+        lines.append(f'cloud_connections_path = "{cloud_connections_path}"')
+    if chat_message_path is not None:
+        lines.append(f'chat_message_path = "{chat_message_path}"')
+    if first_run_provider_step_path is not None:
+        lines.append(f'first_run_provider_step_path = "{first_run_provider_step_path}"')
+    if icon is not None:
+        lines.append(f"icon = '{icon}'")
     if theming_mode is not None:
         lines.append(f'theming_mode = "{theming_mode}"')
     if message_handlers or shown_message_handlers:
@@ -266,10 +289,12 @@ def builtin_chat_row_toml() -> str:
         is_critical=True,
         is_system=True,
         launcher_rank=10,
-        default_shortcuts=[("root", "new")],
+        default_shortcuts=[("root", "focus")],
         launch_paths=[("root", "Chat", "/"), ("new", "New Chat", "/api/chats/intake")],
         launch_methods={"new": "POST"},
         pin=("/", "avatar", "independent", "floating"),
+        suggestion_settings_path="/api/settings/suggestions",
+        cloud_connections_path="/api/cloud-connections",
     )
 
 
@@ -442,6 +467,60 @@ def message_handling_app(received: list[dict[str, Any]], path: str, status: int)
         return "{}", status
 
     app.add_url_rule(path, view_func=take, methods=["POST"], endpoint="take")
+    return app
+
+
+def suggestion_settings_app(settings: dict[str, Any], received: list[dict[str, Any]], path: str) -> Flask:
+    """An app that holds ``settings``, the workspace's suggestion switches among them, as the app that declares a
+    ``suggestion_settings_path`` does: ``GET path`` answers them, and ``PUT path`` sets the ones its body names,
+    appends the body to ``received``, and answers them."""
+    app = Flask("suggestion-settings")
+
+    def read() -> tuple[dict[str, Any], int]:
+        return {"settings": dict(settings)}, 200
+
+    def change() -> tuple[dict[str, Any], int]:
+        body = request.get_json(force=True)
+        received.append(body)
+        settings.update(body)
+        return {"settings": dict(settings)}, 200
+
+    app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
+    app.add_url_rule(path, view_func=change, methods=["PUT"], endpoint="change")
+    return app
+
+
+def cloud_connections_app(setting: dict[str, Any], received: list[dict[str, Any]], path: str) -> Flask:
+    """An app that holds whether the workspace's agents load their accounts' cloud connections, as the app that
+    declares a ``cloud_connections_path`` does: ``GET path`` answers ``setting``, and ``PUT path`` sets
+    ``is_enabled`` from its body, appends the body to ``received``, and answers the setting."""
+    app = Flask("cloud-connections")
+
+    def read() -> tuple[dict[str, Any], int]:
+        return dict(setting), 200
+
+    def change() -> tuple[dict[str, Any], int]:
+        body = request.get_json(force=True)
+        received.append(body)
+        setting["is_enabled"] = body["is_enabled"]
+        return dict(setting), 200
+
+    app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
+    app.add_url_rule(path, view_func=change, methods=["PUT"], endpoint="change")
+    return app
+
+
+def first_run_provider_step_app(answer: Any, asked: list[str], path: str, status: int = 200) -> Flask:
+    """An app that answers whether the first run's provider page is still owed, as the app that declares a
+    ``first_run_provider_step_path`` does: ``GET path`` appends the path to ``asked`` and answers ``answer`` as JSON
+    under ``status``."""
+    app = Flask("first-run-provider-step")
+
+    def read() -> tuple[str, int, dict[str, str]]:
+        asked.append(path)
+        return json.dumps(answer), status, {"Content-Type": "application/json"}
+
+    app.add_url_rule(path, view_func=read, methods=["GET"], endpoint="read")
     return app
 
 

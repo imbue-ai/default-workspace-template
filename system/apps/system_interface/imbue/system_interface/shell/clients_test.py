@@ -16,12 +16,16 @@ from workspace_layout.records import EntryPresentation
 from workspace_layout.records import FloatingPosition
 from workspace_layout.records import Viewport
 
+from imbue.app_sdk.identity import ANONYMOUS_OWNER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.system_interface.shell.clients import CLIENTS_FILENAME
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.clients import SHOWN_HISTORY_LIMIT
+from imbue.system_interface.shell.clients import client_id_of_browser
 from imbue.system_interface.shell.clients import client_view
 from imbue.system_interface.shell.errors import ClientNotFoundError
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.testing import TEST_NOW
 from imbue.system_interface.shell.testing import client_report
 
@@ -290,6 +294,43 @@ def test_an_arrival_records_the_user_and_the_landing_desktop_and_a_report_keeps_
         is False
     )
     assert client_view(reported, False).model_dump(mode="json")["user_id"] == "user-alice"
+
+
+def test_a_browser_is_the_owners_own_client_and_a_client_of_their_own_for_anyone_else() -> None:
+    laptop = BrowserId("0b1f6f0e-52b0-4d0e-9a55-0f6f2f1f3c11")
+    alice = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+    bob = RequestIdentity(owner=False, user_id="user-bob", email="bob@example.com")
+    visiting_agent = RequestIdentity(owner=False, agent_id="grant-1", agent_name="Scout")
+
+    # The owner keeps the browser's own id under either of their keys, so sharing a workspace (which gives the
+    # owner an account's key) leaves their clients, and so their layouts, where they were.
+    for owner in (ANONYMOUS_OWNER, RequestIdentity(owner=True, user_id="user-owner", email="owner@example.com")):
+        assert client_id_of_browser(laptop, owner) == laptop
+    others = [client_id_of_browser(laptop, identity) for identity in (alice, bob, visiting_agent)]
+    assert len({str(laptop), *others}) == 4
+    # The same pair is the same client on every arrival, and a person's two browsers are two clients.
+    assert client_id_of_browser(laptop, alice) == others[0]
+    assert client_id_of_browser(BrowserId("phone"), alice) != others[0]
+
+
+def test_a_moved_record_keeps_everything_and_never_replaces_one_already_there(tmp_path: Path) -> None:
+    store = ClientStore(state_directory=tmp_path)
+    store.record_arrival(
+        ClientId("c1"), UserId("user-alice"), ParticipantKey("user:user-alice"), DesktopId("alice"), TEST_NOW
+    )
+    stored = store.set_viewport(ClientId("c1"), Viewport(width=1440, height=900), TEST_NOW)
+
+    assert store.move_client(ClientId("c1"), ClientId("c2")) is True
+
+    assert store.get_client("c1") is None
+    moved = store.get_client("c2")
+    assert moved is not None and moved.model_dump(exclude={"id"}) == stored.model_dump(exclude={"id"})
+    # A record already under the new id stays, and the one moved onto it is dropped.
+    store.record_report(client_report("c3", "home", 0), TEST_NOW, is_redirected=False)
+    assert store.move_client(ClientId("c3"), ClientId("c2")) is False
+    assert store.list_clients() == [moved]
+    with pytest.raises(ClientNotFoundError):
+        store.move_client(ClientId("c3"), ClientId("c4"))
 
 
 def _window_id(index: int) -> str:

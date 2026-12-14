@@ -1,10 +1,22 @@
 import json
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
+from typing import assert_never
 
 import click
 from pydantic import Field
 
 from app_manifest.errors import AppManifestError
+from app_manifest.frontends import InstallAction
+from app_manifest.frontends import ensure_frontends
+from app_manifest.hardening import HardenOperation
+from app_manifest.hardening import PASS_OPERATIONS
+from app_manifest.hardening import compute_hardening_status
+from app_manifest.hardening import describe_hardening_status
+from app_manifest.hardening import mark_hardened
+from app_manifest.hardening import render_hardening_status
+from app_manifest.manifest import ManifestReadMode
 from app_manifest.manifest import load_manifest
 from app_manifest.primitives import ReferenceNote
 from app_manifest.primitives import ReferencePath
@@ -30,12 +42,15 @@ from imbue.imbue_common.primitives import NonEmptyStr
 
 
 class ReferenceLookupRow(FrozenModel):
-    """One line of ``app-manifest references --for-path``: an app that declares it owns the target."""
+    """One line of ``app-manifest references --for-path``: an app that claims the target."""
 
-    app: NonEmptyStr = Field(description="The referencing app's registered name")
+    app: NonEmptyStr = Field(description="The claiming app's registered name")
     manifest: RepoRelativePath = Field(description="That app's manifest")
-    path: ReferencePath = Field(description="The reference entry that covers the target")
-    note: ReferenceNote | None = Field(description="The note the manifest wrote on that entry")
+    path: ReferencePath = Field(
+        description="The entry that covers the target: a reference of the app's, the link to a skill it "
+        "carries, or that skill's directory inside the app"
+    )
+    note: ReferenceNote | None = Field(description="The note written on that entry")
 
 
 # Every command reads the same tree, so they share one option. The footprint commands
@@ -68,9 +83,10 @@ def validate_manifest(manifest_path: Path, repo_root: Path | None) -> None:
 
     Without --repo-root the reference location checks run against the root a manifest at
     ``system/apps/<package>/app.toml`` implies, and are skipped for a manifest anywhere else.
+    A key the manifest schema does not declare fails the check.
     """
     try:
-        manifest = load_manifest(manifest_path, repo_root=repo_root)
+        manifest = load_manifest(manifest_path, repo_root=repo_root, mode=ManifestReadMode.STRICT)
     except AppManifestError as e:
         raise click.ClickException(str(e)) from e
     click.echo(f"ok: {manifest.name} ({manifest.display_name})")
@@ -82,7 +98,8 @@ def validate_manifest(manifest_path: Path, repo_root: Path | None) -> None:
     "--for-path",
     "for_path",
     default=None,
-    help="Compute a skill footprint for this repo-root-relative path instead of an app's manifest.",
+    help="Compute a skill footprint for this repo-root-relative path instead of an app's manifest. "
+    "A skill an app carries is part of that app, so the link to it in the skills directory is refused.",
 )
 @_repo_root_option
 @click.option(
@@ -113,7 +130,12 @@ def footprint(
     diff_ref: str | None,
     out_path: Path | None,
 ) -> None:
-    """Write the scope file for one creation: its own paths, its wiring, and what it references."""
+    """Write the scope file for one creation: its own paths, its wiring, and what it references.
+
+    An app with a record under system/config/apps is read from that record: its references are the
+    record's, its manifest's [[references]] and [wiring] are not read, and its [scope] exclude
+    globs are relative to the app's own directory.
+    """
     if manifest_path is not None and for_path is not None:
         raise click.UsageError("pass either a manifest path or --for-path, not both")
     if diff_ref is not None and diff_base is None:
@@ -148,7 +170,8 @@ def _app_scope(repo_root: Path, manifest_path: Path) -> CreationScope:
     multiple=True,
     required=True,
     help="A creation the pass covers, as <type>:<name> (repeatable): app:<registered name or package>, "
-    "skill:<directory>, service:<package>, or shared:<path under .agents/shared>.",
+    "skill:<directory>, service:<package>, or shared:<path under .agents/shared>. A skill an app "
+    "carries in its own directory names that app.",
 )
 @_repo_root_option
 @click.option(
@@ -229,7 +252,12 @@ def _emit_rendered(rendered: str, out_path: Path | None) -> None:
 )
 @_repo_root_option
 def references(for_path: str, repo_root: Path | None) -> None:
-    """Print every app whose manifest declares that it owns this path; nothing at all when none does."""
+    """Print every app that claims this path; nothing at all when none does.
+
+    An app claims a path its references list (a built-in app's manifest, a user app's record), and
+    a user app claims each skill it carries, by its link under .agents/skills or by its real
+    directory inside the app.
+    """
     resolved_repo_root = _resolved_repo_root(repo_root)
     try:
         matches = find_referencing_manifests(resolved_repo_root, RepoRelativePath(for_path))
@@ -317,6 +345,98 @@ def select_tests(
         raise click.ClickException(str(e)) from e
     rendered = render_selection_json(selection) if output_format == "json" else render_selection(selection)
     click.echo(rendered, nl=False)
+
+
+@app_manifest_cli.command("ensure-frontends")
+@_repo_root_option
+def ensure_frontends_command(repo_root: Path | None) -> None:
+    """Install the npm workspace and build its bundles, doing only what is out of date.
+
+    An install that matches the lockfile is kept; in a worktree whose own does not, the install of the
+    checkout it was made from is linked in when that one matches, and otherwise ``npm ci`` runs. The build
+    runs when any bundle was built from other sources than the tree holds.
+    """
+    resolved_repo_root = _resolved_repo_root(repo_root)
+    try:
+        preparation = ensure_frontends(resolved_repo_root)
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    match preparation.install:
+        case InstallAction.ALREADY_CURRENT:
+            click.echo("install: already matches the lockfile")
+        case InstallAction.LINKED:
+            click.echo(f"install: linked from {preparation.linked_from}, whose install matches the lockfile")
+        case InstallAction.INSTALLED:
+            click.echo("install: ran npm ci")
+        case _ as unreachable:
+            assert_never(unreachable)
+    if preparation.rebuilt_packages:
+        click.echo(f"build: ran npm run build, for {', '.join(preparation.rebuilt_packages)}")
+    else:
+        click.echo("build: every bundle is built from the tree's sources")
+
+
+@app_manifest_cli.command("harden-status")
+@_repo_root_option
+@click.option(
+    "--format",
+    "output_format",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    help="A line per pass and creation (default), or the status as JSON.",
+)
+def harden_status(repo_root: Path | None, output_format: str) -> None:
+    """Print the harden passes this workspace still owes, oldest unhardened change first.
+
+    A pass covers the creations whose footprints share a path. A creation is owed one when it
+    has no marker, or when its footprint has unsaved work or a commit after its marker's that an
+    update did not make. Covered: the apps the workspace built, the installed apps it modified,
+    the services and skills it created, and what the template came with that it has changed.
+    """
+    try:
+        status = compute_hardening_status(_resolved_repo_root(repo_root))
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    rendered = render_hardening_status(status) if output_format == "json" else describe_hardening_status(status)
+    click.echo(rendered, nl=False)
+
+
+@app_manifest_cli.command("mark-hardened")
+@click.argument("creation_specs", nargs=-1, required=True)
+@_repo_root_option
+@click.option(
+    "--commit",
+    "commit",
+    default="HEAD",
+    help="The commit the creations were hardened at (default HEAD: the merge of the pass that just landed).",
+)
+@click.option(
+    "--operation",
+    "operation",
+    type=click.Choice([operation.value for operation in PASS_OPERATIONS]),
+    required=True,
+    help="The operation of the harden pass that covered them.",
+)
+def mark_hardened_command(
+    creation_specs: tuple[str, ...], repo_root: Path | None, commit: str, operation: str
+) -> None:
+    """Record that each CREATION (<type>:<name>) is hardened at a commit, in a marker under data/.state/hardening/.
+
+    A shared script or reference keeps no marker and is skipped.
+    """
+    resolved_repo_root = _resolved_repo_root(repo_root)
+    try:
+        written = mark_hardened(
+            resolved_repo_root,
+            [parse_creation_spec(spec) for spec in creation_specs],
+            commit,
+            HardenOperation(operation),
+            datetime.now(tz=timezone.utc),
+        )
+    except AppManifestError as e:
+        raise click.ClickException(str(e)) from e
+    for path in written:
+        click.echo(f"wrote {path.relative_to(resolved_repo_root)}")
 
 
 def main() -> None:

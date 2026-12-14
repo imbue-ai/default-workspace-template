@@ -397,12 +397,12 @@ describe("the framework-free renderer", () => {
     expect(submenuCard()!.style.left).toBe("644px");
   });
 
-  it("toggles a check row and closes, and draws a danger row in the theme's danger colour", () => {
+  it("toggles a check row and closes, and draws a danger row in the design system's danger colour", () => {
     const calls: string[] = [];
     installWithStatusRows(calls);
     expect(row("pinned").getAttribute("role")).toBe("menuitemcheckbox");
     expect(row("pinned").getAttribute("aria-checked")).toBe("false");
-    expect(row("delete").style.color).toBe("var(--c-danger, #c62828)");
+    expect(row("delete").style.color).toBe("var(--color-content-danger, #b93839)");
     row("pinned").click();
     expect(calls).toEqual(["pinned"]);
     expect(card()).toBeNull();
@@ -449,11 +449,11 @@ describe("the framework-free renderer", () => {
     expect(row("copy-reference").childElementCount).toBe(1);
   });
 
-  it("wears the workspace theme's colours, each with a fixed fallback, and marks the theme's parts", () => {
+  it("wears the design system's colours, each with a fixed fallback, and marks the theme's parts", () => {
     installWithStatusRows([]);
     const style = card()!.getAttribute("style") ?? "";
-    expect(style).toContain("background: var(--c-surface, #ffffff)");
-    expect(style).toContain("color: var(--c-text-primary, #1a1a1a)");
+    expect(style).toContain("background: var(--color-surface-overlay, #ffffff)");
+    expect(style).toContain("color: var(--color-content, #25211a)");
     expect(card()!.getAttribute("data-part")).toBe("menu");
     expect(row("pinned").getAttribute("data-part")).toBe("menu-item");
     expect(card()!.querySelector("hr")?.getAttribute("data-part")).toBe("menu-separator");

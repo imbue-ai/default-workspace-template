@@ -6,6 +6,392 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.7] - 2026-12-14
+
+The workspace side of Imbue Studio 0.11.7. The browser on a workspace's Screen fills it, instead of running wider than the Screen with only its left part visible. Stopping a recurring chat or flushing its queue no longer lets a recurrence start while the chat's agent restarts, and accepting cloud connections on a permission card left by an earlier recurrence no longer disturbs the current one. A share whose relay token is rejected stops logging in to every relay and retries on a slower schedule. An app whose description is too long fails to register with a clear error. The `datalib` skill installs Datalib 0.62.0, and the workspace's machine moves to doorway 0.1.4, which loads latchkey 3.33.2.
+
+### Changed
+
+- Changed: The `datalib` skill installs Datalib v0.62.0 (was v0.61.0): a Google Chat source, `datalib-pipeline sync --no-follow`, one spelling per search key (`source:`, `node:`; `source_id:` is refused), and a step whose config entry omits `network` is no longer denied internet.
+- Changed: The template names doorway 0.1.4 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.3 to 0.1.4 before it changes anything in the workspace. Doorway 0.1.4 loads latchkey 3.33.2, which streams a request's body instead of holding it in memory.
+- Changed: mngr is pinned to its `minds-v0.11.7` release, the one the 0.11.7 desktop app ships.
+
+### Fixed
+
+- Fixed: The browser on the Screen fills it: the Screen service maximizes Chromium's main windows after each launch and each Screen size change, instead of leaving them wider than the Screen with only the left part visible. Fixed-size Screens are unchanged.
+- Fixed: When the connector rejects a share's relay token (HTTP 401), the share gateway stops using the cached assignment and takes the stack down, then retries on the 15s-to-15m schedule (`status.json` shows `retrying`). Before, frpc kept logging in to every relay every 10 seconds.
+- Fixed: A queue flush or Stop in a recurring chat no longer lets a recurrence start while it restarts the chat's agent: like an interrupt, it refuses recurrence calls (`converging`, "The chat's agent is being restarted. Ask again once it is up.") until the restart ends.
+- Fixed: Accepting cloud connections on a permission card left by an earlier recurrence turns them on without restarting or messaging the current recurrence's agent.
+- Fixed: An app whose description exceeds the registry's 200-character limit fails to register with an error naming the limit, instead of registering and then losing its launcher tile and windows.
+
+## [minds-v0.11.6] - 2026-12-13
+
+The workspace side of Imbue Studio 0.11.6. A new workspace's first page arrives sooner: its first boot starts the share gateway, the shell and the chat ahead of everything else. A new workspace's first chat plays its welcome on the agent's animated character. Agents you invite can be given or lose apps without a new invite, waiting invites can be listed and cancelled, an invite lasts twenty-four hours, and every agent's join is signed by its own key. A failed chat turn shows as a card with a plain-words reason and a way forward, and a Claude usage-limit failure can be retried when the limit resets. Chats on Codex, Pi, OpenCode, Antigravity and Grok read the workspace's shared memory, and the workspace's machine moves to doorway 0.1.3, which loads latchkey 3.33.1.
+
+### Added
+
+- Added: Codex, Pi, OpenCode, Antigravity and Grok chats read the workspace's shared memory (`data/memories/`, which Claude writes) before their first reply and before saying they don't know something about the user.
+- Added: A new workspace's first chat plays its welcome on the agent's animated character, which then flies into the desktop's floating avatar. The app contract gains `avatarHold`, `avatarFlight` and `onAvatarFlightTaken` (`shell:avatar-*` messages) and `boxInFramingViewport`.
+- Added: The wallpaper chooser's "Add" and "Generate" tiles draft a request into the chat; Add attaches the picked picture via the new `shell:attach-files` / `onAttachFiles` contract.
+- Added: The onboarding checklist has a desktop shortcut and launcher rank 12, right after the chat; existing desktops gain the shortcut on update.
+- Added: Datalib can be framed by shares on `imbue.space`, production's new sharing domain.
+- Added: `preview_app.py check` boots a private instance from a checkout, calls each `--call '<METHOD> <path> [<json body>]'` (later calls can use `{2.id}` from earlier answers), and takes it down; `verify_app.py --loads-cleanly` fails on a script error or failed request while the app's page loads.
+- Added: `app-manifest ensure-frontends` runs `npm ci` and `npm run build` only when a frontend's install or bundle is out of date (hard-linking a worktree's install from its checkout when possible); `select-tests` and the update, harden and critical-app guides use it in place of `npm ci && npm run build`.
+- Added: A Claude usage-limit failure offers "Retry when the limit resets": the chat app resends the refused message a minute after the reset unless the user has moved on.
+- Added: Visiting agents: a second invite from the same machine merges into its access instead of replacing it, an owner can add or remove an agent's apps (`PATCH /_agent/grants/<id>`, `agent-access edit`), and waiting invites can be listed and cancelled (`GET`/`DELETE /_agent/invites`, `agent-access invites`/`cancel-invite`).
+- Added: Manifest/registry title bar value `"preview"` (`TitleBarStyle.PREVIEW`, `forward_port.register(title_bar=...)`).
+
+### Changed
+
+- Changed: The title, label and body type roles are 14.5px (title and label 14.5/17, body 14.5/20), down from 15px, in every app through the shared `workspace_ui` tokens.
+- Changed: `AGENTS.md` and `running-python.md` tell agents that code needing other workspace code imports it instead of starting it as a process, and that `uv run --no-sync` is only for commands an agent runs.
+- Changed: Spend wording follows `use-ai-integration`'s "Cost and usage limits" everywhere (build worker estimates, `fetch-process-show`'s cost gate, `stopping-for-the-user.md`): dollars on an API key, and on a plan, calls and tokens that use the same limits as the user's own chats.
+- Changed: Latchkey moves to 3.33.1 (was 3.32.0) and the Antigravity CLI (`agy`) to 1.5.29 (was 1.5.8), adding Gemini 4 Neon (Medium).
+- Changed: A new workspace's first page arrives sooner: the creation boot holds back programs other than the share gateway, shell and chat until the shell and chat accept connections (plus ten seconds), the share gateway starts without waiting for its relay credential, and the provider page shows with the shell's first drawing (new manifest key `first_run_provider_step_path`).
+- Changed: The names under desktop icons pick their ink and shadow from the wallpaper, and a selected icon wears a see-through band instead of a shadow.
+- Changed: The wallpaper, avatar and theme choosers share one layout; a wallpaper applies on press, with no Save.
+- Changed: The chat's icon is a filled speech bubble, and the first run's "Add another AI" dialog shows its lanes as compact tiles so all fit on a laptop screen.
+- Changed: `build-app` gets a new app real sooner: the chat draws the real page against an exact contract while `assets/sketch.js` fakes its routes, the worker launches once the app is named, and `app_build.py go-real` merges, restarts and checks the app, restoring the sketch on failure. `take-over` replaces `side --with-worker`; `side --checked` is gone.
+- Changed: A sketch's copy of the user's fetched sample is kept under `data/.apps/<name>/sketch-data/` instead of committed, and deleted when the sketch comes down.
+- Changed: Preview frames are titled "Sketch: <app>" or "Preview: <app>" and get a pale-yellow title bar, with a dashed outline in place of the app icon wherever the icon is drawn, plus a yellow border round the frame.
+- Changed: A failed chat turn shows as a card with a plain-words reason, the provider's mark, buttons for the way forward (always including "Switch to another provider"), and the provider's message folded away. An exhausted plan (Claude, ChatGPT, Grok, Gemini) reads as a usage-limit error, with Claude's reset time.
+- Changed: The share gateway mints its relay (TURN) credential only when the Screen service asks for relay servers (`GET /connect-info?relay=1`), instead of every half hour per running share.
+- Changed: Claude Code's own memory-pressure reaper of background shell commands is turned off (`CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1` in `.claude/settings.json`), leaving shedding to earlyoom.
+- Changed: Every Chromium in the workspace, not only the Screen's, is in the OOM browser band above the chats (`oom_priority.bands.raise_chromium_into_browser_band`; `CHROMIUM_EXECUTABLE_NAMES` moves to `oom_priority.bands`).
+- Changed: Agent invites last twenty-four hours instead of fifteen minutes. The primer for a visiting agent with app access drops the workspace-wide Skills and Recent changes sections.
+- Changed: The template names doorway 0.1.3 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.2 to 0.1.3 before it changes anything in the workspace. Doorway 0.1.3 loads latchkey 3.33.1 and takes request bodies of up to 32 MiB.
+- Changed: mngr is pinned to its `minds-v0.11.6` release, the one the 0.11.6 desktop app ships.
+
+### Fixed
+
+- Fixed: Published templates include an empty version history, so their built-in skills pass validation; updating from an older template keeps the adopting workspace's own history.
+- Fixed: Claude's `autoMemoryDirectory` is the absolute `/home/user/workspace/data/memories`, so its notes land in the shared folder on Lima and Modal workspaces whose chats run with `HOME=/root`.
+- Fixed: The Files list view's Size column no longer spaces out sizes such as "2.7 KB" or shows a folder's dash as "- -".
+- Fixed: A `run_in_background.py` command reports to its chat even when an update replaces its venv mid-run, instead of leaving the chat waiting up to four hours.
+- Fixed: The "Nightly check-up" is turned back on where the user had turned off the old weekly check-up (one-time boot migration `caretaker reset-old-switch`).
+- Fixed: `resolve_template_base.py` also skips an update reverted on a merged-in branch, and `migrate-workspace`'s `baseline-diff` and `classify-branches` fail with `source_command_failed` when `git` fails in the source instead of reporting nothing.
+- Fixed: The hint for a push refused as too large (HTTP 413) no longer always blames an old Imbue Studio app; cloud machines have their own limit.
+- Fixed: Suggestions rising in at the end of a chat no longer make the transcript bob.
+- Fixed: The launch-rule test no longer flags lists such as `MODES = ("browser", ...)` that merely contain a workspace command's name.
+- Fixed: An update starts again any `autostart=false` program its restart left stopped (except an app's on-demand programs), including after a rollback or `recover`, and names any that do not come back.
+- Fixed: `user-package-migration relock` no longer fails with "conflicting URLs" on a package's stale `imbue-common` pin; `relock --all` relocks libraries before the packages that use them.
+- Fixed: A full or read-only disk no longer crash-loops the share gateway (asking the connector again on every restart); local failures and a stack that goes down are retried on a 15s-to-15m schedule that survives restarts.
+- Fixed: codex's overloaded, model-not-found and expired-sign-in errors show as failed turns instead of ordinary agent text.
+- Fixed: A fullscreen window can be left on a touch or no-hover device through a new "Exit fullscreen" control.
+- Fixed: A window chosen right after another was raised no longer gets covered again by the first one.
+- Fixed: Typing in a terminal on Android should send each key as pressed instead of holding words back for suggestions (unconfirmed on a real device).
+
+### Security
+
+- Security: Every visiting-agent join must prove it holds the private half of the key it presents (the helper signs the request), so presenting another agent's public key gains nothing; a `wsvisit` installed earlier is refused at its next join and told where to get the current one.
+- Security: An agent with app-only access can no longer read the whole workspace's skills and commits (`/_agent/skills`, `/_agent/changes`).
+
+## [minds-v0.11.5] - 2026-12-11
+
+The workspace side of Imbue Studio 0.11.5. A new app is built for real by a background worker while you look at its sketch, and takes the sketch's place when it is ready. Chats can recur: every update runs in one Updates chat and each routine run is a new recurrence of its chat. A nightly Caretaker looks after routines, services and updates in the workspace's quiet hours, with your consent. A new workspace offers an onboarding checklist that starts with a redesigned tour, code in the workspace can call a model on any signed-in account through one library, and the workspace's machine moves to doorway 0.1.2, which signing in to GitHub through the Imbue Studio GitHub app needs.
+
+### Added
+
+- Added: Recurring chats: a workspace program starts the next run of a chat in place under a key (`POST /api/recurring-chats/<key>/recurrences`, `message_chat.py --recurrence-key`). Each run is a fresh agent under a "Recurrence N" divider, and `tk` steps and tickets carry its `recurrence_id`. An idle recurring chat is first in the OOM kill order.
+- Added: `ai_integration` library: `complete()` and `run_task()` call a model on any signed-in account except Grok, through its own CLI or litellm, and report usage and cost. `use-ai-integration` teaches it instead of copying `claude_p.py`, and the chat's titles, suggestions and account index run on it.
+- Added: Nightly Caretaker: the "Nightly check-up" routine (`caretaker check`, on by default) asks the user for one consent before it changes anything. With it, it repairs failing routines and services, looks into updates that did not go through, runs harden passes in quiet hours and tidies stale tickets, and never works beside an update. `app-manifest mark-hardened` and `harden-status` track what harden passes covered.
+- Added: Manifest `[window]` keys `fits_content_height` (the window takes its page's height, reported with `reportContentHeight`) and `opens_at`, `open_width` and `open_height` (where and at what size a window first opens).
+- Added: `check-app-errors` surveys a workspace in one call (`scan_app_errors.py`, over the new `app_error_scan` library).
+- Added: `routines fix-brief <id>`, and `manage-routines`' `workspace_timezone.py` (`show`, `set`).
+- Added: `build-app` builds a new app for real from the start: a background build worker implements a written contract (routes, record shapes) while the chat shows the sketch and takes reactions, and the real app replaces the sketch when ready. `app_build.py` drives it (`start`, `amend`, `relaunch`, `side`, `go-real`, `stop`); an app that acts on the user's real accounts or has an unanswered spend question waits for the user's word. The sketch window gains `mock_frame.py finalizing` and `ready-to-switch`.
+
+### Changed
+
+- Changed: The agent's first work brings up a five-item onboarding checklist, starting with "Take a quick tour", in the desktop's bottom-left corner instead of starting the tour; the tour starts by itself only when the first conversation asks for it. `/api/tour` gains `is_checklist_offered`, and `resume_card_id` replaces `resume_index`.
+- Changed: The show-around tour is redesigned: ten accent-coloured cards that point at their targets, ring the chat's model picker and composer + (`data-tour-target`), and stand under Imbue Studio's title-bar controls (embed contract v21).
+- Changed: The first chat's welcome is shorter, suggestion pills take the design system's look, and new-chat suggestions show once the tour ends or the first conversation leaves its scripted start.
+- Changed: On touch devices, bringing a chat forward no longer puts the cursor in the message box.
+- Changed: Every update runs as a recurrence of one Updates chat. The update read gains `recurrence_id`, the start failures `CHAT_BUSY`, `ALREADY_RUNNING` and `NO_ANSWER`, and the schedule's `last_skip_code`.
+- Changed: Each routine run is a new recurrence of the routine's chat, started through the chat app instead of `mngr` and `/clear`. A run still going is replaced (`RESTARTED_PREVIOUS_RUN`).
+- Changed: The new `supervisord_client` library is the workspace's one supervisord client. The shell, Screen, System Monitor, `app-install`, `verify_app.py` and the memory guard use it instead of `supervisorctl` or their own socket code.
+- Changed: Every built-in package of the root workspace builds with `uv_build` instead of hatchling. The scaffolds use it, and `validate_skill.py` and `test_packages_build_with_uv.py` refuse other backends; the update converts existing user packages.
+- Changed: `create_worker.py launch` is a single `mngr create` with `--exclude-unclean`, so a worker starts from the committed tip only. A worker's checkout no longer syncs every user package's venv; `uv sync --locked` fills one when needed.
+- Changed: A preview window stays open while the agent rebuilds it (`mock_frame.py rebuilding`, `preview_app.py rebuilding`/`rebuilt`, `serve_isolated_instance.py rebuilding`/`rebuilt`).
+- Changed: `migrate-workspace` is restructured and its script split into modules. It copies data into the checkout (`copy-data`, which brings only chosen `data/.state/`). It recreates chats there with their titles, labels and records, and recreates rooms and custom agents. It lands the branch with `update_self.py apply`, and no longer migrates pre-declutter workspaces.
+- Changed: `caretaker`, `data-pipeline-builder`, `datalib`, `github-sync`, `manage-desktop` and `use-browser` are restructured into shorter SKILL.md files with references. `github-sync` installs its program from `system/libs/github_sync/github-sync.conf`.
+- Changed: Workspaces move to the `datalib` skill's pinned release at boot and during updates (`2100-datalib-pin.sh`); the switch waits while a sync runs.
+- Changed: Stricter build-flow rules: agents state assumptions before the first step, `Removes existing records:` and `Decisions made:` name only what the user would care about, and harden workers never cap a store that is the user's only copy.
+- Changed: Apps run a crystallized skill by importing its package (`apps/code.md`, "Running a skill") instead of starting it as a process.
+- Changed: `tk` refuses changes to another chat's step and fails on unrecognized arguments.
+- Changed: A Codex chat shows as working while a turn started outside the chat app runs.
+- Changed: `POST /api/chats/create` with `should_wait` reports how the create ended at once, instead of a 504 or a 201 for a chat that was never made.
+- Changed: Every picture of the imbue character the shell serves (avatar still, chat picture, home-screen icon) is drawn in the workspace colour.
+- Changed: `fetch-process-show` no longer starts a pipeline worker: `build-app`'s worker turns the staged fetch scripts into a resumable fetch entry point inside the app, and a metered step runs on the full set only once the user agrees to the sample's estimate.
+- Changed: `after-a-sketch.md` is rewritten around whether a real build is running behind the sketch. Crystallize passes on an app get the requirements that changed after its build started, and the nightly Caretaker skips harden passes on apps still shown as sketches.
+- Changed: The template names doorway 0.1.2 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.1 to 0.1.2 before it changes anything in the workspace. Doorway 0.1.2 loads latchkey 3.32.0, which signing in to GitHub through the Imbue Studio GitHub app needs.
+- Changed: mngr is pinned to its `minds-v0.11.5` release, the one the 0.11.5 desktop app ships.
+
+### Removed
+
+- Removed: `oom_priority.supervisor_rpc` (use `supervisord_client`), the `use-ai-integration-skill` package (import `ai_integration.claude_p`), `mock_frame.py close` (use `rebuilding`), `migrate-workspace`'s `map-paths`, `rewrite-refs` and `data-excludes`, and `caretaker_check.sh` with its `permissions.md`.
+
+### Fixed
+
+- Fixed: A message sent to a Grok chat after a workspace restart reaches it instead of staying queued and being dropped.
+- Fixed: Deleting a chat whose agent is already gone destroys its other agents instead of leaving them to come back as chats.
+- Fixed: `message_chat.py`'s `mngr` fallback reaches the chat's active agent instead of restarting a moved chat's archived first agent.
+- Fixed: `create_worker.py await` no longer reports a worker that is still launching as idle (exit 76).
+- Fixed: update-self's agent upgrade allows 60 seconds plus 15 per agent, so it no longer stops partway on a workspace with many stopped agents.
+- Fixed: A workspace colour picked in Imbue Studio is no longer replaced by an older one when two refreshes overlap.
+- Fixed: Clicking an entry in a background window that brings another window forward leaves that window in front.
+- Fixed: `resolve_template_base.py` skips an update that was reverted or rolled back, so `migrate-workspace` no longer lists that update's files as the user's edits.
+- Fixed: The whole-tree checks in `test_python_launch_rules.py` no longer time out in a busy workspace and fail every harden pass's test gate.
+
+## [minds-v0.11.4] - 2026-12-10
+
+The workspace side of Imbue Studio 0.11.4. The built-in apps and the desktop are rebuilt on a workspace design system, with a new theme contract that existing themes are moved to at boot. A shared workspace's tunnel now trusts only its relay's pinned certificate. GitHub can be connected through the Imbue Studio GitHub app, chats show when they were last active, Antigravity lists the account's own models, System Monitor has a new frontend with exact memory figures, and a workspace updates to its channel's own workspace pin.
+
+### Added
+
+- Added: Workspace design system: tokens in `system/libs/workspace_ui/src/tokens.css` (layer-first `--color-*` names), ABC Diatype type, rebuilt and new shared components, the guide `docs/system/design-system.md`, and a CI design check (`check_design_system.py`).
+- Added: Grok Build is a chat harness: the provider chooser signs in with `grok login` (new `url_then_wait` sign-in shape), and grok chats send, queue, stop, send-now, switch models and efforts, and get suggested replies and names; each is bound to its account by `GROK_AUTH_PATH`.
+- Added: Chats show when they were last active ("Last message 3 days ago" under the chat, a short age in each list row), and the chat list orders by it; the snapshot gains `last_active_at`.
+- Added: The composer's paperclip is a "+" menu with "Connect your data" and "Attach files".
+- Added: One-time Lounge hint bubbles explain the room and @mentions; the shared coach mark gains `isCoachMarkUp()`.
+- Added: App manifests may declare a `[window]` table (`title_bar = "compact"`, `can_maximize = false`), carried through `app_manifest.WindowSettings`, `forward_port.py`, the registry row and `InventoryApp.window`; the onboarding checklist uses both.
+- Added: `free-workspace-memory` skill around the new `workspace_memory.py` (`free`, `list [--stoppable|--json]`, `show`, `guard-order`), which replaces `memory_candidates.py`; the chat app's `GET /api/agents` now reports `kind`, `title`, `is_main_chat` and `last_engaged_at`.
+- Added: The sign-in sandbox's `POST /sign-in` takes a `method` (GitHub `APP` authorizes the Imbue Studio GitHub app instead of creating a token), and `GET /health` lists `sign_in_methods`.
+- Added: `connectToShell` takes an `onFocusRequest` handler (`FRAME_FOCUS_REQUEST`), and bringing the chat window back puts the cursor in the message box.
+
+### Changed
+
+- Changed: Built-in apps (chat, Files, Getting Started, onboarding checklist, Routines, Screen, Style Guide, Terminal, the desktop) are rebuilt on the design system's tokens and shared components; the default theme is shown as Imbue and takes the workspace colour.
+- Changed: Theme contract 2: themes set the design system's colour roles and keys; `workspace-themes migrate` (run at boot) and `rename-tokens` move contract-1 themes and sources, `workspace_color` opts a theme into the workspace colour, and apps serve `/_static/workspace_color.css`. update-self re-merges design-token rename conflicts with `scripts/rename_merge.py`.
+- Changed: Agents stop for the user before a first result only for five reasons (`stopping-for-the-user.md`), build the real app after the first sketch reaction (`after-a-sketch.md`), and apply finished background passes without approval unless they would remove existing records.
+- Changed: The preview window is redesigned and answered from its own buttons ("Looks good, build it", "Request changes"); unbuilt sketch controls are marked `data-not-built`, sketches stay off the desktop and sharing, and `mock_frame.py` gains `close` and `status`.
+- Changed: Antigravity's model picker lists the chat account's own models, fetched in the background, instead of a fixed list; a new Antigravity, Codex or Grok chat offers its account's models before its first message, and new Antigravity agents start on Gemini 4 Neon at medium effort.
+- Changed: "Connect some data" (new-chat suggestion and onboarding checklist) sends the agent `CONNECT_DATA_REQUEST_TEXT` instead of showing a coach card; the `connect_data_coach` action becomes `connect_data_request`.
+- Changed: On touchscreens, the chat composer's return key inserts a newline (the send button sends), and opening the soft keyboard keeps the view anchored above the composer.
+- Changed: System Monitor has a new frontend; "Code checkers" becomes "Code helpers" (`POST /api/stop` kind `code-helpers`, was `checkers`), tests and code checks get a row of their own, and each Screen browser is its own item in the Workspace row.
+- Changed: Workspaces update to their channel's workspace pin, `<feed>/<channel>-workspace.json`, instead of `<channel>-web.json`.
+- Changed: The imbue character (rig and `ImbueCharacter`) moved from the shell to `system/libs/workspace_ui/src/character/`.
+- Changed: Workspaces and the sign-in sandbox install latchkey 3.32.0.
+- Changed: mngr is pinned to its `minds-v0.11.4` release, the one the 0.11.4 desktop app ships.
+
+### Removed
+
+- Removed: `toastClass` (use `bannerClass` with `floating`), `mock_frame.py --note`, `serve_isolated_instance.py --preview-note`, and `.agents/shared/references/freeing-memory.md`.
+
+### Fixed
+
+- Fixed: On tablets and foldables in the desktop layout, focusing a text box no longer flips to the phone layout and closes the soft keyboard, so text can be typed.
+- Fixed: A tap on a window's Maximize or Restore control no longer leaves its size menu open; the shared `hoverTriggerAttrs` gains `opensOnTap`.
+- Fixed: Codex transcripts with very deeply nested lines or non-string message text render instead of failing; a transcript watcher that fails to build is retried, and transcripts are freed when their watcher is dropped.
+- Fixed: System Monitor's memory breakdown on gVisor is exact (from `/proc/<pid>/smaps`) instead of overstating multi-process programs such as Chromium.
+- Fixed: Abandoning a sign-in page ends the sign-in CLI and removes its account folder at once instead of at the 15-minute deadline.
+- Fixed: The theme-making skill points users to **Change theme...** on the desktop's right-click menu instead of the removed Desktop settings theme option.
+
+### Security
+
+- Security: The share gateway's frpc trusts only each relay's pinned certificate (it used to accept any, exposing the relay token to an on-path attacker); mismatches are reported via `is_support_needed` in `status.json`.
+
+## [minds-v0.11.3] - 2026-12-09
+
+The workspace side of Imbue Studio 0.11.3. An update now converts every app the workspace built to an app record, and replaces an old program file only when asked. Migrating a workspace onto a fresh one keeps its signed-in accounts, copies its deleted chats, leaves the old workspace's run state behind and runs an update's checks over what it moved. Grok Build joins the agents a chat can run on, and every running chat can be restarted from its menu. The chat app and the desktop keep running on a full disk, an idle workspace uses less CPU, pages fit a phone's screen, and the first run's provider page follows the new onboarding design.
+
+### Added
+
+- Added: Apps scaffolded by build-app install to a phone's home screen: the runner serves `/manifest.webmanifest` and 192/512 PNG icons (plain and maskable) rendered from `icon.svg`; the app opens standalone, or fullscreen with `DISPLAY_MODE = "fullscreen"`, with `THEME_COLOR` setting the system bars' colour.
+- Added: grok 2.x agents follow the workspace's tool-call policies: `.grok/hooks/policy.json` runs `system/scripts/agent_grok_policy_guards.py` before each tool call, which runs claude's guards on it, and grok runs the stop nudge on `Stop`.
+- Added: `.agents/shared/references/phone-layout.md` describes what a phone page needs (a `100svh` root, viewport tag, long-press handling, installed-app insets), and the harden pass's phone checks now test for these.
+- Added: Permission cards can offer the account's own cloud connectors (claude.ai connectors, ChatGPT apps) in place of a request: "Use existing Claude connectors" turns them on workspace-wide and restarts the chat. The setting is readable and writable via the chat app's `GET`/`PUT /api/cloud-connections` (new manifest key `cloud_connections_path`) and the shell's owner-only `GET`/`PUT /api/workspace/cloud-connections`; codex follows it via `features.apps`.
+- Added: Every running chat's menu, the main chat's included, has "Restart chat".
+- Added: Grok Build: the image installs the `grok` 2.0.13 CLI (`system/scripts/install_grok.sh`, sha256-checked), `.mngr/settings.toml` registers a `grok` agent type, and the chat app has a `harnesses/grok` transcript reader; grok is not yet offered as a chat harness.
+- Added: Disk ballast: the new `disk_ballast` service keeps 256 MiB reserved on the data disk and deletes it when free space drops below 64 MiB; `disk_headroom.full` adds `is_disk_full_error` and `DISK_FULL_MESSAGE`.
+- Added: Files plays `.opus`, `.flac` and `.mkv` files in the browser's player.
+- Added: `system/test_agents_md_size.py` and `system/test_skill_listing_size.py` fail when `AGENTS.md` or the skill listing outgrow what each harness reads.
+
+### Changed
+
+- Changed: A message sent to a chat whose agent had stopped shows "Waking up <model>…" instead of "Connecting to…" until the agent starts; the chat snapshot gains `active_agent.is_waking_up`.
+- Changed: `AGENTS.md` is rewritten from 52,774 to 21,381 bytes so Antigravity (which truncates past 24,000) reads all of it; step-specific detail moves to shared references (`chat-rooms.md`, `playwright-fortress.md`, `runtime-failures.md`) and skill triggers move into the skills' descriptions, 22 of which are rewritten to the authoring guide's shape.
+- Changed: An update converts every app the workspace built onto an app record (writing `app.toml` for pre-manifest apps) and does not land while one is left; `app-install migrate --replace-program-files` drops what the generated program file would not keep and lists it, and the root suite fails on an unrecorded app.
+- Changed: The chat app works out the running tool call itself (`active_agent.running_tool_call`); a call left without a result when a new turn opens, or a background subagent, no longer makes the chat read as running a tool.
+- Changed: The chat app and shell keep running on a full disk instead of restart-looping: `register_app` retries the registry write in the background (`register_app_now` keeps the old behavior), and refused writes answer 507 with a disk-full message.
+- Changed: The bug-report collector fetches only the chats a report can keep, works to `--budget-seconds` and ships what it gathered, replaces inlined `data:` images with stubs, and withholds only the flagged records of a chat rather than the whole chat.
+- Changed: The first run's provider page follows the new onboarding design, and the Google provider is shown as Gemini.
+- Changed: "See what Studio can do" opens Getting Started as an ordinary window instead of splitting the desktop, and the unplaced pinned chat window is capped at 1400×1000 px.
+- Changed: Refused chat renames, deletes and creates explain why in a dialog instead of a browser alert; a duplicate name is flagged inline in the name field.
+- Changed: The `datalib` skill installs datalib v0.61.0, adds sources with `--ingest-only` (no render or index steps, which failed in the sandbox), and gives the setup, sync and query commands directly.
+- Changed: `migrate-workspace` copies deleted chats, registers brought-over accounts with the chat app (`accounts.adopt_account`), leaves the old workspace's run scratch behind, and finishes with an update's checks over the migrated creations.
+- Changed: `serve_isolated_instance.py down` refuses while a desktop window still shows the instance unless given `--close-windows` (also on `preview_app.py down`); hand-built mocks are shown through `serve_isolated_instance.py up --preview-kind mock`.
+- Changed: When `notify-user` cannot deliver, agents leave the failure out of their reply instead of reporting it.
+- Changed: `connect-external-service` first uses the harness's own connector tools for a service when the agent already has them.
+- Changed: mngr is pinned to a commit that logs `mngr observe`'s per-poll discovery at TRACE, and the stopped Screen no longer polls `supervisorctl` every ten seconds, cutting idle log and CPU.
+- Changed: mngr is pinned to its `minds-v0.11.3` release, the one the 0.11.3 desktop app ships.
+
+### Fixed
+
+- Fixed: On Android phones, full-height pages (the shared `base.css` body, chat, Files, Getting Started, onboarding checklist, Routines, Style Guide, the desktop and Terminal) ended 56 px below the screen's edge; they now use `100svh` in place of `100vh`/`100dvh`.
+- Fixed: Scaffolded apps' pages had no viewport tag; they now set one (`width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content`) so they lay out at phone width and stay above the soft keyboard.
+- Fixed: Claude chats no longer show a days-old tool call as still running when a tool result contained U+2028, U+2029 or U+0085; the chat app now reads each session record whole.
+- Fixed: Two Antigravity chats with queued messages no longer deadlock the chat app when both queues change at once.
+- Fixed: On a cloud machine, `read_disk_space` reads stale quota figures (older than 30 s) as full instead of as roomy.
+- Fixed: A new workspace's first chat no longer shows a desktop-sent permission notice as if the user had typed it.
+
+### Security
+
+- Security: The secret-scan gate runs kingfisher with `--no-dedup`, so a credential found in several files is flagged in each; before, the bug-report collector could ship the unflagged copies.
+
+## [minds-v0.11.2] - 2026-12-07
+
+The workspace template released with Imbue Studio 0.11.2, the first 0.11 release: 0.11.0 and 0.11.1 were not released, and everything listed under 0.11.0 below ships here. This release names doorway 0.1.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway.
+
+### Changed
+
+- Changed: This release names doorway 0.1.1 in `system/config/doorway.toml`. That version carries latchkey-curl-shims v0.8.1, whose curl router reads the config file latchkey hands curl, so a request an agent marks for Chrome impersonation gets it on a machine that runs the doorway. A workspace's update to this release asks its machine for 0.1.1 before it changes anything in the workspace, and a pool host baked from the release's tag has it installed.
+- Changed: mngr is pinned to its `minds-v0.11.2` release, the one the 0.11.2 desktop app ships.
+
+### Fixed
+
+- Fixed: Codex chats explain a pause a skill causes in the user's terms instead of naming, linking or quoting the `SKILL.md` behind it, which showed the user a dead link.
+
+## [minds-v0.11.0] - 2026-12-07
+
+The workspace template released with Imbue Studio 0.11.0, the release that brings Imbue Studio to the browser. A workspace now holds its own settings, sets up its own backups and arms its own updates on the release channel it follows, and its shell serves the routes that the desktop app and the web manage it through, so both act on it the same way. A workspace's update brings its machine's doorway to the version the release names (0.1.0) before it changes anything in the workspace, and the template carries the sign-in sandbox through which the web signs a workspace in to a service that offers only a browser sign-in.
+
+### Added
+
+- Added: The shell serves workspace routes under `/api/workspace/...` for status, sharing, profile, timezone, updates and update settings, backups, suggestions, apps, wallpaper and `chats/<chat id>/message`, which Imbue Studio on the desktop and on the web call in place of the commands the desktop ran inside the workspace; `workspace_routes_api.json` describes them, and each release's copy is frozen under `workspace_routes_api_frozen/` so that later templates keep serving what released clients call. The share gateway admits the web client's page to them, and serves visiting agents' commands and files itself (`POST /_agent/run`, `/_agent/files/read`, `/_agent/files/write`).
+- Added: `GET /api/workspace/sharing` returns `grants_revision`, and `PUT /api/workspace/sharing/grants` with `expected_revision` is refused with `409 GRANTS_MOVED` when the grants changed since (`share_grants.replace_grants` raises `GrantsMovedError`), so saving a workspace's sharing grants cannot undo another client's change.
+- Added: A workspace manages its own updates and backups. The `update-self-dispatch` cron line is written at every boot, `PUT /api/workspace/update/settings` stores the release channel and the owner's hours, the dispatcher arms the channel's version within them, and `GET /api/workspace/update` answers a derived state (`activity`, `run`, `schedule`, `allowed_actions`, ...); the supervised `backup-setup` program creates the repository and `restic.env` for the destination named by `PUT /api/workspace/backups/destination`, and the backup routes show run status, start a backup, set the interval, list snapshots and download one as a zip. A new workspace's profile, timezone, update settings and backup destination arrive in `$MNGR_HOST_DIR/initial_data.json`, applied once at boot by `apply-initial-data`.
+- Added: `system/libs/auth_sandbox`, the sign-in sandbox through which Imbue Studio on the web signs a workspace in to a service that offers only a browser sign-in, with the Spotify, Garmin Connect and Strava latchkey plugins; the Screen gains a gate mode for it. The boot registers an owner-only `machine` origin (now a reserved app name) for the workspace's doorway, and provider sign-in in a browser opens the provider's page in a new tab.
+- Added: `update-self` asks the workspace's machine to install the doorway version the release names in `system/config/doorway.toml` before applying (`update_self.py update-machine`), and stops the update, changing nothing, when the machine does not take it; a release that names none asks nothing of its machine.
+- Added: After an update or rollback, `update-self` runs `mngr upgrade` on stopped agents and has restarted chats' mngr-written files rewritten (the chat interrupt route's `upgrade_agent_files`); `upgrade_agents = false` in the new `system/config/updates.toml` turns this off.
+- Added: `update_self.py stage-shared-prose --ref <ref>` stages `.agents/shared/` from the target release, and `update-self` reads its shared prose from there instead of the workspace's older tree.
+- Added: `update_self.py retired-names --base <ref> --target <ref>` lists commands and skills an update removes or renames, and the update worker rewrites or reports the user's creations that use them.
+- Added: `app-install` (`system/libs/app_install/`) registers apps the agent builds or installs, with a record in `system/config/apps/<name>.toml` and supervisord programs and skill links generated from `app.toml` (`add`, `regenerate`, `check`, `list`, `uninstall`, `migrate`, `install <url>`, `update <name>`, `verify`, `link`, `reference`); build-app's scaffolder and update-self use it.
+- Added: `app.toml` can declare how an app runs and what it needs (`version`, `verified_template`, `[run]`, `[[services]]`, `[[permissions]]`, `[llm]`, `[environment]`, `[[dependencies]]`, `[[adaptation]]`, `[publish] exclude`) and extra ports (`[[ports]]`, `{port:<name>}`); `load_manifest` now warns on and ignores unknown keys unless `ManifestReadMode.STRICT`.
+- Added: The app SDK (`imbue-app-sdk`, `imbue.app_sdk`) holds the request guard, route helpers, API document and request identity; every built-in app imports it, and `app_schema` and `workspace_layout.identity` now only re-export it for older apps.
+- Added: `publish-app` skill and `app-install publish` (`compare`, `set-version`, `assemble`, `push`, `record`, `visibility`) publish one app to its own GitHub repository, private unless asked otherwise; publishing requires a `LICENSE`, refuses on found secrets, and moves the app's skills into it and onto the released `imbue-app-sdk` where one fits.
+- Added: `install-app` and `update-installed-app` skills install a published app from its repository URL and bring in newer versions over the workspace's changes.
+- Added: `POST /api/chats/first-chat-handover` and `app-install install --hand-over-to-first-chat` hand an app installed at workspace creation over to the workspace's first chat, with `/install-app <url>` as its first message.
+- Added: `github-sync` keeps each linked app's private dev repository (`<name>-dev`, created by `app-install link`) current; `github-sync sync-app <name>` does it for one app without workspace sync, and `github-sync status` reports each app's state.
+- Added: Getting Started's catalog lists published apps (`app:<name>` shelf entries and an "All apps" row) with "Add to this workspace" and "Create a new workspace with this"; `catalog/new-tab-templates.json` gains `apps`.
+- Added: Routines can live inside an app (`system/apps/<package>/routines/`, `routines add --app`); such a routine can only be rescheduled or toggled, and the Routines app names its app and offers "Back to the app's schedule" (`DELETE /api/routines/<id>/schedule`).
+- Added: A chat whose agent stopped mid-turn (memory shed, crash or kill) gets a new `interrupted` status: it shows as failed in the chat list and tray, with a banner and a Resume button; a routine run in that state fails at once instead of waiting out its time limit, and `update-self` leaves such chats alone.
+- Added: Images a Codex agent generates show in the chat and open full size with a download button.
+- Added: Files shows Markdown files (`.md`, `.markdown`) formatted like a GitHub README, with working in-document and cross-file links; Edit still opens the plain text.
+- Added: The Screen ends `playwright-cli` sessions that were replaced, whose browser stopped, or idle for 30 minutes, and `screen.browser_session.driven_browser` gives scripts a session that is cleaned up on exit; the phone bar gains a text field whose Send waits until keys reach the Screen (keeping them in the field if they can't go out), and Clear field and Backspace keys.
+- Added: The System Monitor sampler records the five largest memory holders every ten minutes and memory stretches (85%+ for a minute) with their peak holders; explorer-plan analytics now collects these and other machine readings.
+- Added: `validate_skill.py` enforces the new skill authoring guide (`docs/system/skill_authoring_guide.md`) with `size`, `reachability`, `depth`, `paths`, `contents` and `boundary` checks, run over built-in skills by `system/test_skills.py`; failing skills carry `exempt-checks` in their frontmatter, and `--stamp` (run by `update-self` and the migration flows) exempts a user's existing skills instead of restructuring them.
+
+### Changed
+
+- Changed: A new workspace opens its own welcome chat at first boot; `POST /api/chats/seed` and `system/scripts/seed_welcome_chat.py` are removed, and a seed's `context` no longer reaches the first agent.
+- Changed: A message sent to a chat from outside it (launcher, Getting Started tile, `workspace-layout open chat --launch`) while its first agent is starting is delivered to that agent instead of being left unsent in the composer.
+- Changed: The shell keeps a client per person signed in on a browser rather than per browser, so switching accounts in one browser no longer lands someone on another person's desktop or shares their window layout; `POST /api/browsers/<browser_id>/arrive` replaces `POST /api/clients/<client_id>/arrive` and returns `client_id`, `GET /api/browsers/<browser_id>/client` is new, and `ClientIdentity` gains `getBrowserId`.
+- Changed: Workspace-scope grants no longer add keys to `~/.ssh/authorized_keys`; an old `wsvisit` that signs requests to owner-exec can no longer run commands or touch files and prints a reinstall notice.
+- Changed: `update-self` with no version named updates to the workspace's release-channel version (`data/.state/update-apply/channel-version.json`) instead of asking the desktop app for its version.
+- Changed: Major restructure of `update-self`: SKILL.md is a short checklist with detail in references (`update-self-worker.md` becomes `references/worker.md` plus `references/worker/`); its worker now checks the workspace's own package locks on a clean pull, reports a test that fails without the merge as pre-existing instead of holding `done`, and cleans its worktree before reporting.
+- Changed: `AGENTS.md` and the app skills follow the new app model: build-app links a new app when GitHub sync is on, a skill built for an app is taken into it only when published, and a GitHub request is read as one of an app's own repository, whole-workspace sync or publishing, never turning one on for another.
+- Changed: `build-app` and `update-app` are rewritten as short numbered checklists (SKILL.md under 14 KB each) with detail in references; `build-app` now asks for approval once, at the mock, instead of first proposing a plan and waiting.
+- Changed: Major skill restructure: `harden-worker` moved from `.agents/shared/worker/` to `.agents/skills/harden-worker/`; `crystallize-creation`, `update-creation`, `heal-creation`, `harden-worker`, `launch-task` and `fetch-process-show` are restructured with their shared references; references used by several skills moved into `.agents/shared/references/` (including new `review-gates.md`, `apply-exit-codes.md`, `apps/` and `harden-lead.md`), where `lead-proxy.md` and `harden-contention.md` are split into cores plus subdirectories; and `interactive-delivery.md` and the `dealing-with-the-unexpected` skill were deleted.
+- Changed: The `crystallize-creation` skill tells the chat agent to offer a reusable version of work it just did by hand when the user will do it again.
+- Changed: The `agentic-browser-fleet` command is renamed `browser` and its skill `use-browser`, with no alias (`uv run --no-sync browser <verb>`); browser nudges are wrapped in `<use-browser>`, and the chat still shows old `<agentic-browser-fleet>` nudges as a chip.
+- Changed: The `manage-routines` skill no longer changes the workspace's timezone on its own; it tells the user when the computer's zone differs and sets it only on request, through Imbue Studio's workspace settings route.
+- Changed: `submit-upstream-changes` adds the changelog entry CI requires and waits for green CI before reporting the PR ready.
+- Changed: The `datalib` skill installs datalib v0.58.0 (was v0.55.0), which renames the sync runner to `datalib-pipeline` with verb subcommands (`datalib-pipeline sync <data_root> <step>`; `datalib-dag` is gone), adds Markdown (Local), Google Drive folder and Discord sources, a Library card and a Google method on `contacts`, speeds up search over a large library, re-keys the Claude Code raw store on first start, lets `datalib-pipeline reset` and `free-disk-space` run while the Datalib app runs, turns contacts groups into labels, and holds agent suggestions until approved.
+- Changed: The `datalib` skill and the Datalib app use `data/.mirrored-data` as the data root (was `data/.skills/datalib/Default`); the libraries folder and the launcher's move of old stores into `Default` are gone.
+- Changed: The `datalib` skill covers a workspace's first datalib use and checking a synced copy is complete before answering from it, deferring per-source details to `datalib-step help agent` and `datalib-step help <type>`.
+- Changed: Claude chats tell progress updates from reasoning with mngr_claude's common-transcript rule, matching `mngr transcript`.
+- Changed: Codex and Pi chats keep the agent's reply to a message sent mid-task visible instead of folding it into a progress step.
+- Changed: Opening a chat shows its messages sooner, especially on a remote workspace.
+- Changed: New Codex agents load only the plugins enabled in `[agent_types.codex]`, no longer the signed-in ChatGPT account's plugins or Codex's built-in skills.
+- Changed: Dictation always runs the 8-bit speech model on WebAssembly; the WebGPU path and the `workspace-voice:device` override are removed, so a failed GPU load no longer makes every later dictation launch re-download the 251 MB full-precision model.
+- Changed: The chat composer lines up with the agent's message bubbles (phone layout too), and a reply's suggestion line reads "Disable" and "Hide", naming each in full in a tooltip.
+- Changed: The first run's provider page opens its dialogs as white cards like Imbue Studio's first-run sign-in, has a smaller Next button, and leaving it (Next or Skip) focuses the chat's message box.
+- Changed: The chat's default desktop shortcut is in focus mode: double-clicking Chat on a new desktop brings up the existing chat window instead of opening another; existing shortcuts keep their mode.
+- Changed: A desktop icon's right-click menu has a "Default" row whose submenu sets what double-clicking does ("Open last used" or "Open new"); the one-off rows read "New window" and "Open last used".
+- Changed: Share in a window's title bar and window menu uses Studio's outlined forward-arrow icon (`shareIcon()`), with tighter spacing.
+- Changed: Files draws PDFs itself with PDF.js (`pdfjs-dist` 6.5.438) in a sandboxed frame, with page navigation and zoom; this also fixes PDFs showing a blank page inside Imbue Studio.
+- Changed: A dropped Screen picture keeps its last frame in view under a "Reconnecting to the screen" line instead of an opaque "Connecting" overlay.
+- Changed: mngr is pinned to a public export of its main branch, which carries the `start_agent_for_delivery` the chat app's sends now call and the `stream_snapshot` reading of only the reply Claude is still writing.
+- Changed: Latchkey is bumped to 3.30.1 (was 3.22.1) and Claude Code to 2.1.331 (was 2.1.323).
+- Changed: The `system/` frontends build with Vite 8.3.8 (was 6.4.3), bundled by Rolldown and minified by Oxc; the default browser target is now Chrome/Edge 111, Firefox 114 and Safari 16.4.
+- Changed: The pinned `imbue-common` no longer installs `boto3`, `sentry-sdk` or `cryptography`.
+- Changed: An invalid user id or participant key raises the SDK's `InvalidIdentityValueError` (re-exported from `workspace_layout.errors`) instead of `InvalidLayoutValueError`.
+- Changed: `app-manifest select-tests` no longer has a user app's test run do the shared `system/` npm install and build.
+- Changed: The `datalib` skill is no longer dark-launched: agents use it by default for the user's history in a supported service and for apps over such data, and report datalib problems through Imbue Studio's built-in problem report without the user's data.
+- Changed: `lead-proxy.md`: only the user's reply to a `final-creation` gate's question approves it; an earlier go-ahead or unrelated message is never relayed as a yes.
+- Changed: The `datalib` skill installs datalib v0.59.0 (was v0.58.0): the Library tree holds every source, applet and Manage plus a Home for folders and links; a new Annotations app takes labels, stars, picks and comments (including contacts' labels); people from connected services get cards under People; a Granola source is added; images in messages and documents are saved; and each step reaches the network only with `network = "any"` in its config entry, which the app adds to existing configs. An existing v0.58.0 copy is upgraded in place on first start.
+- Changed: This release names the doorway it was released with: `system/config/doorway.toml` says `version = "0.1.0"`, the doorway's first release. A workspace's update to this release asks its machine for that version before it changes anything in the workspace, and a pool host baked from the release's tag has it installed.
+- Changed: mngr is pinned to its `minds-v0.11.0` release, the one the 0.11.0 desktop app ships.
+
+### Removed
+
+- Removed: The in-workspace owner-exec daemon (`owner-exec.conf`, `run_owner_exec.sh`, `install_owner_exec.sh`), `system/scripts/provision_backups.py`, and `reconcile_authorized_keys` with its helpers in `share_grants.agent_grants`; `setup_system.sh` and the boot clean up the old binary and the `owner-exec`/`vm-exec` registry rows.
+
+### Fixed
+
+- Fixed: Claude chats idle over 30 days no longer lose their history: each account's `settings.json` gets `cleanupPeriodDays = 3650` unless set, and a chat whose history is already gone says so (`history_missing`) instead of opening blank.
+- Fixed: A Claude chat no longer shows an earlier reply, or a pending tool call such as `Skill(name)`, as the current step's narration; the streaming preview now shows only a reply Claude is still writing.
+- Fixed: Sending to a Codex chat whose agent was shed for memory relaunches it instead of failing with 503 until restarted by hand.
+- Fixed: Moving a chat to another model no longer leaves its previous agent running.
+- Fixed: A chat left on screen (for example on a sleeping laptop) no longer counts as in use for memory shedding; only messages, key or pointer presses and turns do.
+- Fixed: A chat owed its window keeps it across a chat app restart (`owed` list in `auto_opened_chats.json`).
+- Fixed: Codex chats no longer leave a finished step unchecked when the agent changed steps alongside other work.
+- Fixed: Codex agents read all of `AGENTS.md`: `project_doc_max_bytes` is raised to 65,536, so instructions past the default 32 KB cutoff are no longer dropped.
+- Fixed: Stopping an Antigravity chat or switching it to another provider no longer fails with "'AntigravityHarnessSession' object has no attribute '_handed_back_tokens'".
+- Fixed: Opening a chat whose Claude session file is missing no longer rescans the account's whole `projects/` tree repeatedly, which took 9-18 seconds or timed out on large workspaces.
+- Fixed: Markdown in chat no longer makes the conversation scroll sideways: wide tables scroll in their own box, unbreakable URLs wrap, and raw-HTML audio/SVG is capped to the column width.
+- Fixed: A workspace framed by Imbue Studio on the web follows the account the page is signed in as after switching accounts (`imbue_expected_user_id`; `/_health` returns `user_id`), instead of keeping the previous account's session.
+- Fixed: The list of connected people no longer gets stuck out of date when a profile loads as someone arrives or leaves, and someone briefly shown as gone reappears as soon as their window checks in.
+- Fixed: The roster no longer lists the owner a second time as an invited address.
+- Fixed: An app scrolling content into view no longer shifts the whole desktop out of place.
+- Fixed: Maximizing, fullscreening or restoring a window no longer leaves its size menu open over the moved window's controls.
+- Fixed: A file's page in Files shows its real size on first open instead of "0 bytes".
+- Fixed: Capitals and shifted symbols typed from the Screen's phone keyboard arrive as typed (`A`, `!`), not as their unshifted keys (`a`, `1`).
+- Fixed: `update-self`'s apply reinstalls `system/node_modules` when they lag `package-lock.json`, not only when missing, so a build or rollback no longer fails on a dependency the lockfile added.
+- Fixed: `use-template` and `update-installed-template` merge the fetched commit by hash, so the scratch-worktree merge no longer fails on an unknown `FETCH_HEAD`.
+- Fixed: `tk ls`, `tk list`, `tk edit` and `tk query` no longer fail with `Unknown command`: the build and the `ensure_tk_on_path.sh` SessionStart hook now put tk's plugins on PATH, repairing existing workspaces too.
+- Fixed: The `datalib` skill, its install script and the Datalib launcher use `/home/user` instead of `$HOME`, so an agent shell (`HOME=/root`) no longer writes configs the Datalib app can't read or installs a second copy of the binaries.
+- Fixed: `render_grants` quotes per-app scope names outside ASCII letters, digits, `-` and `_`, which used to produce an invalid grants file.
+- Fixed: The worker launcher's dirty-tree check and `app-manifest select-tests` no longer miss uncommitted files hidden by excludes or untracked-file settings from outside the repository; their refusals say to commit the user's unsaved files too, never hide them.
+- Fixed: A message typed into the launcher field is no longer lost when its send fails: the text stays until the shell takes it, and a send no app took (such as a 502 just after the machine starts) is retried for up to a minute.
+- Fixed: A chat whose agent is still starting no longer reads stopped, so it isn't offered "Restart chat", its first turn isn't marked stopped, and a skill routine run in it no longer fails with "The agent stopped before it finished."
+
+### Security
+
+- Security: A new GitHub repository (published template, published app or dev repository) is used only after GitHub confirms the requested visibility.
+- Security: The share gateway refuses minting an invite or revoking a grant with a session cookie from another origin's page.
+
+## [minds-v0.10.8] - 2026-11-30
+
+Documents that Imbue Studio owns the workspace shell's client id, and adds a test that the shell runs a client id Imbue Studio wrote before it booted. No behavior change.
+
+### Not yet summarized
+
+The desktop interface contracts (`docs/system/blueprint/desktop-interface/contracts.md`, section 1) now say that Imbue Studio owns the shell's client id: it keeps one per shell hostname and writes it under `si-client-id` before the shell boots, in a frame the Studio page frames directly whose origin label is the shell's. Renaming the key, keeping the id elsewhere, replacing a stored id, changing the shell's label, or nesting the shell in another frame would make every Studio window a new client. The workspace app model's contracts and `ClientIdentity.ts` point at that rule where they define the client id, and a `ClientIdentity` test checks that a stored id is run as-is under that key.
+
+## [minds-v0.10.7] - 2026-11-23
+
+This release polishes the first run and the show-around tour: the provider page can remove a connected account, system apps no longer show Share in their title bar, the Onboarding checklist and its pointers read more clearly, next-step suggestions get more time to think, and the tour's Getting Started window and title-bar cards sit where they no longer cover what they point at.
+
+### Added
+
+- Added: The first run's provider page can remove a connected account (Remove asks first; removing the last brings back Skip), and its dialogs wear the page's cream look.
+- Added: `workspace_layout`'s `InventoryApp` gains `system`, true for apps that are part of the workspace itself (false from an older shell).
+
+### Changed
+
+- Changed: System apps (Chat, Terminal, Files, Getting Started, the onboarding checklist, etc.) no longer show Share in their title bar; their window menu still offers it.
+- Changed: Next-step suggestion generation may think for 20,000 tokens (was 4,000) and has 120 seconds (was 60).
+- Changed: The Onboarding checklist page is headed "Click to learn more" with an arrow on each clickable entry, and the connect-data pointer reads "Just ask your agent to connect anything!".
+- Changed: `first-run-onboarding`'s "Describe what you want to make" reply asks what's annoying or tedious in the user's digital life, with an example.
+- Changed: mngr is pinned to its `minds-v0.10.7` release, the one the 0.10.7 desktop app ships.
+- Changed: The Screen's `test_installing_is_reported_until_the_unit_is_satisfied` test is marked flaky.
+
+### Fixed
+
+- Fixed: "See what Studio can do" opens Getting Started on the desktop's left half with the chat on the right, so the tour no longer covers it.
+- Fixed: Tour and coach cards about the title bar's Settings and Share controls sit under its right end, where those controls are.
+
 ## [minds-v0.10.6] - 2026-11-22
 
 This release carries chat suggestions (clickable replies after an agent's answer, and onboarding steps on a chat nobody has written in), a first conversation that opens on a short welcome with three start suggestions, the Onboarding checklist app the show-around tour ends on, a full-window provider sign-in page on a first run, long pastes as attachments, dictation that loads its speech model on demand, and compressed pages on a shared workspace.

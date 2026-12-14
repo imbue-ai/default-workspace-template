@@ -8,10 +8,12 @@ this app's manifest registers for (``focus_chat.py``).
 
 import json
 import queue
+import re
 import threading
 import time
 from collections.abc import Callable
 from collections.abc import Iterator
+from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timezone
@@ -29,19 +31,7 @@ from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import ErrorResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
-from app_schema.api_schema import merge_route_tables
-from app_schema.api_schema import register_api_schema_route
-from app_schema.errors import InvalidRequestBodyError
-from app_schema.request_guard import install_request_guard
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
+from disk_headroom.full import is_disk_full_error
 from flask import Flask
 from flask import Response
 from flask import current_app
@@ -54,10 +44,6 @@ from pydantic import Field
 from pydantic import ValidationError
 from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
-from workspace_layout.errors import InvalidLayoutValueError
-from workspace_layout.identity import RequestIdentity
-from workspace_layout.identity import is_owner_participant
-from workspace_layout.identity import participant_key_of
 from workspace_layout.primitives import BubbleKind
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY
@@ -65,7 +51,25 @@ from workspace_layout.shell_url import shell_base_url
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 from workspace_themes.flask_routes import register_workspace_theme_route
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import ErrorResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.app_sdk.api_schema import merge_route_tables
+from imbue.app_sdk.api_schema import register_api_schema_route
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.errors import InvalidRequestBodyError
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts_endpoints
+from imbue.chat import cloud_connections_endpoints
 from imbue.chat import focus_chat
 from imbue.chat import keybindings_endpoints
 from imbue.chat import latchkey_endpoints
@@ -87,9 +91,11 @@ from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import agent_tmux_session_name
 from imbue.chat.agent_discovery import discover_agents
 from imbue.chat.agent_discovery import start_agent
+from imbue.chat.agent_discovery import start_agent_for_send
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import CHAT_CREATION_WAIT_TIMEOUT_SECONDS
 from imbue.chat.agent_manager import HandoffCapabilities
+from imbue.chat.agent_manager import agent_kind
 from imbue.chat.api_models import HarnessCatalogEntry
 from imbue.chat.api_models import HarnessCatalogsResponse
 from imbue.chat.attachments import delete_upload
@@ -114,13 +120,23 @@ from imbue.chat.chat_intakes import app_chat_title
 from imbue.chat.chat_intakes import chat_id_selected_by_window_path
 from imbue.chat.chat_intakes import intake_path
 from imbue.chat.chat_intakes import most_recently_messaged_chat_id
-from imbue.chat.chat_seed import FIRST_RUN_WELCOME
+from imbue.chat.chat_recurrences import InvalidRecurrenceRequestError
+from imbue.chat.chat_recurrences import RecurrenceAnswer
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceFailed
+from imbue.chat.chat_recurrences import RecurrenceInterruptedError
+from imbue.chat.chat_recurrences import RecurrenceNotReadyError
+from imbue.chat.chat_recurrences import RecurrenceRefused
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.chat_settings import SuggestionSettingsUpdate
 from imbue.chat.chat_transcript import ChatTranscript
 from imbue.chat.chat_transcript import TranscriptSegment
+from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
+from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
+from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -130,17 +146,20 @@ from imbue.chat.documents import document_response
 from imbue.chat.documents import inject_base_path_meta_tag
 from imbue.chat.documents import inject_chat_identity_meta_tags
 from imbue.chat.documents import inject_chat_kind_meta_tag
+from imbue.chat.documents import inject_chat_welcome_meta_tag
 from imbue.chat.documents import inject_hostname_meta_tag
 from imbue.chat.documents import inject_plugin_script_tags
 from imbue.chat.documents import inject_primary_agent_id_meta_tag
 from imbue.chat.documents import inject_terminal_label_meta_tag
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
+from imbue.chat.file_serving import serve_image_bytes
 from imbue.chat.file_serving import try_serve_file
+from imbue.chat.first_boot_welcome import OWES_WELCOME_CHAT_RELATIVE_PATH
+from imbue.chat.first_boot_welcome import hand_over_to_first_chat
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.claude import auth_endpoints
-from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import restart_drain
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.message_display import split_background_task_reports
@@ -157,9 +176,10 @@ from imbue.chat.harnesses.session import AgentHarnessSession
 from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptReader
+from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
-from imbue.chat.main_chat import MAIN_CHAT_NAME
+from imbue.chat.limit_retry import LimitRetryRefusedError
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
@@ -167,6 +187,8 @@ from imbue.chat.mentions import MentionHandler
 from imbue.chat.mentions_endpoints import requester_mention_keys
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
+from imbue.chat.models import AgentFilesInterruptResponse
+from imbue.chat.models import AgentFilesUpgrade
 from imbue.chat.models import AgentListItem
 from imbue.chat.models import AgentListResponse
 from imbue.chat.models import AgentNameConflictError
@@ -188,9 +210,12 @@ from imbue.chat.models import ConvergingResponse
 from imbue.chat.models import CreateChatRequest
 from imbue.chat.models import CreateChatResponse
 from imbue.chat.models import CreatedChat
+from imbue.chat.models import CurrentRecurrence
 from imbue.chat.models import DestroyAgentResponse
 from imbue.chat.models import DrainToComposerResponse
 from imbue.chat.models import FastModeStateResponse
+from imbue.chat.models import FirstChatHandover
+from imbue.chat.models import FirstChatHandoverResponse
 from imbue.chat.models import HandoffCancelResponse
 from imbue.chat.models import HandoffError
 from imbue.chat.models import HandoffPhase
@@ -208,9 +233,13 @@ from imbue.chat.models import IntakeTarget
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
 from imbue.chat.models import InterruptBusyResponse
+from imbue.chat.models import InvalidRecurrenceResponse
+from imbue.chat.models import LimitRetryRequest
+from imbue.chat.models import LimitRetryResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
+from imbue.chat.models import NewRecurrenceRequest
 from imbue.chat.models import NoProviderAccountError
 from imbue.chat.models import OkResponse
 from imbue.chat.models import ParticipantsResponse
@@ -218,10 +247,12 @@ from imbue.chat.models import PendingIntakeView
 from imbue.chat.models import PoweredByResponse
 from imbue.chat.models import ProvisionalChat
 from imbue.chat.models import ProvisionalChatPhase
+from imbue.chat.models import RecurringChatKeyRemoved
+from imbue.chat.models import RefusedRecurrenceResponse
 from imbue.chat.models import RenameChatRequest
 from imbue.chat.models import RenameChatResponse
+from imbue.chat.models import RenameRefusalResponse
 from imbue.chat.models import ScreenCaptureResponse
-from imbue.chat.models import SeedChatRequest
 from imbue.chat.models import SendFailureResponse
 from imbue.chat.models import SendMessageRequest
 from imbue.chat.models import SendMessageResponse
@@ -230,6 +261,7 @@ from imbue.chat.models import SetModelChoiceRequest
 from imbue.chat.models import ShoulderTapAtomicResponse
 from imbue.chat.models import SignedOutAccountError
 from imbue.chat.models import StartAgentResponse
+from imbue.chat.models import StartedRecurrenceResponse
 from imbue.chat.models import StopAgentResponse
 from imbue.chat.models import SwitchChatRequest
 from imbue.chat.models import SwitchChatResponse
@@ -247,10 +279,16 @@ from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import parse_chat_ref
+from imbue.chat.recurring_chats import FailedRecurrenceAnswer
+from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
+from imbue.chat.recurring_chats import RecurrenceOutcome
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.request_helpers import answer_chat_app_error
+from imbue.chat.request_helpers import answer_disk_full
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
 from imbue.chat.request_helpers import require_loopback
+from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.secret_requests import ChatLookup
 from imbue.chat.secret_requests import NoticeDeliveryError
 from imbue.chat.secret_requests import SecretRequestChatBridge
@@ -336,6 +374,23 @@ def _refuse_while_converging(chat_id: str) -> Response | None:
     return _converging_response(handoff)
 
 
+_RestartedT = TypeVar("_RestartedT")
+
+
+def _restart_chat_agent(chat_id: str, restart: Callable[[AgentInfo], _RestartedT]) -> _RestartedT | Response:
+    """Every restart of a chat's agent that a request asks for (an interrupt, a queue flush, Stop, a taken offer of
+    cloud connections) runs ``restart`` through here: refused with the converging 409 while a switch is in flight on
+    the chat, in flight for the chat's recurrence calls until ``restart`` returns, and given the agent the chat has
+    once it is in flight, which ``restart`` restarts by its id. A chat with no agent by then is a 404."""
+    with get_state().agent_manager.restarting_on_request(ChatId(chat_id)) as switch:
+        if switch is not None:
+            return _converging_response(switch)
+        agent_info = _find_active_agent(chat_id)
+        if agent_info is None:
+            return _chat_not_found_response(chat_id)
+        return restart(agent_info)
+
+
 # How long a request to a chat whose handoff has landed waits for the deliveries to its successor. Each delivery
 # is a send the successor confirms within seconds; past this the request is refused as converging.
 LANDED_SWITCH_WAIT_TIMEOUT_SECONDS: Final[float] = 60.0
@@ -362,6 +417,24 @@ def _get_event_detail(chat_id: str, event_id: str) -> Response:
     if detail is None:
         return error_response(f"Payload for event '{event_id}' is no longer available", 404)
     return json_response({"event_id": event_id, **detail})
+
+
+def _get_event_image(chat_id: str, event_id: str, index: int) -> Response:
+    """Image ``index`` of a tool result's output: what a result's ``image_count`` counts.
+
+    Re-read from the harness's own transcript like the detail read; ``?download`` sends it as
+    an attachment (the lightbox's Download).
+    """
+    transcript = _chat_transcript(chat_id)
+    if transcript is None:
+        return _chat_not_found_response(chat_id)
+    image = transcript.get_event_image(event_id, index)
+    if image is None:
+        return error_response(f"Image {index} of event '{event_id}' is not available", 404)
+    extension = image.media_type.removeprefix("image/").replace("jpeg", "jpg")
+    return serve_image_bytes(
+        image.data, image.media_type, f"image-{index + 1}.{extension}", is_download="download" in request.args
+    )
 
 
 def _segment_reader(state: ChatAppState, segment: ChatSegmentInfo) -> TranscriptReader:
@@ -409,12 +482,33 @@ def chat_transcript_of(state: ChatAppState, chat_id: ChatId) -> ChatTranscript |
                 opening_message_id=segment.opening_message_id,
                 opening_message=segment.opening_message,
                 is_fresh_start=segment.is_fresh_start,
+                recurrence=recurrence_membership_of_labels(segment.agent.id, segment.agent.labels),
+                started_at=segment.started_at,
             )
             for segment in segments
         ),
         reader_by_agent_id,
         lambda transcript_segment: _segment_reader(state, info_by_agent_id[transcript_segment.agent_id]),
     )
+
+
+def publish_switch(
+    state: ChatAppState, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]
+) -> None:
+    """Append a switch's successor to the chat's record, then stream the chat's transcript from the switch's marker
+    on, as a read of the chat holds it: the marker, then every event of the successor's so far."""
+    state.stream_switch(chat_id, append_successor, lambda: _read_chat_from_switch(state, chat_id, retiring_seq))
+
+
+def _read_chat_from_switch(state: ChatAppState, chat_id: ChatId, retiring_seq: int) -> list[dict[str, Any]]:
+    transcript = chat_transcript_of(state, chat_id)
+    if transcript is None:
+        return []
+    offset = transcript.get_switch_offset(retiring_seq)
+    if offset < 0:
+        logger.warning("Chat {}: a read of it has no agent after seq {}; nothing is streamed", chat_id, retiring_seq)
+        return []
+    return transcript.get_events_at_offset(offset, transcript.get_total_event_count() - offset)
 
 
 def read_chat_tail_events(state: ChatAppState, chat_id: ChatId, limit: int) -> list[dict[str, Any]] | None:
@@ -468,10 +562,13 @@ def _get_events(chat_id: str) -> Response:
     # first returned event. Together they place the loaded window in the whole
     # conversation, so the client sizes the scrollbar for the full length and
     # derives whether more history exists above (offset > 0) and below
-    # (offset + len < total) -- no separate has_more flag needed.
+    # (offset + len < total) -- no separate has_more flag needed. `history_missing` says part of
+    # the chat's history was deleted, so the page can say so rather than show less without a word.
     total = transcript.get_total_event_count()
     offset = transcript.get_event_offset(events[0]["event_id"]) if events else total
-    return json_response({"events": events, "offset": offset, "total": total})
+    return json_response(
+        {"events": events, "offset": offset, "total": total, "history_missing": transcript.is_history_missing()}
+    )
 
 
 def _stream_filtered_events(
@@ -589,9 +686,9 @@ def _stream_events(chat_id: str) -> Response:
     return _sse_response(state, chat_id, event_queue, state.is_main_session_event)
 
 
-# A NOT_READY send's revive budget. ``start_agent`` returns once mngr has launched the
-# session WITHOUT awaiting the daemon handshake (codex readiness is only awaited on
-# create), so the daemon needs a few more seconds before the session can connect.
+# A NOT_READY send's revive retries. ``start_agent_for_send`` waits for codex's daemon only when it
+# starts the agent; for one that already reads as running it returns at once, so the daemon may
+# still be coming up when the retries begin.
 _REVIVE_RETRY_INTERVAL_SECONDS: Final[float] = 0.5
 
 
@@ -612,15 +709,15 @@ def _revive_and_retry_send(
     The file-session harnesses auto-start a STOPPED agent inside mngr's own send
     (``is_start_desired``) -- "sending the agent a message revives it". A live-connection
     harness (codex) instead reports NOT_READY when its daemon is unreachable, so this
-    supplies the same behavior at the endpoint: start the agent through the exact path the
-    start endpoint and terminal-open use (a no-op when it is already running), then retry
-    while the daemon comes up. Returns the final outcome -- a daemon still unreachable at
-    the deadline keeps the honest NOT_READY -> 503, a send Stop took back meanwhile is
-    WITHDRAWN, and a ``SendFailedError`` from a retry propagates to the caller's handler like
-    a first-attempt one.
+    supplies the same behavior at the endpoint: start the agent the way ``mngr message`` does
+    before it delivers (``start_agent_for_send``: a relaunch for an agent whose process exited
+    in its session, a no-op when it is already running), then retry while the agent comes up.
+    Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
+    NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
+    from a retry propagates to the caller's handler like a first-attempt one.
     """
     try:
-        start_agent(agent_info.name)
+        start_agent_for_send(agent_info.name)
     except MngrError as e:
         logger.warning("Could not revive agent {} for a send: {}", agent_info.name, e)
         return SendOutcome.NOT_READY
@@ -654,13 +751,14 @@ def _wait_until_agent_accepts_input(
 
     Waiting here rather than inside mngr's send is what lets Stop withdraw the message: until the
     harness accepts input nothing has reached the agent. Only a harness with a ready marker is
-    waited for; one without (codex) reports NOT_READY from its send at once, and its revive retries
-    are where Stop reaches it. A start that fails is left to the send, which reports the failure
-    the way it always has.
+    waited for here. One without (codex) is waited for by its start, which returns once its daemon
+    takes connections; a codex send that still finds the daemon unreachable reports NOT_READY at
+    once, and its revive retries are where Stop reaches it. A start that fails is left to the send,
+    which reports the failure the way it always has.
     """
     if is_lifecycle_dead(agent_info.state):
         try:
-            start_agent(agent_info.name)
+            start_agent_for_send(agent_info.name)
         except MngrError as e:
             logger.warning("Could not start agent {} ahead of a send: {}", agent_info.name, e)
             return
@@ -782,19 +880,20 @@ def _deliver_message(
     requested_at = time.monotonic()
     sent_after = agent_manager.note_send_begun(agent_info.id)
     # A send that has to wait for the agent to come up -- a stopped agent the send starts, or a
-    # harness still starting -- reads as Connecting on the chat until it resolves. A room's send
-    # starts nothing (it appends to the room's transcript), so a stopped room stays stopped and
-    # reads so (the multiplayer spec, section 11).
+    # harness still starting -- reads as Connecting on the chat until it resolves (as waking up,
+    # for the stopped agent). A room's send starts nothing (it appends to the room's transcript),
+    # so a stopped room stays stopped and reads so (the multiplayer spec, section 11).
     is_revived_by_send = get_harness_spec(agent_info.harness).is_revived_by_send
     with agent_manager.track_connecting_send(agent_info.id, message_id, text) as mark_connecting:
-        if (is_revived_by_send and is_lifecycle_dead(agent_info.state)) or session.is_starting_up():
-            mark_connecting()
+        is_waking_up = is_revived_by_send and is_lifecycle_dead(agent_info.state)
+        if is_waking_up or session.is_starting_up():
+            mark_connecting(is_waking_up)
             _wait_until_agent_accepts_input(agent_info, agent_manager, session, message_id)
         if not agent_manager.claim_send_for_delivery(agent_info.id, message_id):
             return SendOutcome.WITHDRAWN
         outcome = session.send(text, message_id, is_resent_when_unsure)
         if outcome is SendOutcome.NOT_READY:
-            mark_connecting()
+            mark_connecting(False)
             outcome = _revive_and_retry_send(
                 agent_info,
                 agent_manager,
@@ -813,6 +912,8 @@ def _deliver_message(
         # which would let the stopped-chat release drop the watcher of the chat it revived.
         if outcome.is_delivered and is_revived_by_send:
             agent_manager.note_agent_alive(agent_info.id)
+        if outcome.is_delivered:
+            agent_manager.clear_interrupted(agent_info.id)
     if outcome.is_delivered and compact_handling is ComposerCompactHandling.FORWARDED_TO_HARNESS:
         agent_manager.note_compaction_requested(agent_info.id, CompactionCause.MANUAL, requested_at)
     return outcome
@@ -844,12 +945,48 @@ class _ServerSecretRequestBridge(SecretRequestChatBridge):
             raise NoticeDeliveryError(accepted.answer.detail)
 
 
+class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
+    """The router's side of the cloud-connection routes: the chat's agent, its restart, and sends through the ordinary send path."""
+
+    def find_agent(self, chat_id: str) -> AgentInfo | None:
+        return _find_active_agent(chat_id)
+
+    def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
+        return _refuse_queue_action_on_primary(agent_info, "restart")
+
+    def restarting(self, chat_id: str, work: Callable[[AgentInfo, Callable[[], str]], Response]) -> Response:
+        return _restart_chat_agent(
+            chat_id, lambda agent_info: work(agent_info, lambda: _restart_draining_queue(agent_info))
+        )
+
+    def send(self, chat_id: str, text: str) -> None:
+        message_id = uuid4().hex
+        accepted = _send_to_chat(
+            get_state(),
+            ChatId(chat_id),
+            SendMessageRequest(message=text, message_id=message_id),
+            message_id,
+            # What is sent answers the agent's own permission request, or was already queued for it.
+            is_refused_on_signed_out_account=False,
+            delivered_text=text,
+        )
+        if isinstance(accepted, _SendRefused):
+            raise ChatSendRefusedError(accepted.answer.detail)
+
+
+def _restart_draining_queue(agent_info: AgentInfo) -> str:
+    """Restart the agent by its id and return the messages that were queued for it."""
+    watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
+    with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
+        return restart_drain(agent_info, watcher, restart_process, settle_activity)
+
+
 def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
     """What the manager's handoffs borrow from the app state and these routes."""
     return HandoffCapabilities(
         ensure_watcher=state.get_or_create_watcher,
         drain_to_composer=lambda agent_info: state.drain_to_composer(
-            agent_info, lambda: _restart_agent_process(agent_info.name)
+            agent_info, lambda: _restart_agent_process(agent_info.id)
         ),
         deliver=lambda agent_info, text, message_id: _deliver_message(state, agent_info, text, message_id),
     )
@@ -901,6 +1038,8 @@ ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND: Final[str] = "account_signed_out"
 # page asks for a provider, rather than showing the refusal. A create naming a signed-out account answers
 # ``ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND``, like a send to a chat on one.
 NO_PROVIDER_ACCOUNT_CREATE_REFUSAL_KIND: Final[str] = "no_provider_account"
+# A rename refused because another chat has the name (or one that differs only in case or punctuation).
+NAME_TAKEN_RENAME_REFUSAL_KIND: Final[str] = "name_taken"
 
 
 def _is_account_signed_out(agent_info: AgentInfo) -> bool:
@@ -935,6 +1074,10 @@ def _send_to_chat(
     while the chat converges, else deliver it to the active agent; either way record the client's activity and the
     chat's last message. A send that could not be taken is the refusal the caller answers or logs."""
     agent_manager: AgentManager = state.agent_manager
+    # The late answer to a request a previous recurrence left pending reaches no agent; its sender is told it was
+    # delivered, so it stops repeating it.
+    if agent_manager.drop_late_answer(chat_id, delivered_text):
+        return _SendAccepted(held_phase=None)
     # While the chat converges on a new agent every send is held for it (spec 5.7): accepted,
     # persisted on the record, and delivered in order once the successor runs.
     held_phase = agent_manager.hold_send(chat_id, message_id, delivered_text, _held_send_origin(send_message_request))
@@ -955,17 +1098,14 @@ def _send_to_chat(
         try:
             # A seeded chat whose agent was launched as the user signed in has its conversation to deliver
             # ahead of the first words sent to it; the seed counts as delivered only with a send that went
-            # through. A room's send carries none: a room has no agent to need the context, and its page shows
-            # the seeded conversation as the chat's earlier segments already.
+            # through.
             is_resent_when_unsure = not send_message_request.is_single_send
-            if agent_info.harness is HarnessType.ROOM:
-                outcome = _deliver_message(state, agent_info, delivered_text, message_id, is_resent_when_unsure)
-            else:
-                outcome = agent_manager.carry_pending_seed(
-                    chat_id,
-                    delivered_text,
-                    lambda text: _deliver_message(state, agent_info, text, message_id, is_resent_when_unsure),
-                )
+            outcome = agent_manager.carry_pending_seed(
+                chat_id,
+                agent_info.harness,
+                delivered_text,
+                lambda text: _deliver_message(state, agent_info, text, message_id, is_resent_when_unsure),
+            )
         except AgentNotFoundError as e:
             # Destroyed while the send was in flight: the chat is gone, not refusing.
             logger.info("Agent {} was destroyed while a message to it was in flight: {}", agent_info.name, e)
@@ -1050,27 +1190,32 @@ def _deliver_unreported_runner_ends_notice(
         )
 
 
+def _is_chat_being_created(agent_manager: AgentManager, chat_id: ChatId) -> bool:
+    provisional = agent_manager.get_provisional_chat(str(chat_id))
+    return provisional is not None and provisional.phase is ProvisionalChatPhase.CREATING
+
+
 def _hold_send_for_chat_being_created(
     state: ChatAppState,
-    chat_id: str,
+    chat_id: ChatId,
     send_message_request: SendMessageRequest,
     delivered_text: str,
     message_id: str,
-) -> Response | None:
-    """Hold a send to a chat whose create is still running, answering the route's 202; None when the chat is
-    not being created. The chat app keeps it until the agent lands, so a page closed meanwhile loses nothing. The
+    identity: RequestIdentity,
+) -> bool:
+    """Hold a send to a chat whose create is still running, as a send the chat took; False when the chat is not
+    being created. The chat app keeps it until the agent lands, so a page closed meanwhile loses nothing. The
     held text is the attributed one, so the agent the chat gets still learns a non-owner's author."""
-    parsed = parse_chat_ref(chat_id)
-    if parsed is None:
-        return None
     is_held = state.agent_manager.hold_send_for_chat_being_created(
-        parsed, message_id, delivered_text, _held_send_origin(send_message_request)
+        chat_id, message_id, delivered_text, _held_send_origin(send_message_request)
     )
     if not is_held:
-        return None
-    _consider_naming_chat(state, parsed, send_message_request.message)
-    record_client_message_activity(state.shell, parsed, send_message_request, state.is_secondary)
-    return model_response(HeldSendResponse(status="held", phase=None), 202)
+        return False
+    _consider_naming_chat(state, chat_id, send_message_request.message)
+    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
+    _advance_first_run_tree(state, chat_id, send_message_request.message)
+    _act_on_accepted_send(state, chat_id, message_id, send_message_request.message, identity)
+    return True
 
 
 class _AttributedSend(FrozenModel):
@@ -1106,15 +1251,27 @@ def _attributed_send(
     )
 
 
+def _attribution_for_chat(
+    state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
+) -> _AttributedSend:
+    """The text the agent is handed for a send to an existing chat, and its annotation, for the harness the chat's
+    state says the words are for; nothing is recorded yet."""
+    return _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
+
+
+def _recorded_delivery(state: ChatAppState, chat_id: ChatId, attributed: _AttributedSend) -> str:
+    """The text the agent is handed, its annotation recorded before delivery."""
+    if attributed.annotation is not None:
+        state.authors.record(chat_id, attributed.annotation)
+    return attributed.delivered_text
+
+
 def _attributed_delivery(
     state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
 ) -> str:
     """The text the agent is handed for a send to an existing chat, its annotation recorded before delivery, for
     the harness the chat's state says the words are for."""
-    attributed = _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
-    if attributed.annotation is not None:
-        state.authors.record(chat_id, attributed.annotation)
-    return attributed.delivered_text
+    return _recorded_delivery(state, chat_id, _attribution_for_chat(state, chat_id, message, message_id, identity))
 
 
 def _is_author_prefixed(state: ChatAppState, chat_id: ChatId, target_kind: ChatKind | None) -> bool:
@@ -1212,7 +1369,7 @@ def _participant_picture_endpoint(key: str) -> Response:
     state = get_state()
     try:
         participant_key = ParticipantKey(key)
-    except InvalidLayoutValueError:
+    except InvalidIdentityValueError:
         return error_response(f"No participant {key!r}", 404)
     entry = state.roster.participant(participant_key)
     if entry is None or entry.profile_picture_url is None or not entry.profile_picture_url.startswith("/"):
@@ -1296,18 +1453,19 @@ def _send_message(
     # Attributed only once the chat is known to be an agent's or one being created: the annotation is a file under
     # the chat's folder, which a send must not leave behind for a chat that is not there (nor write beside the
     # chats' folders for an id that is no chat's, such as ``..``).
-    is_being_created = (
-        provisional := agent_manager.get_provisional_chat(chat_id)
-    ) is not None and provisional.phase is ProvisionalChatPhase.CREATING
-    if _find_active_agent(chat_id) is None and not is_being_created:
+    if _find_active_agent(chat_id) is None and not _is_chat_being_created(agent_manager, parsed):
         return _chat_not_found_response(chat_id)
-    delivered_text = _attributed_delivery(state, parsed, send_message_request.message, message_id, request_identity())
+    attributed = _attribution_for_chat(state, parsed, send_message_request.message, message_id, request_identity())
+    # A late answer to a request a previous recurrence left pending reaches no chat, so it has no effect on one: no
+    # annotation is recorded, and no chat is named from it.
+    if agent_manager.drop_late_answer(parsed, attributed.delivered_text):
+        return model_response(SendMessageResponse(status="ok"))
+    delivered_text = _recorded_delivery(state, parsed, attributed)
     if _find_active_agent(chat_id) is None:
-        held = _hold_send_for_chat_being_created(state, chat_id, send_message_request, delivered_text, message_id)
-        if held is not None:
-            _advance_first_run_tree(state, ChatId(chat_id), send_message_request.message)
-            _act_on_accepted_send(state, ChatId(chat_id), message_id, send_message_request.message, request_identity())
-            return held
+        if _hold_send_for_chat_being_created(
+            state, parsed, send_message_request, delivered_text, message_id, request_identity()
+        ):
+            return model_response(HeldSendResponse(status="held", phase=None), 202)
         # The create may have landed between the lookup and the hold, which then refuses.
         if _find_active_agent(chat_id) is None:
             return _chat_not_found_response(chat_id)
@@ -1385,15 +1543,17 @@ def _get_harnesses_endpoint() -> Response:
 
 
 def _agent_switch_options(agent_manager: "AgentManager", agent_info: AgentInfo) -> tuple[ModelOption, ...]:
-    """The option set the switch endpoint validates against: per-agent for codex, static otherwise.
+    """The option set the switch endpoint validates against: per-agent for codex, antigravity and grok, static otherwise.
 
     Codex has no static catalog, so its valid model/effort/fast set is per-agent -- the ONE reconciled
     set (:meth:`AgentManager.get_codex_model_options`) that the picker offered and the chip matches
     against, seeded on connect and refreshed by each picker-open (D2), falling back to the persisted
     sidecar while that in-memory set is empty (post-restart). Empty (no set and no sidecar) only until
     first populated -- a switch then fails validation, which is correct: nothing to switch to until a
-    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Every other
-    harness validates against its static catalog options.
+    connect, a picker-open, or a persisted sidecar supplies the account's ``model/list``. Antigravity
+    validates against the last list its agent's account fetched from agy. Grok's set is the model list
+    its agent's grok caches, with its catalog standing in until there is one. Every other harness
+    validates against its static catalog options.
     """
     return agent_manager.get_or_create_session(agent_info).switch_options()
 
@@ -1447,9 +1607,12 @@ def _get_model_options_endpoint(chat_id: str) -> Response:
 
     Recomputed per request (the frontend calls it each time the picker opens). Two shapes:
 
-    * a DYNAMIC harness (codex) has no static catalog, so it returns the FULL per-agent
-      :class:`ModelOption`s (``options``) -- id, label, per-model efforts, fast support -- fetched
-      fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up live.
+    * a DYNAMIC harness (codex, antigravity, grok) returns the FULL per-agent :class:`ModelOption`s
+      (``options``) -- id, label, per-model efforts, fast support. Codex has no static catalog and
+      fetches them fresh from ``model/list`` on this open (D2), so a subscription-tier change shows up
+      live; antigravity answers the last listing its agent's account kept and refreshes it behind, so
+      the next open shows the change; grok reads the model list its agent's grok caches, or its
+      catalog until there is one.
     * a static/catalog-backed harness (claude, pi) returns ``models`` -- the ids to offer, matched
       back to the static catalog for labels/efforts (``null`` = offer the whole catalog). This
       reflects an account-gated set (pi's authenticated models) on a fresh login without a refetch.
@@ -1524,12 +1687,10 @@ def _get_suggestions_endpoint(chat_id: str) -> Response:
 
 def _get_new_chat_suggestions_endpoint() -> Response:
     """``GET /api/suggestions/new-chat?chat_id=<chat-id>``: the things to try in Studio offered to the requester
-    on a chat nobody has spoken in, every onboarding item that is not done, in their fixed order.
+    on a chat nobody has spoken in, every onboarding item but the tour that is not done, in their fixed order.
 
-    The list is empty when none is offered here at all: the requester is not the workspace's owner, new-chat
-    suggestions are switched off, the tour has not finished, or ``chat_id`` names the first-run chat while its
-    first conversation still follows its tree. ``chat_id`` may be left out, or name a chat this app does not know
-    (one its page has not created yet), which no tree holds back."""
+    The list is empty when none is offered here at all (``reason_no_new_chat_suggestions`` says why). ``chat_id``
+    may be left out, or name a chat this app does not know (one its page has not created yet)."""
     state = get_state()
     chat_ref = request.args.get("chat_id", "")
     # Only an id of a chat's shape can name a folder of this app's, which is where a tree's step is kept.
@@ -1537,6 +1698,7 @@ def _get_new_chat_suggestions_endpoint() -> Response:
     withheld_reason = reason_no_new_chat_suggestions(
         is_owner=is_owner_participant(request_identity()),
         tour_finished=read_marker(Marker.TOUR_FINISHED),
+        is_first_conversation_pending=state.agent_manager.get_first_conversation_state().is_pending,
         tree_step=None if chat_id is None else state.agent_manager.get_first_run_tree_step(chat_id),
         is_switched_on=state.chat_settings.read().is_new_chat_suggestions_enabled,
     )
@@ -1597,6 +1759,16 @@ def _put_settings_endpoint() -> Response:
     state.chat_settings.write(settings)
     state.broadcaster.broadcast_settings_updated()
     return model_response(ChatSettingsResponse(settings=settings))
+
+
+def _get_suggestion_settings_endpoint() -> Response:
+    """``GET /api/settings/suggestions``: the settings, the suggestion switches among them, read at the path
+    that changes them.
+
+    The app's manifest names this path as where the workspace's suggestion switches are read and changed
+    (``suggestion_settings_path``), which is how the shell's workspace routes find them.
+    """
+    return model_response(ChatSettingsResponse(settings=get_state().chat_settings.read()))
 
 
 def _put_suggestion_settings_endpoint() -> Response:
@@ -1672,6 +1844,8 @@ def _store_upload(uploads_directory: Path) -> Response:
     try:
         stored_path = store_uploaded_file(uploads_directory, file_storage.filename, file_storage)
     except AttachmentError as e:
+        if is_disk_full_error(e):
+            return answer_disk_full(e)
         return error_response(str(e), 500)
     size_bytes = stored_path.stat().st_size
     return model_response(AttachmentUploadResponse(path=str(stored_path), size=size_bytes), 201)
@@ -1695,8 +1869,11 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     answered 409, its ``busy_with`` saying what it is doing. With ``keep_queue``
     the messages queued for the agent are resent to it as one turn after the
     restart, as the flush does, instead of dying with the process; a resend that
-    fails is a 500 too, though the restart has happened. A body that is not an
-    ``InterruptAgentRequest`` is a 400, and nothing is restarted.
+    fails is a 500 too, though the restart has happened. With
+    ``upgrade_agent_files`` the restart rewrites the agent's mngr-written files
+    while it is down (``_restart_upgrading_agent_files``), and the 200 says what
+    it did with them. A body that is not an ``InterruptAgentRequest`` is a 400,
+    and nothing is restarted.
 
     Refuses to interrupt agents carrying the ``is_primary=true`` label: that's
     the services agent for the workspace, and restarting it would stop the
@@ -1704,15 +1881,17 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     list the app pushes already omits ``is_primary=true`` agents (they are
     never a chat), so this is defense-in-depth for callers that hit the
     endpoint directly (curl, scripted use, etc.).
-    """
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
-    _wait_for_landed_switch(chat_id)
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
 
+    The restart is one a request asks for (``_restart_chat_agent``): a recurrence
+    call on the chat is refused as converging until the restart, and any resend,
+    has ended.
+    """
+    _wait_for_landed_switch(chat_id)
+    return _restart_chat_agent(chat_id, lambda agent_info: _interrupt_agent(chat_id, agent_info))
+
+
+def _interrupt_agent(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The interrupt of the chat's agent, its restart registered as in flight."""
     if agent_info.labels.get("is_primary") == "true":
         return error_response(
             f"Refusing to interrupt agent '{agent_info.name}': it carries "
@@ -1731,21 +1910,39 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
                 409,
             )
 
+    is_files_upgrade_asked = interrupt_request.upgrade_agent_files
+    upgrades: list[_AgentFilesUpgradeResult] = []
+
     if interrupt_request.keep_queue:
         watcher, restart_process, _ = _interrupt_capabilities(agent_info)
+        if not is_files_upgrade_asked:
+            return _restart_and_resend_queue(
+                chat_id, agent_info, watcher, restart_process, lambda: _settle_after_interrupt(agent_info)
+            )
         return _restart_and_resend_queue(
-            chat_id, agent_info, watcher, restart_process, lambda: _settle_after_interrupt(agent_info)
+            chat_id,
+            agent_info,
+            watcher,
+            lambda: _restart_upgrading_agent_files(agent_info.id, upgrades),
+            lambda: _settle_after_interrupt(agent_info),
+            lambda status: _agent_files_answer(status, upgrades),
         )
 
     agent_name = agent_info.name
 
     with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
-        is_restarted, output = _restart_agent_process(agent_name)
+        is_restarted, output = (
+            _restart_upgrading_agent_files(agent_info.id, upgrades)
+            if is_files_upgrade_asked
+            else _restart_agent_process(agent_info.id)
+        )
     if not is_restarted:
         return error_response(f"Failed to interrupt agent '{agent_name}': {output}", 500)
 
     _settle_after_interrupt(agent_info)
 
+    if is_files_upgrade_asked:
+        return _agent_files_answer("ok", upgrades)
     return model_response(InterruptAgentResponse(status="ok"))
 
 
@@ -1780,8 +1977,8 @@ def _parse_interrupt_request() -> InterruptAgentRequest:
         raise InvalidRequestBodyError(describe_validation_error(e)) from e
 
 
-def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
-    """Run ``mngr start <agent> --restart --no-resume``; return ``(is_restarted, output)``.
+def _restart_agent_process(agent_id: str) -> tuple[bool, str]:
+    """Run ``mngr start <agent id> --restart --no-resume``; return ``(is_restarted, output)``.
 
     Stops the agent (ending any in-progress turn) and relaunches it fresh without
     a resume prompt: conversation history is preserved (each harness resumes its
@@ -1791,13 +1988,119 @@ def _restart_agent_process(agent_name: str) -> tuple[bool, str]:
     clearer 400 before calling.
     """
     result = run_local_command_modern_version(
-        command=["mngr", "start", agent_name, "--restart", "--no-resume"],
+        command=["mngr", "start", agent_id, "--restart", "--no-resume"],
         cwd=None,
         is_checked=False,
         timeout=60.0,
     )
     is_restarted = result.returncode == 0
     return is_restarted, (result.stdout.strip() if is_restarted else result.stderr.strip())
+
+
+# How long ``mngr upgrade`` may take to stop, rewrite and start an agent, its waits for the agent's
+# message lock and readiness included.
+_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS: Final[float] = 120.0
+_LEAVE_STOPPED_UPGRADE_PLAN: Final[str] = "LEAVE_STOPPED"
+_UNSUPPORTED_UPGRADE_SKIP_KIND: Final[str] = "UNSUPPORTED"
+# Failed steps that come after ``mngr upgrade`` has swapped the files.
+_UPGRADE_STEPS_FAILED_AFTER_THE_SWAP: Final[frozenset[str]] = frozenset({"READY", "UNLOCK"})
+# The failed step that comes after ``mngr upgrade`` has also started the agent.
+_UPGRADE_STEP_FAILED_AFTER_THE_START: Final[str] = "READY"
+# A command ``mngr upgrade`` suggests, such as ``; re-create it with `mngr create a --reuse --update` ``.
+_UPGRADE_COMMAND_HINT_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"; re-create it with `[^`]*`| \((?:--force|`mngr )[^)]*\)"
+)
+
+
+class _AgentFilesUpgradeResult(FrozenModel):
+    """What ``mngr upgrade`` did with the agent an interrupt restarts."""
+
+    agent_files: AgentFilesUpgrade = Field(description="What it did with the agent's mngr-written files")
+    detail: str = Field(description="Why it left them as they were, or what failed after it rewrote them; else empty")
+    is_restarted: bool = Field(description="Whether it restarted the agent")
+
+
+def _restart_upgrading_agent_files(agent_id: str, upgrades: list[_AgentFilesUpgradeResult]) -> tuple[bool, str]:
+    """Restart the agent with ``mngr upgrade --force``, else ``_restart_agent_process``; records it in ``upgrades``."""
+    upgrade = _upgrade_agent_files(agent_id)
+    upgrades.append(upgrade)
+    if upgrade.is_restarted:
+        return True, ""
+    return _restart_agent_process(agent_id)
+
+
+def _agent_files_answer(status: str, upgrades: Sequence[_AgentFilesUpgradeResult]) -> Response:
+    """The interrupt's 200 to a request with ``upgrade_agent_files``: ``status`` and what the restart's upgrade did
+    with the agent's files."""
+    [upgrade] = upgrades
+    return model_response(
+        AgentFilesInterruptResponse(status=status, agent_files=upgrade.agent_files, agent_files_detail=upgrade.detail)
+    )
+
+
+def _upgrade_agent_files(agent_id: str) -> _AgentFilesUpgradeResult:
+    """What ``mngr upgrade <agent id> --force`` did with the agent."""
+    result = run_local_command_modern_version(
+        command=["mngr", "upgrade", agent_id, "--force", "--format", "jsonl"],
+        cwd=None,
+        is_checked=False,
+        timeout=_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS,
+    )
+    for line in result.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        upgrade = _agent_files_upgrade_of(event) if isinstance(event, dict) else None
+        if upgrade is not None:
+            if upgrade.agent_files is AgentFilesUpgrade.UPGRADED and upgrade.detail:
+                logger.warning("mngr upgrade rewrote {}'s files, then failed: {}", agent_id, upgrade.detail)
+            return upgrade
+    if result.is_timed_out:
+        detail = f"mngr upgrade did not finish within {_AGENT_FILES_UPGRADE_TIMEOUT_SECONDS:g} s"
+    else:
+        detail = result.stderr.strip()[-500:] or f"mngr upgrade exited {result.returncode} and named no outcome"
+    return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.FAILED, detail=detail, is_restarted=False)
+
+
+@pure
+def _agent_files_upgrade_of(event: Mapping[str, Any]) -> _AgentFilesUpgradeResult | None:
+    """What one ``mngr upgrade --format jsonl`` event says was done with the agent; None for one that says nothing."""
+    match event.get("event"):
+        case "agent_upgraded":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UPGRADED,
+                detail="",
+                is_restarted=event.get("plan") != _LEAVE_STOPPED_UPGRADE_PLAN,
+            )
+        case "agent_current":
+            return _AgentFilesUpgradeResult(agent_files=AgentFilesUpgrade.CURRENT, detail="", is_restarted=False)
+        case "agent_skipped":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UNSUPPORTED
+                if event.get("kind") == _UNSUPPORTED_UPGRADE_SKIP_KIND
+                else AgentFilesUpgrade.FAILED,
+                detail=_UPGRADE_COMMAND_HINT_PATTERN.sub("", str(event.get("detail") or "")),
+                is_restarted=False,
+            )
+        case "agent_failed" if event.get("step") in _UPGRADE_STEPS_FAILED_AFTER_THE_SWAP:
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.UPGRADED,
+                detail=f"{str(event.get('step')).lower()}: {event.get('error_message')}",
+                is_restarted=event.get("step") == _UPGRADE_STEP_FAILED_AFTER_THE_START,
+            )
+        case "agent_failed":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.FAILED,
+                detail=f"{str(event.get('step')).lower()}: {event.get('error_message')}",
+                is_restarted=False,
+            )
+        case "error":
+            return _AgentFilesUpgradeResult(
+                agent_files=AgentFilesUpgrade.FAILED, detail=str(event.get("message") or ""), is_restarted=False
+            )
+        case _:
+            return None
 
 
 def _refuse_queue_action_on_primary(agent_info: AgentInfo, action: str) -> Response | None:
@@ -1831,7 +2134,7 @@ def _interrupt_capabilities(
     watcher = state.get_or_create_watcher(agent_info)
     return (
         watcher,
-        lambda: _restart_agent_process(agent_info.name),
+        lambda: _restart_agent_process(agent_info.id),
         lambda: state.agent_manager.reset_activity_state(agent_info.id),
     )
 
@@ -1842,14 +2145,14 @@ def _flush_queue_endpoint(chat_id: str) -> Response:
     Combining is required: after the restart the agent is idle, so sending the
     messages one at a time would let the first open a turn and the rest re-queue.
     Returns 404 for an unknown agent, 400 for the primary services agent, 500 if
-    the restart or the resend fails, 200 otherwise.
+    the restart or the resend fails, 200 otherwise. The restart is one a request
+    asks for (``_restart_chat_agent``).
     """
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    return _restart_chat_agent(chat_id, lambda agent_info: _flush_queue(chat_id, agent_info))
+
+
+def _flush_queue(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The flush of the chat's agent's queue, its restart registered as in flight."""
     refusal = _refuse_queue_action_on_primary(agent_info, "flush the queue of")
     if refusal is not None:
         return refusal
@@ -1864,14 +2167,20 @@ def _flush_queue_endpoint(chat_id: str) -> Response:
     return _restart_and_resend_queue(chat_id, agent_info, watcher, restart_process, settle_activity)
 
 
+def _send_status_response(status: str) -> Response:
+    return model_response(SendMessageResponse(status=status))
+
+
 def _restart_and_resend_queue(
     chat_id: str,
     agent_info: AgentInfo,
     watcher: AgentSessionWatcher,
     restart_process: Callable[[], tuple[bool, str]],
     settle_activity: Callable[[], None],
+    answer_success: Callable[[str], Response] = _send_status_response,
 ) -> Response:
-    """Restart the agent, then resend whatever was queued as one turn: 500 if either fails, 200 otherwise."""
+    """Restart the agent, then resend whatever was queued as one turn: 500 if either fails, else
+    ``answer_success`` with the send's status."""
     agent_manager: AgentManager = get_state().agent_manager
     try:
         with agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
@@ -1889,9 +2198,9 @@ def _restart_and_resend_queue(
             return model_response(SendFailureResponse(detail=resend.reason, kind=resend.kind), 500)
         if resend is SendDelivery.RESENT:
             agent_manager.note_resent_send(agent_info.id, block, sent_after)
-            return model_response(SendMessageResponse(status=RESENT_SEND_STATUS))
+            return answer_success(RESENT_SEND_STATUS)
 
-    return model_response(SendMessageResponse(status="ok"))
+    return answer_success("ok")
 
 
 def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
@@ -1964,19 +2273,22 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
     activity-settle, and the native cancel keypress (routed through mngr's locked message API,
     like the tap) -- and the implementation uses whichever it needs. Returns 404 for an unknown
     agent, 400 for the primary services agent, 500 if the interrupt fails, 200 with ``{block}``
-    otherwise.
+    otherwise. The interrupt is a restart a request asks for (``_restart_chat_agent``), since the
+    harness's implementation may restart the agent.
     """
     agent_manager: AgentManager = get_state().agent_manager
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
+    if _find_active_agent(chat_id) is None:
         parsed = parse_chat_ref(chat_id)
         held = None if parsed is None else agent_manager.withdraw_sends_held_for_chat_being_created(parsed)
         if held is None:
             return _chat_not_found_response(chat_id)
         return model_response(DrainToComposerResponse(block="\n".join(held)))
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    return _restart_chat_agent(chat_id, _stop_agent)
+
+
+def _stop_agent(agent_info: AgentInfo) -> Response:
+    """Stop's interrupt of the chat's agent, its restart registered as in flight."""
+    agent_manager: AgentManager = get_state().agent_manager
     refusal = _refuse_queue_action_on_primary(agent_info, "interrupt the queue of")
     if refusal is not None:
         return refusal
@@ -1987,7 +2299,7 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
         return model_response(DrainToComposerResponse(block="\n".join(connecting)))
 
     try:
-        block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.name))
+        block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.id))
     except AgentRestartError as e:
         return error_response(str(e), 500)
     except OSError as e:
@@ -2112,6 +2424,29 @@ def _retry_handoff_endpoint(chat_id: str) -> Response:
     except HandoffError as e:
         return error_response(str(e), 400)
     return model_response(HandoffRetryResponse(status="converging", phase=phase), 202)
+
+
+def _arm_limit_retry_endpoint(chat_id: str) -> Response:
+    """Arm the chat's retry of the messages a usage limit refused, sent once the limit resets; 409 when the failure is
+    not one a retry can answer (``AgentManager.arm_limit_retry``)."""
+    parsed = parse_chat_ref(chat_id)
+    if parsed is None:
+        return _chat_not_found_response(chat_id)
+    retry_request = parse_request_body(LimitRetryRequest)
+    try:
+        retry = get_state().agent_manager.arm_limit_retry(parsed, retry_request.failed_event_id)
+    except LimitRetryRefusedError as e:
+        return error_response(str(e), 409)
+    return model_response(LimitRetryResponse(limit_retry=retry))
+
+
+def _disarm_limit_retry_endpoint(chat_id: str) -> Response:
+    """Call the chat's armed usage-limit retry off; answers 200 for a chat with none too."""
+    parsed = parse_chat_ref(chat_id)
+    if parsed is None:
+        return _chat_not_found_response(chat_id)
+    get_state().agent_manager.disarm_limit_retry(parsed)
+    return model_response(OkResponse())
 
 
 def _chat_agent_not_found_response(chat_id: str, agent_id: str) -> Response:
@@ -2389,41 +2724,25 @@ def _awaiting_chat_for_empty_list() -> Response:
     return model_response(response)
 
 
-def _seed_chat() -> Response:
-    """``POST /api/chats/seed``: open a chat on the turns the Imbue Studio app had before the workspace existed.
+def _hand_over_to_first_chat() -> Response:
+    """``POST /api/chats/first-chat-handover``: leave a turn and a first message for the workspace's first chat.
 
-    The body is a :class:`SeedChatRequest`. Answers 201 with the chat's id and name pair; the
-    chat is listed at once as a provisional chat awaiting the user's first message, with the
-    turns as its transcript (``chat_seed.py``), named ``MAIN_CHAT_NAME``: it is the workspace's first
-    main chat (``main_chat.py``). Like every create, 503 until the agent list has been read from
-    mngr once, so the Imbue Studio app's seeding retries rather than being refused; 409 when a chat
-    already wears that name.
+    The body is a :class:`FirstChatHandover`; the installer posts one at the end of a workspace created with an
+    app. Answers what became of it (``first_boot_welcome.hand_over_to_first_chat``): ``taken`` with the chat's id
+    when the first-run chat is open and nobody has sent to it, ``kept`` while that chat is still owed, and
+    ``not_taken``, with nothing changed, otherwise. Like every create, 503 until the agent list has been read
+    from mngr once. Only a program inside the workspace may call it: a request a proxy stamped is answered 403.
     """
+    refusal = forbid_unless_inside_the_workspace()
+    if refusal is not None:
+        return refusal
     agent_manager: AgentManager = get_state().agent_manager
     if not agent_manager.is_agent_list_known():
         return _agent_list_not_known_response()
-    seed_request = parse_request_body(SeedChatRequest)
-    if seed_request.is_first_run:
-        # Handed over again as the user enters the workspace: the chat is there already, and only what they
-        # said about themselves may have changed.
-        updated = agent_manager.update_first_run_context(seed_request.context)
-        if updated is not None:
-            return model_response(
-                CreateChatResponse(chat_id=updated.chat_id, name=updated.name, display_name=updated.display_name), 201
-            )
-    try:
-        if seed_request.is_first_run:
-            created = agent_manager.seed_chat(
-                MAIN_CHAT_NAME, FIRST_RUN_WELCOME, first_run_context=seed_request.context, is_first_run=True
-            )
-        else:
-            created = agent_manager.seed_chat(MAIN_CHAT_NAME, seed_request.turns)
-    except AgentNameConflictError as e:
-        return error_response(str(e), 409)
-    except AgentCreationError as e:
-        return error_response(str(e), 400)
-    response = CreateChatResponse(chat_id=created.chat_id, name=created.name, display_name=created.display_name)
-    return model_response(response, 201)
+    handover = parse_request_body(FirstChatHandover)
+    return model_response(
+        hand_over_to_first_chat(agent_manager, Path.cwd() / OWES_WELCOME_CHAT_RELATIVE_PATH, handover)
+    )
 
 
 # The intake (post-launch-paths plan sections 3.5 and 3.6): text entering a chat from outside a chat page.
@@ -2578,6 +2897,24 @@ def _deliver_intake_send(
     return None
 
 
+def _hold_intake_send_for_chat_being_created(
+    state: ChatAppState, chat_id: ChatId, intake: IntakeRequest, identity: RequestIdentity
+) -> bool:
+    """Hold the text an intake sends for the agent a chat's running create lands as, as the message route holds a
+    send to such a chat; False for a draft, for no text, and when the chat is not being created."""
+    # Attributed only for a chat being created: the annotation is a file under the chat's folder.
+    if intake.is_draft or not intake.message or not _is_chat_being_created(state.agent_manager, chat_id):
+        return False
+    message_id = uuid4().hex
+    send_message_request = SendMessageRequest(
+        message=intake.message, message_id=message_id, client_id=intake.client_id, desktop_id=intake.desktop_id
+    )
+    delivered_text = _attributed_delivery(state, chat_id, intake.message, message_id, identity)
+    return _hold_send_for_chat_being_created(
+        state, chat_id, send_message_request, delivered_text, message_id, identity
+    )
+
+
 def _log_undelivered_intake_send(
     app_context: AppContext, state: ChatAppState, chat_id: ChatId, intake: IntakeRequest, identity: RequestIdentity
 ) -> None:
@@ -2684,9 +3021,12 @@ def _intake_into_new_chat(state: ChatAppState, intake: IntakeRequest) -> Respons
 
 def _intake_into_listed_chat(state: ChatAppState, chat_id: ChatId, intake: IntakeRequest) -> Response:
     """An intake that resolved to a chat the app lists: an empty text is nothing to send or draft, so the answer is
-    the chat's path alone (spec section 10); a draft, or a chat that is not yet an agent, is held for the root;
-    else the text goes through the ordinary send path."""
+    the chat's path alone (spec section 10); a send to a chat whose agent is being created is kept for that agent;
+    a draft, or a chat with no agent on its way, is held for the root; else the text goes through the ordinary
+    send path."""
     if not intake.message:
+        return model_response(IntakeResponse(path=intake_path(chat_id, None)))
+    if _hold_intake_send_for_chat_being_created(state, chat_id, intake, request_identity()):
         return model_response(IntakeResponse(path=intake_path(chat_id, None)))
     if intake.is_draft or _agent_chat_snapshot(state.agent_manager, chat_id) is None:
         token = state.pending_intakes.mint(intake, chat_id, needs_pick=False)
@@ -2745,12 +3085,17 @@ def _apply_pending_intake(token: str) -> Response:
     intake = pending.request
     provisional: ProvisionalChat | None = agent_manager.get_provisional_chat(str(chat_id))
     is_awaiting = provisional is not None and provisional.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+    # Tried before the chat is looked up as an agent, so a create that lands in between is found as one.
+    is_held = _hold_intake_send_for_chat_being_created(state, chat_id, intake, request_identity())
     is_agent = _agent_chat_snapshot(agent_manager, chat_id) is not None
     composer_text: str | None = None
     first_message: str | None = None
-    # Section 3.6.1's three outcomes: a draft, or a text for a chat that can neither take a message nor be launched
-    # by one, goes to the composer; a chat awaiting its first send is launched with the text; an agent is sent it.
-    if intake.is_draft or (not is_agent and not is_awaiting):
+    # Section 3.6.1's outcomes: a chat being created keeps the text for its agent; a draft, or a text for a chat
+    # that can neither take a message nor be launched by one, goes to the composer; a chat awaiting its first send
+    # is launched with the text; an agent is sent it.
+    if is_held:
+        pass
+    elif intake.is_draft or (not is_agent and not is_awaiting):
         composer_text = intake.message or None
     elif is_awaiting:
         first_message = intake.message or None
@@ -2786,7 +3131,8 @@ def _discover_with_filters() -> list[AgentInfo]:
 
 
 def _list_agents_endpoint() -> Response:
-    """List all mngr-managed agents, each with its chat, whether it is busy, and its chat's pending background tasks.
+    """List all mngr-managed agents, each with its chat, whether it is busy, its chat's pending background tasks, what
+    kind of agent it is, and when its chat was last engaged with.
 
     By default a fresh discovery, under the app's agent filters: the loopback callers that wait on an
     agent's lifecycle (the evals bridge, the deployment tests) read its state from mngr itself, and see an
@@ -2799,11 +3145,16 @@ def _list_agents_endpoint() -> Response:
     if request.args.get("tracked") == "true":
         if not agent_manager.is_agent_list_known():
             return _agent_list_not_known_response()
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in agent_manager.get_agents()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in agent_manager.get_agents()
+        ]
     else:
-        listed = [(agent.id, agent.name, agent.state, agent.labels) for agent in _discover_with_filters()]
+        listed = [
+            (agent.id, agent.name, agent.state, agent.labels, agent.harness) for agent in _discover_with_filters()
+        ]
+    main_chat_id = agent_manager.get_main_chat_id()
     items: list[AgentListItem] = []
-    for agent_id, name, state, labels in listed:
+    for agent_id, name, state, labels, harness in listed:
         busy = agent_manager.busy_state_of_agent(agent_id, labels)
         items.append(
             AgentListItem(
@@ -2813,6 +3164,11 @@ def _list_agents_endpoint() -> Response:
                 chat_id=busy.chat_id,
                 is_busy=busy.is_busy,
                 background_tasks=busy.background_tasks,
+                kind=agent_kind(labels, harness),
+                title=labels.get("display_name") or name,
+                is_archived=bool(labels.get("archived_at")),
+                is_main_chat=busy.chat_id == main_chat_id,
+                last_engaged_at=agent_manager.last_engaged_at_of_chat(busy.chat_id),
             )
         )
     return model_response(AgentListResponse(agents=items))
@@ -2904,7 +3260,9 @@ def _rename_chat(chat_id: str) -> Response:
     rename_request = parse_request_body(RenameChatRequest)
     try:
         agent_manager.rename_chat(chat_id, rename_request.title)
-    except (ChatConvergingError, AgentNameConflictError) as e:
+    except AgentNameConflictError as e:
+        return model_response(RenameRefusalResponse(detail=str(e), kind=NAME_TAKEN_RENAME_REFUSAL_KIND), 409)
+    except ChatConvergingError as e:
         return error_response(str(e), 409)
     except AgentRenameError as e:
         return error_response(str(e), 400)
@@ -2944,10 +3302,11 @@ def _stop_chat(chat_id: str) -> Response:
 
 
 def _start_chat(chat_id: str) -> Response:
-    """Ensure a chat's agent is running so its terminal session is attachable (the chat's terminal back face calls this).
+    """Ensure a chat's agent is running, for the terminal back face and the composer's warm-up of a stopped chat.
 
-    The same in-process mngr start path a send uses, so opening the terminal and messaging the
-    agent succeed or fail together; a no-op for an already-running agent.
+    mngr's additive start: a no-op for an already-running agent, and one that leaves a DONE agent's
+    lingering session as it is, so the terminal can still show it. A send relaunches a DONE agent instead,
+    which means the warm-up starts nothing for one.
     """
     agent_info = _find_active_agent(chat_id)
     if agent_info is None:
@@ -2982,6 +3341,118 @@ def _presence_endpoint(chat_id: str) -> Response:
         if state.mentions.clear_for(requester_mention_keys(), ChatId(chat_id)):
             state.broadcaster.broadcast_mentions_updated()
     return model_response(OkResponse())
+
+
+def _refuse_before_reading_a_recurring_chat() -> Response | None:
+    """What every recurring chats' route answers before it reads its request, else None: 403 to a caller that is
+    not a program inside the workspace, and 503 until mngr's agents are read, before which every chat reads as gone."""
+    refusal = require_program_in_the_workspace()
+    if refusal is not None:
+        return refusal
+    if not get_state().agent_manager.is_agent_list_known():
+        return _agent_list_not_known_response()
+    return None
+
+
+def _invalid_recurrence_request_response(error: ChatAppError | InvalidRequestBodyError) -> Response:
+    _loguru_logger.warning("{} {} cannot be read: {}", request.method, request.path, error)
+    return model_response(InvalidRecurrenceResponse(outcome="invalid", detail=str(error)), 400)
+
+
+def _new_recurrence_endpoint(key: str) -> Response:
+    """``POST /api/recurring-chats/<key>/recurrences``: ``newRecurrence``, which starts the next recurrence of the
+    key's chat, or gives a key that has none its chat; answered once the next agent has taken the opening message, or
+    with why the recurrence did not start."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    agent_manager: AgentManager = get_state().agent_manager
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+        request_body = parse_request_body(NewRecurrenceRequest)
+        call = RecurrenceCall(
+            recipe=request_body.recipe,
+            opening_message=request_body.opening_message,
+            request_id=request_body.request_id,
+            interrupt=request_body.interrupt,
+            account=request_body.account,
+            adopt_chat_id=request_body.adopt_chat_id,
+        )
+        answer = agent_manager.new_recurrence(recurring_chat_key, call)
+    except (InvalidRecurringChatKeyError, InvalidRequestBodyError, InvalidRecurrenceRequestError) as e:
+        return _invalid_recurrence_request_response(e)
+    except (RecurrenceInterruptedError, RecurrenceNotReadyError) as e:
+        return error_response(str(e), 503)
+    return _recurrence_answer_response(answer)
+
+
+def _current_recurrence_endpoint(key: str) -> Response:
+    """``GET /api/recurring-chats/<key>``: the key's chat, and the number and the id of its current recurrence; 404
+    until the key's first recurrence has started, and for a key whose chat is gone."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+    except InvalidRecurringChatKeyError as e:
+        return _invalid_recurrence_request_response(e)
+    agent_manager: AgentManager = get_state().agent_manager
+    current = agent_manager.current_recurrence(recurring_chat_key)
+    if current is None:
+        return error_response(f"The key {key} points at no chat that has started a recurrence", 404)
+    if isinstance(current, RecurrenceRefused):
+        return _recurrence_refusal_response(current)
+    return model_response(current)
+
+
+def _remove_recurring_chat_key_endpoint(key: str) -> Response:
+    """``DELETE /api/recurring-chats/<key>``: remove the key; its chat stays, as an ordinary chat. 200 whether or not
+    the key had an entry."""
+    refusal = _refuse_before_reading_a_recurring_chat()
+    if refusal is not None:
+        return refusal
+    try:
+        recurring_chat_key = RecurringChatKey(key)
+    except InvalidRecurringChatKeyError as e:
+        return _invalid_recurrence_request_response(e)
+    agent_manager: AgentManager = get_state().agent_manager
+    refused = agent_manager.remove_recurring_chat_key(recurring_chat_key)
+    if refused is not None:
+        return _recurrence_refusal_response(refused)
+    return model_response(RecurringChatKeyRemoved())
+
+
+def _recurrence_answer_response(answer: RecurrenceAnswer) -> Response:
+    """A call's answer as the route gives it."""
+    match answer:
+        case RecurrenceStarted(answer=started):
+            return model_response(
+                StartedRecurrenceResponse(
+                    outcome=started.outcome,
+                    chat_id=answer.chat_id,
+                    agent_id=started.agent_id,
+                    recurrence=started.recurrence,
+                    recurrence_id=answer.recurrence_id,
+                    is_chat_created=started.is_chat_created,
+                    is_busy_replaced=started.is_busy_replaced,
+                    opening_event_id=started.opening_event_id,
+                    name=answer.name,
+                    display_name=answer.display_name,
+                )
+            )
+        case RecurrenceRefused():
+            return _recurrence_refusal_response(answer)
+        case RecurrenceFailed(answer=failed):
+            return model_response(failed, 502)
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+def _recurrence_refusal_response(refusal: RecurrenceRefused) -> Response:
+    return model_response(
+        RefusedRecurrenceResponse(outcome=RecurrenceOutcome.REFUSED, reason=refusal.reason, detail=refusal.detail),
+        409,
+    )
 
 
 def _watchers_endpoint(chat_id: str) -> Response:
@@ -3083,11 +3554,13 @@ def _chat_document(key: str) -> Response:
     root_path = (request.script_root or "").rstrip("/")
     with_workspace_tags = _inject_workspace_meta_tags(document_path.read_text(), root_path)
     with_identity = inject_chat_identity_meta_tags(with_workspace_tags, chat_id, agent_id, session_id)
+    agent_manager = get_state().agent_manager
     # The kind as the chat app lists the chat now; a chat it does not list yet (one still being created) is an
     # agent's until the list says otherwise.
-    snapshot = get_state().agent_manager.get_chat_snapshot(chat_id)
+    snapshot = agent_manager.get_chat_snapshot(chat_id)
     kind = snapshot.kind if snapshot is not None else ChatKind.AGENT
-    html_content = inject_chat_kind_meta_tag(with_identity, kind.value)
+    with_kind = inject_chat_kind_meta_tag(with_identity, kind.value)
+    html_content = inject_chat_welcome_meta_tag(with_kind, agent_manager.is_welcome_unanswered(ChatId(chat_id)))
     if config.javascript_plugin_basenames:
         html_content = inject_plugin_script_tags(html_content, config.javascript_plugin_basenames, root_path)
     return document_response(html_content, is_frontend_built=True)
@@ -3194,7 +3667,7 @@ def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
                     chats_updated_message(
                         agent_manager.get_chat_snapshots(),
                         agent_manager.get_main_chat_id(),
-                        agent_manager.is_first_conversation_pending(),
+                        agent_manager.get_first_conversation_state(),
                     )
                 )
             )
@@ -3229,6 +3702,7 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("stop", _stop_chat, ("POST",)),
     ("events", _get_events, ("GET",)),
     ("events/<event_id>/detail", _get_event_detail, ("GET",)),
+    ("events/<event_id>/images/<int:index>", _get_event_image, ("GET",)),
     ("stream", _stream_events, ("GET",)),
     ("message", _send_message_endpoint, ("POST",)),
     ("presence", _presence_endpoint, ("POST",)),
@@ -3246,6 +3720,8 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("handoff", _switch_chat_endpoint, ("POST",)),
     ("handoff/cancel", _cancel_handoff_endpoint, ("POST",)),
     ("handoff/retry", _retry_handoff_endpoint, ("POST",)),
+    ("limit-retry", _arm_limit_retry_endpoint, ("PUT",)),
+    ("limit-retry", _disarm_limit_retry_endpoint, ("DELETE",)),
 )
 
 
@@ -3271,6 +3747,10 @@ _SEND_FAILURES: Final[tuple[AlternateResponse, ...]] = (
 # A create refused for its account (nothing signed in, or a signed-out account named), with the refusal's kind.
 _CREATE_REFUSAL: Final[AlternateResponse] = AlternateResponse(status=400, model=SendFailureResponse)
 
+# What the recurring chats' routes refuse with, and answer a request they cannot read with.
+_RECURRENCE_REFUSED: Final[AlternateResponse] = AlternateResponse(status=409, model=RefusedRecurrenceResponse)
+_RECURRENCE_INVALID: Final[AlternateResponse] = AlternateResponse(status=400, model=InvalidRecurrenceResponse)
+
 # The events exchange JSON but are schemaless: their shape is the harness's, not a model's.
 _LOOSE_EVENTS_REASON: Final[str] = (
     "Loosely shaped harness events the chat page consumes; their shape is the harness's, not a model's"
@@ -3295,8 +3775,8 @@ _ROUTE_TABLE: Final[RouteTable] = {
         success_status=201,
         alternate_responses=(_CREATE_REFUSAL,),
     ),
-    ("POST", "/api/chats/seed"): RouteModels(
-        request_model=SeedChatRequest, response_model=CreateChatResponse, success_status=201
+    ("POST", "/api/chats/first-chat-handover"): RouteModels(
+        request_model=FirstChatHandover, response_model=FirstChatHandoverResponse
     ),
     ("POST", "/api/chats/awaiting"): RouteModels(response_model=CreateChatResponse),
     ("POST", "/api/chats/intake"): RouteModels(
@@ -3317,13 +3797,31 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("DELETE", "/api/chats/{chat_id}/uploads/{relative_path}"): RouteModels(response_model=OkResponse),
     ("GET", "/api/settings"): RouteModels(response_model=ChatSettingsResponse),
     ("PUT", "/api/settings"): RouteModels(request_model=ChatSettings, response_model=ChatSettingsResponse),
+    ("GET", "/api/settings/suggestions"): RouteModels(response_model=ChatSettingsResponse),
     ("PUT", "/api/settings/suggestions"): RouteModels(
         request_model=SuggestionSettingsUpdate, response_model=ChatSettingsResponse
     ),
     ("GET", "/api/suggestions/new-chat"): RouteModels(response_model=NewChatSuggestionsResponse),
     ("POST", "/api/chats/{chat_id}/destroy"): RouteModels(response_model=DestroyAgentResponse),
+    ("GET", "/api/recurring-chats/{key}"): RouteModels(
+        response_model=CurrentRecurrence, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
+    ),
+    ("DELETE", "/api/recurring-chats/{key}"): RouteModels(
+        response_model=RecurringChatKeyRemoved, alternate_responses=(_RECURRENCE_REFUSED, _RECURRENCE_INVALID)
+    ),
+    ("POST", "/api/recurring-chats/{key}/recurrences"): RouteModels(
+        request_model=NewRecurrenceRequest,
+        response_model=StartedRecurrenceResponse,
+        alternate_responses=(
+            _RECURRENCE_REFUSED,
+            AlternateResponse(status=502, model=FailedRecurrenceAnswer),
+            _RECURRENCE_INVALID,
+        ),
+    ),
     ("POST", "/api/chats/{chat_id}/rename"): RouteModels(
-        request_model=RenameChatRequest, response_model=RenameChatResponse
+        request_model=RenameChatRequest,
+        response_model=RenameChatResponse,
+        alternate_responses=(AlternateResponse(status=409, model=RenameRefusalResponse),),
     ),
     ("POST", "/api/chats/{chat_id}/launch-choice"): RouteModels(
         request_model=SetLaunchChoiceRequest, response_model=OkResponse
@@ -3338,6 +3836,9 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/api/chats/{chat_id}/events"): SchemalessRoute(reason=_LOOSE_EVENTS_REASON),
     ("GET", "/api/chats/{chat_id}/events/{event_id}/detail"): SchemalessRoute(
         reason="One event's deferred payloads (tool input, tool output, thinking), shaped by the harness"
+    ),
+    ("GET", "/api/chats/{chat_id}/events/{event_id}/images/{index}"): SchemalessRoute(
+        reason="One image of a tool result's output, as image bytes"
     ),
     ("GET", "/api/chats/{chat_id}/stream"): SchemalessRoute(reason="A server-sent event stream of the chat's events"),
     ("POST", "/api/chats/{chat_id}/message"): RouteModels(
@@ -3365,6 +3866,7 @@ _ROUTE_TABLE: Final[RouteTable] = {
             AlternateResponse(status=409, model=InterruptBusyResponse),
             # ``keep_queue`` answers as the flush does.
             AlternateResponse(status=200, model=SendMessageResponse),
+            AlternateResponse(status=200, model=AgentFilesInterruptResponse),
             AlternateResponse(status=500, model=SendFailureResponse),
         ),
         is_body_parsed_by_view=True,
@@ -3390,6 +3892,12 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/{chat_id}/handoff/retry"): RouteModels(
         request_model=HandoffRetryRequest, response_model=HandoffRetryResponse, success_status=202
     ),
+    ("PUT", "/api/chats/{chat_id}/limit-retry"): RouteModels(
+        request_model=LimitRetryRequest,
+        response_model=LimitRetryResponse,
+        alternate_responses=(AlternateResponse(status=409, model=ErrorResponse),),
+    ),
+    ("DELETE", "/api/chats/{chat_id}/limit-retry"): RouteModels(response_model=OkResponse),
     ("GET", "/api/chats/{chat_id}/fast-mode"): RouteModels(response_model=FastModeStateResponse),
     ("PUT", "/api/chats/{chat_id}/fast-mode"): RouteModels(
         request_model=ChatFastModeState, response_model=FastModeStateResponse
@@ -3414,6 +3922,7 @@ ROUTE_TABLE: Final[RouteTable] = merge_route_tables(
     new_chat_pointer.ROUTE_TABLE,
     keybindings_endpoints.ROUTE_TABLE,
     secret_requests_endpoints.ROUTE_TABLE,
+    cloud_connections_endpoints.ROUTE_TABLE,
     mentions_endpoints.ROUTE_TABLE,
     THEME_STATIC_ROUTE_TABLE,
 )
@@ -3462,6 +3971,9 @@ def create_application(state: ChatAppState) -> Flask:
     # The handoff borrows the watchers and the send path from here; wired where the routes
     # are, so a manager built by a test that never assembles the app refuses to hand off.
     state.agent_manager.set_handoff_capabilities(_build_handoff_capabilities(state))
+    state.agent_manager.set_pending_secret_request_ids_reader(
+        lambda chat_id: tuple(request.request_id for request in state.secret_requests.pending_requests(str(chat_id)))
+    )
     application.register_error_handler(Exception, handle_unhandled_exception)
     application.register_error_handler(ChatAppError, answer_chat_app_error)
     sock = build_sock(application)
@@ -3486,7 +3998,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/api/participants", view_func=_participants_endpoint, methods=["GET"])
     application.add_url_rule(PARTICIPANT_PICTURE_ROUTE, view_func=_participant_picture_endpoint, methods=["GET"])
     application.add_url_rule("/api/chats/create", view_func=_create_chat, methods=["POST"])
-    application.add_url_rule("/api/chats/seed", view_func=_seed_chat, methods=["POST"])
+    application.add_url_rule("/api/chats/first-chat-handover", view_func=_hand_over_to_first_chat, methods=["POST"])
     application.add_url_rule("/api/chats/awaiting", view_func=_awaiting_chat_for_empty_list, methods=["POST"])
     application.add_url_rule("/api/chats/intake", view_func=_intake_chat, methods=["POST"])
     application.add_url_rule("/api/chats/intakes/<token>", view_func=_get_pending_intake, methods=["GET"])
@@ -3515,6 +4027,7 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule(
         "/api/settings", view_func=_put_settings_endpoint, methods=["PUT"], endpoint="_put_settings_endpoint"
     )
+    application.add_url_rule("/api/settings/suggestions", view_func=_get_suggestion_settings_endpoint, methods=["GET"])
     application.add_url_rule("/api/settings/suggestions", view_func=_put_suggestion_settings_endpoint, methods=["PUT"])
     application.add_url_rule(
         "/api/suggestions/new-chat", view_func=_get_new_chat_suggestions_endpoint, methods=["GET"]
@@ -3541,6 +4054,16 @@ def create_application(state: ChatAppState) -> Flask:
     for suffix, view_func, methods in _PER_CHAT_ROUTES:
         _add_chat_route(application, suffix, view_func, methods)
     application.add_url_rule(
+        "/api/recurring-chats/<key>/recurrences", view_func=_new_recurrence_endpoint, methods=["POST"]
+    )
+    application.add_url_rule("/api/recurring-chats/<key>", view_func=_current_recurrence_endpoint, methods=["GET"])
+    application.add_url_rule(
+        "/api/recurring-chats/<key>",
+        view_func=_remove_recurring_chat_key_endpoint,
+        methods=["DELETE"],
+        endpoint="_remove_recurring_chat_key_endpoint",
+    )
+    application.add_url_rule(
         "/api/chats/<chat_id>/agents/<agent_id>/subagents/<subagent_session_id>/events",
         view_func=_get_subagent_events,
         methods=["GET"],
@@ -3558,6 +4081,8 @@ def create_application(state: ChatAppState) -> Flask:
     keybindings_endpoints.register_routes(application)
     state.secret_request_bridge = _ServerSecretRequestBridge()
     secret_requests_endpoints.register_routes(application)
+    state.cloud_connections_bridge = _ServerCloudConnectionsBridge()
+    cloud_connections_endpoints.register_routes(application)
     state.mention_handler = MentionHandler(
         agent_manager=state.agent_manager,
         roster=state.roster,

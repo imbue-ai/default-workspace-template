@@ -1,12 +1,12 @@
 /**
  * The transformers.js runtime adapter: loads an engine from the bytes the worker got and checked, with the
  * library's own caches off, so the one copy the page keeps is the checked one in its own store (the
- * workspace-voice-input spec, D6), and runs it on the device the worker picked. Imported by the worker alone:
- * it carries the speech runtime.
+ * workspace-voice-input spec, D6), and runs it on WebAssembly (D11). Imported by the worker alone: it carries the
+ * speech runtime.
  */
 
 import { env, pipeline } from "@huggingface/transformers";
-import type { EngineSpec, EngineVariant } from "./engines";
+import type { EngineSpec } from "./engines";
 import { maxTokensFor } from "./engines";
 import type { SpeechEngine } from "./speechEngine";
 import { SAMPLE_RATE } from "./speechEngine";
@@ -55,10 +55,9 @@ export interface TransformersLoadOptions {
   assetBase: string;
 }
 
-/** Load ``variant`` of ``spec`` from its checked bytes. */
+/** Load ``spec`` from its checked bytes. */
 export async function loadTransformersEngine(
   spec: EngineSpec,
-  variant: EngineVariant,
   files: Map<string, ArrayBuffer>,
   options: TransformersLoadOptions,
 ): Promise<SpeechEngine> {
@@ -79,8 +78,8 @@ export async function loadTransformersEngine(
   let transcriber: Awaited<ReturnType<typeof pipeline<"automatic-speech-recognition">>>;
   try {
     transcriber = await pipeline<"automatic-speech-recognition">("automatic-speech-recognition", spec.repo, {
-      dtype: variant.dtype,
-      device: variant.device,
+      dtype: spec.dtype,
+      device: "wasm",
     });
   } finally {
     restoreFetch();

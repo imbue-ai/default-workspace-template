@@ -17,12 +17,14 @@ from pathlib import Path
 
 import pytest
 from app_manifest.errors import InvalidManifestValueError
+from app_manifest.manifest import TitleBarStyle, WindowSettings
 from app_manifest.primitives import (
     RESERVED_APP_NAME_PREFIXES,
     RESERVED_APP_NAMES,
     DisplayName,
     describe_app_name_problem,
 )
+from app_manifest.registry import read_registry
 from build_app_skill import scaffold_flask_lib
 
 from app_registration import forward_port
@@ -219,6 +221,71 @@ def test_auth_name_is_reserved(tmp_path: Path) -> None:
     assert not apps_file.exists()
 
 
+def test_the_machine_origins_name_is_reserved_from_every_app(tmp_path: Path) -> None:
+    apps_file = tmp_path / "apps.toml"
+
+    by_command = _run(
+        ["--name", "machine", "--url", "http://localhost:7681", "--internal"],
+        apps_file,
+    )
+    assert by_command.returncode != 0
+    assert "this name is reserved" in by_command.stderr
+    with pytest.raises(forward_port.RegistrationError, match="this name is reserved"):
+        forward_port.register(
+            apps_file, "machine", "http://localhost:7681", internal=True
+        )
+    manifest = _write_manifest(
+        tmp_path, 'name = "machine"\ndisplay_name = "Machine"\nicon = "icon.svg"\n'
+    )
+    with pytest.raises(forward_port.RegistrationError, match="this name is reserved"):
+        forward_port.register_manifest(apps_file, manifest, "http://localhost:7681")
+    assert not apps_file.exists()
+
+
+def test_the_machine_origin_is_registered_as_an_internal_row_that_keeps_its_label(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "terminal", "http://localhost:7681", is_icon_declined=True
+    )
+
+    forward_port.register_machine_origin(apps_file, "http://host.docker.internal:1990")
+
+    terminal, machine = _read_apps(apps_file)
+    assert terminal["name"] == "terminal"
+    assert machine == {
+        "name": "machine",
+        "url": "http://host.docker.internal:1990",
+        "label": machine["label"],
+        "internal": True,
+    }
+    assert re.fullmatch(r"machine-[a-z0-9]{8}", machine["label"])
+
+    forward_port.register_machine_origin(apps_file, "http://127.0.0.1:1990")
+
+    assert _read_apps(apps_file)[1] == {**machine, "url": "http://127.0.0.1:1990"}
+
+
+def test_removing_the_machine_origin_takes_its_row_and_no_other(tmp_path: Path) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file, "terminal", "http://localhost:7681", is_icon_declined=True
+    )
+    forward_port.register_machine_origin(apps_file, "http://host.docker.internal:1990")
+
+    by_command = _run(["--remove", "--name", "machine"], apps_file)
+    assert by_command.returncode != 0
+    assert [app["name"] for app in _read_apps(apps_file)] == ["terminal", "machine"]
+
+    forward_port.remove_machine_origin(apps_file)
+    forward_port.remove_machine_origin(apps_file)
+
+    assert [app["name"] for app in _read_apps(apps_file)] == ["terminal"]
+    forward_port.remove_machine_origin(tmp_path / "no-registry.toml")
+    assert not (tmp_path / "no-registry.toml").exists()
+
+
 def test_register_from_an_icon_file_stores_the_contents_not_the_path(
     tmp_path: Path,
 ) -> None:
@@ -324,7 +391,7 @@ def test_register_without_internal_omits_the_key(tmp_path: Path) -> None:
 def test_register_internal_marks_the_entry(tmp_path: Path) -> None:
     apps_file = tmp_path / "apps.toml"
     result = _run(
-        ["--name", "owner-exec", "--url", "http://localhost:8793", "--internal"],
+        ["--name", "files-preview", "--url", "http://localhost:8793", "--internal"],
         apps_file,
     )
     assert result.returncode == 0, result.stderr
@@ -349,6 +416,28 @@ def test_reregistering_without_internal_clears_a_previously_internal_entry(
     rows = _read_apps(apps_file)
     assert len(rows) == 1
     assert "internal" not in rows[0]
+
+
+def test_register_with_a_title_bar_sets_the_rows_window_and_a_later_call_without_one_clears_it(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    forward_port.register(
+        apps_file,
+        "inbox-sketch",
+        "http://localhost:8200",
+        is_icon_declined=True,
+        title_bar="preview",
+    )
+    assert _read_apps(apps_file)[0]["window"] == {"title_bar": "preview"}
+    # The shell reads the row as a preview frame's window, every other window setting at its default.
+    (row,) = read_registry(apps_file)
+    assert row.window == WindowSettings(title_bar=TitleBarStyle.PREVIEW)
+
+    forward_port.register(
+        apps_file, "inbox-sketch", "http://localhost:8201", is_icon_declined=True
+    )
+    assert "window" not in _read_apps(apps_file)[0]
 
 
 def test_register_without_program_omits_the_key(tmp_path: Path) -> None:
@@ -749,6 +838,10 @@ system = true
 priority = "files"
 launcher_rank = 20
 window_closed_path = "/api/window-closed"
+suggestion_settings_path = "/api/settings/suggestions"
+cloud_connections_path = "/api/cloud-connections"
+chat_message_path = "/api/chats/{chat_id}/message"
+first_run_provider_step_path = "/api/first-run/provider-step"
 
 [default_shortcut]
 launch = "new"
@@ -798,6 +891,14 @@ path = "/"
 style = "avatar"
 scope = "independent"
 default_mode = "floating"
+
+[window]
+title_bar = "compact"
+can_maximize = false
+fits_content_height = true
+opens_at = "bottom_left"
+open_width = 260
+open_height = 220
 
 [[message_handlers]]
 type = "minds:focus-chat"
@@ -850,7 +951,19 @@ def test_manifest_registration_copies_every_field_onto_the_row(tmp_path: Path) -
     # Written in the order the contract spells the inline table (tomllib keeps file order).
     assert list(row["default_shortcuts"][0]) == ["launch", "mode"]
     assert row["launcher_rank"] == 20
+    assert row["window"] == {
+        "title_bar": "compact",
+        "can_maximize": False,
+        "fits_content_height": True,
+        "opens_at": "bottom_left",
+        "open_width": 260,
+        "open_height": 220,
+    }
     assert row["window_closed_path"] == "/api/window-closed"
+    assert row["suggestion_settings_path"] == "/api/settings/suggestions"
+    assert row["cloud_connections_path"] == "/api/cloud-connections"
+    assert row["chat_message_path"] == "/api/chats/{chat_id}/message"
+    assert row["first_run_provider_step_path"] == "/api/first-run/provider-step"
     assert row["description"] == "Browse and open the files in this workspace."
     assert row["api_schema_path"] == "/api/schema"
     assert "actions" not in row
@@ -962,6 +1075,23 @@ def test_manifest_registration_copies_only_the_pin_keys_the_manifest_wrote(
 
     assert result.returncode == 0, result.stderr
     assert _read_apps(apps_file)[0]["pin"] == {"path": "/inbox"}
+
+
+def test_manifest_registration_copies_only_the_window_keys_the_manifest_wrote(
+    tmp_path: Path,
+) -> None:
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "files"\ndisplay_name = "Files"\nicon = "icon.svg"\n\n[window]\ncan_maximize = false\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _read_apps(apps_file)[0]["window"] == {"can_maximize": False}
 
 
 def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_without_one(
@@ -1089,6 +1219,41 @@ def test_manifest_registration_copies_the_theming_mode_and_leaves_it_off_an_app_
             "pin.scope must be a string",
             id="pin-scope-not-a-string",
         ),
+        pytest.param(
+            'window = "compact"\n',
+            "window must be a table",
+            id="window-not-a-table",
+        ),
+        pytest.param(
+            "[window]\ntitle_bar = true\n",
+            "window.title_bar must be a string",
+            id="window-title-bar-not-a-string",
+        ),
+        pytest.param(
+            '[window]\ncan_maximize = "no"\n',
+            "window.can_maximize must be a boolean",
+            id="window-can-maximize-not-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nfits_content_height = 1\n",
+            "window.fits_content_height must be a boolean",
+            id="window-fits-content-height-not-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nopens_at = 1\n",
+            "window.opens_at must be a string",
+            id="window-opens-at-not-a-string",
+        ),
+        pytest.param(
+            "[window]\nopen_width = true\n",
+            "window.open_width must be an integer",
+            id="window-open-width-a-boolean",
+        ),
+        pytest.param(
+            "[window]\nopen_height = 220.5\n",
+            "window.open_height must be an integer",
+            id="window-open-height-not-an-integer",
+        ),
     ],
 )
 def test_manifest_registration_refuses_a_malformed_manifest_declaration(
@@ -1150,7 +1315,12 @@ def test_manifest_registration_is_authoritative_on_every_call(tmp_path: Path) ->
         "launch_paths",
         "launcher_rank",
         "pin",
+        "window",
         "window_closed_path",
+        "suggestion_settings_path",
+        "cloud_connections_path",
+        "chat_message_path",
+        "first_run_provider_step_path",
         "message_handlers",
         "keybindings",
     ):
@@ -1276,6 +1446,64 @@ def test_a_manifest_with_an_invalid_name_is_refused(tmp_path: Path) -> None:
 
     assert result.returncode != 0
     assert "invalid app name" in result.stderr
+    assert not apps_file.exists()
+
+
+def test_a_description_over_the_registry_limit_is_refused_at_registration(
+    tmp_path: Path,
+) -> None:
+    """A description the registry would reject has to fail here instead, where an
+    agent sees the error: the row it would have written is skipped on read, which
+    does not remove one line of the app, it removes the app."""
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "web"\ndisplay_name = "Web"\nicon = "icon.svg"\n'
+        f'description = "{"x" * 259}"\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode != 0
+    assert "description must be at most 200 characters, got 259" in result.stderr
+    assert not apps_file.exists()
+
+
+def test_a_description_holding_exactly_the_limit_registers(tmp_path: Path) -> None:
+    apps_file = tmp_path / "apps.toml"
+    longest = "x" * forward_port.MAX_APP_DESCRIPTION_LENGTH
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "web"\ndisplay_name = "Web"\nicon = "icon.svg"\n'
+        f'description = "{longest}"\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert _read_apps(apps_file)[0]["description"] == longest
+
+
+def test_a_multiline_description_is_refused(tmp_path: Path) -> None:
+    """The row is one line by contract: a newline in it is the library's to reject
+    reading the row, so it is this script's to reject writing it."""
+    apps_file = tmp_path / "apps.toml"
+    manifest = _write_manifest(
+        tmp_path,
+        'name = "web"\ndisplay_name = "Web"\nicon = "icon.svg"\n'
+        'description = """one line\ntwo lines"""\n',
+    )
+
+    result = _run(
+        ["--manifest", str(manifest), "--url", "http://localhost:8300"], apps_file
+    )
+
+    assert result.returncode != 0
+    assert "description must be a single line" in result.stderr
     assert not apps_file.exists()
 
 

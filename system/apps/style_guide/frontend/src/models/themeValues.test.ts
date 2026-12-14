@@ -17,23 +17,26 @@ afterEach(() => {
 
 describe("themeValue", () => {
   it("answers null for every token when no theme is worn, whatever the page itself declares", () => {
-    addStyle(":root { --c-accent: #2f6b4f; --c-fill-hover: rgb(0 0 0/.07); }", false);
-    expect(themeValue("c-accent")).toBeNull();
-    expect(themeValue("c-fill-hover")).toBeNull();
+    addStyle(":root { --color-surface-primary-bold: #2f6b4f; --color-surface-sunken: #0000000d; }", false);
+    expect(themeValue("color-surface-primary-bold")).toBeNull();
+    expect(themeValue("color-surface-sunken")).toBeNull();
   });
 
   it("answers the theme's :root value for a token it sets, and null for one it leaves alone", () => {
-    addStyle(":root { --c-accent: #2f6b4f; --c-bg: #fafaf8; }", false);
-    addStyle(':root { --c-accent: #000080; } [data-part="button"] { --c-bg: #ffffff; }', true);
-    expect(themeValue("c-accent")).toBe("#000080");
+    addStyle(":root { --color-surface-primary-bold: #2f6b4f; --color-surface: #fafaf8; }", false);
+    addStyle(
+      ':root { --color-surface-primary-bold: #000080; } [data-part="button"] { --color-surface: #ffffff; }',
+      true,
+    );
+    expect(themeValue("color-surface-primary-bold")).toBe("#000080");
     // A token a theme sets only inside a part is that part's, not the page's.
-    expect(themeValue("c-bg")).toBeNull();
+    expect(themeValue("color-surface")).toBeNull();
   });
 
   it("follows a change of theme on the same page, the later stylesheet winning", () => {
-    addStyle(":root { --c-accent: #000080; }", true);
-    expect(themeValue("c-accent")).toBe("#000080");
-    addStyle(":root { --c-accent: #000000; }", true);
-    expect(themeValue("c-accent")).toBe("#000000");
+    addStyle(":root { --color-surface-primary-bold: #000080; }", true);
+    expect(themeValue("color-surface-primary-bold")).toBe("#000080");
+    addStyle(":root { --color-surface-primary-bold: #000000; }", true);
+    expect(themeValue("color-surface-primary-bold")).toBe("#000000");
   });
 });

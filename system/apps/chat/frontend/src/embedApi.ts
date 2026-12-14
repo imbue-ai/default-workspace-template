@@ -1,3 +1,5 @@
+import type { EventsResponse } from "./models/Response";
+
 /**
  * What a chat page exposes on its window for the chat root that frames it.
  *
@@ -23,13 +25,19 @@ export interface ChatPageEmbedApi {
   hintComposer(hint: string): void;
   /** Whether the root draws its phone layout, which the page's composer follows (``compactLayout.ts``). */
   setCompact(isCompact: boolean): void;
-  /** Take the keyboard, as a page does when it first loads: its composer, else the page itself. The root
+  /** Attach ``files`` to what this page's composer holds, as if they had been picked there. */
+  attachFiles(files: readonly File[]): void;
+  /** Take the keyboard, as a page does when it first loads: its composer, else the page itself. A touch device's
+   *  goes to the page itself, since focusing the composer there raises a keyboard nobody asked for. The root
    *  calls it when it switches to a page it already held, so the chat the user picked counts as focused. */
   focus(): void;
 }
 
 /** What the chat root exposes on its window for the chat pages it frames, which call in the same way. */
 export interface ChatRootEmbedApi {
+  /** The read of the chat's newest events the root started as it created the page's frame, handed over once (later
+   *  calls answer null), so the page's first load does not wait for its own request (``root/transcriptPrefetch.ts``). */
+  takeTranscriptSnapshot(chatId: string): Promise<EventsResponse> | null;
   /** Open the root's provider chooser for the chat on screen, which awaits its first send with nothing signed in
    *  (``models/firstSendChooser.ts``): the chooser the root opens by itself, opened again from the chat's notice. */
   chooseProviderForFirstSend(): void;

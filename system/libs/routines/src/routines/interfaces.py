@@ -2,6 +2,7 @@ from abc import ABC
 from abc import abstractmethod
 from collections.abc import Callable
 from datetime import datetime
+from datetime import timedelta
 from datetime import tzinfo
 from pathlib import Path
 
@@ -9,14 +10,15 @@ from pydantic import Field
 
 from imbue.imbue_common.mutable_model import MutableModel
 from routines.data_types import LoadedRoutine
+from routines.data_types import RecurrenceAnswer
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineState
 from routines.data_types import RunEvent
 from routines.paths import RoutinesPaths
 from routines.primitives import ChatStatusWord
+from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
 from routines.primitives import RunId
-from routines.primitives import SendVerdict
 
 
 class ClockInterface(MutableModel, ABC):
@@ -36,21 +38,24 @@ class ClockInterface(MutableModel, ABC):
 
 
 class DefinitionStoreInterface(MutableModel, ABC):
-    """The definition files under ``system/routines``."""
+    """The definition files: the workspace's own under ``system/routines``, and each app's under its directory's
+    ``routines``. An app's files are read, and added to, but never rewritten or deleted."""
 
     paths: RoutinesPaths = Field(frozen=True, description="Where the definitions live")
 
     @abstractmethod
     def list_routines(self) -> list[LoadedRoutine]:
-        """Every definition file, by id, broken ones included."""
+        """Every routine, one per id in a fixed order, broken ones included; an id more than one file has is one
+        broken routine."""
 
     @abstractmethod
     def load(self, routine_id: RoutineId) -> LoadedRoutine:
-        """One definition file; raises RoutineNotFoundError when there is none."""
+        """One routine, wherever its file is; raises RoutineNotFoundError when there is none."""
 
     @abstractmethod
     def add(self, routine_id: RoutineId, definition: RoutineDefinition) -> Path:
-        """Write a new definition file and commit it; raises RoutineExistsError when one exists."""
+        """Write a new definition file and commit it: in the directory of the user app the definition names, else
+        under ``system/routines``. Raises RoutineExistsError when any file has the id."""
 
     @abstractmethod
     def replace(
@@ -59,11 +64,13 @@ class DefinitionStoreInterface(MutableModel, ABC):
         definition: RoutineDefinition,
         change_description: str,
     ) -> Path:
-        """Rewrite an existing definition file, keeping its comments, and commit it."""
+        """Rewrite the workspace's own definition file, keeping its comments, and commit it; raises
+        RoutineNotFoundError when there is none, AppOwnedRoutineError for an app's file and DuplicateRoutineError
+        for an id more than one file has."""
 
     @abstractmethod
     def remove(self, routine_id: RoutineId) -> None:
-        """Delete a definition file and commit the deletion; raises RoutineNotFoundError when there is none."""
+        """Delete the workspace's own definition file and commit the deletion; raises as ``replace`` does."""
 
 
 class StateStoreInterface(MutableModel, ABC):
@@ -128,33 +135,36 @@ class ChatAppInterface(MutableModel, ABC):
         """Stop the chat's agent."""
 
     @abstractmethod
-    def start_chat(self, chat_id: str) -> None:
-        """Start the chat's agent again."""
-
-    @abstractmethod
     def interrupt_chat(self, chat_id: str) -> None:
         """Interrupt the chat's current turn."""
-
-    @abstractmethod
-    def send_message(self, chat_id: str, text: str) -> SendVerdict:
-        """Send a message, returning once the harness has accepted it, or once the chat app has held it for the
-        agent the chat is moving to (a handoff delivers it later); raises ChatAppError on a refusal."""
-
-    @abstractmethod
-    def latest_event_id(self, chat_id: str) -> str | None:
-        """The id of the chat's newest transcript event; None for an empty transcript."""
 
     @abstractmethod
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         """The text of the newest agent message after the cursor (the whole transcript for None); None if none."""
 
+    # CLEANUP: drop this lookup with the chat a call names to take up, once the oldest release the desktop app
+    # updates in place carries newRecurrence.
     @abstractmethod
     def find_chat(self, routine_id: RoutineId) -> str | None:
-        """The id of an agent already carrying the routine (its label, or the retired runner's); None for none."""
+        """The chat of an agent already carrying the routine (its label, or the retired runner's); None for none."""
 
     @abstractmethod
-    def create_chat(self, name: str, routine_id: RoutineId, first_message: str) -> str:
-        """Create the routine's chat with the message as its first; answers the chat id or raises ChatCreateError."""
+    def new_recurrence(
+        self,
+        routine_id: RoutineId,
+        title: str,
+        opening_message: str,
+        request_id: RecurrenceRequestId,
+        adopt_chat_id: str | None,
+        wait: timedelta,
+    ) -> RecurrenceAnswer:
+        """Call ``newRecurrence`` under the routine's key, replacing a busy recurrence; raises ChatAppNoAnswerError
+        when no answer came (ChatAppNoRouteError when the chat app has no such route), and ChatAppError for an
+        answer that cannot be read."""
+
+    @abstractmethod
+    def remove_recurrence_key(self, routine_id: RoutineId) -> None:
+        """Remove the routine's key, leaving its chat an ordinary chat; a key with no chat counts as removed."""
 
 
 class NotifierInterface(MutableModel, ABC):

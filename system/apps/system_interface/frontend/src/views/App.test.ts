@@ -5,18 +5,27 @@
  */
 import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import { tap } from "@imbue/workspace-ui/src/testing/tap";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GestureListener, GestureSource } from "../gestures/pointerGestures";
+import { LaunchNotTakenError } from "../model/api";
 import type { AppRecord, Desktop, DesktopShortcut } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
+  AVATAR_FLIGHT_MS,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_START_TOUR,
   SHELL_SHOW_COACH_CARD,
 } from "@imbue/workspace-ui/src/app_contract";
+import { IMBUE_CHARACTER_DESIGN_ID } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
-import { DesktopStore } from "../store/DesktopStore";
+import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { applyResourceGauge, resetResourceGaugeForTesting, viewFromWire } from "../model/resourceGauge";
@@ -36,6 +45,7 @@ import {
 import { AVATAR_DESIGN_PROMPT } from "./AvatarChooserDialog";
 import { THEME_DESIGN_PROMPT } from "./ThemeChooserDialog";
 import { App } from "./App";
+import { FLOATING_CHARACTER_SELECTOR } from "./FloatingEntries";
 import { enableThemingPrompt } from "./WindowMenu";
 
 const CLIENT = "client-1";
@@ -77,6 +87,18 @@ function backdropMenuRow(key: string): HTMLElement | null {
   );
   m.redraw.sync();
   return document.querySelector(`.backdrop-menu [data-menu-row="${key}"]`);
+}
+
+/** Long enough for a rest on a hover trigger to have opened its menu. */
+async function waitOutTheRest(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  m.redraw.sync();
+}
+
+function menuRowKeys(): string[] {
+  return Array.from(document.body.querySelectorAll('[data-menu-part="menu"] [data-menu-row]')).map(
+    (row) => row.getAttribute("data-menu-row") ?? "",
+  );
 }
 
 /** A fresh fake shell whose home desktop holds win-1 (pulled out when ``isDetached``) and any ``laterWindowIds``
@@ -535,7 +557,7 @@ describe("Escape", () => {
     expect(stage().contains(host)).toBe(true);
     // The band around the stage is the backdrop's own ground; the floating entries stay outside the stage.
     const backdrop = document.querySelector(".backdrop") as HTMLElement;
-    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--c-bg\)\)/);
+    expect(backdrop.getAttribute("style") ?? "").toMatch(/color-mix\(in srgb, \S+ 12%, var\(--color-surface\)\)/);
     expect(stage().querySelector(".floating-entries, [data-pinned-entry]")).toBeNull();
 
     // Stop viewing: the stage is the whole backdrop again.
@@ -669,6 +691,49 @@ describe("the window menu's Theming submenu", () => {
   });
 });
 
+describe("a window whose app cannot maximize", () => {
+  function entryMenuRowKeys(): string[] {
+    const entry = document.querySelector('[data-taskbar-entry="win-1"]') as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }));
+    m.redraw.sync();
+    const keys = menuRowKeys();
+    pressEscape();
+    return keys;
+  }
+
+  it("offers no Maximize from its taskbar entry, and no Move and resize or Fullscreen from its window menu", () => {
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("standard");
+
+    expect(entryMenuRowKeys()).toContain("minimize");
+    expect(entryMenuRowKeys()).not.toContain("maximize");
+
+    (document.querySelector('[data-window-id="win-1"] [data-window-control="menu"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("close");
+    expect(menuRowKeys()).not.toContain("size");
+    expect(menuRowKeys()).not.toContain("fullscreen");
+  });
+
+  it("offers them all under the compact title bar when the app can maximize, from a long press", () => {
+    socket
+      .deliver()
+      .onAppsUpdated([appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } })]);
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-title-bar")).toBe("compact");
+
+    expect(entryMenuRowKeys()).toContain("maximize");
+
+    (gestureListener as GestureListener).onLongPress({ kind: "window-move", windowId: "win-1" }, { x: 100, y: 60 });
+    m.redraw.sync();
+    expect(menuRowKeys()).toContain("size");
+    expect(menuRowKeys()).toContain("fullscreen");
+  });
+});
+
 describe("sharing a window's app", () => {
   const GUEST = {
     owner: false,
@@ -740,6 +805,20 @@ describe("sharing a window's app", () => {
     store.setEmbedderPresent(true);
     m.redraw.sync();
     expect(titleBarShare()).not.toBeNull();
+
+    const chrome = framedUnderChrome();
+    const row = windowMenuShare() as HTMLElement;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    row.click();
+
+    expect(chrome.postMessage.mock.calls).toEqual([[{ type: "minds:open-share-settings", serviceName: "docs" }, "*"]]);
+  });
+
+  it("offers Share in the window menu alone for an app that is part of the workspace itself", () => {
+    offerApps(api, socket, [appRecord("docs", { system: true })]);
+    store.setEmbedderPresent(true);
+    m.redraw.sync();
+    expect(titleBarShare()).toBeNull();
 
     const chrome = framedUnderChrome();
     const row = windowMenuShare() as HTMLElement;
@@ -1201,7 +1280,7 @@ describe("the desktop shortcut rows", () => {
     const row = document.querySelector('[data-menu-part="menu"] [data-menu-row="remove-from-desktop"]') as HTMLElement;
     expect(row.textContent?.trim()).toBe("Remove from desktop");
     // Taking an icon off the desktop deletes nothing, so it reads as an ordinary verb: no danger tone, no trash.
-    expect(row.outerHTML).not.toContain("text-danger");
+    expect(row.outerHTML).not.toContain("text-content-danger");
     expect(row.querySelector("svg")).toBeNull();
     chooseRow("remove-from-desktop");
     expect(store.getState().desktops[0].shortcuts).toEqual([]);
@@ -1429,8 +1508,8 @@ describe("a solo shell", () => {
 });
 
 describe("the desktop's wallpaper", () => {
-  function layoutStyle(): string {
-    return (document.querySelector(".app-layout") as HTMLElement).getAttribute("style") ?? "";
+  function backdropAreaStyle(): string {
+    return (document.querySelector(".backdrop-area") as HTMLElement).getAttribute("style") ?? "";
   }
 
   function chooseWallpaper(name: string): void {
@@ -1444,13 +1523,13 @@ describe("the desktop's wallpaper", () => {
   }
 
   it("paints nothing of its own when the desktop has chosen none, leaving the default the class carries", () => {
-    expect(layoutStyle()).not.toContain("background-image");
+    expect(backdropAreaStyle()).not.toContain("background-image");
   });
 
   it("paints a chosen wallpaper over the default, so a reference whose file is gone shows the default", () => {
-    chooseWallpaper("arcs");
-    expect(layoutStyle()).toContain('url("/wallpapers/bundled/arcs")');
-    expect(layoutStyle()).toContain("var(--desk-default-wallpaper)");
+    chooseWallpaper("harbour");
+    expect(backdropAreaStyle()).toContain('url("/wallpapers/bundled/harbour")');
+    expect(backdropAreaStyle()).toContain("var(--desk-default-wallpaper)");
   });
 });
 
@@ -1590,6 +1669,61 @@ describe("a fullscreen window", () => {
   });
 });
 
+describe("a tray entry's card", () => {
+  it("opens as the desktop's menu while the pointer rests on the entry, and its rows act and close it", async () => {
+    const entry = document.querySelector("[data-tray-agent]") as HTMLElement;
+    entry.dispatchEvent(new MouseEvent("mouseenter"));
+    await waitOutTheRest();
+    const card = document.querySelector('.tray-card-menu[data-menu-part="menu"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector("[data-tray-card-name]")).not.toBeNull();
+    // Opened by the pointer, it lays no sheet: the tray beside it stays hoverable.
+    expect(document.querySelector('[data-menu-part="sheet"]')).toBeNull();
+    (card.querySelector('[data-menu-row="change-avatar"]') as HTMLElement).click();
+    m.redraw.sync();
+    expect(document.querySelector(".tray-card-menu")).toBeNull();
+    expect(document.querySelector("[data-avatar-chooser]") ?? document.querySelector(".modal-card")).not.toBeNull();
+  });
+});
+
+describe("a window's size menu", () => {
+  const SIZE_MENU = '.size-menu[data-menu-part="menu"]';
+
+  function control(name: string): HTMLElement {
+    return document.querySelector(`[data-window-id="win-1"] [data-window-control="${name}"]`) as HTMLElement;
+  }
+
+  beforeEach(() => {
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+  });
+
+  it("opens while a mouse rests on the maximize control", async () => {
+    control("maximize").dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    control("maximize").dispatchEvent(new MouseEvent("mouseenter"));
+    await waitOutTheRest();
+    expect(document.querySelector(`${SIZE_MENU} [data-window-zone]`)).not.toBeNull();
+  });
+
+  it("stays away from a tap on the maximize control, which maximizes and nothing more", async () => {
+    tap(control("maximize"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("MAXIMIZED");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
+  });
+
+  it("stays away from a tap on the restore control, which restores and nothing more", async () => {
+    store.setWindowState("win-1", "MAXIMIZED");
+    m.redraw.sync();
+    tap(control("restore"));
+    m.redraw.sync();
+    expect(document.querySelector('[data-window-id="win-1"]')?.getAttribute("data-window-state")).toBe("NORMAL");
+    await waitOutTheRest();
+    expect(document.querySelector(SIZE_MENU)).toBeNull();
+  });
+});
+
 describe("a page's word that an agent is working in it", () => {
   recordResizeObservers();
   afterEach(resetEmbedderRelayForTesting);
@@ -1611,6 +1745,108 @@ describe("a page's word that an agent is working in it", () => {
   });
 });
 
+describe("the agent's character flown from a page into the floating avatar", () => {
+  const floatingBuddy = appRecord("buddy", {
+    pin: { path: "/", style: "avatar", scope: "linked", default_mode: "floating" },
+  });
+
+  beforeEach(() => {
+    // The character asks whether the user wants less motion as it is drawn, which jsdom cannot answer.
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    initEmbedderRelay();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetEmbedderRelayForTesting();
+    vi.unstubAllGlobals();
+  });
+
+  /** buddy's pinned window floating over the desktop as the agent's character, drawn at (900, 700), 48px across,
+   *  and win-1's page shown over its window; answers the floating entry. */
+  function floatTheCharacter(): HTMLElement {
+    socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy]);
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-9", "buddy", "/", { is_pinned: true })],
+      }),
+    ]);
+    socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+    store.setBackdropSize({ width: 1000, height: 800 });
+    m.redraw.sync();
+    // Every box measures as empty under jsdom, and a page over a content box with no area is hidden.
+    const content = document.querySelector('[data-window-id="win-1"] [data-window-content]') as HTMLElement;
+    content.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+    m.redraw.sync();
+    const character = document.querySelector(FLOATING_CHARACTER_SELECTOR) as HTMLElement;
+    character.getBoundingClientRect = () => ({ left: 900, top: 700, width: 48, height: 48 }) as DOMRect;
+    return character.closest("[data-pinned-entry]") as HTMLElement;
+  }
+
+  function fromPage(data: Record<string, unknown>): void {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", { data, source: frame.contentWindow, origin: window.location.origin }),
+    );
+  }
+
+  /** Ask from win-1's page to fly the character it draws in ``box``; answers what the page was told. */
+  function askToFly(box: { left: number; top: number; width: number; height: number }): unknown[] {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    const answers: unknown[] = [];
+    (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
+      if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
+    }) as Window["postMessage"];
+    fromPage({ type: SHELL_AVATAR_FLIGHT, box });
+    return answers;
+  }
+
+  function flier(): HTMLElement | null {
+    return document.querySelector("[data-avatar-flight]");
+  }
+
+  it("keeps the avatar out of sight, where it is, while a page holds it", () => {
+    const entry = floatTheCharacter();
+
+    fromPage({ type: SHELL_AVATAR_HOLD, isHeld: true });
+    m.redraw.sync();
+    expect(entry.classList).toContain("invisible");
+
+    fromPage({ type: SHELL_AVATAR_HOLD, isHeld: false });
+    m.redraw.sync();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("flies it from where the page drew it, the avatar out of sight until it lands, one flight at a time", () => {
+    const entry = floatTheCharacter();
+
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([true]);
+    expect(flier()?.style.transform).toBe("translate(300px, 400px) scale(2)");
+    expect(entry.classList).toContain("invisible");
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([false]);
+
+    vi.advanceTimersByTime(AVATAR_FLIGHT_MS);
+    m.redraw.sync();
+    expect(flier()).toBeNull();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("refuses a flight from a box off the screen, and with no floating character to land as", () => {
+    floatTheCharacter();
+    expect(askToFly({ left: -200, top: 400, width: 96, height: 96 })).toEqual([false]);
+    expect(askToFly({ left: 300, top: window.innerHeight, width: 96, height: 96 })).toEqual([false]);
+
+    socket.deliver().onAvatarSelectionChanged("gummy-seal");
+    m.redraw.sync();
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([false]);
+    expect(flier()).toBeNull();
+  });
+});
+
 describe("a page's word that the workspace's first conversation is following its script", () => {
   recordResizeObservers();
   afterEach(resetEmbedderRelayForTesting);
@@ -1619,10 +1855,13 @@ describe("a page's word that the workspace's first conversation is following its
     initEmbedderRelay();
     const heard = vi.spyOn(tour, "noteFirstConversationPending");
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    for (const isPending of [true, false]) {
+    for (const [isPending, isTourAsked] of [
+      [true, false],
+      [false, true],
+    ]) {
       window.dispatchEvent(
         new MessageEvent("message", {
-          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending },
+          data: { type: SHELL_FIRST_CONVERSATION_STEP, isPending, isTourAsked },
           source: frame.contentWindow,
           origin: window.location.origin,
         }),
@@ -1630,9 +1869,54 @@ describe("a page's word that the workspace's first conversation is following its
     }
 
     expect(heard.mock.calls).toEqual([
-      [true, true],
-      [false, true],
+      [true, true, false],
+      [false, true, true],
     ]);
+  });
+
+  /** Post win-1's page's ``shell:start-tour`` to the shell. */
+  function askToStartTour(): void {
+    initEmbedderRelay();
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_START_TOUR },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
+  it("starts the tour for a page's shell:start-tour", () => {
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a page's shell:start-tour in a solo shell, which draws no tour", async () => {
+    unmountViews();
+    await mountApp({ isDetached: true, soloWindowId: "win-1" });
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+
+  it("ignores a page's shell:start-tour in the phone layout, which draws no tour either", () => {
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    store.showOnPhone({ kind: "window", windowId: "win-1" });
+    m.redraw.sync();
+    const started = vi.spyOn(tour, "start");
+
+    askToStartTour();
+
+    expect(started).not.toHaveBeenCalled();
+    expect(tour.getState()).toEqual({ phase: "idle" });
   });
 });
 
@@ -1696,6 +1980,165 @@ describe("a page's coach card", () => {
 
     expect(document.querySelector("[data-tour-coach]")).toBeNull();
     expect(tour.getState()).toEqual({ phase: "idle" });
+  });
+});
+
+describe("a text sent from the launcher's field", () => {
+  const buddy = appRecord("buddy", {
+    launch_paths: [
+      launchPathRecord({
+        id: "main",
+        label: "Send to buddy",
+        path: "/api/intake",
+        method: "POST",
+        params: ["message"],
+        text_param: "message",
+      }),
+    ],
+  });
+
+  beforeEach(() => {
+    offerApps(api, socket, [appRecord("docs"), buddy]);
+    m.redraw.sync();
+  });
+
+  function field(): HTMLElement {
+    return document.querySelector("[data-launcher-field]") as HTMLElement;
+  }
+
+  function input(): HTMLTextAreaElement {
+    return field().querySelector("textarea") as HTMLTextAreaElement;
+  }
+
+  function type(text: string): void {
+    input().focus();
+    input().value = text;
+    input().dispatchEvent(new InputEvent("input", { bubbles: true }));
+    m.redraw.sync();
+  }
+
+  /** Type ``text`` into the field and press Enter on the row it highlights, the primary text action. */
+  async function send(text: string): Promise<void> {
+    type(text);
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+  }
+
+  function pressEnter(): void {
+    input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    m.redraw.sync();
+  }
+
+  function sends(): string[] {
+    return api.calls.filter((call) => call.startsWith("launch:home:buddy:main"));
+  }
+
+  function toasts(): string[] {
+    return [...document.querySelectorAll("[data-toast]")].map((toast) => toast.textContent ?? "");
+  }
+
+  it("clears the field once the shell has taken it", async () => {
+    await send("hello there");
+    expect(sends()).toEqual([`launch:home:buddy:main:{"message":"hello there"}:new`]);
+    expect(input().value).toBe("");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual([]);
+  });
+
+  it("stays in the field when the send fails, with the user told why", async () => {
+    api.launchFailures.push(new Error("buddy answered the launch with 500 instead of a page path"));
+    await send("hello there");
+    expect(sends()).toHaveLength(1);
+    expect(input().value).toBe("hello there");
+    expect(field().hasAttribute("data-sending")).toBe(false);
+    expect(store.isLauncherOpen()).toBe(false);
+    expect(toasts()).toEqual(["Could not open buddy: buddy answered the launch with 500 instead of a page path"]);
+    // Still there to send again, which goes through.
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(sends()).toHaveLength(2);
+    expect(input().value).toBe("");
+  });
+
+  describe("while no app has taken it", () => {
+    const NOT_READY = "buddy answered the launch with 503 instead of a page path";
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is held in the field while it is asked again, where another Enter sends nothing, and cleared once taken", async () => {
+      api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+      await send("hello there");
+      expect(sends()).toHaveLength(1);
+      expect(field().hasAttribute("data-sending")).toBe(true);
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(true);
+      expect(store.isLauncherOpen()).toBe(false);
+      pressEnter();
+      input().click();
+      await settle();
+      expect(sends()).toHaveLength(1);
+      expect(store.isLauncherOpen()).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(1000);
+      m.redraw.sync();
+      expect(sends()).toHaveLength(2);
+      expect(input().value).toBe("");
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual([]);
+    });
+
+    it("is sent once by keys and presses that land before the field is next drawn", async () => {
+      api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+      const secondary = launchPathRecord({ ...buddy.launch_paths[0], id: "other", label: "Send to another" });
+      offerApps(api, socket, [appRecord("docs"), { ...buddy, launch_paths: [...buddy.launch_paths, secondary] }]);
+      type("docs");
+      // The secondary chord sends the text; the Enter and the press after it reach the field as it was last drawn,
+      // where Enter would run the highlighted launch row and clear the field.
+      const area = input();
+      area.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+      area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      area.click();
+      await settle();
+      m.redraw.sync();
+      expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([
+        `launch:home:buddy:other:{"message":"docs"}:new`,
+      ]);
+      expect(store.isLauncherOpen()).toBe(false);
+      expect(input().value).toBe("docs");
+      expect(field().hasAttribute("data-sending")).toBe(true);
+    });
+
+    it("gives up after its time with the text still in the field, and the user told", async () => {
+      api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
+      await send("hello there");
+      await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+      m.redraw.sync();
+      expect(input().value).toBe("hello there");
+      expect(input().readOnly).toBe(false);
+      expect(field().hasAttribute("data-sending")).toBe(false);
+      expect(toasts()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    });
+  });
+
+  it("leaves a launch row as it was: the field is cleared at once", async () => {
+    type("docs");
+    api.refusal = "the shell is restarting";
+    pressEnter();
+    await settle();
+    m.redraw.sync();
+    expect(input().value).toBe("");
+    expect(toasts()).toEqual(["Could not open docs: the shell is restarting"]);
   });
 });
 

@@ -1,8 +1,9 @@
 """The real stack, inside the workspace image (docs/system/specs/screen/spec.md section 20): Xorg, PulseAudio, XFCE
 and neko as subprocesses under the service, the group starting on first demand, neko answering health, a session
 token minted, a screenshot taken, ``xeyes`` appearing in the window list, a touch through neko's input driver moving
-the pointer, the browser launch path putting a real Fortress on the Screen with its tab checkpointed, a member's
-death ending the group with its event, and a second start bringing it back.
+the pointer, the browser launch path putting a real Fortress on the Screen with its tab checkpointed and its window
+filling the Screen after the launch and after a size change, a member's death ending the group with its event, and a
+second start bringing it back.
 
 Skips where the env.d unit has not installed the stack (a developer laptop); the CI job that runs the suites inside
 the workspace image fails on a skip, which is how a missing install is noticed. That job spreads a module's tests over
@@ -42,8 +43,13 @@ from screen.browser_manifest import ManifestStore
 from screen.cdp_client import WebSocketCdpConnector
 from screen.cdp_proxy import ProxyServer
 from screen.chrome_launcher import SubprocessChromiumLauncher
+from screen.cli import ENV_SERVICE_URL
+from screen.cli_sessions import AbandonReason
+from screen.cli_sessions import CliSessionReaper
+from screen.cli_sessions import ProcCliSessions
 from screen.connect_info import ConnectInfoAggregator
 from screen.data_types import Lifecycle
+from screen.data_types import XWindow
 from screen.events import EVENTS_RELATIVE_PATH
 from screen.interfaces import ProgramState
 from screen.launch import DetachedProcessLauncher
@@ -55,6 +61,7 @@ from screen.primitives import DISPLAY
 from screen.primitives import DISPLAY_SOCKET_PATH
 from screen.primitives import FORTRESS_EXECUTABLE
 from screen.primitives import NEKO_PROGRAM
+from screen.primitives import PLAYWRIGHT_CLI_COMMAND
 from screen.primitives import STACK_PROGRAMS
 from screen.proxy import NekoProxy
 from screen.routes import build_app
@@ -67,11 +74,14 @@ from screen.stack import describe_missing_install
 from screen.watch import decide_group_end
 from screen.watch import end_group
 from screen.windows import DisplayWindowTools
+from screen.windows import is_browser_main_window
+from screen.windows import is_filling_display
 from screen.xfce_helpers import HELPERS_RC_RELATIVE_PATH
 from screen.xfce_helpers import HELPER_DESKTOP_RELATIVE_PATH
 from screen.xorg_config import INPUT_DEVICE_IDENTIFIER
 from screen.xorg_config import INPUT_DRIVER
 from testing import SubprocessSupervisor
+from testing import wait_for_browser_threads
 from testing import wait_until
 
 pytestmark = pytest.mark.timeout(300)
@@ -181,7 +191,7 @@ def _build_live_service(base: Path, supervisor: SubprocessSupervisor) -> _LiveSe
         on_chromium_processes_expected=lambda: None,
         on_browser_running=service.on_browser_running,
     )
-    service.attach_fleet(fleet, band_sweeper=None)
+    service.attach_fleet(fleet, band_sweeper=None, cli_session_reaper=None)
     stack = ScreenStack(
         supervisor=supervisor,
         neko=neko,
@@ -196,7 +206,7 @@ def _build_live_service(base: Path, supervisor: SubprocessSupervisor) -> _LiveSe
     )
     service.attach_stack(stack)
     service.start()
-    client = build_app(service, base / "static", NekoProxy()).test_client()
+    client = build_app(service, base / "static", NekoProxy(), None).test_client()
     return _LiveService(service=service, client=client, supervisor=supervisor, proxy_server=proxy_server)
 
 
@@ -444,6 +454,52 @@ def test_the_browser_launch_path_puts_fortress_on_the_screen_and_checkpoints_its
 
 
 @pytest.mark.browser
+def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_change(running: _LiveService) -> None:
+    """The window manager holds Fortress's main window maximized once the launch has settled, and a window restored
+    by hand since is maximized again, at the new size, by the next applied size change (spec section 7.2)."""
+    service, client = running.service, running.client
+    missing = describe_missing_browser_install()
+    if missing is not None:
+        pytest.skip(missing)
+    tools = service.window_tools
+    assert wait_until(lambda: client.get("/api/state").get_json()["screen_size"] is not None, 30.0)
+    size_at_start = client.get("/api/state").get_json()["screen_size"]
+    resized_size = {"width": 1600, "height": 900} if size_at_start["width"] == 1280 else {"width": 1280, "height": 720}
+    assert client.post("/launch/browser", json={}).status_code == 200
+    browser = service.fleet.get(BrowserName("browser-1"))
+    assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
+
+    def main_windows() -> list[XWindow]:
+        listed = [window for window in tools.list_windows() if window.pid == browser.chromium_pid]
+        return [window for window in listed if is_browser_main_window(tools.window_hints(window.id))]
+
+    def is_filling_a_screen_as_wide_as(width: int) -> bool:
+        windows = main_windows()
+        return bool(windows) and all(
+            is_filling_display(tools.window_hints(window.id)) and window.width == width for window in windows
+        )
+
+    try:
+        assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), tools.list_windows()
+        # The launch's own wait is over before the window is restored, so nothing but the size change maximizes it.
+        wait_for_browser_threads()
+        restored = main_windows()[0]
+        subprocess.run(
+            ["wmctrl", "-i", "-r", str(restored.id), "-b", "remove,maximized_vert,maximized_horz"],
+            env={**os.environ, "DISPLAY": DISPLAY},
+            timeout=10,
+            check=True,
+        )
+        assert wait_until(lambda: not is_filling_display(tools.window_hints(restored.id)), 10.0)
+        assert client.post("/api/screen-size", json=resized_size).get_json()["applied"] is True
+        assert wait_until(lambda: is_filling_a_screen_as_wide_as(resized_size["width"]), 30.0), tools.list_windows()
+    finally:
+        # The module's stack outlives the test, and other tests read the display at the size it started with.
+        client.post("/api/screen-size", json={"width": size_at_start["width"], "height": size_at_start["height"]})
+        client.post("/browsers/browser-1/stop")
+
+
+@pytest.mark.browser
 def test_the_browser_command_opens_a_page_in_the_fleets_chromium(
     running: _LiveService, page_server_url: str, tmp_path: Path
 ) -> None:
@@ -458,7 +514,7 @@ def test_the_browser_command_opens_a_page_in_the_fleets_chromium(
     assert (home / HELPERS_RC_RELATIVE_PATH).read_text().strip().endswith("WebBrowser=imbue-screen-browser")
     assert "X-XFCE-Category=WebBrowser" in (home / HELPER_DESKTOP_RELATIVE_PATH).read_text()
     # The command speaks HTTP, so the service gets a real listener for this test.
-    server = make_server("127.0.0.1", 0, build_app(service, tmp_path / "static", NekoProxy()))
+    server = make_server("127.0.0.1", 0, build_app(service, tmp_path / "static", NekoProxy(), None))
     serving = threading.Thread(target=server.serve_forever, daemon=True)
     serving.start()
     try:
@@ -481,6 +537,87 @@ def test_the_browser_command_opens_a_page_in_the_fleets_chromium(
         )
         assert client.post("/browsers/browser-1/stop").get_json() == {"stopped": True}
     finally:
+        server.shutdown()
+        serving.join()
+
+
+_DRIVEN_BROWSER_SCRIPT = Path(__file__).parent / "driven_browser_script.py"
+
+
+@pytest.mark.browser
+def test_a_scripts_browser_session_ends_with_its_block_and_a_killed_scripts_session_is_reaped(
+    running: _LiveService, tmp_path: Path
+) -> None:
+    """The ``driven_browser`` block leaves no ``playwright-cli`` daemon behind when its body finishes or raises; a
+    script killed inside the block does leave one, and the reaper ends it once a later attach supersedes its token,
+    with the browser still running."""
+    service, client = running.service, running.client
+    missing = describe_missing_browser_install()
+    if missing is not None:
+        pytest.skip(missing)
+    if shutil.which(PLAYWRIGHT_CLI_COMMAND) is None:
+        pytest.skip("playwright-cli is not installed")
+    answer = client.post("/launch/browser", json={})
+    assert answer.status_code == 200, answer.get_json()
+    browser = service.fleet.get(BrowserName("browser-1"))
+    assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
+    server = make_server("127.0.0.1", 0, build_app(service, tmp_path / "static", NekoProxy(), None))
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+    sessions = ProcCliSessions()
+    # A chat id or agent name inherited from the shell would make the script speak as someone other than chat-itest.
+    environment = {
+        **{key: value for key, value in os.environ.items() if key not in ("MINDS_CHAT_ID", "MNGR_AGENT_NAME")},
+        ENV_SERVICE_URL: f"http://127.0.0.1:{server.server_port}",
+        "MNGR_AGENT_ID": "chat-itest",
+    }
+
+    def live_session_names() -> set[str]:
+        return {session.session_name for session in sessions.attached_through(running.proxy_server)}
+
+    killed: subprocess.Popen[bytes] | None = None
+    try:
+        # The scripts run in tmp_path because playwright-cli writes each attach's page snapshot under its working
+        # directory, in `.playwright-cli/`.
+        for mode, expected_exit in (("finish", 0), ("raise", 1)):
+            name_file = tmp_path / f"{mode}.name"
+            completed = subprocess.run(
+                [sys.executable, str(_DRIVEN_BROWSER_SCRIPT), mode, str(name_file)],
+                env=environment,
+                cwd=tmp_path,
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+            assert completed.returncode == expected_exit, (mode, completed.stdout, completed.stderr)
+            session_name = name_file.read_text()
+            assert session_name.startswith("itest-")
+            # detach returns once the daemon acknowledges; its process exits a moment later.
+            assert wait_until(lambda name=session_name: name not in live_session_names(), 10.0), mode
+        orphan_file = tmp_path / "hang.name"
+        killed = subprocess.Popen(
+            [sys.executable, str(_DRIVEN_BROWSER_SCRIPT), "hang", str(orphan_file)], env=environment, cwd=tmp_path
+        )
+        assert wait_until(lambda: orphan_file.exists() and orphan_file.read_text() in live_session_names(), 60.0)
+        orphan_name = orphan_file.read_text()
+        killed.send_signal(signal.SIGKILL)
+        killed.wait(timeout=30)
+        assert orphan_name in live_session_names()
+        # Another attach supersedes the orphan's token, which is what lets the reaper end it.
+        attach = client.get("/browsers/browser-1/attach", headers={"X-Mngr-Agent-Id": "chat-itest"}).get_json()
+        assert attach["ok"] is True, attach
+        ended = CliSessionReaper(fleet=service.fleet, sessions=sessions).sweep()
+        assert [(session.session_name, reason) for session, reason in ended] == [
+            (orphan_name, AbandonReason.SUPERSEDED)
+        ]
+        assert orphan_name not in live_session_names()
+        assert browser.is_running
+    finally:
+        if killed is not None and killed.poll() is None:
+            killed.kill()
+            killed.wait(timeout=30)
+        client.post("/browsers/browser-1/release", headers={"X-Mngr-Agent-Id": "chat-itest"})
         server.shutdown()
         serving.join()
 

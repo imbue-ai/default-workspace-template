@@ -64,7 +64,13 @@ class LocalFiles:
             # Taken before the read, so a change during it moves the stamp past what is listed.
             stamp = self._stamp(path)
             return FolderData(entries=tuple(_entries_of(target)), stamp=stamp)
-        return FileData(is_text=_is_text(target))
+        try:
+            status = target.stat()
+        except OSError:
+            return FileData(is_text=False, size=None)
+        if not stat.S_ISREG(status.st_mode):
+            return FileData(is_text=False, size=None)
+        return FileData(is_text=_is_text(target, status.st_size), size=status.st_size)
 
     def read(self, path: str, headers: Headers) -> Response | None:
         target = self._existing(path)
@@ -175,12 +181,11 @@ def _count_entries(folder: str) -> int:
         return 0
 
 
-def _is_text(target: Path) -> bool:
+def _is_text(target: Path, size: int) -> bool:
     """Small, with no NUL in its first bytes, and decoding as UTF-8 as far as they go."""
+    if size > EDITABLE_LIMIT:
+        return False
     try:
-        size = target.stat().st_size
-        if size > EDITABLE_LIMIT or not target.is_file():
-            return False
         with target.open("rb") as source:
             head = source.read(_TEXT_SNIFF_BYTES)
     except OSError:

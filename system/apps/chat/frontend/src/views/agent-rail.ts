@@ -26,7 +26,7 @@ const RAIL_NODE_KINDS: ReadonlySet<string> = new Set<RailNodeKind>(["box", "chip
 const RAIL_AIR_PX: Readonly<Record<RailNodeKind, number>> = { box: 0, chips: 2, step: 5.5, point: 4 };
 
 /** Where the line runs in a stretch with only boxes to place it by: a bubble's padding plus half an icon's width. */
-const BOX_LINE_OFFSET_PX = 22.5;
+const BOX_LINE_OFFSET_PX = 24;
 
 /** How far off the line a mark's centre may sit and still be on it. A mark further off is nested deeper (a chip in a
  *  step's unfurled work) and the line passes it by. */
@@ -98,9 +98,14 @@ function measureRailNodes(host: HTMLElement): RailNode[] {
   return nodes;
 }
 
+export interface AgentRailAttrs {
+  /** Classes the line adds. */
+  readonly extra?: string;
+}
+
 /** The line over its parent (the stretch's column), redrawn whenever the column redraws or changes size. It writes
  *  its own segments rather than rendering them, so measuring never triggers another redraw. */
-export function AgentRail(): m.Component {
+export function AgentRail(): m.Component<AgentRailAttrs> {
   let observer: ResizeObserver | null = null;
   let drawnSignature = "";
 
@@ -114,7 +119,7 @@ export function AgentRail(): m.Component {
     rail.replaceChildren(
       ...segments.map((segment) => {
         const piece = document.createElement("div");
-        piece.className = "agent-rail-segment absolute w-px bg-default";
+        piece.className = "agent-rail-segment absolute w-px bg-(--color-border)";
         piece.style.left = `${segment.x}px`;
         piece.style.top = `${segment.top}px`;
         piece.style.height = `${segment.height}px`;
@@ -139,8 +144,13 @@ export function AgentRail(): m.Component {
       observer?.disconnect();
       observer = null;
     },
-    view() {
-      return m("div", { class: "agent-rail pointer-events-none absolute inset-0", "aria-hidden": "true" });
+    view(vnode) {
+      return m("div", {
+        class: ["agent-rail pointer-events-none absolute inset-0", vnode.attrs.extra ?? ""]
+          .filter((part) => part !== "")
+          .join(" "),
+        "aria-hidden": "true",
+      });
     },
   };
 }

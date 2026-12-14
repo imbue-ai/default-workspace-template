@@ -51,6 +51,32 @@ def test_the_bundle_of_the_standard_theme_imports_nothing(
     assert "@import" not in asset.css
 
 
+def test_a_bundle_gives_contract_1_names_to_the_tokens_its_theme_declares(
+    tmp_path: Path,
+) -> None:
+    write_standard_theme(tmp_path)
+    write_test_theme(
+        tmp_path / BUILTIN_THEMES_DIRECTORY,
+        "paper",
+        ":root { --color-surface: #eee; }\n"
+        "@media (min-width: 1px) { :root { --color-content: #111; } }\n",
+    )
+    catalog = read_theme_catalog(
+        default_theme_roots(tmp_path), {}, tmp_path / GENERATED_ICONS_DIRECTORY
+    )
+
+    paper = resolve_theme_asset(catalog, "paper/theme.css")
+    standard = resolve_theme_asset(catalog, "standard/theme.css")
+
+    assert isinstance(paper, ThemeBundle) and isinstance(standard, ThemeBundle)
+    imports, _, aliases = paper.css.partition(":root {")
+    assert "@import" in imports and "@import" not in aliases
+    assert "--c-bg: var(--color-surface);" in aliases
+    assert "--c-text-primary: var(--color-content);" in aliases
+    assert "--c-border" not in aliases
+    assert "--c-" not in standard.css
+
+
 def test_a_served_file_is_a_style_or_asset_file_inside_its_theme_folder(
     catalog: ThemeCatalog,
 ) -> None:

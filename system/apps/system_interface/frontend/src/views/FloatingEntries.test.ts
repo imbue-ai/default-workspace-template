@@ -38,6 +38,8 @@ function render(overrides: Partial<FloatingEntriesAttrs> = {}): HTMLElement {
   const attrs: FloatingEntriesAttrs = {
     avatar: avatarStateRecord(),
     entries: [pinnedEntry()],
+    isAvatarHeld: false,
+    avatarLandingCount: 0,
     rectOf: () => ({ x: 500, y: 400, width: 56, height: 56 }),
     openMenuWindowId: null,
     onClick: vi.fn(),
@@ -84,15 +86,15 @@ describe("FloatingEntries", () => {
     const entry = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
     expect(entry.getAttribute("data-minimized")).toBe("false");
     expect(entry.getAttribute("data-detached")).toBe("true");
-    expect(entry.classList.contains("opacity-70")).toBe(true);
+    expect(entry.classList.contains("opacity-dimmed")).toBe(true);
   });
 
   it("does not dim the avatar when its window is away, the way it dims a plain entry", () => {
     const away = { isMinimized: false, isDetached: true } as const;
     const plain = render({ entries: [pinnedEntry(away)] });
-    expect((plain.querySelector('[data-pinned-entry="buddy"]') as HTMLElement).classList.contains("opacity-70")).toBe(
-      true,
-    );
+    expect(
+      (plain.querySelector('[data-pinned-entry="buddy"]') as HTMLElement).classList.contains("opacity-dimmed"),
+    ).toBe(true);
     unmountViews();
 
     const avatar = render({
@@ -111,7 +113,7 @@ describe("FloatingEntries", () => {
     });
     const entry = avatar.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
     expect(entry.getAttribute("data-detached")).toBe("true");
-    expect(entry.classList.contains("opacity-70")).toBe(false);
+    expect(entry.classList.contains("opacity-dimmed")).toBe(false);
   });
 
   it("draws the avatar wearing the mood in the avatar style, marked stale when the status may be old", () => {
@@ -147,15 +149,53 @@ describe("FloatingEntries", () => {
     // corner it is cast around.
     const layer = render({ entries: [pinnedEntry({ isMinimized: false })] });
     const entry = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
-    for (const painted of ["border", "p-2", "bg-surface", "bg-surface/90", "rounded-2xl"]) {
+    for (const painted of ["border", "p-2", "bg-surface-raised", "bg-surface-raised/90", "rounded-2xl"]) {
       expect(entry.classList.contains(painted)).toBe(false);
     }
-    for (const kept of ["border-0", "bg-transparent", "p-0", "rounded-[32%]", "shadow-raised"]) {
+    for (const kept of ["border-0", "bg-transparent", "p-0", "rounded-squircle", "shadow-raised"]) {
       expect(entry.classList.contains(kept)).toBe(true);
     }
   });
 
   it("draws nothing with no floating entries", () => {
     expect(render({ entries: [] }).querySelectorAll("[data-pinned-entry]")).toHaveLength(0);
+  });
+});
+
+describe("the avatar held out of sight", () => {
+  const avatarLook = {
+    mode: "floating",
+    style: "avatar",
+    declaredStyle: "avatar",
+    position: { x: 0.5, y: 0.5 },
+    isWindowShown: true,
+  } as const;
+
+  it("is laid out where it is but unseen and out of reach, while the plain entries stay", () => {
+    const plain = appRecord("notes", {
+      pin: { path: "/", style: "plain", scope: "linked", default_mode: "floating" },
+    });
+    const layer = render({
+      isAvatarHeld: true,
+      entries: [
+        pinnedEntry({ look: avatarLook }),
+        pinnedEntry({ window: windowRecord("win-8", "notes", "/", { is_pinned: true }), app: plain }),
+      ],
+    });
+    const avatar = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
+    expect(avatar.classList.contains("invisible")).toBe(true);
+    expect(avatar.getAttribute("data-held")).toBe("true");
+    expect(avatar.style.left).toBe("500px");
+    const other = layer.querySelector('[data-pinned-entry="notes"]') as HTMLElement;
+    expect(other.classList.contains("invisible")).toBe(false);
+    expect(other.getAttribute("data-held")).toBeNull();
+  });
+
+  it("is seen once let go", () => {
+    const avatar = render({ entries: [pinnedEntry({ look: avatarLook })] }).querySelector(
+      '[data-pinned-entry="buddy"]',
+    ) as HTMLElement;
+    expect(avatar.classList.contains("invisible")).toBe(false);
+    expect(avatar.getAttribute("data-held")).toBeNull();
   });
 });

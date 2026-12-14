@@ -20,8 +20,9 @@ export type FileFamily =
   | "presentation"
   | "other";
 
-/** How a file page shows a file: in a player or frame of the browser's own, as text, or not at all. */
-export type PreviewKind = "image" | "video" | "audio" | "pdf" | "text" | "none";
+/** How a file page shows a file: in a player of the browser's own, drawn by a viewer of Files' own (a PDF, markdown),
+ *  as text, or not at all. */
+export type PreviewKind = "image" | "video" | "audio" | "pdf" | "markdown" | "text" | "none";
 
 interface KindRow {
   family: FileFamily;
@@ -53,6 +54,7 @@ const KINDS: Record<string, KindRow> = {
   m4a: { family: "audio", label: "MPEG-4 audio" },
   flac: { family: "audio", label: "FLAC audio" },
   aac: { family: "audio", label: "AAC audio" },
+  opus: { family: "audio", label: "Opus audio" },
   pdf: { family: "pdf", label: "PDF document" },
   zip: { family: "archive", label: "ZIP archive" },
   gz: { family: "archive", label: "Gzip archive" },
@@ -126,7 +128,10 @@ const PREVIEW_BY_FAMILY: Partial<Record<FileFamily, PreviewKind>> = {
 };
 
 /** Formats in a family the browser cannot draw: they fall back to text or nothing. */
-const UNDRAWABLE = new Set(["heic", "tif", "tiff", "mkv", "avi", "flac"]);
+const UNDRAWABLE = new Set(["heic", "tif", "tiff", "avi"]);
+
+/** Text Files draws formatted, once the server says it reads as text. */
+const MARKDOWN = new Set(["md", "markdown"]);
 
 export function familyOf(name: string, isFolder: boolean): FileFamily {
   if (isFolder) return "folder";
@@ -149,7 +154,8 @@ export function previewKindOf(name: string, isText: boolean): PreviewKind {
   const drawn = UNDRAWABLE.has(extension) ? undefined : PREVIEW_BY_FAMILY[family];
   // An SVG is text too, but it reads best drawn.
   if (drawn !== undefined) return drawn;
-  return isText ? "text" : "none";
+  if (!isText) return "none";
+  return MARKDOWN.has(extension) ? "markdown" : "text";
 }
 
 /** Binary formats in otherwise textual families. */

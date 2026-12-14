@@ -27,9 +27,12 @@ pi's ``toolu_...`` id (assistant ``toolCall.id`` == toolResult ``toolCallId``).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from typing import Final
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
@@ -42,6 +45,10 @@ from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
 from imbue.chat.harnesses.tool_output import tk_stamp
+
+# pi's own message for the ChatGPT backend's `usage_limit_reached` (pi-ai 0.87.1), thrown in place of the
+# provider's body.
+_CHATGPT_USAGE_LIMIT_RE: Final[re.Pattern[str]] = re.compile(r"hit your chatgpt usage limit", re.IGNORECASE)
 
 # "common" here means the normalized/common event *form*, not the on-disk common-transcript
 # file (which we do NOT read). Nothing in the pipeline branches on this string.
@@ -148,7 +155,12 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
     failed = message.get("stopReason") == "error"
     error_text = str(message.get("errorMessage") or "") if failed else ""
     text = _text_from_content(message.get("content")) or error_text
-    api_error_kind = classify_api_error(error_text)
+    is_auth_error = is_auth_error_text(error_text)
+    api_error_kind = (
+        USAGE_LIMIT_KIND
+        if not is_auth_error and _CHATGPT_USAGE_LIMIT_RE.search(error_text)
+        else classify_api_error(error_text)
+    )
     event: dict[str, Any] = {
         "timestamp": timestamp,
         "type": "assistant_message",
@@ -166,11 +178,12 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
         # `401 {"type":"error","error":{"type":"authentication_error", ...}}`. pi passes the
         # provider's words through rather than writing its own, so the shared vocabulary is
         # what reads them.
-        "is_auth_error": is_auth_error_text(error_text),
+        "is_auth_error": is_auth_error,
         # pi passes the provider's own body through, so the shared classifier reads it the same
         # way it reads claude's -- the status and the structured type are the parts that do not
-        # change when a provider rewords its prose. `classify_api_error` yields to the auth
-        # vocabulary, so these three are all off whenever `is_auth_error` is on.
+        # change when a provider rewords its prose. The exception is a spent ChatGPT plan, whose
+        # message pi writes itself and `_CHATGPT_USAGE_LIMIT_RE` reads. Both readings yield to
+        # the auth vocabulary, so these three are all off whenever `is_auth_error` is on.
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
@@ -178,6 +191,40 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
     if _thinking_text(message.get("content")):
         event["has_thinking"] = True
     return event
+
+
+def _tool_calls_event_id(event_id: str) -> str:
+    return f"{event_id}-tools"
+
+
+def _splits_text_from_tool_calls(content: Any) -> bool:
+    """Whether an assistant message carries both prose and tool calls.
+
+    Claude and codex write each as its own transcript line, and the chat groups by that shape: a
+    tool call is work inside a step, prose on its own is a line the user reads. pi keeps both in one
+    message, so the parser splits them, or an answer written beside a tool call would fold into the
+    step with the work.
+    """
+    if not isinstance(content, list):
+        return False
+    block_types = {block.get("type") for block in content if isinstance(block, dict)}
+    return "toolCall" in block_types and bool(_text_from_content(content))
+
+
+def _assistant_events(event_id: str, timestamp: str, message: dict[str, Any]) -> list[dict[str, Any]]:
+    """One event per assistant message, or a prose event then a tool-call event when it has both.
+
+    The tool-call event carries the stop reason and usage; the prose event comes first, the order
+    the agent writes them in.
+    """
+    event = _assistant_event(event_id, timestamp, message)
+    if not _splits_text_from_tool_calls(message.get("content")):
+        return [event]
+    tools_event_id = _tool_calls_event_id(event_id)
+    prose = {**event, "tool_calls": [], "stop_reason": None, "usage": None}
+    tool_calls = {**event, "event_id": tools_event_id, "message_uuid": tools_event_id, "text": ""}
+    tool_calls.pop("has_thinking", None)
+    return [prose, tool_calls]
 
 
 def _user_event(event_id: str, timestamp: str, message: dict[str, Any]) -> dict[str, Any]:
@@ -272,11 +319,55 @@ def parse_record(record: dict[str, Any]) -> list[dict[str, Any]]:
     if role == "user":
         return [_user_event(event_id, timestamp, message)]
     if role == "assistant":
-        return [_assistant_event(event_id, timestamp, message)]
+        return _assistant_events(event_id, timestamp, message)
     if role == "toolResult":
         return [_tool_result_event(event_id, timestamp, message)]
     # bashExecution / custom / branchSummary / compactionSummary etc. -> not rendered.
     return []
+
+
+def parse_record_in_chain(
+    record: dict[str, Any], record_links: dict[str, tuple[str | None, str | None]]
+) -> list[dict[str, Any]]:
+    """:func:`parse_record`, plus the stamp only the record's place in pi's chain can decide.
+
+    ``record_links`` is a mutable cross-record map, record id -> (message role or ``None``, parent
+    id), filled as records are read in order. A user record whose nearest conversation ancestor is
+    a tool result was steered into the running turn (pi injects a message sent while it works after
+    the current tool round), so it is stamped ``delivered_mid_turn``; one that follows the agent's
+    reply, or opens the session, started a turn.
+    """
+    record_id = record.get("id")
+    parent_id = record.get("parentId")
+    parent_id = parent_id if isinstance(parent_id, str) else None
+    message = record.get("message")
+    role = message.get("role") if record.get("type") == "message" and isinstance(message, dict) else None
+    if isinstance(record_id, str) and record_id:
+        record_links[record_id] = (role if isinstance(role, str) else None, parent_id)
+    events = parse_record(record)
+    if role == "user" and _conversation_role_before(parent_id, record_links) == "toolResult":
+        for event in events:
+            event["delivered_mid_turn"] = True
+    return events
+
+
+def _conversation_role_before(
+    parent_id: str | None, record_links: dict[str, tuple[str | None, str | None]]
+) -> str | None:
+    """The role of the nearest message up the chain from ``parent_id``, or None.
+
+    A non-message record (a model change) and a ``system`` message (pi's prompt sections) sit in the
+    chain without being part of the conversation, so they are skipped."""
+    seen: set[str] = set()
+    while parent_id is not None and parent_id not in seen:
+        seen.add(parent_id)
+        link = record_links.get(parent_id)
+        if link is None:
+            return None
+        role, parent_id = link
+        if role is not None and role != "system":
+            return role
+    return None
 
 
 def parse_record_detail(record: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -303,13 +394,26 @@ def parse_record_detail(record: dict[str, Any]) -> dict[str, dict[str, Any]]:
         thinking = _thinking_text(content)
         if not inputs_by_tool_call_id and not thinking:
             return {}
-        return {
-            event_id: {
+        if not _splits_text_from_tool_calls(content):
+            return {
+                event_id: {
+                    "inputs_by_tool_call_id": inputs_by_tool_call_id,
+                    "output": None,
+                    "thinking": thinking or None,
+                }
+            }
+        # Split like the events (see ``_assistant_events``): the thinking stays on the prose event,
+        # the inputs go with the calls.
+        details = {
+            _tool_calls_event_id(event_id): {
                 "inputs_by_tool_call_id": inputs_by_tool_call_id,
                 "output": None,
-                "thinking": thinking or None,
+                "thinking": None,
             }
         }
+        if thinking:
+            details[event_id] = {"inputs_by_tool_call_id": {}, "output": None, "thinking": thinking}
+        return details
     if role == "toolResult":
         return {
             event_id: {

@@ -11,7 +11,6 @@ CLIs that fetch over the network and a 20-second hiccup is not evidence of anyth
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
@@ -47,6 +46,8 @@ _PROBES: Final[dict[HarnessType, tuple[tuple[str, ...], str | None]]] = {
     # out OR the network blinked". Its text distinguishes the two, and the extra "Error"
     # guard keeps a transient failure from reading as a successful sign-in.
     HarnessType.ANTIGRAVITY: (("agy", "models"), "Please sign in"),
+    # `grok whoami` exits 0 either way and prints "Not logged in" for a folder with no usable login.
+    HarnessType.GROK: (("grok", "whoami"), "Not logged in"),
     # pi's lanes are file writes, so this is not asking "did a browser flow finish" -- it is
     # asking whether pi actually ACCEPTED the file we just wrote.
     #
@@ -76,15 +77,16 @@ def is_signed_in(
 
     # The scoping variable is layered OVER the ambient environment, never used alone:
     # `Popen` replaces rather than merges, so a bare {"CODEX_HOME": ...} would drop PATH and
-    # the probe would fail closed on every account.
+    # the probe would fail closed on every account. A harness drops the ambient variables its CLI
+    # would read in place of the account's (``AccountBinding.process_env``).
     #
     # But the ambient environment is the SERVER's, and on a workspace upgraded from the
     # shared-login era it can still carry ANTHROPIC_API_KEY. claude reports `loggedIn: true,
     # apiKeySource: ANTHROPIC_API_KEY` on the strength of that alone -- so an empty account
     # folder would commit as signed in, become the most-recently-used, and launch every later
     # chat with no credential. The question is whether THIS FOLDER is authenticated.
-    env = {k: v for k, v in os.environ.items() if k not in MANAGED_AUTH_ENV_KEYS}
-    env.update(build_account_binding(harness).cli_env(account_dir))
+    process_env = build_account_binding(harness).process_env(account_dir)
+    env = {name: value for name, value in process_env.items() if name not in MANAGED_AUTH_ENV_KEYS}
     try:
         finished = runner(
             command=list(command),

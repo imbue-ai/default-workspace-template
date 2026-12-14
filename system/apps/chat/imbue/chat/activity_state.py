@@ -28,8 +28,11 @@ from enum import auto
 from typing import Any
 from typing import assert_never
 
+from pydantic import Field
+
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.enums import UpperCaseStrEnum
+from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
 
@@ -52,6 +55,13 @@ class CompactionCause(LowerCaseStrEnum):
     MANUAL = auto()
     # The harness compacted on its own (Claude's context-limit auto-compaction).
     NATIVE = auto()
+
+
+class RunningToolCall(FrozenModel):
+    """The tool call a chat's agent is running: what the status row names while the agent reads TOOL_RUNNING."""
+
+    tool_call_id: str = Field(description="The call's id, as on its transcript event")
+    caption_label: str | None = Field(description="The caption its harness's parser gave it, or None for none")
 
 
 @pure
@@ -118,6 +128,10 @@ BACKGROUND_LIFECYCLE_STATE: str = "RUNNING_BACKGROUND"
 # out-of-memory shed of the process. A deliberate stop takes the pane with it and reads STOPPED.
 EXITED_LIFECYCLE_STATE: str = "DONE"
 
+# The lifecycle of an agent whose pane runs something other than its harness: a process the user started there,
+# or a helper of the harness's own that outlived it.
+REPLACED_LIFECYCLE_STATE: str = "REPLACED"
+
 # The lifecycle verdict meaning "could not observe", not "dead": mngr maps provider and probe
 # failures here (see mngr's ``AgentLifecycleState.UNKNOWN``). Consumers treat it as
 # non-evidence, so live state (the activity dot, the queued-message mirror) must never be
@@ -141,6 +155,23 @@ def is_lifecycle_dead(lifecycle_state: str) -> bool:
     if lifecycle_state in (WAITING_LIFECYCLE_STATE, BACKGROUND_LIFECYCLE_STATE):
         return False
     return lifecycle_state != UNKNOWN_LIFECYCLE_STATE
+
+
+@pure
+def is_turn_cut_off(lifecycle_state: str, is_active_marker_present: bool, is_tail_mid_turn: bool) -> bool:
+    """Whether the agent's process died in the middle of a turn: the one read of "interrupted" the chat makes.
+
+    DONE counts: the process exited while its tmux pane lives on, which is what a crash, a kill or an
+    out-of-memory shed leaves. So does REPLACED: after a kill of a resumed claude, the agent's background-task
+    helper outlives it in the pane for about a minute, and mngr reads that as REPLACED before it settles on
+    DONE. A deliberate stop takes the pane with it and reads STOPPED. The turn was in flight when the
+    harness's ``active`` marker outlives the process (its turn-end hook never ran; the plugin clears it only
+    at the next launch) or when the transcript ends mid-turn, which also covers a harness that writes no
+    marker.
+    """
+    return lifecycle_state in (EXITED_LIFECYCLE_STATE, REPLACED_LIFECYCLE_STATE) and (
+        is_active_marker_present or is_tail_mid_turn
+    )
 
 
 @pure

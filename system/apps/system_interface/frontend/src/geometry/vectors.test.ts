@@ -4,7 +4,8 @@
  */
 import { readFileSync } from "fs";
 import { describe, expect, it } from "vitest";
-import type { Frame, GridCell, WindowState } from "../model/records";
+import type { Frame, GridCell, WindowSettings, WindowState } from "../model/records";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
   MAXIMIZED_FRAME,
   SNAPPED_LEFT_FRAME,
@@ -16,6 +17,7 @@ import {
   fitFrameToBackdrop,
   fitStateFrame,
   frameForState,
+  openFrame,
   snapZoneForRelease,
   unsnapFrame,
   viewportRect,
@@ -35,6 +37,13 @@ interface Size {
 interface Vectors {
   cascade: { placed_count: number; expected: Frame }[];
   clamp_frame: { frame: Frame; expected: Frame }[];
+  open_frame: {
+    name: string;
+    window: Partial<WindowSettings>;
+    backdrop: Size | null;
+    placed_count: number;
+    expected: Frame;
+  }[];
   snap_frames: Record<WindowState, Frame | "viewport">;
   fit_metrics: {
     window_min_width: number;
@@ -99,6 +108,13 @@ describe("the shared geometry vectors", () => {
     for (const vector of vectors.clamp_frame) {
       const { x, y, width, height } = vector.frame;
       expectFrameClose(clampFrameIntoUnitSquare(x, y, width, height), vector.expected);
+    }
+  });
+
+  it("open_frame", () => {
+    for (const vector of vectors.open_frame) {
+      const settings: WindowSettings = { ...STANDARD_WINDOW_SETTINGS, ...vector.window };
+      expectFrameClose(openFrame(settings, vector.backdrop, vector.placed_count), vector.expected);
     }
   });
 

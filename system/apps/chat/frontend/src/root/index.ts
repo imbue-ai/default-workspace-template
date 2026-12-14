@@ -10,7 +10,8 @@
  * reports the selection alone, opens the provider chooser once when its URL carries
  * ``open=providers`` (the Imbue Studio app's sign-in button), draws the coach mark at its New chat
  * button when its URL carries ``open=new-chat-pointer`` (another app's page asked the chat app for
- * it, and the chat on screen stays as it is), opens the chooser whenever the chat it shows awaits
+ * it, and the chat on screen stays as it is), points a one-time hint at the Lounge's row the first time the
+ * list is seen with the Lounge in it (``loungeHints.ts``), opens the chooser whenever the chat it shows awaits
  * its first send with nothing signed in, and once with no chat to show while nothing is signed in
  * (``models/firstSendChooser.ts``), tells the Imbue Studio chrome once when a chooser of its is on
  * screen (``minds:provider-chooser-on-screen``), tells the shell whether the workspace's first conversation is still
@@ -27,7 +28,6 @@ import "../style.css";
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { createContextMenuOpener } from "@imbue/workspace-ui/src/components/contextMenuOpener";
-import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu";
 import { installCursorHidingWhileTyping } from "@imbue/workspace-ui/src/hideCursorWhileTyping";
 import { scopeOfHandshake } from "@imbue/workspace-ui/src/element_reference";
@@ -50,11 +50,13 @@ import {
   hasReceivedChatList,
   initChats,
   isFirstConversationPending,
+  isTourAskedByFirstConversation,
   launchChat,
   removeChatsUpdatedListener,
 } from "../models/Chats";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { isNothingSignedIn, makeRootFirstSendChooser } from "../models/firstSendChooser";
+import { noteProviderRelayDeclined } from "../models/providerRelay";
 import type { AppliedIntake, PendingIntake } from "../models/Chats";
 import {
   accountForFirstSend,
@@ -65,6 +67,7 @@ import {
   isFirstRunProviderStepPending,
   isProviderChooserOpen,
   loadAccountsWithRetry,
+  onFirstRunProviderStepDoneElsewhere,
   openProviderChooser,
   whenAccountsReadyToChoose,
 } from "../models/Providers";
@@ -76,14 +79,19 @@ import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { COMPACT_MEDIA_QUERY } from "../compactLayout";
 import { ChatDrawer } from "./ChatDrawer";
 import { ChatHeader } from "./ChatHeader";
-import { ChatRail, railContextMenuRoutes } from "./ChatRail";
+import { ChatRail, endRenameOfUnlisted, railContextMenuRoutes } from "./ChatRail";
 import type { ChatRailAttrs } from "./ChatRail";
+import { RootNoticeView, isRootNoticeUp, raiseRootNotice } from "./rootNotice";
 import { SendPicker } from "./SendPicker";
 import { initChatUnread, markRead, noteStatuses } from "./chatUnread";
 import { initRailWidth } from "./railWidth";
 import { startNewChat } from "./newChat";
+import { requestTailEvents } from "../models/Response";
 import { makeNewChatPointerAsk, showNewChatCoachMark } from "./newChatCoachMark";
+import { makeLoungeRowHint } from "./loungeHints";
+import { isLounge } from "../models/loungeHints";
 import { InnerFramePool } from "./framePool";
+import { TranscriptPrefetch } from "./transcriptPrefetch";
 import { startInnerFrameRelay } from "./relay";
 import type { InnerFrameRelay } from "./relay";
 import { getMentionedChatIds, watchPendingMentions } from "../models/Mentions";
@@ -91,6 +99,7 @@ import { ensureParticipants } from "../models/Participants";
 import { hasPendingDelete, settlePendingDeletes, withoutPendingDeletes } from "./pendingDeletes";
 import { settleAcceptedRenames, titleWithPendingRename, withPendingTitles } from "./pendingRenames";
 import { FirstRunProvidersPage } from "../views/FirstRunProvidersPage";
+import { connectFirstRunCoverToShell } from "./firstRunCover";
 import { makeFirstConversationReport } from "./firstConversationReport";
 import { groupedRows, provisionalTitle, rowsFromSnapshots } from "./rows";
 import type { ChatRow } from "./rows";
@@ -115,6 +124,7 @@ let handshake: ShellHandshake | null = null;
 let isRootShown = true;
 let pool: InnerFramePool | null = null;
 let relay: InnerFrameRelay | null = null;
+const transcripts = new TranscriptPrefetch(requestTailEvents, (chatId) => getChatById(chatId) !== undefined);
 // The intake the root's URL named and has not yet applied or given up (waiting for the chats, fetched, offered
 // through the picker); null otherwise. While one is pending the shell holds the window at the token path it put it
 // at, and the root reports no other location, so a reload or another client finds the token too.
@@ -234,18 +244,12 @@ function openChatForEmptyList(): void {
     });
 }
 
-// Why the last thing started from the root's own chrome (New chat, the chooser's room row) did not start, shown as a
-// notice until dismissed; null otherwise.
-let refusal: { title: string; detail: string } | null = null;
-const refusalNotice = makeNoticeDialog();
-
 /** The New chat button: a chat on the account the chat app picks, or with nothing signed in the chat awaiting its
  *  first send, whose page asks for a provider. A create the chat app refuses says why rather than opening a chat. */
 async function openNewChat(): Promise<void> {
   const outcome = await startNewChat();
   if (outcome.kind === "refused") {
-    refusal = { title: "Couldn't start a new chat", detail: outcome.detail };
-    m.redraw();
+    raiseRootNotice({ title: "Couldn't start a new chat", body: [outcome.detail], retry: null });
     return;
   }
   if (outcome.kind === "created") startedHere.add(outcome.chatId);
@@ -391,9 +395,9 @@ function reportFirstRunProviderStep(shell: ShellConnection): void {
   shell.firstRunProviderStep(isPending);
 }
 
-// Whether the workspace's first conversation is still following its tree, as the shell was last told.
-const firstConversationReport = makeFirstConversationReport((isPending) =>
-  connection?.firstConversationStep(isPending),
+// Where the workspace's first conversation stands, as the shell was last told.
+const firstConversationReport = makeFirstConversationReport((step) =>
+  connection?.firstConversationStep(step.isPending, step.isTourAsked),
 );
 
 /** The chooser's room row: the chat on screen, awaiting its first send, becomes a room with nothing said yet; with no
@@ -407,7 +411,7 @@ async function makeRoom(chatId: string | null): Promise<void> {
     }
     await launchChat(roomId, "", "", "room");
   } catch (error) {
-    refusal = { title: "Couldn't make a room", detail: describeRequestError(error) };
+    raiseRootNotice({ title: "Couldn't make a room", body: [describeRequestError(error)], retry: null });
   }
   m.redraw();
 }
@@ -421,14 +425,22 @@ const firstSendChooser = makeRootFirstSendChooser({
   makeRoom: (chatId) => void makeRoom(chatId),
 });
 
-/** After every draw of the root: the chooser it owes, and the chrome's report once one of its choosers is drawn with
- *  its providers listed in a shown window. */
+// The one-time hint at the Lounge's row, held back while the root is hidden or one of its dialogs is up.
+const loungeRowHint = makeLoungeRowHint({
+  loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
+  shownChatId: () => selectedChatId,
+  isRootInView: () => isRootShown && pendingPick === null && !isRootNoticeUp() && !isProviderChooserOpen(),
+});
+
+/** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
+ *  its providers listed in a shown window, and the Lounge's hint once its row can be seen. */
 function afterRootDraw(): void {
   // A first-run seed that landed after this root opened its chooser: the shell's cover asks now, so the root's
   // own chooser stands down unless a sign-in is already under way in it.
   if (isFirstRunProviderStepPending() && isProviderChooserOpen() && getFlow() === null) closeProviderChooser();
   if (isProviderChooserOpen() && areLanesLoaded()) reportProviderChooserOnScreenOnce(isRootShown);
   firstSendChooser.afterDraw();
+  loungeRowHint.afterDraw();
 }
 
 /** What the empty slot says: with nothing signed in, that a provider comes first, and the button that opens the
@@ -463,11 +475,12 @@ function onChatsUpdated(): void {
   settleAcceptedRenames();
   const rows = allRows();
   noteStatuses(new Map(rows.map((row) => [row.chatId, row.status])), isRootShown ? selectedChatId : null);
-  // A chat that has messaged is no longer new; a deleted chat's frame goes with it.
+  // A chat that has been active is no longer new; a deleted chat's frame goes with it.
   for (const chatId of startedHere) {
     if (rows.some((row) => row.chatId === chatId && row.lastActiveMs !== null)) startedHere.delete(chatId);
   }
   const listed = new Set(rows.map((row) => row.chatId));
+  endRenameOfUnlisted(listed);
   // A chat opened here can be deleted while it still waits for a push to name it, and none will now.
   for (const chatId of settlePendingDeletes(listed)) awaitingListing.delete(chatId);
   for (const chatId of listed) awaitingListing.delete(chatId);
@@ -495,7 +508,11 @@ const ChatRoot: m.Component = {
   view() {
     if (connection !== null) {
       reportFirstRunProviderStep(connection);
-      firstConversationReport.note(hasReceivedChatList() ? isFirstConversationPending() : null);
+      firstConversationReport.note(
+        hasReceivedChatList()
+          ? { isPending: isFirstConversationPending(), isTourAsked: isTourAskedByFirstConversation() }
+          : null,
+      );
     }
     const rows = railRows();
     const isCompact = compactQuery.matches;
@@ -503,7 +520,7 @@ const ChatRoot: m.Component = {
     return m(
       "div",
       {
-        class: ["chat-root relative flex h-screen w-screen overflow-hidden bg-page", isCompact ? "flex-col" : ""].join(
+        class: ["chat-root relative flex h-svh w-screen overflow-hidden bg-surface", isCompact ? "flex-col" : ""].join(
           " ",
         ),
         "data-compact": isCompact ? "true" : "false",
@@ -526,15 +543,15 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, (inner) => relay?.forgetAgentWorking(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetPage(inner));
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
               pool.show(selectedChatId);
             },
             onremove: () => {
-              // The frames go with their container, and what their pages said of an agent working with them.
-              for (const inner of pool?.innerWindows() ?? []) relay?.forgetAgentWorking(inner);
+              // The frames go with their container, and what their pages said that the shell keeps.
+              for (const inner of pool?.innerWindows() ?? []) relay?.forgetPage(inner);
               pool = null;
             },
             onbeforeupdate: () => false,
@@ -544,7 +561,7 @@ const ChatRoot: m.Component = {
                 "div",
                 {
                   class:
-                    "chat-root-empty absolute inset-0 flex items-center justify-center text-(length:--font-size-body) text-secondary",
+                    "chat-root-empty absolute inset-0 flex items-center justify-center type-body text-content-subtle",
                 },
                 emptySlotContent(),
               )
@@ -553,22 +570,13 @@ const ChatRoot: m.Component = {
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {
               rail,
-              isCovered: pendingPick !== null,
+              isCovered: pendingPick !== null || isRootNoticeUp(),
               onDismiss: () => {
                 isDrawerOpen = false;
               },
             })
           : null,
-        refusal === null
-          ? null
-          : m(refusalNotice, {
-              title: refusal.title,
-              body: [refusal.detail],
-              dismissLabel: "OK",
-              onDismiss: () => {
-                refusal = null;
-              },
-            }),
+        m(RootNoticeView),
         pendingPick === null
           ? null
           : m(SendPicker, {
@@ -614,9 +622,11 @@ function onceListedAndAccountsLoaded(accountsLoaded: Promise<void>, take: () => 
 function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
   const shell = connectToShell({
     capabilities: { navigation: true, closeChord: false },
-    onTheme: (theme, revision, isPreview) => void wearThemeFromMessage({ theme, revision, isPreview }),
+    onTheme: (theme, revision, isPreview, workspaceColor) =>
+      void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onHandshake: (received) => {
       handshake = received;
+      noteProviderRelayDeclined(received.declinesProviderRelay);
       adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
       pool?.setHandshake(received);
       // Whatever went up before the shell was listening is told again.
@@ -624,7 +634,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       reportLocation();
       reportedFirstRunProviderStep = null;
       firstConversationReport.forgetTold();
-      relay?.repeatAgentWorking();
+      relay?.repeatToShell();
       m.redraw();
     },
     onShown: () => {
@@ -639,6 +649,15 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       isRootShown = false;
       pool?.setRootShown(false);
       m.redraw();
+    },
+    // Files the shell picked for the request it drafted go to the chat on screen, where that draft is. While the
+    // draft is still on its way (being fetched, or waiting for its chat to be picked) the chat on screen is not yet
+    // that one, so the files are refused and the shell offers them again.
+    onAttachFiles: (files) => (isIntakeUnderWay() ? false : (pool?.attachToShown(files) ?? false)),
+    onFocusRequest: () => {
+      // The shell asks again whenever this window is raised, a press into it included, and again a beat later; once
+      // this window holds the keyboard, whoever put it there (the person, or the earlier answer) decides where it is.
+      if (!document.hasFocus()) pool?.focusShown();
     },
     onNavigate: (path) => {
       const target = new URL(path, window.location.origin);
@@ -674,7 +693,9 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       ...handshake,
       opensWorkspaceSettings: message.opensWorkspaceSettings === true,
       showsCoachMarks: message.showsCoachMarks === true,
+      declinesProviderRelay: message.declinesProviderRelay === true,
     };
+    noteProviderRelayDeclined(handshake.declinesProviderRelay);
     pool?.setHandshake(handshake);
   });
   // Hidden until the shell says shown: the root can load into a background tab.
@@ -686,6 +707,8 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
 function bootstrap(): void {
   initChatUnread();
   initRailWidth();
+  // The first run's provider page held the keyboard over the desktop; as it comes down, the chat under it takes it.
+  onFirstRunProviderStepDoneElsewhere(() => pool?.focusShown());
   initChats();
   const accountsLoaded = loadAccountsWithRetry();
   // An empty list starts a chat only once an account is signed in.
@@ -707,8 +730,7 @@ function bootstrap(): void {
   const rootElement = document.getElementById("app");
   if (rootElement === null) return;
   if (isFirstRunProvidersViewRequested(window.location.search)) {
-    // The shell's cover over a first-run workspace: the provider page alone, with no chats behind it.
-    const cover = connectToShell({ capabilities: { navigation: false, closeChord: false } });
+    const cover = connectFirstRunCoverToShell();
     m.mount(rootElement, { view: () => m(FirstRunProvidersPage, { shell: cover }) });
     return;
   }
@@ -719,6 +741,7 @@ function bootstrap(): void {
     (chatId) => select(chatId),
   );
   window.chatRootEmbed = {
+    takeTranscriptSnapshot: (chatId) => transcripts.take(chatId),
     chooseProviderForFirstSend: () => firstSendChooser.open(),
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
   };

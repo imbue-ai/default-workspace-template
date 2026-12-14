@@ -31,9 +31,10 @@ export interface SystemTrayAttrs {
   readonly onAgentClick: () => void;
   /** A right-click on the agent's entry, whose menu the shell's element menu opens. */
   readonly onAgentContextMenu: () => void;
-  readonly onPersonHoverStart: (entry: RosterParticipant, element: HTMLElement) => void;
-  readonly onAgentHoverStart: (element: HTMLElement) => void;
-  readonly onHoverEnd: () => void;
+  /** Spread onto a person's entry: resting on it opens their card. */
+  readonly personCardTrigger: (entry: RosterParticipant) => m.Attributes;
+  /** Spread onto the agent's entry: resting on it opens its card. */
+  readonly agentCardTrigger: m.Attributes;
   /** The workspace's CPU, memory and disk, drawn first when the user's settings show it. */
   readonly resourceGauge: ResourceGaugeAttrs;
 }
@@ -51,8 +52,7 @@ export const SystemTray: m.Component<SystemTrayAttrs> = {
         hopping: attrs.hopping,
         ringed: attrs.ringed,
         onPersonClick: attrs.onPersonClick,
-        onHoverStart: attrs.onPersonHoverStart,
-        onHoverEnd: attrs.onHoverEnd,
+        cardTrigger: attrs.personCardTrigger,
       }),
       attrs.isAvatarFloating
         ? null
@@ -63,8 +63,7 @@ export const SystemTray: m.Component<SystemTrayAttrs> = {
             isHopping: attrs.hopping.has(WORKSPACE_AGENT_KEY),
             onClick: attrs.onAgentClick,
             onContextMenu: attrs.onAgentContextMenu,
-            onHoverStart: attrs.onAgentHoverStart,
-            onHoverEnd: attrs.onHoverEnd,
+            cardTrigger: attrs.agentCardTrigger,
           }),
     ]);
   },

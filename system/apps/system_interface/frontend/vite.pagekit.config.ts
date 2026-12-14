@@ -18,5 +18,8 @@ export default defineConfig({
       cssFileName: "workspace_theme",
     },
     minify: false,
+    // A classic script runs in sloppy mode unless it opens with "use strict", which the bundler
+    // writes only when told to.
+    rolldownOptions: { output: { strict: true } },
   },
 });

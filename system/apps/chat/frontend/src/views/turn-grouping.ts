@@ -45,6 +45,11 @@
  * A turn the agent did nothing in (two boundaries back to back) keeps no copy
  * either, so the step is drawn again at most once, under the later boundary.
  *
+ * A switch into another recurrence of a recurring chat (one that carries
+ * `recurrence_start`) is where both step rules stop: it carries no step over, and
+ * the pending roster at the tail lists only the steps created after the last such
+ * switch. The section it opens holds its divider.
+ *
  * A system chip or notice (Stop-hook feedback, a browser-fleet nudge, a finished
  * background task, a bash-mode command and its output) breaks the timeline the
  * same way, though it is not a turn the user took: it lands between two of the
@@ -54,6 +59,11 @@
  * next section. The reply the agent gave before it stays above it, and the work
  * it does after renders below it. The one exception is a chip landing inside an
  * open handoff node, which stays in the handoff's turn.
+ *
+ * Images a call generated are never folded away either: they are lifted out of any
+ * open step into a `generated_images` timeline item right after the message that
+ * made the call, so they show with no click. The call itself stays where it is
+ * (its chip in the step or its chip row).
  *
  * One message is never grouped under a step: an agent permission request, or a
  * secret request (the same shape, answered on the card itself). It
@@ -96,16 +106,18 @@ import type {
   ToolResultEvent,
   ToolCall,
   CompactionCause,
+  RecurrenceStart,
 } from "../models/Response";
 import type { HandoffState } from "../models/Chats";
 import { landedCompaction, runningCompaction, type CompactionPart } from "./compaction-chips";
 import type { RunPart } from "./message-renderers";
 import { COMPACTING_STATE } from "../models/activityState";
-import { SEED_HARNESS } from "../models/Response";
+import { SEED_HARNESS, isRefusedResult } from "../models/Response";
 import { isHandoffPromptChip } from "../models/handoffPrompt";
 import type { RequestResolution } from "./message-classification";
 import { isFiledPermissionRequest } from "./permission-card";
 import { isFiledSecretRequest, parseSecretRequest } from "./secret-card";
+import { hasGeneratedImages } from "./tool-result-images";
 import {
   isHandoffSummaryRequest,
   isNonBoundaryUserMessage,
@@ -194,12 +206,22 @@ export type TimelineItem =
       /** The user's note on a declined secret request, by request id (shared like the verdicts). */
       secretNotesByRequestId: ReadonlyMap<string, string>;
     }
+  /** The images `event`'s calls generated (one result per call that carries some), right after it in
+   *  transcript order and outside any step, so they show without opening the step or the call's chip. */
+  | { kind: "generated_images"; event: AssistantMessageEvent; results: ToolResultEvent[] }
   /** A system chip or notice that landed inside an open handoff node, shown inline after it.
    *  Anywhere else a chip heads a section of its own (SectionView.user_event). */
   | { kind: "chip"; event: UserMessageEvent }
   /** The chat's handoff to another agent, at the point its summary was asked for (or, with no
    *  request in the window, at the switch itself, when its prompt reached it). */
   | { kind: "handoff"; node: HandoffNode };
+
+/** Where a recurrence begins: the divider drawn above the section the switch into it opens. */
+export interface RecurrenceDivider {
+  /** The switch that carries it. */
+  switch_event_id: string;
+  start: RecurrenceStart;
+}
 
 /** A turn: the user message, its timeline, and the wrap-up reply below it. */
 export interface SectionView {
@@ -211,6 +233,8 @@ export interface SectionView {
   key: string;
   /** Whether the section opens on an agent switch: what follows is another agent's. */
   is_after_switch: boolean;
+  /** The divider of the recurrence the section begins, when it opens on the switch into one. */
+  recurrence_divider: RecurrenceDivider | null;
   items: TimelineItem[];
   /** The final run of ungrouped prose: the user-facing reply, rendered below
    *  the timeline. */
@@ -266,12 +290,10 @@ function isTkLifecycleCall(tc: ToolCall): boolean {
 
 /** True when a tool call ran a tk lifecycle command that a step hook refused (a `cd` before a
  *  `tk close`), so it did no work and moved no step. Counting it as work would turn a line the agent
- *  said just before closing a step into mid-step narration. A refusal fails with neither tk output
- *  nor an error snippet (the backend gives a hook's refusal none); a chained command whose own work
- *  failed (`pytest && tk close s1`) has a snippet and still renders. */
+ *  said just before closing a step into mid-step narration. A chained command whose own work failed
+ *  (`pytest && tk close s1`) has a snippet and still renders. */
 function isRefusedTkCall(tc: ToolCall, toolResults: Map<string, ToolResultEvent>): boolean {
-  const toolResult = toolResults.get(tc.tool_call_id);
-  return tkCommand(tc) !== null && toolResult?.is_error === true && !toolResult.tk_stamp && !toolResult.error_snippet;
+  return tkCommand(tc) !== null && isRefusedResult(toolResults.get(tc.tool_call_id));
 }
 
 /** True when an assistant message FILED a permission request -- one the user can
@@ -282,6 +304,17 @@ function hasPermissionRequest(e: AssistantMessageEvent, toolResults: Map<string,
   return e.tool_calls.some((tc) => {
     const toolResult = toolResults.get(tc.tool_call_id) ?? null;
     return isFiledPermissionRequest(tc, toolResult) || isFiledSecretRequest(tc, toolResult);
+  });
+}
+
+/** The results of a message's calls that carry generated images, in call order. */
+function generatedImageResults(
+  e: AssistantMessageEvent,
+  toolResults: Map<string, ToolResultEvent>,
+): ToolResultEvent[] {
+  return e.tool_calls.flatMap((tc) => {
+    const toolResult = toolResults.get(tc.tool_call_id);
+    return toolResult !== undefined && hasGeneratedImages(toolResult) ? [toolResult] : [];
   });
 }
 
@@ -323,7 +356,8 @@ interface DecorationResult {
   deco: Map<string, Decoration>;
   /** Ids known to be steps (seen in a create / tk-step line / create input). */
   knownSteps: Set<string>;
-  /** Step ids in first-created (transcript) order, for the pending roster. */
+  /** Step ids created since the last recurrence began, in first-created (transcript) order, for the pending
+   *  roster. */
   createdOrder: string[];
 }
 
@@ -350,6 +384,11 @@ function buildDecorationMap(events: TranscriptEvent[], toolResults: Map<string, 
   };
 
   for (const e of events) {
+    if (e.type === "agent_switch" && e.recurrence_start !== undefined) {
+      // A recurrence has steps of its own: the earlier ones are no longer pending.
+      createdOrder.splice(0);
+      continue;
+    }
     if (e.type !== "assistant_message") continue;
     for (const tc of e.tool_calls) {
       const command = tkCommand(tc);
@@ -478,6 +517,8 @@ type SectionEntry =
   /** A permission request, lifted out of any open step to render inline as a
    *  visible break (see hasPermissionRequest / the `permission` TimelineItem). */
   | { kind: "permission"; event: AssistantMessageEvent }
+  /** Generated images, lifted out of any open step (see the `generated_images` TimelineItem). */
+  | { kind: "generated_images"; event: AssistantMessageEvent; results: ToolResultEvent[] }
   /** A system chip or notice that landed inside an open handoff node. */
   | { kind: "chip"; event: UserMessageEvent }
   /** A compaction, landed or running. */
@@ -495,6 +536,7 @@ interface SectionBuilder {
   user_event: UserMessageEvent | null;
   key: string;
   is_after_switch: boolean;
+  recurrence_divider: RecurrenceDivider | null;
   /** Step nodes in first-appearance (transcript) order. */
   steps: Map<string, StepNode>;
   step_order: string[];
@@ -523,11 +565,17 @@ interface SectionBuilder {
   open_handoff: HandoffNode | null;
 }
 
-function newSection(user_event: UserMessageEvent | null, key: string, is_after_switch: boolean): SectionBuilder {
+function newSection(
+  user_event: UserMessageEvent | null,
+  key: string,
+  is_after_switch: boolean,
+  recurrence_divider: RecurrenceDivider | null,
+): SectionBuilder {
   return {
     user_event,
     key,
     is_after_switch,
+    recurrence_divider,
     steps: new Map(),
     step_order: [],
     entries: [],
@@ -685,8 +733,9 @@ export function buildSections(
     user_event: UserMessageEvent | null,
     key: string,
     is_after_switch = false,
+    recurrence_divider: RecurrenceDivider | null = null,
   ): SectionBuilder => {
-    const section = newSection(user_event, key, is_after_switch);
+    const section = newSection(user_event, key, is_after_switch, recurrence_divider);
     // Re-open carried-over steps at the top of the new section.
     for (const id of carryover) {
       openStep(section, id, /* is_carryover */ true);
@@ -703,10 +752,12 @@ export function buildSections(
     key: string,
     isNewRequest: boolean,
     isAfterSwitch = false,
+    recurrenceDivider: RecurrenceDivider | null = null,
   ): void => {
     const previous = current;
-    carryover = previous === null ? [] : openStepsAtEnd(previous);
-    current = ensureSection(user_event, key, isAfterSwitch);
+    // A step does not cross into another recurrence.
+    carryover = previous === null || recurrenceDivider !== null ? [] : openStepsAtEnd(previous);
+    current = ensureSection(user_event, key, isAfterSwitch, recurrenceDivider);
     if (isNewRequest) {
       setCarryoverDormant(current);
       current.awaiting_answer = true;
@@ -753,6 +804,7 @@ export function buildSections(
         `section-switch-${e.event_id}`,
         /* isNewRequest */ true,
         /* isAfterSwitch */ true,
+        e.recurrence_start === undefined ? null : { switch_event_id: e.event_id, start: e.recurrence_start },
       );
       continue;
     }
@@ -898,6 +950,11 @@ export function buildSections(
           current.awaiting_answer = false;
         } else {
           routeMessage(current, parsed.render, lastOpened ?? stepBefore);
+        }
+        // The call stays where it was routed; only its images break out, right after it.
+        const imageResults = generatedImageResults(parsed.render, toolResults);
+        if (imageResults.length > 0) {
+          current.entries.push({ kind: "generated_images", event: parsed.render, results: imageResults });
         }
       }
       continue;
@@ -1117,11 +1174,10 @@ function finalizeSection(
   let lastStepEntryIdx = -1;
   for (let i = 0; i < section.entries.length; i++) {
     const en = section.entries[i];
-    // A permission request is real (non-tk) activity, so it acts as a reply
-    // boundary just like a work event -- prose before a trailing permission
-    // request stays inline at its spot, not hoisted below the timeline as a
-    // reply.
-    if (en.kind === "permission") lastWorkEntryIdx = i;
+    // A permission request or generated images are real (non-tk) activity, so
+    // they act as a reply boundary just like a work event -- prose before them
+    // stays inline at its spot, not hoisted below the timeline as a reply.
+    if (en.kind === "permission" || en.kind === "generated_images") lastWorkEntryIdx = i;
     else if (en.kind === "event" && isWork(en.event)) lastWorkEntryIdx = i;
     // A handoff node bounds the reply too: what the agent said before the switch stays above it.
     else if (en.kind === "step" || en.kind === "handoff") lastStepEntryIdx = i;
@@ -1218,6 +1274,9 @@ function finalizeSection(
       // its own verdict in resolutionsByRequestId by its own request id.
       flushUngrouped();
       items.push({ kind: "permission", event: entry.event, resolutionsByRequestId, secretNotesByRequestId });
+    } else if (entry.kind === "generated_images") {
+      flushUngrouped();
+      items.push({ kind: "generated_images", event: entry.event, results: entry.results });
     } else if (entry.kind === "chip") {
       // Likewise a chip: it ends any in-flight ungrouped run and stands at its
       // own transcript position.
@@ -1263,6 +1322,7 @@ function finalizeSection(
     user_event: section.user_event,
     key: section.key,
     is_after_switch: section.is_after_switch,
+    recurrence_divider: section.recurrence_divider,
     items,
     trailing_reply,
     trailing_status,

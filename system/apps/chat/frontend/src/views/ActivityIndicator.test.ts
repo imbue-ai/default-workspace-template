@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
-import type { BackgroundTask, QueuedMessage } from "../models/Chats";
+import type { BackgroundTask, QueuedMessage, RunningToolCall } from "../models/Chats";
 import type { CompactionCause, TranscriptEvent } from "../models/Response";
 import {
   ActivityIndicator,
@@ -20,14 +20,18 @@ import { handoffStateFixture, rebindStateFixture } from "../models/chatSnapshotF
 // The component reads the agent's server-derived state through the chats model; the
 // mock factory is hoisted, so the state it serves lives in a mutable holder.
 const agentState: {
+  state: string;
   activity_state: string | null;
   compaction_cause: CompactionCause | null;
+  running_tool_call: RunningToolCall | null;
   harness: string;
   queued_messages: QueuedMessage[];
   background_tasks: BackgroundTask[];
 } = {
+  state: "RUNNING",
   activity_state: null,
   compaction_cause: null,
+  running_tool_call: null,
   harness: "claude",
   queued_messages: [],
   background_tasks: [],
@@ -117,29 +121,29 @@ function resolutionNotice(ts: string, requestId: string): TranscriptEvent {
 
 describe("labelForActivityState — fixed-label states", () => {
   it("hides the indicator for null state (server has no activity tracking for this agent)", () => {
-    expect(labelForActivityState(null, [])).toBe(null);
+    expect(labelForActivityState(null, null)).toBe(null);
   });
 
   it("hides the indicator for undefined state (pre-WS-connect)", () => {
-    expect(labelForActivityState(undefined, [])).toBe(null);
+    expect(labelForActivityState(undefined, null)).toBe(null);
   });
 
   it("hides the indicator for IDLE", () => {
-    expect(labelForActivityState("IDLE", [userMsg("2026-04-28T01:00:00Z")])).toBe(null);
+    expect(labelForActivityState("IDLE", null)).toBe(null);
   });
 
   it("hides the indicator for an unknown / future state value", () => {
-    expect(labelForActivityState("SOMETHING_NEW", [])).toBe(null);
+    expect(labelForActivityState("SOMETHING_NEW", null)).toBe(null);
   });
 
   it("returns 'Thinking…' for THINKING", () => {
-    expect(labelForActivityState("THINKING", [userMsg("2026-04-28T01:00:00Z")])).toBe("Thinking…");
+    expect(labelForActivityState("THINKING", null)).toBe("Thinking…");
   });
 
   it("names a compaction, and the reply a queued message waits on behind it", () => {
-    expect(labelForActivityState("COMPACTING", [])).toBe("Compacting…");
-    expect(labelForActivityState("COMPACTING", [], false)).toBe("Compacting…");
-    expect(labelForActivityState("COMPACTING", [], true)).toBe("Compacting, then replying…");
+    expect(labelForActivityState("COMPACTING", null)).toBe("Compacting…");
+    expect(labelForActivityState("COMPACTING", null, false)).toBe("Compacting…");
+    expect(labelForActivityState("COMPACTING", null, true)).toBe("Compacting, then replying…");
   });
 });
 
@@ -150,56 +154,32 @@ describe("labelForActivityState — COMPACTING by cause", () => {
     ["native", "Compacting to free up context…", "Compacting to free up context, then replying…"],
     [null, "Compacting…", "Compacting, then replying…"],
   ] as const)("names cause %s, with and without a queued message", (cause, alone, queued) => {
-    expect(labelForActivityState("COMPACTING", [], false, cause)).toBe(alone);
-    expect(labelForActivityState("COMPACTING", [], true, cause)).toBe(queued);
+    expect(labelForActivityState("COMPACTING", null, false, cause)).toBe(alone);
+    expect(labelForActivityState("COMPACTING", null, true, cause)).toBe(queued);
   });
 
   it("ignores a cause outside COMPACTING", () => {
-    expect(labelForActivityState("THINKING", [], true, "idle")).toBe("Thinking…");
-    expect(labelForActivityState("IDLE", [], false, "manual")).toBe(null);
+    expect(labelForActivityState("THINKING", null, true, "idle")).toBe("Thinking…");
+    expect(labelForActivityState("IDLE", null, false, "manual")).toBe(null);
   });
 });
 
 describe("labelForActivityState — TOOL_RUNNING caption", () => {
-  // The caption is whatever the harness's parser put on the call, so this view
-  // renders the same way for every harness -- these two cases differ only in the
-  // label the backend supplied.
-  it("renders the caption the parser attached to a claude tool call", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "Read", "tc1", '{"file_path":"src/midnight.ts"}', "Reading midnight.ts"),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Reading midnight.ts");
+  // The caption is whatever the harness's parser put on the call the backend reports running,
+  // so this view renders the same way for every harness.
+  const running = (caption: string | null): RunningToolCall => ({ tool_call_id: "tc1", caption_label: caption });
+
+  it("renders the caption of the call the backend reports running", () => {
+    expect(labelForActivityState("TOOL_RUNNING", running("Reading midnight.ts"))).toBe("Reading midnight.ts");
+    expect(labelForActivityState("TOOL_RUNNING", running("Running ls -la"))).toBe("Running ls -la");
   });
 
-  it("renders the caption the parser attached to a codex code-mode exec", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "exec", "tc1", 'await tools.exec_command({"cmd":"ls -la"})', "Running ls -la"),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Running ls -la");
+  it("falls back to 'Running tool…' for a call with no caption", () => {
+    expect(labelForActivityState("TOOL_RUNNING", running(null))).toBe("Running tool…");
   });
 
-  it("picks the most recent unmatched tool call, skipping resolved ones", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "Read", "tc1", '{"file_path":"old.ts"}', "Reading old.ts"),
-      toolResult("2026-04-28T01:00:02Z", "tc1"),
-      toolUse("2026-04-28T01:00:03Z", "Read", "tc2", '{"file_path":"new.ts"}', "Reading new.ts"),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Reading new.ts");
-  });
-
-  it("falls back to 'Running tool…' for a call parsed before labels existed", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "Read", "tc1", '{"file_path":"old.ts"}'),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Running tool…");
-  });
-
-  it("falls back to 'Running tool…' when no pending tool call is visible yet (timing race)", () => {
-    expect(labelForActivityState("TOOL_RUNNING", [userMsg("2026-04-28T01:00:00Z")])).toBe("Running tool…");
+  it("falls back to 'Running tool…' when the backend names no running call", () => {
+    expect(labelForActivityState("TOOL_RUNNING", null)).toBe("Running tool…");
   });
 });
 
@@ -299,6 +279,7 @@ describe("ActivityIndicator — what the strip actually renders", () => {
   beforeEach(() => {
     resetShellPermissionResolutionsForTesting();
     agentState.activity_state = null;
+    agentState.running_tool_call = null;
     agentState.background_tasks = [];
     agentState.compaction_cause = null;
     agentState.queued_messages = [];
@@ -440,6 +421,7 @@ describe("ActivityIndicator — the row before, during and after a turn", () => 
   beforeEach(() => {
     resetShellPermissionResolutionsForTesting();
     agentState.activity_state = "IDLE";
+    agentState.running_tool_call = null;
     agentState.background_tasks = [];
     agentState.queued_messages = [];
     handoffState.handoff = null;
@@ -522,8 +504,10 @@ describe("ActivityIndicator — the row before, during and after a turn", () => 
     // With no chip to show it, a call that ends at once keeps its caption up for a beat rather than flashing past.
     const shownOnRow = ActivityIndicator();
     agentState.activity_state = "TOOL_RUNNING";
+    agentState.running_tool_call = { tool_call_id: "c1", caption_label: "Reading app.py" };
     expect(partOf(viewOf(shownOnRow, false), "label")).toBe("Reading app.py");
     agentState.activity_state = "THINKING";
+    agentState.running_tool_call = null;
     expect(partOf(viewOf(shownOnRow, false), "label")).toBe("Reading app.py");
   });
 
@@ -534,6 +518,7 @@ describe("ActivityIndicator — the row before, during and after a turn", () => 
     expect(partOf(render([userMsg(isoAt(NOW - 12_000))]), "elapsed")).toBe("12s");
 
     agentState.activity_state = "TOOL_RUNNING";
+    agentState.running_tool_call = { tool_call_id: "c1", caption_label: "Reading app.py" };
     const tool = render([
       userMsg(isoAt(NOW - 125_000)),
       toolUse(isoAt(NOW - 1_000), "Read", "c1", "{}", "Reading app.py"),

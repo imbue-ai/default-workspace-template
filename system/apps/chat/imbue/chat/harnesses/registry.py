@@ -37,6 +37,7 @@ from imbue.chat.harnesses.antigravity.watcher import AntigravitySessionWatcher
 from imbue.chat.harnesses.claude.account_binding import ClaudeAccountBinding
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.activity import ClaudeActivityTracker
+from imbue.chat.harnesses.claude.cloud_connections import ClaudeCloudConnections
 from imbue.chat.harnesses.claude.model import CLAUDE_CATALOG
 from imbue.chat.harnesses.claude.model import CLAUDE_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.claude.model import ClaudeModelResolver
@@ -45,8 +46,10 @@ from imbue.chat.harnesses.claude.tap import ClaudeAtomicShoulderTap
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
 from imbue.chat.harnesses.claude.watcher import ClaudeTranscriptLoader
+from imbue.chat.harnesses.cloud_connections import CloudConnections
 from imbue.chat.harnesses.codex.account_binding import CodexAccountBinding
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
+from imbue.chat.harnesses.codex.cloud_connections import CodexCloudConnections
 from imbue.chat.harnesses.codex.model import CODEX_CATALOG
 from imbue.chat.harnesses.codex.model import CODEX_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.codex.model import CodexModelResolver
@@ -55,6 +58,15 @@ from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.codex.watcher import CodexSessionWatcher
 from imbue.chat.harnesses.codex.watcher import CodexTranscriptLoader
 from imbue.chat.harnesses.events import SpecialEventKind
+from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.model import GrokModelResolver
+from imbue.chat.harnesses.grok.one_shot import GrokOneShotCompletion
+from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
+from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
+from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import InterruptToComposer
 from imbue.chat.harnesses.interrupt import RestartDrainInterruptToComposer
@@ -92,6 +104,7 @@ from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.harnesses.startup_readiness import StartupReadyMarker
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_grok.resources.grok_hook import SESSION_STARTED_FILENAME as GROK_SESSION_STARTED_FILENAME
 
 
 class PopupTrigger(StrEnum):
@@ -271,6 +284,64 @@ _PI_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/tree",
 )
 
+# grok slash commands the chat declines to send. A chat message is typed into grok's terminal through
+# mngr, so a command that opens a view or picker, changes how Enter or the screen works, or moves grok
+# to another session or view keeps the next message from reaching the agent's conversation (/status
+# completes to /statusline, which takes that message as its argument). The rest change grok's
+# permission or input mode, end or delete its session, open an editor, reach outside the workspace,
+# or start work mngr cannot track.
+_GROK_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
+    "/always-approve",
+    "/auto-review",
+    "/clear",
+    "/compact-mode",
+    "/config-agents",
+    "/context",
+    "/dashboard",
+    "/deep-research",
+    "/delete",
+    "/density",
+    "/docs",
+    "/edit-prompt",
+    "/exit",
+    "/feedback",
+    "/fork",
+    "/help",
+    "/history",
+    "/home",
+    "/hooks",
+    "/imagine",
+    "/imagine-video",
+    "/import-claude",
+    "/loop",
+    "/marketplace",
+    "/mcps",
+    "/memory",
+    "/minimal",
+    "/ml",
+    "/multiline",
+    "/new",
+    "/personas",
+    "/plan",
+    "/plugins",
+    "/privacy",
+    "/quit",
+    "/remember",
+    "/resume",
+    "/rewind",
+    "/session-info",
+    "/settings",
+    "/skills",
+    "/status",
+    "/statusline",
+    "/tutorial",
+    "/undo",
+    "/usage",
+    "/vim-mode",
+    "/workflow",
+    "/workflows",
+)
+
 # The auth-intercept commands every auth-declaring harness shares: typing either opens
 # the harness's agent-auth surface instead of sending.
 _AUTH_COMMANDS: Final[tuple[str, ...]] = ("/login", "/logout")
@@ -365,6 +436,9 @@ class HarnessSpec(FrozenModel):
     # chat's name, the replies to suggest under a chat's last message). None for a harness that cannot
     # yet: its chats keep the name they were minted with, and get no generated suggestions.
     one_shot_completion_class: type[OneShotCompletion] | None = None
+    # The connectors kept on the provider account's own side, and the workspace's switch for loading them
+    # (``harnesses/cloud_connections.py``). None for a harness whose provider keeps none.
+    cloud_connections_class: type[CloudConnections] | None = None
     # Whether mngr can compact this harness's context (the autocompact plugin's request), which is
     # what makes the chat's idle compaction setting meaningful for it. Shipped on the catalog.
     supports_compaction: bool = False
@@ -397,6 +471,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         startup_ready_marker=CLAUDE_STARTUP_READY_MARKER,
         binding_class=ClaudeAccountBinding,
         one_shot_completion_class=ClaudeOneShotCompletion,
+        cloud_connections_class=ClaudeCloudConnections,
         resolver_class=ClaudeModelResolver,
         catalog_factory=lambda: CLAUDE_CATALOG,
         model_state_relative_path=CLAUDE_STATE_RELATIVE_PATH,
@@ -428,15 +503,17 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         watcher_class=CodexSessionWatcher,
         loader_class=CodexTranscriptLoader,
         # The dot is a latch on the transcript's turn markers (task_started/task_complete in the
-        # rollout); the mngr lifecycle is deliberately NOT consulted -- it is polled, hence laggy
-        # and unreliable for codex (see harnesses/codex/activity.py). (The old design drove the dot
-        # from the ledger's turn/started..turn/completed app-server events, but codex no longer
-        # emits those, only thread/status/changed, so the dot got stuck. The ledger stays as the
-        # queue/message-lifecycle authority; it does not drive the dot.)
+        # rollout), with mngr's `active` marker standing in for a turn the transcript has not shown
+        # the tracker; the mngr lifecycle is deliberately NOT consulted -- it is polled, hence laggy
+        # and unreliable for codex (see harnesses/codex/activity.py). The ledger stays the
+        # queue/message-lifecycle authority and does not drive the dot: its turn/started and
+        # turn/completed frames reach it only while its connection is up and subscribed, and a
+        # missed turn/completed would leave the dot lit.
         tracker_class=CodexActivityTracker,
         process_started_marker_filename=CodexActivityTracker.marker_filename,
         binding_class=CodexAccountBinding,
         one_shot_completion_class=CodexOneShotCompletion,
+        cloud_connections_class=CodexCloudConnections,
         resolver_class=CodexModelResolver,
         catalog_factory=lambda: CODEX_CATALOG,
         model_state_relative_path=CODEX_STATE_RELATIVE_PATH,
@@ -528,9 +605,9 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=AntigravityActivityTracker,
         process_started_marker_filename=AntigravityActivityTracker.marker_filename,
         binding_class=AntigravityAccountBinding,
-        # A pick is held for the flush worker, which types agy's `/model` between turns (see
-        # antigravity/model.py). The session subclass also absorbs catalog staleness -- see
-        # its switch_options.
+        # The models come from the agent's own agy (see antigravity/model_list.py), so the picker
+        # is dynamic. A pick is held for the flush worker, which types agy's `/model` between
+        # turns (see antigravity/model.py).
         resolver_class=AntigravityModelResolver,
         catalog_factory=lambda: ANTIGRAVITY_CATALOG,
         session_class=AntigravityHarnessSession,
@@ -556,6 +633,33 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         popups=(_MODEL_BAR_POPUP,),
         # No `/login` popup, unlike codex and pi: agy has no such command. Signing in is what
         # a bare `agy` does on first launch, which is what the instructions below say.
+    ),
+    # Reads mngr's common transcript of the agent, holds the messages sent while a turn runs (no hook, file or
+    # documented interface records grok's own queue), and stops and sends-now with one Ctrl+C through mngr.
+    HarnessType.GROK: HarnessSpec(
+        name=HarnessType.GROK,
+        watcher_class=GrokSessionWatcher,
+        loader_class=GrokTranscriptLoader,
+        tracker_class=GrokActivityTracker,
+        process_started_marker_filename=GrokActivityTracker.marker_filename,
+        # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
+        startup_ready_marker=StartupReadyMarker(filename=GROK_SESSION_STARTED_FILENAME, is_deleted_at_launch=True),
+        binding_class=GrokAccountBinding,
+        one_shot_completion_class=GrokOneShotCompletion,
+        resolver_class=GrokModelResolver,
+        catalog_factory=lambda: GROK_CATALOG,
+        model_state_relative_path=Path("."),
+        special_kinds=frozenset(),
+        session_class=GrokHarnessSession,
+        cancel_chord=GROK_CANCEL_KEY,
+        popups=(
+            # grok's own /login and /logout would sign every agent on the account in or out.
+            HarnessPopup(trigger=PopupTrigger.COMPOSER_COMMAND, commands=_AUTH_COMMANDS, action=PopupAction.OPEN_AUTH),
+            HarnessPopup(
+                trigger=PopupTrigger.COMPOSER_COMMAND, commands=_GROK_DECLINED_COMMANDS, action=PopupAction.NOTICE
+            ),
+            _MODEL_BAR_POPUP,
+        ),
     ),
     # The seed segment of a seeded chat (``chat_seed.py``): turns written before any agent joined
     # it, read like an archived segment. No agent ever runs
@@ -630,6 +734,12 @@ def build_one_shot_completion(harness: HarnessType) -> OneShotCompletion | None:
     """Build the one-shot completion for ``harness``, or None when the harness registers none."""
     completion_class = get_harness_spec(harness).one_shot_completion_class
     return completion_class() if completion_class is not None else None
+
+
+def build_cloud_connections(harness: HarnessType) -> CloudConnections | None:
+    """Build the cloud connections for ``harness``, or None when its provider keeps no connectors."""
+    connections_class = get_harness_spec(harness).cloud_connections_class
+    return connections_class() if connections_class is not None else None
 
 
 def build_resolver(agent_info: AgentInfo) -> HarnessModelResolver:

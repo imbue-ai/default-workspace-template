@@ -11,6 +11,8 @@ from datetime import timezone
 from pathlib import Path
 
 import pytest
+from ai_integration.account_index import UnreadableAccountIndexError
+from ai_integration.testing import UNREADABLE_INDEX_CONTENTS
 
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
@@ -18,6 +20,7 @@ from imbue.chat.accounts import INDEX_VERSION
 from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import accounts_root
+from imbue.chat.accounts import adopt_account
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
@@ -76,7 +79,7 @@ def test_seq_counts_per_lane(tmp_path: Path) -> None:
     assert _add(tmp_path, "anthropic", "Anthropic").seq == 1
     assert _add(tmp_path, "anthropic", "Anthropic").seq == 2
     # A different lane numbers independently.
-    assert _add(tmp_path, "google", "Google").seq == 1
+    assert _add(tmp_path, "google", "Gemini").seq == 1
 
 
 def test_seq_is_never_reused_after_a_delete(tmp_path: Path) -> None:
@@ -91,7 +94,7 @@ def test_seq_is_never_reused_after_a_delete(tmp_path: Path) -> None:
 
 def test_committing_sets_the_mru(tmp_path: Path) -> None:
     _add(tmp_path, "anthropic", "Anthropic")
-    second = _add(tmp_path, "google", "Google")
+    second = _add(tmp_path, "google", "Gemini")
     assert read_index(tmp_path).mru == second.id
 
 
@@ -109,7 +112,7 @@ def test_delete_removes_the_row_the_folder_and_a_stale_mru(tmp_path: Path) -> No
 
 def test_delete_leaves_an_unrelated_mru_alone(tmp_path: Path) -> None:
     keeper = _add(tmp_path, "anthropic", "Anthropic")
-    doomed = _add(tmp_path, "google", "Google")
+    doomed = _add(tmp_path, "google", "Gemini")
     set_mru(keeper.id, tmp_path)
 
     delete_account(doomed.id, tmp_path)
@@ -126,7 +129,7 @@ def test_resolve_answers_an_explicit_id_only(tmp_path: Path) -> None:
     this one -- it needs to know which lanes the build has, and two functions answering it
     differently would land two launches on different providers."""
     first = _add(tmp_path, "anthropic", "Anthropic")
-    second = _add(tmp_path, "google", "Google")
+    second = _add(tmp_path, "google", "Gemini")
 
     assert resolve_account(first.id, tmp_path) == first
     assert resolve_account(second.id, tmp_path) == second
@@ -206,6 +209,40 @@ def test_reconcile_removes_unreachable_folders_and_keeps_committed_ones(tmp_path
     assert account_dir(kept.id, tmp_path).is_dir()
 
 
+def test_an_adopted_folder_from_another_workspace_survives_reconcile_with_its_history_and_moves_no_default(
+    tmp_path: Path,
+) -> None:
+    """A migration copies another workspace's account folders in; unindexed, boot would remove them as debris."""
+    own = _add(tmp_path, "anthropic", "Anthropic")
+    set_default_account(own.id, True, tmp_path)
+    brought = account_dir("7d2cec44336e4fcd88b8865bfdff5a68", tmp_path)
+    (brought / "projects" / "-mngr-vol-home-workspace").mkdir(parents=True)
+    (brought / "projects" / "-mngr-vol-home-workspace" / "6f8c51e1.jsonl").write_text("{}\n")
+    (brought / ".credentials.json").write_text("{}")
+    (brought / SIGNED_IN_AT_FILENAME).write_text("2026-09-18T17:03:00+00:00")
+    as_the_old_index_had_it = Account(
+        id="7d2cec44336e4fcd88b8865bfdff5a68", lane="anthropic", seq=1, display="Anthropic", name="work"
+    )
+
+    adopted = adopt_account(as_the_old_index_had_it, tmp_path)
+    again = adopt_account(as_the_old_index_had_it, tmp_path)
+    removed, dropped = reconcile(tmp_path)
+
+    index = read_index(tmp_path)
+    assert (adopted.seq, adopted.name, adopted.lane) == (2, "work", "anthropic")
+    assert again == adopted
+    assert [a.id for a in index.accounts] == [own.id, adopted.id]
+    assert (index.default_account, index.mru) == (own.id, own.id)
+    assert (removed, dropped) == ((), ())
+    assert (brought / "projects" / "-mngr-vol-home-workspace" / "6f8c51e1.jsonl").is_file()
+    assert read_signed_in_at(adopted.id, tmp_path) == "2026-09-18T17:03:00+00:00"
+
+
+def test_adopting_a_folder_that_is_not_here_raises(tmp_path: Path) -> None:
+    with pytest.raises(AccountError, match="does not exist"):
+        adopt_account(Account(id="0" * 32, lane="anthropic", seq=1, display="Anthropic"), tmp_path)
+
+
 def test_reconcile_drops_a_row_whose_folder_is_gone(tmp_path: Path) -> None:
     """The dangerous direction: a row with no folder LOOKS usable and is not.
 
@@ -270,6 +307,54 @@ def test_an_unreadable_index_raises_rather_than_returning_empty(tmp_path: Path) 
     _add(tmp_path, "anthropic", "Anthropic")
     index_path(tmp_path).write_text("{ not json")
     with pytest.raises(AccountError):
+        read_index(tmp_path)
+
+
+@pytest.mark.parametrize("case", list(UNREADABLE_INDEX_CONTENTS))
+def test_every_index_the_reader_refuses_is_an_account_error(tmp_path: Path, case: str) -> None:
+    """Boot degrades on an AccountError; any other error escapes it and supervisord restarts forever."""
+    path = index_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_bytes(UNREADABLE_INDEX_CONTENTS[case])
+
+    with pytest.raises(AccountError) as raised:
+        read_index(tmp_path)
+
+    assert str(raised.value).startswith(f"account index at {path} ")
+    assert type(raised.value.__cause__) is UnreadableAccountIndexError
+
+
+@pytest.mark.parametrize("case", ["newer-version", "unknown-field"])
+def test_no_write_goes_through_an_index_the_reader_refuses(tmp_path: Path, case: str) -> None:
+    """Every write rewrites the whole index at this build's version, so one that went through would drop what it could not read."""
+    account = _add(tmp_path, "anthropic", "Anthropic")
+    contents = UNREADABLE_INDEX_CONTENTS[case]
+    index_path(tmp_path).write_bytes(contents)
+    create_defaults = create_defaults_path().read_bytes()
+    writes = (
+        lambda: commit_account(account.id, "anthropic", "Anthropic", tmp_path),
+        lambda: rename_account(account.id, "Work", tmp_path),
+        lambda: set_mru(account.id, tmp_path),
+        lambda: set_default_account(account.id, True, tmp_path),
+        lambda: delete_account(account.id, tmp_path),
+    )
+
+    for write in writes:
+        with pytest.raises(AccountError):
+            write()
+
+    assert index_path(tmp_path).read_bytes() == contents
+    assert create_defaults_path().read_bytes() == create_defaults
+    assert account_dir(account.id, tmp_path).is_dir()
+
+
+def test_an_accounts_folder_that_is_a_file_is_an_account_error(tmp_path: Path) -> None:
+    """Nothing can be written there either, so it is reported rather than read as no accounts."""
+    root = accounts_root(tmp_path)
+    root.parent.mkdir(parents=True)
+    root.write_text("")
+
+    with pytest.raises(AccountError, match="unreadable"):
         read_index(tmp_path)
 
 
@@ -426,7 +511,7 @@ def test_pinning_a_default_survives_later_launches_and_sign_ins(tmp_path: Path) 
     """The pin is the user's; the mru moves under it without touching it."""
     pinned = _add(tmp_path, "anthropic", "Anthropic")
     set_default_account(pinned.id, True, tmp_path)
-    later = _add(tmp_path, "google", "Google")
+    later = _add(tmp_path, "google", "Gemini")
     set_mru(later.id, tmp_path)
 
     index = read_index(tmp_path)
@@ -455,7 +540,7 @@ def test_a_first_run_sign_in_leaves_a_pin_the_user_moved(tmp_path: Path) -> None
     chosen = _add_as_first_run_sign_in(tmp_path, "openai", "OpenAI")
     set_default_account(chosen.id, True, tmp_path)
 
-    _add_as_first_run_sign_in(tmp_path, "google", "Google")
+    _add_as_first_run_sign_in(tmp_path, "google", "Gemini")
 
     assert read_index(tmp_path).default_account == chosen.id
 
@@ -491,7 +576,7 @@ def test_a_sign_in_outside_the_first_run_pins_nothing(tmp_path: Path) -> None:
 
 def test_unpinning_clears_the_default_only_when_it_is_the_pinned_one(tmp_path: Path) -> None:
     pinned = _add(tmp_path, "anthropic", "Anthropic")
-    other = _add(tmp_path, "google", "Google")
+    other = _add(tmp_path, "google", "Gemini")
     set_default_account(pinned.id, True, tmp_path)
 
     set_default_account(other.id, False, tmp_path)
@@ -508,7 +593,7 @@ def test_pinning_an_unknown_account_raises(tmp_path: Path) -> None:
 
 def test_delete_clears_a_default_pointing_at_the_deleted_account(tmp_path: Path) -> None:
     keeper = _add(tmp_path, "anthropic", "Anthropic")
-    doomed = _add(tmp_path, "google", "Google")
+    doomed = _add(tmp_path, "google", "Gemini")
     set_default_account(doomed.id, True, tmp_path)
 
     delete_account(doomed.id, tmp_path)
@@ -591,7 +676,7 @@ def test_the_create_defaults_follow_the_pin_then_the_mru_then_the_oldest(tmp_pat
 
 def test_a_pinned_account_on_a_lane_this_build_lacks_is_skipped_for_the_defaults(tmp_path: Path) -> None:
     stale = _add(tmp_path, "a-lane-from-the-future", "Mystery")
-    usable = _add(tmp_path, "google", "Google")
+    usable = _add(tmp_path, "google", "Gemini")
     set_default_account(stale.id, True, tmp_path)
 
     assert _written_type() == "antigravity"

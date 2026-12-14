@@ -85,7 +85,7 @@ def test_columns_open_to_the_right_and_end_in_a_preview_of_the_chosen_file(
     heights = page.locator(".files-column .files-row").evaluate_all(
         "rows => [...new Set(rows.map(row => Math.round(row.getBoundingClientRect().height)))]"
     )
-    assert heights == [22]
+    assert heights == [28]
 
     page.keyboard.press("ArrowLeft")
     expect(_entry(page, "/projects/app/")).to_have_attribute("aria-selected", "true")
@@ -227,7 +227,7 @@ def test_the_sidebar_lists_the_shortcuts_and_every_share_with_how_it_reaches_the
         icon = page.locator(f'[data-sidebar-row="share:host-mac:{path}"] [data-share-badge]')
         return icon.evaluate("el => getComputedStyle(el).opacity")
 
-    assert icon_opacity("/Users/kim/Taxes") == "0.5"
+    assert icon_opacity("/Users/kim/Taxes") == "0.7"
     assert icon_opacity("/Users/kim/notes") == "1"
     expect(
         page.locator('[data-sidebar-row="share:host-mac:/Users/kim/photo.png"] [data-mark="read-only"]')
@@ -249,7 +249,8 @@ def test_the_sidebar_lists_the_shortcuts_and_every_share_with_how_it_reaches_the
     page.locator('[data-sidebar-row="share:host-mac:/Users/kim/notes"]').click()
     expect(_entry(page, "/home/user/synced_folders/host-mac/Users/kim/notes/todo.md")).to_be_visible()
 
-    expect(page.locator(".files-crumb")).to_have_text(["Kims-Mac", "notes"])
+    expect(page.locator(".files-breadcrumb [data-crumb]")).to_have_text(["Kims-Mac", "notes"])
+    expect(page.locator(".files-breadcrumb [aria-current='page']")).to_have_text("notes")
 
     page.locator('[data-sidebar-row="share:host-mac:/Users/kim/Brand Fonts"]').click()
     expect(page.locator(".files-sync-notice")).to_contain_text("Sync with Kims-Mac stopped")
@@ -680,6 +681,28 @@ def test_a_text_file_is_edited_and_saved_from_its_page(open_files_page: OpenFile
     page.locator('[data-action="save"]').click()
     expect(page.locator(".files-file-dirty")).to_have_count(0)
     assert (files_root / "notes.txt").read_text() == "rewritten\n"
+
+
+def test_a_files_page_shows_its_size_on_first_open_without_asking_the_server_for_it_again(
+    module_browser: Browser, files_origin: str
+) -> None:
+    """The size comes with the page: a HEAD for the file reads a length of 0 through mngr forward, which a first
+    open then shows."""
+    context = module_browser.new_context(viewport={"width": 1200, "height": 760})
+    try:
+        page = context.new_page()
+        asked: list[str] = []
+        page.on("request", lambda request: asked.append(request.method))
+        page.goto(f"{files_origin}/notes.txt?edit")
+        expect(page.locator(".files-editor")).to_have_value("first line\nsecond line\n")
+        expect(page.locator(".files-file-size")).to_have_text("23 bytes")
+        assert "HEAD" not in asked
+
+        page.locator(".files-editor").fill("rewritten\n")
+        page.locator('[data-action="save"]').click()
+        expect(page.locator(".files-file-size")).to_have_text("10 bytes")
+    finally:
+        context.close()
 
 
 def test_an_image_page_draws_the_image(open_files_page: OpenFilesPage) -> None:

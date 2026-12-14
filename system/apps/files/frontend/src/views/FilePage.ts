@@ -1,7 +1,7 @@
 /**
- * A file's own page: `?view` shows it (a picture, a player, a PDF, or its text), `?edit` opens its text in an editor
- * that saves back with Cmd/Ctrl+S. It is a window of its own, closed when done with, so the header names the file and
- * carries what can be done to it, with no way off to the folder.
+ * A file's own page: `?view` shows it (a picture, a player, a PDF, markdown formatted, or its text), `?edit` opens its
+ * text in an editor that saves back with Cmd/Ctrl+S. It is a window of its own, closed when done with, so the header
+ * names the file and carries what can be done to it, with no way off to the folder.
  */
 
 import m from "mithril";
@@ -20,9 +20,12 @@ import { isTextLike, previewKindOf } from "../models/fileKinds";
 import { formatSize } from "../models/format";
 import { matchesKeybinding } from "../models/keybindings";
 import { childPath, nameOf, parentOf } from "../models/paths";
+import { LazyMarkdownViewer } from "../markdown/LazyMarkdownViewer";
+import { LazyPdfViewer } from "../pdf/LazyPdfViewer";
 import { Dialogs } from "./dialogs";
 import { FileIcon } from "./FileIcon";
 import { iconButton } from "./iconButton";
+import { emptyState, TOOLBAR_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { ZoomableImage } from "./ZoomableImage";
 
 export interface FilePageOptions {
@@ -30,6 +33,8 @@ export interface FilePageOptions {
   page: "view" | "edit";
   /** The server's word that the file is small and reads as text. */
   isText: boolean;
+  /** The file's size in bytes, as the server's page data gives it. */
+  size: number | null;
 }
 
 type TextState = { status: "loading" } | { status: "ready"; saved: string } | { status: "error"; error: string };
@@ -40,27 +45,23 @@ export class FilePageModel {
   isSaving = false;
   readonly toasts = new ToastQueue(() => m.redraw());
   isDeleted = false;
-  size: number | null = null;
+  size: number | null;
   readonly dialogs = new Dialogs();
 
-  constructor(readonly options: FilePageOptions) {}
+  constructor(readonly options: FilePageOptions) {
+    this.size = options.size;
+  }
 
   get isDirty(): boolean {
     return this.text.status === "ready" && this.draft !== this.text.saved;
   }
 
   get showsText(): boolean {
-    return previewKindOf(nameOf(this.options.path), this.options.isText) === "text";
+    const preview = previewKindOf(nameOf(this.options.path), this.options.isText);
+    return preview === "text" || preview === "markdown";
   }
 
   async load(): Promise<void> {
-    void fetch(server.urlOf(this.options.path), { method: "HEAD" })
-      .then((response) => {
-        const length = response.headers.get("content-length");
-        this.size = length === null ? null : Number(length);
-        m.redraw();
-      })
-      .catch(() => undefined);
     if (!this.showsText) return;
     try {
       const text = await server.readText(this.options.path);
@@ -135,16 +136,17 @@ function body(page: FilePageModel): m.Children {
   const name = nameOf(path);
   const url = server.urlOf(path);
   const preview = previewKindOf(name, page.options.isText);
-  const centred = "flex h-full items-center justify-center overflow-auto bg-page p-6";
+  const centred = "flex h-full items-center justify-center overflow-auto bg-surface p-6";
   if (page.isDeleted) {
-    return m("div.files-file-deleted", { class: `${centred} flex-col gap-1 text-center` }, [
-      m("div", { class: "type-label text-secondary" }, `"${name}" was deleted`),
-      m("div", { class: "type-helper text-faint" }, "You can close this window."),
-    ]);
+    return m(
+      "div.files-file-deleted",
+      { class: centred },
+      emptyState("", `"${name}" was deleted`, "You can close this window."),
+    );
   }
   switch (preview) {
     case "image":
-      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-page" });
+      return m(ZoomableImage, { src: url, alt: name, frameClass: "h-full bg-surface" });
     case "video":
       return m("div", { class: centred }, m("video", { src: url, controls: true, class: "max-h-full max-w-full" }));
     case "audio":
@@ -153,31 +155,48 @@ function body(page: FilePageModel): m.Children {
         m("audio", { src: url, controls: true, class: "w-[min(480px,100%)]" }),
       ]);
     case "pdf":
-      return m("iframe.files-file-frame", { src: url, title: name, class: "h-full w-full border-0" });
-    case "text": {
-      const text = page.text;
-      if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
-      if (text.status === "error") return m("div", { class: `${centred} type-body text-danger` }, text.error);
-      return m("textarea.files-editor", {
-        value: page.draft,
-        readOnly: kind === "view",
-        spellcheck: false,
-        "aria-label": kind === "edit" ? `Editing ${name}` : name,
-        class:
-          "block h-full w-full resize-none border-0 bg-surface px-6 py-4 font-mono text-(length:--font-size-body) leading-relaxed text-primary outline-none",
-        oninput: (event: InputEvent) => {
-          page.draft = (event.target as HTMLTextAreaElement).value;
-        },
-      });
-    }
+      return m(LazyPdfViewer, { path, onDownload: () => downloadFile(page, path) });
+    case "markdown":
+      // Its edit page is its text, as any text file's is.
+      return textBody(page, centred, (saved) =>
+        kind === "view" ? m(LazyMarkdownViewer, { path, text: saved }) : textEditor(page),
+      );
+    case "text":
+      return textBody(page, centred, () => textEditor(page));
     case "none":
-      return m("div", { class: `${centred} flex-col gap-3 text-center` }, [
+      return m("div", { class: `${centred} flex-col gap-3` }, [
         m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 128 }),
-        m("div", { class: "type-label text-secondary" }, "No preview available"),
-        m("div", { class: "type-helper text-faint" }, "This file is too large to show, or isn't text."),
-        m(Button, { sm: true, extra: "mt-2", onclick: () => downloadFile(page, path) }, "Download"),
+        emptyState("", "No preview available", "This file is too large to show, or isn't text.", {
+          label: "Download",
+          onclick: () => downloadFile(page, path),
+        }),
       ]);
   }
+}
+
+/** A body drawn from the file's text: a spinner while it is read, why it could not be, or what `ready` draws of it. */
+function textBody(page: FilePageModel, centred: string, ready: (saved: string) => m.Children): m.Children {
+  const text = page.text;
+  if (text.status === "loading") return m("div", { class: centred }, m("div.spinner"));
+  if (text.status === "error") return m("div", { class: `${centred} type-body text-content-danger` }, text.error);
+  return ready(text.saved);
+}
+
+/** The file's text in the editor, which a view page only reads. */
+function textEditor(page: FilePageModel): m.Children {
+  const { path, page: kind } = page.options;
+  const name = nameOf(path);
+  return m("textarea.files-editor", {
+    value: page.draft,
+    readOnly: kind === "view",
+    spellcheck: false,
+    "aria-label": kind === "edit" ? `Editing ${name}` : name,
+    class:
+      "block h-full w-full resize-none border-0 bg-surface-raised px-6 py-4 type-body type-literal text-content outline-none",
+    oninput: (event: InputEvent) => {
+      page.draft = (event.target as HTMLTextAreaElement).value;
+    },
+  });
 }
 
 function downloadFile(page: FilePageModel, path: string): void {
@@ -214,13 +233,21 @@ export function FilePage(): m.Component<{ page: FilePageModel }> {
       const name = nameOf(path);
       // The server calls any small file that decodes as text editable; Edit is offered only on one named as text.
       const canEdit = page.showsText && page.text.status === "ready" && isTextLike(name);
-      return m("div.files-file-page", { class: "flex h-screen min-h-0 flex-col bg-surface text-primary" }, [
-        m("header.files-toolbar", { class: "flex shrink-0 items-center gap-2 px-3 py-1" }, [
+      return m("div.files-file-page", { class: "flex h-svh min-h-0 flex-col bg-surface text-content" }, [
+        m("header.files-toolbar", { class: TOOLBAR_CLASS }, [
           m("div", { class: "flex min-w-0 flex-1 items-center gap-2" }, [
             m(FileIcon, { entry: { name, path, isFolder: false, isSymlink: false, size: 0, mtime: 0 }, size: 20 }),
-            m("span.files-file-name", { class: "truncate text-(length:--font-size-row) font-semibold" }, name),
-            page.isDirty ? m("span.files-file-dirty", { class: "type-helper text-faint" }, "Edited") : null,
-            page.size === null ? null : m("span", { class: "shrink-0 type-helper text-faint" }, formatSize(page.size)),
+            m("span.files-file-name", { class: "truncate type-title" }, name),
+            page.isDirty
+              ? m("span.files-file-dirty", { class: "type-caption text-content-subtlest" }, "Edited")
+              : null,
+            page.size === null
+              ? null
+              : m(
+                  "span.files-file-size",
+                  { class: "shrink-0 type-caption text-content-subtlest" },
+                  formatSize(page.size),
+                ),
           ]),
           kind === "edit"
             ? [

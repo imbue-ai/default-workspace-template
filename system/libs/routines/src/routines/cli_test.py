@@ -35,7 +35,34 @@ from routines.runner import RUN_ID_ENV
 from routines.state import FileStateStore
 from routines.testing import TEST_NOW
 from routines.testing import legacy_runner_line
+from routines.testing import make_user_app
 from routines.testing import wait_for_last_run
+from routines.testing import write_app_definition
+
+_APP_ROUTINE_TOML = 'title = "Inbox status"\nwhat = "Checks mail."\nevery = "1d"\nat = "07:30"\ncommand = ["true"]\n'
+
+
+def _commit_subjects(paths: RoutinesPaths) -> list[str]:
+    """Every commit of the workspace, newest first."""
+    log = subprocess.run(
+        ["git", "log", "--format=%s"], cwd=paths.repo_root, capture_output=True, text=True, check=True
+    )
+    return log.stdout.splitlines()
+
+
+DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
+STARTED_ON_C1: dict[str, object] = {
+    "outcome": "started",
+    "chat_id": "c1",
+    "agent_id": "agent-next",
+    "recurrence": 42,
+    "recurrence_id": "recurrence-agent-next",
+    "is_chat_created": False,
+    "is_busy_replaced": False,
+    "opening_event_id": "c1:switch:41",
+    "name": "digest",
+    "display_name": "Digest",
+}
 
 
 def _invoke(paths: RoutinesPaths, *args: str, environ: dict[str, str] | None = None) -> Result:
@@ -102,6 +129,124 @@ def test_add_list_show_edit_and_remove_round_trip(git_paths: RoutinesPaths) -> N
     assert "No routines yet" in _invoke(git_paths, "list").output
 
 
+def test_add_for_a_user_app_writes_the_definition_into_the_apps_directory_and_commits_it(
+    git_paths: RoutinesPaths,
+) -> None:
+    make_user_app(git_paths, "inbox-status")
+
+    added = _add_command_routine(git_paths, "true", app="inbox-status")
+
+    path = git_paths.repo_root / "system/apps/inbox_status/routines/x.toml"
+    assert added.exit_code == 0, added.output
+    assert added.output == f"Added x at {path}\n"
+    assert 'app = "inbox-status"' in path.read_text()
+    assert not (git_paths.definitions_dir / "x.toml").exists()
+    committed = subprocess.run(
+        ["git", "log", "--format=%s", "--name-only", "-1"],
+        cwd=git_paths.repo_root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert committed.stdout.split() == ["routines:", "add", "x", "system/apps/inbox_status/routines/x.toml"]
+    assert f"file:     {path}" in _invoke(git_paths, "show", "x").output
+
+
+def test_add_for_an_app_that_is_no_user_app_writes_the_definition_under_system_routines(
+    git_paths: RoutinesPaths,
+) -> None:
+    """A built-in app has its directory under system/apps and no record of an install."""
+    git_paths.app_dir("chat").mkdir(parents=True)
+
+    added = _add_command_routine(git_paths, "true", app="chat")
+
+    assert added.exit_code == 0, added.output
+    assert (git_paths.definitions_dir / "x.toml").is_file()
+    assert not git_paths.app_definitions_dir("chat").exists()
+
+
+def test_edit_reschedules_a_routine_an_app_owns_without_touching_its_file_or_committing(
+    git_paths: RoutinesPaths,
+) -> None:
+    path = write_app_definition(git_paths, "inbox_status", RoutineId("inbox-status"), _APP_ROUTINE_TOML)
+    commits_before = _commit_subjects(git_paths)
+
+    edited = _invoke(git_paths, "edit", "inbox-status", "--every", "1w", "--days", "mon")
+
+    assert edited.exit_code == 0, edited.output
+    assert edited.output == f"Updated inbox-status at {git_paths.state_path(RoutineId('inbox-status'))}\n"
+    # The flags go over the routine as it runs: the next one keeps the weekly cadence the first one set.
+    assert _invoke(git_paths, "edit", "inbox-status", "--at", "09:00").exit_code == 0
+    assert "Every week on Monday at 9:00 am" in _invoke(git_paths, "show", "inbox-status").output
+    assert path.read_text() == _APP_ROUTINE_TOML
+    assert _commit_subjects(git_paths) == commits_before
+
+
+def test_edit_of_a_routine_with_no_definition_it_may_rewrite_says_why_rather_than_asking_for_every_field(
+    git_paths: RoutinesPaths,
+) -> None:
+    # An id two files share, and an app's file that does not parse: neither has a definition to edit.
+    write_app_definition(git_paths, "inbox_status", RoutineId("inbox-status"), _APP_ROUTINE_TOML)
+    git_paths.workspace_definition_path(RoutineId("inbox-status")).parent.mkdir(parents=True, exist_ok=True)
+    git_paths.workspace_definition_path(RoutineId("inbox-status")).write_text(_APP_ROUTINE_TOML)
+    write_app_definition(git_paths, "inbox_status", RoutineId("mail-check"), "title = [not toml")
+
+    duplicated = _invoke(git_paths, "edit", "inbox-status", "--every", "2h")
+    broken = _invoke(git_paths, "edit", "mail-check", "--every", "2h")
+
+    assert duplicated.exit_code == 1
+    assert "defined in more than one file" in duplicated.output
+    assert broken.exit_code == 1
+    assert broken.output.startswith("error: mail-check is broken (not valid TOML")
+    assert broken.output.rstrip().endswith("fix its file first.")
+    assert "Field required" not in duplicated.output + broken.output
+
+
+def test_edit_of_anything_but_the_schedule_and_remove_are_refused_for_a_routine_an_app_owns(
+    git_paths: RoutinesPaths,
+) -> None:
+    path = write_app_definition(git_paths, "inbox_status", RoutineId("inbox-status"), _APP_ROUTINE_TOML)
+    assert _invoke(git_paths, "disable", "inbox-status").exit_code == 0
+
+    for flags in (["--title", "Mail check"], ["--timeout", "5m"], ["--every", "2d", "--what", "Other."]):
+        refused = _invoke(git_paths, "edit", "inbox-status", *flags)
+        assert refused.exit_code == 1, flags
+        assert "error: inbox-status belongs to the app in system/apps/inbox_status/" in refused.output
+        assert "system/apps/inbox_status/routines/inbox-status.toml" in refused.output
+    removed = _invoke(git_paths, "remove", "inbox-status")
+    assert removed.exit_code == 1
+    assert "error: inbox-status belongs to the app in system/apps/inbox_status/" in removed.output
+
+    assert path.read_text() == _APP_ROUTINE_TOML
+    row = json.loads(_invoke(git_paths, "list", "--format", "json").output)["routines"][0]
+    # Still listed, still off, still on the app's schedule: a refused edit changes nothing.
+    assert (row["routine_id"], row["health"], row["schedule_text"]) == ("inbox-status", "OFF", "Every day at 7:30 am")
+
+
+def test_list_and_show_say_in_json_which_app_owns_a_routine_and_what_its_own_schedule_is(
+    git_paths: RoutinesPaths,
+) -> None:
+    """The command's JSON is the app's: a row names the app whose directory holds the file, by the name the
+    workspace's record gives it, and while the user's schedule is in place says what the app's own is."""
+    app_package = make_user_app(git_paths, "inbox-status")
+    write_app_definition(git_paths, app_package, RoutineId("inbox-status"), _APP_ROUTINE_TOML)
+    assert _add_command_routine(git_paths, "true").exit_code == 0
+    owner_fields = ("owning_app", "is_schedule_only", "has_schedule_override", "app_schedule_text")
+
+    rows = {
+        row["routine_id"]: row for row in json.loads(_invoke(git_paths, "list", "--format", "json").output)["routines"]
+    }
+
+    assert [rows["inbox-status"][field] for field in owner_fields] == ["inbox-status", True, False, None]
+    assert [rows["x"][field] for field in owner_fields] == [None, False, False, None]
+
+    assert _invoke(git_paths, "edit", "inbox-status", "--every", "1w", "--days", "mon").exit_code == 0
+    shown = json.loads(_invoke(git_paths, "show", "inbox-status", "--format", "json").output)["row"]
+
+    assert [shown[field] for field in owner_fields] == ["inbox-status", True, True, "Every day at 7:30 am"]
+    assert shown["schedule_text"] == "Every week on Monday at 7:30 am"
+
+
 def test_add_refuses_a_definition_that_does_not_validate_with_the_reason(git_paths: RoutinesPaths) -> None:
     result = _add_command_routine(git_paths, "true", every="15m", at="07:00")
     assert result.exit_code == 1
@@ -154,6 +299,23 @@ def test_run_with_wait_runs_in_process_and_reports_the_outcome(git_paths: Routin
     runs = json.loads(_invoke(git_paths, "runs", "x", "--format", "json").output)
     assert runs[0]["outcome"] == "SUCCEEDED"
     assert runs[0]["run_id"] == receipt["run_id"]
+
+
+def test_fix_brief_prints_what_the_fix_button_sends_with_the_failed_runs_output(git_paths: RoutinesPaths) -> None:
+    _add_command_routine(git_paths, "sh", "-c", "echo no such table: inbox >&2; exit 3")
+    assert _invoke(git_paths, "run", "x", "--wait").exit_code == 1
+
+    result = _invoke(git_paths, "fix-brief", "x")
+
+    assert result.exit_code == 0, result.output
+    # The same brief, from the same place, as the Routines app's Fix button opens its chat on.
+    assert result.output.startswith('/assist The routine "X" is not working and I would like it fixed.')
+    assert "- Routine id: `x`" in result.output
+    assert "## Last run's output\n\n```\nno such table: inbox\n```" in result.output
+
+    unknown = _invoke(git_paths, "fix-brief", "nothing")
+    assert unknown.exit_code == 1
+    assert "nothing" in unknown.output
 
 
 def test_a_failed_run_with_wait_exits_one(git_paths: RoutinesPaths) -> None:
@@ -294,26 +456,31 @@ def test_wake_refuses_a_timeout_that_is_not_a_duration_in_the_commands_words(git
     assert "error: 'soon' is not a duration" in result.output
 
 
-def test_a_wake_inside_a_run_wakes_the_routines_chat_and_leaves_its_result_for_the_run(
-    git_paths: RoutinesPaths, http_server: FakeHttpServer
-) -> None:
-    """What the Caretaker's check runs: the chat is woken through the chat app the registry names, and the
-    agent's answer and the chat go into the run directory's result.json for the runner to record."""
-    routine_id = RoutineId("digest")
+def _serve_the_digest_chat(git_paths: RoutinesPaths, http_server: FakeHttpServer) -> None:
+    """The chat app the registry names, where the digest's state names the chat c1, listed idle, whose recurrence
+    the agent answers after the event that opens it."""
     registry = git_paths.repo_root / "data" / ".state" / "apps.toml"
     registry.parent.mkdir(parents=True)
     registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
     FileStateStore(paths=git_paths).update(
-        routine_id, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
+        RoutineId("digest"), lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
     )
     http_server.answer("GET", "/api/chats", (200, {"chats": [{"chat_id": "c1", "status": "idle"}]}))
-    http_server.answer("POST", "/api/chats/c1/message", (200, {}))
-    http_server.answer("GET", "/api/chats/c1/events?limit=1", (200, {"events": [{"event_id": "e1"}]}))
     http_server.answer(
         "GET",
-        "/api/chats/c1/events?after=e1&limit=200",
+        "/api/chats/c1/events?after=c1%3Aswitch%3A41&limit=200",
         (200, {"events": [{"event_id": "e2", "type": "assistant_message", "text": "Done: 3 summarized.\nMore."}]}),
     )
+
+
+def test_a_wake_inside_a_run_starts_a_recurrence_of_the_routines_chat_and_leaves_its_result_for_the_run(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """What the Caretaker's check runs: one call of newRecurrence through the chat app the registry names, no
+    /clear, and the agent's answer and the chat in the run directory's result.json for the runner to record."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (200, STARTED_ON_C1))
+    routine_id = RoutineId("digest")
     run_id = RunId.generate()
     run_dir = git_paths.run_dir(routine_id, run_id)
     run_dir.mkdir(parents=True)
@@ -327,7 +494,37 @@ def test_a_wake_inside_a_run_wakes_the_routines_chat_and_leaves_its_result_for_t
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "succeeded: Done: 3 summarized.\n"
-    sent = [request.body["message"] for request in http_server.requests if request.method == "POST" and request.body]
-    assert sent == ["/clear", "/digest"]
+    posts = [request for request in http_server.requests if request.method == "POST"]
+    assert [request.path for request in posts] == [DIGEST_RECURRENCES_PATH]
+    assert posts[0].body is not None and posts[0].body["opening_message"] == "/digest"
+    assert "/clear" not in json.dumps([request.body for request in http_server.requests])
     written = RunResult.model_validate_json((run_dir / "result.json").read_text())
     assert written == RunResult(summary="Done: 3 summarized.", chat_id="c1", outcome=RunOutcome.SUCCEEDED)
+
+
+def test_each_wake_calls_with_an_id_of_its_own_inside_one_run_or_outside_any_and_keeps_it_for_its_repeats(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """Two wakes inside one command run are two calls, not a repeat of one; a wake asks again under its own id."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer(
+        "POST", DIGEST_RECURRENCES_PATH, (503, {"detail": "agent list not known yet"}), (200, STARTED_ON_C1)
+    )
+    run_id = RunId.generate()
+    inside_a_run = {RUN_ID_ENV: str(run_id), ROUTINE_ID_ENV: "nightly-check"}
+
+    results = [
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest"),
+        _invoke(git_paths, "wake", "digest"),
+    ]
+
+    assert [result.exit_code for result in results] == [0, 0, 0, 0], [result.output for result in results]
+    request_ids = [
+        request.body["request_id"] for request in http_server.requests if request.method == "POST" and request.body
+    ]
+    assert len(request_ids) == 5
+    assert request_ids[0] == request_ids[1], "the first wake's repeat after the 503 keeps its id"
+    assert len(set(request_ids[1:])) == 4
+    assert str(run_id) not in request_ids

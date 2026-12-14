@@ -11,9 +11,9 @@
   </head>
   <body>
     <main style="padding: 16px 20px">
-      <h1>A plain page</h1>
+      <h1 class="type-heading">A plain page</h1>
       <p>
-        Plain HTML with no classes of its own, wearing the kit: body text, a <a href="#top">link</a>, and
+        Plain HTML wearing the kit, with only the kit's own classes: body text, a <a href="#top">link</a>, and
         <code>inline code</code>.
       </p>
 
@@ -22,6 +22,7 @@
         <button type="button" data-variant="primary">Primary</button>
         <button type="button">A plain button</button>
         <button type="button" data-variant="ghost">Ghost</button>
+        <button type="button" data-variant="accent">Accent</button>
         <button type="button" data-variant="destructive">Destructive</button>
         <button type="button" disabled>Disabled</button>
       </p>
@@ -35,16 +36,32 @@
         </select>
       </p>
       <p><textarea rows="2" aria-label="A text area">A text area</textarea></p>
+      <p>
+        <label><input type="checkbox" checked /> A checkbox</label>
+      </p>
 
       <h2>Marked parts</h2>
       <p>
-        <span data-part="badge">A badge</span>
+        <span data-part="badge">Neutral</span>
+        <span data-part="badge" data-tone="success">Success</span>
+        <span data-part="badge" data-tone="warning">Warning</span>
+        <span data-part="badge" data-tone="danger">Danger</span>
       </p>
       <div style="display: flex; gap: 12px; align-items: flex-start">
         <button type="button" data-part="tile">A tile: a card that opens something</button>
         <div>
           <div data-part="list-row" aria-current="true">The current row</div>
           <div data-part="list-row">Another row</div>
+        </div>
+      </div>
+
+      <h2>Notices</h2>
+      <div style="display: flex; flex-direction: column; gap: 8px; max-width: 480px">
+        <div class="banner">A banner sits in the page.</div>
+        <div class="banner" data-tone="warning">The workspace is running low on memory.</div>
+        <div class="toast">
+          <span style="flex: 1">A toast floats on the inverse surface.</span>
+          <button type="button" data-variant="ghost-inverse">Ghost inverse</button>
         </div>
       </div>
     </main>

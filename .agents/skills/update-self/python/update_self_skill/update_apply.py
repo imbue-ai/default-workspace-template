@@ -29,11 +29,15 @@ import time
 import tomllib
 import traceback
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
+from update_self_skill.update_agent_upgrade import (
+    is_agent_upgrade_on,
+    upgrade_stopped_agents,
+)
 from update_self_skill.update_apply_contract import (
     ENV_DRI_AGENT,
     PHASE_BUILT,
@@ -56,6 +60,7 @@ from update_self_skill.update_apply_contract import (
     read_last_good,
     read_marker,
     read_run_status,
+    recurrence_id_from_environ,
     rollback_lock_path,
     snapshots_root,
     write_emergency,
@@ -129,6 +134,13 @@ from update_self_skill.update_probes import (
     read_critical_programs,
     refresh_workspace_view,
     wait_settled,
+)
+from update_self_skill.update_program_restore import (
+    clear_programs_to_start_again,
+    read_programs_to_start_again,
+    read_started_programs,
+    record_programs_to_start_again,
+    restore_stopped_programs,
 )
 from update_self_skill.update_runtime import (
     ApplyFailed,
@@ -657,7 +669,9 @@ def _install_or_build_bundles(
             destination = repo_root / bundle.static_dir
             try:
                 shutil.rmtree(destination, ignore_errors=True)
-                shutil.copytree(source, destination)
+                # A fresh mtime, not the worker's: `app-manifest ensure-frontends` reads a
+                # stamp older than the mngr-assets fetch or the merge above as stale.
+                shutil.copytree(source, destination, copy_function=shutil.copy)
             except OSError as exc:
                 raise ApplyFailed(
                     f"installing the worker's built {bundle.app} bundle from {source} failed "
@@ -753,15 +767,85 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _are_npm_dependencies_missing(npm_root: Path) -> bool:
-    """Whether ``npm_root`` lacks a finished npm install, so a build there may have no tsc or vite.
+def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
+    """The ``packages`` map of an npm lockfile, or ``None`` when there is no readable one."""
+    try:
+        packages = json.loads(path.read_text()).get("packages", {})
+    except (OSError, ValueError, AttributeError):
+        return None
+    return packages if isinstance(packages, dict) else None
+
+
+def _is_npm_install_stale(npm_root: Path) -> bool:
+    """Whether ``npm_root`` lacks a finished npm install of its lockfile, so a build there
+    may have no tsc or vite, or miss a dependency the lockfile added.
 
     The node_modules directory standing is no sign of one: ``npm ci`` empties it but
-    keeps the directory, so one that died leaves it empty or half-filled. npm writes
-    ``node_modules/.package-lock.json`` only once an install completes, and ``npm ci``
-    deletes it along with everything else first.
+    keeps the directory, so one that died leaves it empty or half-filled. npm records
+    the tree it installed in ``node_modules/.package-lock.json``, written only once an
+    install completes (``npm ci`` deletes it first), and an install from an older
+    lockfile lacks or misversions an entry of ``package-lock.json``. An optional entry
+    may be absent: npm skips the builds of other platforms.
     """
-    return not (npm_root / "node_modules" / ".package-lock.json").is_file()
+    installed = _read_lockfile_packages(
+        npm_root / "node_modules" / ".package-lock.json"
+    )
+    if installed is None:
+        return True
+    wanted = _read_lockfile_packages(npm_root / "package-lock.json")
+    if wanted is None:
+        return False
+    for location, entry in wanted.items():
+        if "node_modules/" not in location or not isinstance(entry, dict):
+            continue
+        found = installed.get(location)
+        if found is None:
+            if entry.get("optional") or entry.get("devOptional"):
+                continue
+            return True
+        if not isinstance(found, dict):
+            return True
+        if (found.get("version"), found.get("resolved")) != (
+            entry.get("version"),
+            entry.get("resolved"),
+        ):
+            return True
+    return False
+
+
+def _reinstall_stale_npm_dependencies(
+    repo_root: Path, runner: Runner, expend: ExpendWrapper
+) -> None:
+    """Bring the live node_modules up to the landed lockfile when they lag it.
+
+    Installing the worker's bundles skips the pre-build ``npm ci``, so a merge that
+    moved the lockfile leaves the live install behind it, and the next build in this
+    tree runs against it. Never fatal: the update is landed, and an install that dies
+    empties node_modules, which the next apply's pre-build check reinstalls.
+    """
+    npm_root = repo_root / NPM_ROOT_DIR
+    if not _is_npm_install_stale(npm_root):
+        return
+    try:
+        run_checked(
+            runner,
+            expend(["npm", "ci"]),
+            npm_root,
+            "npm ci",
+            timeout=_NPM_CI_TIMEOUT_SECONDS,
+        )
+    except ApplyFailed as exc:
+        sys.stderr.write(
+            f"warning: {NPM_ROOT_DIR}/node_modules did not match the landed package-lock.json, "
+            f"and reinstalling it failed ({exc}), which can leave it empty: a frontend build "
+            f"there fails until it is reinstalled. The update is applied and serving; the next "
+            f"apply reinstalls it before any build, or run `npm ci` in {NPM_ROOT_DIR}/ once "
+            "the cause is fixed.\n"
+        )
+        return
+    sys.stderr.write(
+        f"refresh: reinstalled {NPM_ROOT_DIR}/node_modules to match the landed package-lock.json\n"
+    )
 
 
 def _is_recovery_npm_ci_needed(
@@ -790,6 +874,7 @@ def _recover_running_state(
     is_frontend_expected: bool,
     provisioner_ran: bool,
     venv_swap: VenvSwap | None,
+    programs_started_before_restart: Sequence[str] | None,
 ) -> RecoveryOutcome:
     """After the tree is restored to known-good, restore the pre-apply state and
     confirm the workspace is healthy.
@@ -833,9 +918,11 @@ def _recover_running_state(
         ):
             # No copy to put back: compile from source. node_modules likewise
             # has to match the restored lockfile when its own copy is gone, and
-            # has to be installed at all: a forward pass that installed a worker
-            # bundle never ran `npm ci`, and one whose `npm ci` died emptied it.
-            if _are_npm_dependencies_missing(frontend.npm_root) or (
+            # has to be a finished install of it at all: a forward pass that
+            # installed a worker bundle never ran `npm ci`, one whose `npm ci`
+            # died emptied it, and an earlier bundle install left it on an older
+            # lockfile.
+            if _is_npm_install_stale(frontend.npm_root) or (
                 plan.frontend_manifest
                 and _is_recovery_npm_ci_needed(frontend, restored)
             ):
@@ -888,6 +975,10 @@ def _recover_running_state(
             sys.stderr.write(
                 f"recovery: the workspace did not settle healthy ({unsettled})\n"
             )
+        elif live_service_restarted:
+            _restart_programs_the_restart_stopped(
+                repo_root, runner, programs_started_before_restart, sleeper
+            )
     except (ApplyFailed, OSError) as exc:
         sys.stderr.write(f"recovery step failed: {exc}\n")
         return _NOT_RECOVERED
@@ -907,6 +998,71 @@ def _recover_running_state(
     return RecoveryOutcome(
         is_recovered=True, is_frontend_confirmed=frontend_failure is None
     )
+
+
+def _restart_programs_the_restart_stopped(
+    repo_root: Path,
+    runner: Runner,
+    started_before: Sequence[str] | None,
+    sleeper: Callable[[float], None],
+) -> None:
+    """Start again what was running before the services restart and is stopped now, and
+    say what came back and what did not: a program left off is otherwise noticed only
+    when something it does goes missing."""
+    if not started_before:
+        return
+    restore = restore_stopped_programs(repo_root, runner, started_before, sleeper)
+    if restore.started:
+        was, does = ("was", "does") if len(restore.started) == 1 else ("were", "do")
+        sys.stderr.write(
+            f"restart: started {', '.join(restore.started)} again, which {was} running "
+            f"before the restart and {does} not start at boot\n"
+        )
+    for problem in restore.problems:
+        sys.stderr.write(
+            f"warning: {problem}; it was running before the restart, so start it by hand "
+            "once the cause is fixed\n"
+        )
+
+
+def _leave_programs_to_start_again(
+    repo_root: Path, started_before: Sequence[str] | None
+) -> None:
+    """On the boot path nothing is running to start: leave what was running before the
+    restart for the recovery guard, which starts it once supervisord is up."""
+    if not started_before:
+        return
+    try:
+        record_programs_to_start_again(repo_root, started_before)
+    except OSError as exc:
+        sys.stderr.write(
+            f"warning: could not leave {', '.join(started_before)} for the recovery guard to "
+            f"start again ({exc}); start any of them that is stopped by hand once the "
+            "workspace is up\n"
+        )
+        return
+    sys.stderr.write(
+        f"recover: left {', '.join(started_before)} for the recovery guard, which starts "
+        "again each of them the restart left stopped once the services are up\n"
+    )
+
+
+def _start_again_what_a_boot_rollback_left(
+    repo_root: Path, runner: Runner, sleeper: Callable[[float], None]
+) -> None:
+    """Start the programs a boot-time rollback left to start, once supervisord answers;
+    until it does, the list stays for the next pass."""
+    programs = read_programs_to_start_again(repo_root)
+    if programs is None:
+        return
+    if read_started_programs(repo_root, runner) is None:
+        sys.stderr.write(
+            "note: supervisord is not answering yet, so the programs a boot-time rollback "
+            "left to start again wait for the next pass\n"
+        )
+        return
+    _restart_programs_the_restart_stopped(repo_root, runner, programs, sleeper)
+    clear_programs_to_start_again(repo_root)
 
 
 def _phase_timing_line(marker: ApplyMarker) -> str:
@@ -975,14 +1131,19 @@ def _stop_update_worker(repo_root: Path, runner: Runner, dri_agent: str) -> None
     """Stop the worker the run record names, keeping it, so its idle session's memory is free
     for the apply's boots and build.
 
-    Only when ``dri_agent`` is the run's lead: a critical-app pass lands through this same
-    apply from another chat, possibly while the update's worker is still mid-work. By the
-    lead's apply the worker's ``done`` is in hand, and a retry's catch-up message starts it
-    again with its branch and conversation intact. A stop that fails holds the apply back no
-    more than a worker left running would.
+    Only when ``dri_agent`` is the run's lead, in the run's recurrence when both have one: a
+    critical-app pass lands through this same apply from another chat, possibly while the
+    update's worker is still mid-work, and every update in the one Updates chat has the same
+    lead's name. By the lead's apply the worker's ``done`` is in hand, and a retry's catch-up
+    message starts it again with its branch and conversation intact. A stop that fails holds
+    the apply back no more than a worker left running would.
     """
     status = read_run_status(repo_root)
-    if status is None or not dri_agent or status.chat_agent_name != dri_agent:
+    if (
+        status is None
+        or not dri_agent
+        or not status.is_run_of(dri_agent, recurrence_id_from_environ())
+    ):
         return
     worker = status.worker_agent_name
     if not worker:
@@ -1032,6 +1193,7 @@ def apply_update(
     sweep_homes: Sequence[Path],
     keep_rollback_point: bool = False,
     pass_scope: Sequence[PassCreation] = (),
+    require_machine: Callable[[str], None] | None = None,
 ) -> int:
     """Land ``merge_ref`` and make the live workspace consistent with it, as one
     atomic, idempotent, rollback-on-failure motion. Returns the process exit
@@ -1052,6 +1214,11 @@ def apply_update(
     flag or without, first discards the previous record's snapshots.
     ``pass_scope`` is the harden pass the merge lands (:func:`read_pass_scope`):
     its ordinary apps and services join the record beside the critical apps.
+
+    ``require_machine`` is called with ``target_ref`` before an update's landing
+    changes anything: it asks the workspace's machine for the doorway that release
+    names, and raises :class:`ApplyPreconditionError` when the machine does not
+    take it. An apply that resumes an interrupted one does not ask again.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
@@ -1096,6 +1263,7 @@ def apply_update(
 
     assert_clean_tree(repo_root, runner)
 
+    is_resumed = marker is not None
     if marker is None:
         marker = ApplyMarker(
             dri_agent=os.environ.get(ENV_DRI_AGENT, ""),
@@ -1134,6 +1302,10 @@ def apply_update(
         _refuse_a_merge_that_leaves_an_update_rolled_back(
             target_ref, merge_ref, repo_root, runner
         )
+        # An interrupted apply asked before it began, and has to be free to finish
+        # whatever the machine answers now.
+        if require_machine is not None and not is_resumed:
+            require_machine(target_ref)
     # A fresh apply replaces whatever rollback point the last one kept: its copies
     # describe a tree this apply is about to move past. A resumed apply already
     # did this on its first run, and its own copies now live where the old ones did.
@@ -1268,6 +1440,7 @@ def apply_update(
                         )
 
     failure: ApplyFailed | None = None
+    is_npm_install_caught_up = False
     try:
         destinations = resolve_tool_destinations(plan, runner)
         marker.snapshots = take_snapshots(
@@ -1283,16 +1456,15 @@ def apply_update(
 
         # Whether the npm manifest *changed* says nothing about whether the
         # dependencies are *installed*: a merge that touches neither
-        # package.json nor package-lock.json still has to build, and a tree with
-        # no finished install has no tsc or vite to build with. Either is reason
-        # enough to refresh. The bundle-copy shortcut still wins over both:
-        # installing a verified worker bundle needs no node_modules.
+        # package.json nor package-lock.json still has to build, and a tree
+        # whose install is missing or lags its lockfile has no tsc or vite, or
+        # not every dependency, to build with. Either is reason enough to
+        # refresh. The bundle-copy shortcut still wins over both: installing a
+        # verified worker bundle needs no node_modules, and the install catches
+        # up once the update has landed.
         if usable_worker_bundles is None and (
             plan.frontend_manifest
-            or (
-                plan.frontend
-                and _are_npm_dependencies_missing(repo_root / NPM_ROOT_DIR)
-            )
+            or (plan.frontend and _is_npm_install_stale(repo_root / NPM_ROOT_DIR))
         ):
             run_checked(
                 runner,
@@ -1424,6 +1596,22 @@ def apply_update(
         # this line leaves a marker that tells recovery to restart.
         if marker.venv_swap is not None:
             switch_venv(repo_root, marker.venv_swap)
+        # What is running now, before the restart replaces supervisord: a resumed apply
+        # keeps the list its first run took, since its own restart may have stopped them.
+        if marker.programs_started_before_restart is None:
+            started_before = read_started_programs(repo_root, runner)
+            if started_before is None:
+                sys.stderr.write(
+                    "warning: supervisorctl gave no status before the restart, so a program "
+                    "started by hand that does not start at boot may be left stopped; check "
+                    "`supervisorctl status` once the update lands\n"
+                )
+            marker.programs_started_before_restart = (
+                [] if started_before is None else list(started_before)
+            )
+            # A list an earlier boot-time rollback left is superseded by this one; a
+            # rolled-back tree whose guard predates the list never reads or removes it.
+            clear_programs_to_start_again(repo_root)
         marker.live_service_restarted = True
         write_marker(marker, repo_root, now)
         run_checked(
@@ -1507,6 +1695,10 @@ def apply_update(
             )
             discard_snapshots(repo_root)
         elif keep_rollback_point:
+            # Before the record: it is what lets a rollback start, and a rollback
+            # restoring node_modules while `npm ci` rewrites them leaves a mixed tree.
+            _reinstall_stale_npm_dependencies(repo_root, runner, expend)
+            is_npm_install_caught_up = True
             # The copies stay where they are, and the record says what this apply
             # touched, so the shell can offer the previous version back until a
             # person confirms the update or the next apply replaces the point.
@@ -1546,6 +1738,11 @@ def apply_update(
         if unresolved_frontend_failure is None:
             clear_emergency(repo_root)
         refresh_workspace_view(repo_root, runner)
+        # Last: a start can take minutes, and nothing above waits on these programs. Past
+        # the marker, so a kill during it cannot roll back an update that settled healthy.
+        _restart_programs_the_restart_stopped(
+            repo_root, runner, marker.programs_started_before_restart, sleeper
+        )
     except ApplyFailed as failed:
         failure = failed
     except Exception as unexpected:
@@ -1593,6 +1790,7 @@ def apply_update(
                 is_frontend_expected=is_frontend_expected,
                 provisioner_ran=marker.provisioner_ran,
                 venv_swap=marker.venv_swap,
+                programs_started_before_restart=marker.programs_started_before_restart,
             )
         except (subprocess.CalledProcessError, OSError) as rollback_exc:
             sys.stderr.write(f"the rollback itself failed: {rollback_exc}\n")
@@ -1621,6 +1819,22 @@ def apply_update(
             now,
         )
         return 3
+
+    # Only an update that re-synced the venv can have moved mngr.
+    if plan.resyncs_venv and is_agent_upgrade_on(repo_root):
+        # A rollback-last of the point just kept would move mngr and the agents' files under the pass.
+        try:
+            with (
+                _holding_rollback_point_lock(repo_root)
+                if keep_rollback_point
+                else nullcontext()
+            ):
+                upgrade_stopped_agents(runner, repo_root)
+        except RollbackPointBusyError:
+            sys.stderr.write(
+                "warning: a rollback or confirm of the rollback point just kept is running, so the "
+                "stopped agents were not upgraded.\n"
+            )
 
     # CLEANUP: remove this block with tool_env.remove_app_tool_installs.
     # Only once the merged tree is live and healthy, and before env-converge re-captures
@@ -1691,6 +1905,11 @@ def apply_update(
             )
         elif getattr(converge, "stdout", ""):
             sys.stdout.write(converge.stdout)
+
+    # After the bookkeeping: it is optional and can run for minutes, so an apply cut
+    # off during it has still recorded the update.
+    if not is_npm_install_caught_up:
+        _reinstall_stale_npm_dependencies(repo_root, runner, expend)
 
     if provisioner_failure is not None:
         sys.stderr.write(
@@ -1891,6 +2110,7 @@ def _holding_rollback_point_lock(repo_root: Path) -> Generator[None, None, None]
 # What the notice reads while a rollback runs, step by step.
 _ROLLBACK_PROGRESS_REVERTING = "Reverting the update"
 _ROLLBACK_PROGRESS_RESTORING = "Restoring the previous version"
+_ROLLBACK_PROGRESS_UPGRADING_AGENTS = "Bringing your chats up to date"
 _ROLLBACK_PROGRESS_RESTARTING = "Restarting"
 _ROLLBACK_PROGRESS_CHECKING = "Checking that everything came back"
 SERVICES_RESTART_COMMAND = "mngr start --restart system-services"
@@ -2093,11 +2313,12 @@ def _run_rollback(
     ).splitlines()
     # The venv is never copied aside (the apply swapped a fresh one in and deleted the
     # old), so an update that re-synced it is undone by syncing the restored tree.
-    if plan_apply(
+    resyncs_venv = plan_apply(
         changed,
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
-    ).resyncs_venv:
+    ).resyncs_venv
+    if resyncs_venv:
         try:
             sync_workspace_venv(repo_root, runner, keep_protected)
         except (ApplyFailed, OSError, RuntimeError) as exc:
@@ -2112,6 +2333,11 @@ def _run_rollback(
         _settle_rollback_record(record, repo_root, reason)
         sys.stderr.write(f"rollback incomplete: {reason}\n")
         return 3
+    if resyncs_venv and is_agent_upgrade_on(repo_root):
+        _record_rollback_progress(
+            record, repo_root, _ROLLBACK_PROGRESS_UPGRADING_AGENTS
+        )
+        upgrade_stopped_agents(runner, repo_root)
     if any(
         path == SUPERVISORD_CONF or path.startswith(SUPERVISORD_DROPIN_DIR)
         for path in changed
@@ -2294,24 +2520,30 @@ def recover(
     ``--if-stale`` is the unattended guard (boot and cron): act only when a
     marker exists, its recorded process is dead, and it has gone ``grace``
     without an update -- and stay silent in every normal state, because the
-    cron runs forever. Bare ``recover`` is the explicit agent-driven rollback.
+    cron runs forever. With no marker it still starts what a boot-time
+    rollback left (below). Bare ``recover`` is the explicit agent-driven
+    rollback.
 
     ``--no-restart`` is the boot path: nothing is running yet, so disk state is
     the whole job (bootstrap starts the services fresh from the restored tree)
     and the health probes would only time out against a server that has not
-    booted. The marker survives a failed *tree restore* (exit 1) so the next
-    pass retries it; a rollback that restored the tree but could not put the
-    pre-apply state back (boot path) or confirm a healthy workspace (live
-    path) clears the marker and records the emergency (exit 3), like the
-    apply's own emergency path -- re-running the same failed rollback from
-    cron would not help, and the record is what makes the state visible once
-    the marker is gone.
+    booted. It leaves the programs the marker found running for a later pass
+    without ``--no-restart`` that finds no marker, which starts any of them
+    left stopped once supervisord answers and then drops the list. The marker
+    survives a failed *tree restore* (exit 1) so the next pass retries it; a
+    rollback that restored the tree but could not put the pre-apply state back
+    (boot path) or confirm a healthy workspace (live path) clears the marker
+    and records the emergency (exit 3), like the apply's own emergency path --
+    re-running the same failed rollback from cron would not help, and the
+    record is what makes the state visible once the marker is gone.
     """
     resolved_base = (
         base_url or os.environ.get(ENV_WORKSPACE_URL, DEFAULT_WORKSPACE_URL)
     ).rstrip("/")
     marker = read_marker(repo_root)
     if marker is None:
+        if not no_restart:
+            _start_again_what_a_boot_rollback_left(repo_root, runner, sleeper)
         if not if_stale:
             sys.stderr.write("no interrupted apply to recover (no marker found).\n")
         return 0
@@ -2381,6 +2613,9 @@ def recover(
                     f"({provisioner_failure}); the globally pinned tools may be left "
                     "ahead of the tree.\n"
                 )
+        _leave_programs_to_start_again(
+            repo_root, marker.programs_started_before_restart
+        )
         clear_marker(repo_root)
         if failed:
             # The copies stay, for the same reason the emergency path keeps
@@ -2427,6 +2662,7 @@ def recover(
         is_frontend_expected=bool(marker.frontend_expected),
         provisioner_ran=marker.provisioner_ran,
         venv_swap=marker.venv_swap,
+        programs_started_before_restart=marker.programs_started_before_restart,
     )
     if outcome.is_recovered:
         clear_marker(repo_root)

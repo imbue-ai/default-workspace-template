@@ -17,7 +17,10 @@
  * or shadow: it fills the viewport, and a strip at its top edge (``data-fullscreen-strip``) shows on
  * hover with Exit fullscreen and, where the chrome can do it, Immersive. The strip's hot zone is the
  * one part of it that takes the pointer at rest, as thin as a resize edge; the controls hang below
- * it while it or they are hovered.
+ * it while it or they are hovered. A client that cannot hover (a touch client, or a device with no
+ * hover at all) never sees those controls, so it gets an Exit fullscreen control of its own at the
+ * window's top right (``data-fullscreen-touch-exit``), the words on a small chip, always shown,
+ * except on a viewed desktop, whose windows take no press.
  */
 
 import m from "mithril";
@@ -25,6 +28,7 @@ import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import type { PixelRect, ResizeEdge } from "../geometry/frames";
 import { RESIZE_EDGES } from "../geometry/frames";
 import { windowChromeZIndex } from "../geometry/stacking";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { AppRecord, WindowRecord, WindowState } from "../model/records";
 import { glyph } from "./glyphs";
 import { rectStyle } from "./pixelStyle";
@@ -65,7 +69,7 @@ export function fullscreenStripHint(immersive: ImmersiveControls | null): string
   return immersive.isKeyboardLocked ? "Every key reaches this window" : "Immersive, without the keyboard lock";
 }
 
-const STRIP_GLYPH_SIZE = 14;
+const STRIP_GLYPH_SIZE = 16;
 
 export interface WindowAttrs {
   readonly window: WindowRecord;
@@ -80,6 +84,9 @@ export interface WindowAttrs {
    *  that run the renderer out of GPU tile memory. */
   readonly isMoving: boolean;
   readonly isTouch: boolean;
+  /** Whether the window is on somebody else's desktop, which this client views and cannot arrange (the multiplayer
+   *  spec, section 8.3). */
+  readonly isOnViewedDesktop: boolean;
   readonly isMenuOpen: boolean;
   /** Whether the title bar offers "Chat about this app" (the multiplayer spec, section 9.1). */
   readonly hasAppChat: boolean;
@@ -114,19 +121,26 @@ export function stoppedPlaceholder(app: AppRecord | undefined): m.Vnode {
     "div",
     { "data-stopped-app": "", class: "flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
     [
-      m("div", { class: "type-label text-primary" }, label),
-      m("div", { class: "text-(length:--font-size-row) text-faint" }, detail),
+      m("div", { class: "type-title text-content" }, label),
+      m("div", { class: "type-body text-content-subtlest" }, detail),
     ],
   );
 }
 
-function stripControl(name: string, label: string, markup: string, onClick: () => void): m.Vnode {
+function stripControl(
+  name: string,
+  label: string,
+  markup: string,
+  onClick: () => void,
+  isPlaceholder = false,
+): m.Vnode {
   return m(
     Button,
     {
       variant: "ghost",
       sm: true,
-      extra: "fullscreen-control gap-1",
+      // A placeholder keeps its place in the strip and is neither seen nor reached.
+      extra: isPlaceholder ? "fullscreen-control invisible gap-1" : "fullscreen-control gap-1",
       "data-fullscreen-control": name,
       "aria-label": label,
       onclick: (event: MouseEvent) => {
@@ -145,8 +159,8 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
     "div",
     {
       "data-fullscreen-strip": "",
-      // The hot zone: as thin as a resize edge, and the one part of the chrome over the page that takes the
-      // pointer at rest. The controls below it belong to the same group, so they stay while hovered.
+      // The hot zone: as thin as a resize edge, and the one part of the strip that takes the pointer at rest.
+      // The controls below it belong to the same group, so they stay while hovered.
       class: "fullscreen-strip group pointer-events-auto absolute inset-x-0 top-0 h-(--desk-resize-edge)",
     },
     m(
@@ -154,13 +168,13 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
       {
         "data-fullscreen-strip-controls": "",
         class:
-          "hidden h-(--desk-title-bar-height) items-center gap-2 border-b border-default bg-surface px-2 " +
-          "text-primary group-focus-within:flex group-hover:flex",
+          "hidden h-(--desk-title-bar-height) items-center gap-2 border-b border-border bg-surface-raised px-2 " +
+          "text-content group-focus-within:flex group-hover:flex",
       },
       [
         m(
           "span",
-          { "data-fullscreen-hint": "", class: "min-w-0 truncate text-(length:--font-size-row) text-secondary" },
+          { "data-fullscreen-hint": "", class: "min-w-0 truncate type-body text-content-subtle" },
           fullscreenStripHint(immersive),
         ),
         m("span", { class: "flex-1" }),
@@ -171,10 +185,51 @@ function fullscreenStrip(attrs: WindowAttrs): m.Vnode {
                 immersive.onLeave(),
               )
             : stripControl("immersive", "Immersive", glyph("fullscreen", STRIP_GLYPH_SIZE), () => immersive.onEnter()),
-        stripControl("exit-fullscreen", "Exit fullscreen", glyph("exit-fullscreen", STRIP_GLYPH_SIZE), () =>
-          attrs.onControl("fullscreen", new MouseEvent("click")),
+        // A touch client's always-shown control stands where this one would: where such a client can hover the strip
+        // up as well, this one only keeps that place clear of the strip's other controls.
+        stripControl(
+          "exit-fullscreen",
+          "Exit fullscreen",
+          glyph("exit-fullscreen", STRIP_GLYPH_SIZE),
+          () => attrs.onControl("fullscreen", new MouseEvent("click")),
+          attrs.isTouch,
         ),
       ],
+    ),
+  );
+}
+
+/**
+ * The way out of fullscreen where the strip's controls cannot be hovered into view: on a touch client, and on any
+ * other device that reports no hover. It never hides: bringing it back would take a tap from the page under it.
+ */
+function fullscreenTouchExit(attrs: WindowAttrs): m.Vnode {
+  return m(
+    "div",
+    {
+      // As tall as the strip's controls and centred like them, at the same distance from the edge: the control stands
+      // in the place of the strip's own Exit fullscreen.
+      class:
+        "fullscreen-touch-exit absolute top-0 right-2 h-(--desk-title-bar-height) items-center " +
+        (attrs.isTouch ? "flex" : "hidden [@media(hover:none)]:flex"),
+    },
+    m(
+      Button,
+      {
+        variant: "secondary",
+        sm: true,
+        // A small chip to look at; the pseudo-element under it is the touch target a finger gets.
+        extra:
+          "pointer-events-auto relative opacity-dimmed shadow-overlay focus-visible:opacity-100 " +
+          "before:absolute before:inset-x-0 before:top-1/2 before:h-control-touch before:-translate-y-1/2 " +
+          "before:content-['']",
+        "data-fullscreen-touch-exit": "",
+        onclick: (event: MouseEvent) => {
+          event.stopPropagation();
+          attrs.onControl("fullscreen", event);
+        },
+      },
+      "Exit fullscreen",
     ),
   );
 }
@@ -194,6 +249,7 @@ export function Window(): m.Component<WindowAttrs> {
           "data-minimized": "false",
           "data-focused": isFocused ? "true" : "false",
           "data-pinned": window.is_pinned ? "true" : "false",
+          "data-title-bar": (app?.window ?? STANDARD_WINDOW_SETTINGS).title_bar,
           ...partAttrs("window"),
           class: "window absolute",
           style: {
@@ -261,6 +317,8 @@ export function Window(): m.Component<WindowAttrs> {
                     : null,
                 ],
               ),
+              // After the content, so it lies over the shield and the stopped placeholder as well as the page.
+              isFullscreen && !attrs.isOnViewedDesktop ? fullscreenTouchExit(attrs) : null,
             ],
           ),
           ...(isResizable

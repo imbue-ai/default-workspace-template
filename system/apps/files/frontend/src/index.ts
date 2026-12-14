@@ -63,7 +63,8 @@ function bootstrap(): void {
   let filesApp: FilesController | null = null;
   void refreshKeybindings();
   const connection = connectToShell({
-    onTheme: (theme, revision, isPreview) => void wearThemeFromMessage({ theme, revision, isPreview }),
+    onTheme: (theme, revision, isPreview, workspaceColor) =>
+      void wearThemeFromMessage({ theme, revision, isPreview, workspaceColor }),
     onKeybindingsChanged: () => void refreshKeybindings(),
     onHandshake: (received) => {
       handshake = received;
@@ -83,6 +84,7 @@ function bootstrap(): void {
       path,
       page: new URLSearchParams(window.location.search).has("edit") ? "edit" : "view",
       isText: data.is_text,
+      size: data.size,
     });
     document.title = titleOf(path);
     connection.location(window.location.pathname + window.location.search, titleOf(path));

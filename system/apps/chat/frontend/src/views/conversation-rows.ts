@@ -8,11 +8,12 @@
  * the next person speaks or another agent takes over -- under the agent's name
  * and face, threaded by one line (see machine-bubbles). A stretch's parts are a
  * whole ProgressBlock for a turn that has tk steps, an ungrouped assistant
- * message, a system chip or notice, a handoff node, a trailing wrap-up reply, or
- * the chip row of a compaction that followed it. Sharing it here means a subagent's "View
- * conversation" gets the real progress view -- step timeline, statuses,
- * summaries -- and the same windowed virtualization as the main chat, with zero
- * rendering drift.
+ * message, a system chip or notice, a handoff node, the images a call generated, a trailing wrap-up reply, or
+ * the chip row of a compaction that followed it. Where a recurrence begins, its
+ * divider is a row of its own between the two agents' stretches. Sharing it here
+ * means a subagent's "View conversation" gets the real progress view -- step
+ * timeline, statuses, summaries -- and the same windowed virtualization as the
+ * main chat, with zero rendering drift.
  *
  * Structure and decoration both come from the transcript walk (tk prints its
  * step decoration on stdout, which buildSections parses); there is no
@@ -36,13 +37,15 @@ import {
   buildToolResultsWithSkillExpansions,
   type RunPart,
 } from "./message-renderers";
-import { computeAuthErrorHiddenEventIds } from "./auth-recovery";
+import { computeResentFailureHiddenEventIds } from "./auth-recovery";
 import { isHiddenUserMessage, isPersonsChipMessage } from "./message-classification";
 import type { CompactionPart } from "./compaction-chips";
 import { buildSections, isGenuineUserTurn, type LiveCompaction, type SectionView } from "./turn-grouping";
 import { ProgressBlock } from "./ProgressBlock";
 import { renderFramedHandoffNode } from "./handoff-node";
-import { renderAgentTurn } from "./machine-bubbles";
+import { renderRecurrenceDivider } from "./recurrence-divider";
+import { renderAgentTurn, type StretchStaging } from "./machine-bubbles";
+import { renderGeneratedImagesItem } from "./tool-result-images";
 import type { ResentTurns } from "../models/ResentSends";
 
 // Per-type fallback row heights, used until a row has been measured (live or
@@ -55,6 +58,8 @@ export const ESTIMATED_PROGRESS_HEIGHT_PX = 360;
 // order of magnitude shorter than the prose message the assistant estimate is
 // sized for.
 export const ESTIMATED_CHIP_ROW_HEIGHT_PX = 48;
+// A row of generated images, each drawn at most 384px tall.
+const ESTIMATED_GENERATED_IMAGES_HEIGHT_PX = 400;
 
 // Layout for the centered message column. Shared by the live transcript views
 // and the offscreen measurer, whose rows must lay out identically to measure
@@ -92,13 +97,17 @@ export type LiveTail = () => m.Children[];
  *  part's assistant messages, in order. */
 export type ReplyFollowUp = (eventIds: readonly string[]) => m.Vnode | null;
 
+/** How a stretch of the agent's output is staged while something introduces it, read when its row renders: by the
+ *  event its row starts at, null for a stretch drawn as usual. */
+export type StretchStager = (anchorEventId: string | null) => StretchStaging | null;
+
 /** One piece of a stretch of the agent's output: a message, a chip run, a turn's progress block, a card, a notice. */
 interface TurnPart {
   key: string;
   estimate: number;
   anchorEventId: string | null;
-  /** `isStretchHead` when the part opens its stretch. */
-  render: (isStretchHead: boolean) => m.Children;
+  /** `isStretchHead` when the part opens its stretch; `stagedClass` is what a staging adds to a message's part. */
+  render: (isStretchHead: boolean, stagedClass: string) => m.Children;
   chipCallIds: readonly string[];
 }
 
@@ -130,11 +139,14 @@ function assistantEventIdsOfSection(section: SectionView): string[] {
 }
 
 /** A stretch of the agent's output as one row: its parts under the agent's name and face. */
-export function renderAgentTurnRow(key: string, parts: m.Children[]): m.Vnode {
+export function renderAgentTurnRow(key: string, parts: m.Children[], staging: StretchStaging | null = null): m.Vnode {
   return m(
     "div",
     { id: key, key, class: "message-agent-turn mb-5" },
-    renderAgentTurn(parts.filter((part) => part !== null && part !== undefined)),
+    renderAgentTurn(
+      parts.filter((part) => part !== null && part !== undefined),
+      staging,
+    ),
   );
 }
 
@@ -186,6 +198,7 @@ function buildRows(
   replyDraft: (() => AssistantMessageEvent | null) | null,
   liveTail: LiveTail | null,
   replyFollowUp: ReplyFollowUp | null,
+  stager: StretchStager | null,
 ): RowDescriptor[] {
   const rows: RowDescriptor[] = [];
   // A stretch of the agent's output runs until a person speaks or another agent takes over; the system chips and
@@ -207,8 +220,12 @@ function buildRows(
       estimate: turnParts.reduce((sum, part) => sum + part.estimate, 0),
       anchorEventId: turnParts.find((part) => part.anchorEventId !== null)?.anchorEventId ?? null,
       render: () => {
+        const staging = stager?.(row.anchorEventId) ?? null;
         const tail = liveTail !== null && row.takesLiveTail ? liveTail() : [];
-        return renderAgentTurnRow(key, [...turnParts.map((part, index) => part.render(index === 0)), ...tail]);
+        const drawn = turnParts.map((part, index) =>
+          part.render(index === 0, staging?.partClass(part.anchorEventId) ?? ""),
+        );
+        return renderAgentTurnRow(key, [...drawn, ...tail], staging);
       },
       takesLiveTail: false,
       chipCallIds: new Set(turnParts.flatMap((part) => part.chipCallIds)),
@@ -250,6 +267,21 @@ function buildRows(
   };
   for (const section of sections) {
     if (section.is_after_switch) endTurn();
+    const divider = section.recurrence_divider;
+    if (divider !== null) {
+      // A recurrence's divider stands between the two agents' output, on neither's line.
+      const key = `recurrence-${divider.switch_event_id}`;
+      rows.push({
+        key,
+        estimate: ESTIMATED_CHIP_ROW_HEIGHT_PX,
+        anchorEventId: divider.switch_event_id,
+        render: () => renderRecurrenceDivider(key, divider.start),
+        takesLiveTail: false,
+        chipCallIds: new Set(),
+        speakerTurn: null,
+      });
+      previousPersonTurn = null;
+    }
     const userEvent = section.user_event;
     if (userEvent !== null && !isHiddenUserMessage(userEvent)) {
       if (isGenuineUserTurn(userEvent) || isPersonsChipMessage(userEvent)) {
@@ -340,7 +372,8 @@ function buildRows(
               key: head.event_id,
               estimate: ESTIMATED_ASSISTANT_HEIGHT_PX,
               anchorEventId: head.event_id,
-              render: (isStretchHead) => renderAssistantMessage(head, toolResults, chatId, isStretchHead),
+              render: (isStretchHead, stagedClass) =>
+                renderAssistantMessage(head, toolResults, chatId, isStretchHead, stagedClass),
               chipCallIds: chipCallIdsOf(run, toolResults),
             });
             addFollowUp([head.event_id]);
@@ -379,6 +412,15 @@ function buildRows(
           chipCallIds: chipCallIdsOf([permissionEvent], toolResults),
         });
         addFollowUp([permissionEvent.event_id]);
+      } else if (item.kind === "generated_images") {
+        const { event: imagesEvent, results } = item;
+        addPart({
+          key: `images-${imagesEvent.event_id}`,
+          estimate: ESTIMATED_GENERATED_IMAGES_HEIGHT_PX,
+          anchorEventId: imagesEvent.event_id,
+          render: () => renderGeneratedImagesItem(imagesEvent, results, chatId),
+          chipCallIds: [],
+        });
       } else if (item.kind === "chip") {
         const chipEvent = item.event;
         if (!isHiddenUserMessage(chipEvent)) {
@@ -407,7 +449,8 @@ function buildRows(
         key: event.event_id,
         estimate: ESTIMATED_ASSISTANT_HEIGHT_PX,
         anchorEventId: event.event_id,
-        render: (isStretchHead) => renderAssistantMessage(event, toolResults, chatId, isStretchHead),
+        render: (isStretchHead, stagedClass) =>
+          renderAssistantMessage(event, toolResults, chatId, isStretchHead, stagedClass),
         chipCallIds: chipCallIdsOf([event], toolResults),
       });
       addFollowUp([event.event_id]);
@@ -469,7 +512,8 @@ export interface ConversationView {
   isReplyDraftInStep: boolean;
 }
 
-/** ``buildConversationRows`` for a chat that streams a reply draft (see models/ReplyDrafts). */
+/** ``buildConversationRows`` for a chat that streams a reply draft (see models/ReplyDrafts). ``stager`` stages a
+ *  stretch while something introduces it (the welcome chat's first-run welcome). */
 export function buildConversationView(
   chatId: string,
   events: TranscriptEvent[],
@@ -479,9 +523,10 @@ export function buildConversationView(
   replyDraft: (() => AssistantMessageEvent | null) | null,
   liveTail: LiveTail | null = null,
   replyFollowUp: ReplyFollowUp | null = null,
+  stager: StretchStager | null = null,
 ): ConversationView {
   const toolResults = buildToolResultsWithSkillExpansions(events);
-  const hiddenEventIds = computeAuthErrorHiddenEventIds(events);
+  const hiddenEventIds = computeResentFailureHiddenEventIds(events);
   for (const eventId of resentTurns?.foldedTurnIds ?? []) hiddenEventIds.add(eventId);
   const visibleEvents = hiddenEventIds.size > 0 ? events.filter((e) => !hiddenEventIds.has(e.event_id)) : events;
   const sections = buildSections(visibleEvents, toolResults, isTailSettled, liveCompaction);
@@ -494,6 +539,7 @@ export function buildConversationView(
       replyDraft,
       liveTail,
       replyFollowUp,
+      stager,
     ),
     isReplyDraftInStep: sections.some((section) => section.live_step_id !== null),
   };

@@ -1,13 +1,23 @@
 ---
 name: update-published-template
-description: Create a NEW version of a template you already published (v2, v3, ...) -- re-cut the changes made since the last version on top of the published snapshot and advance the published repo by exactly one clean commit, preserving all of the hand-crafted content in the published repo. Use when the user asks to update, re-publish, revise, or ship a new version of a template they previously published.
+description: Create a NEW version of a template (a published snapshot of a whole workspace) this agent already published (v2, v3, ...), preserving all of the hand-crafted content in the published repo. Use when the user asks to update, re-publish, revise, or ship a new version of a template they previously published. For a new version of one app published on its own, use publish-app.
 metadata:
   author: imbue
+  exempt-checks: size
+  exempt-reason: awaiting-restructure
 ---
 
 # Update a published template
 
-Version: v2 (templates flow). This is the PUBLISHER's re-publish path -- the
+Version: v2 (templates flow). A template shares a whole workspace. One app
+that was published on its own (a repository with `app.toml` at its root) is
+not a template: its next version is the `publish-app` skill's, which handles
+an app's first publish and every later one. Check which the user means
+before going on: the ledger in `docs/VERSION_HISTORY.md` lists the templates
+this workspace published, and `uv run --no-sync app-install list` shows an
+app's `published_repo_url` when it was published on its own.
+
+This is the PUBLISHER's re-publish path -- the
 companion to `publish-template` (a template's first publish),
 `use-template` (adopt someone else's), and `update-installed-template`
 (pull a newer version of one you adopted). It produces the NEXT version of a
@@ -73,6 +83,20 @@ format) and a template's own publish count. See
 > fix the real blocker and retry the documented step, or STOP and tell the user
 > plainly what failed and that you did not publish an update. A broken or partial
 > "update" is strictly worse than leaving the existing published version alone.
+
+## Contents
+
+- Shared conventions
+- 1. Locate the published template
+- 2. Fetch the published tip, verify it, compute the delta, and run the scope gate
+- 3. Delegate the re-assembly to a launch-task worker
+- 4. What the worker guarantees (guard rails)
+- 5. Confirm the update in chat (final gate)
+- 6. Ensure GitHub push access (latchkey -- not the gh CLI)
+- 7. Push v(n+1) and tag it
+- 8. Record the v(n+1) entry in the ledger (ONLY after the push succeeded)
+- 9. Close out
+- Invariants preserved (call them out)
 
 ## Shared conventions
 
@@ -142,7 +166,7 @@ delta, only the full current state of the recipe's paths.
 **2a. Get read access and fetch the published tip.** Route git through the
 latchkey gateway exactly as `use-template` §1 does for a private fetch (the
 `github-git` / `github-git-read` permission; initiate it yourself via a latchkey
-permission request per `.agents/skills/connect-external-service/references/latchkey.md`
+permission request per the `connect-external-service` skill
 if the `permissions/self` probe shows it missing, and tell the user an approval is
 waiting in Imbue Studio). A public repo may
 fetch anonymously.
@@ -223,12 +247,16 @@ re-apply.
   their repo, so state it at §2e's scope gate rather than doing it silently.
 
 **2d. Compute the forward delta -- source side only.** Diff the recorded v(n)
-source sha against the current workspace HEAD, scoped to the recipe's include
-paths:
+source sha against the current workspace HEAD, from the repository root. Pass the
+recipe's include paths (including data includes) and omit the workspace ledger:
 
 ```bash
-git diff --name-status <v(n)-source-sha>..HEAD -- <include path> [<include path> ...]
+git diff --name-status --no-renames <v(n)-source-sha>..HEAD -- <include path> [<include path> ...] ':(exclude)docs/VERSION_HISTORY.md'
 ```
+
+Drop any paths the recipe excludes. A move into scope appears as an addition,
+and a move out as a deletion. Review new paths at §2e and leave out private
+workspace history, including a copy of the ledger under another name.
 
 This is the **forward** delta -- only what changed in the source workspace since
 v(n). NEVER diff the workspace against the published repo: the published tree has
@@ -322,7 +350,8 @@ the bundle is pushed to the worker. The task body directs the worker to:
    `FINISH_REPORT_PATH`) per `.agents/shared/references/worker-reporting.md`,
    from the exact task-file path `data/.tasks/launch-task/<slug>/task.md` --
    before any reset that could remove the task file, and set
-   `PT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}/.agents/skills/publish-template/scripts"`
+   `LEAD_ROOT="${LEAD_WORK_DIR:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")}"`
+   and `PT="$LEAD_ROOT/.agents/skills/publish-template/scripts"`
    -- the publishing workspace's copy of the shared tools, used in every step
    below. Note these values: every command runs in a fresh shell and the reset
    removes the task file, so set the ones a command uses at its start. Deliver
@@ -339,7 +368,8 @@ the bundle is pushed to the worker. The task body directs the worker to:
 3. **Stage the approved changed paths BEFORE resetting** (the reset removes the
    current-source versions from the worktree, exactly as `build_template.sh`
    stages includes first): `rsync -aR` every ADDED/MODIFIED approved path (from
-   the current-HEAD checkout) into a stage dir. Record the DELETED approved paths
+   the current-HEAD checkout) into a stage dir. Enumerate individual files even
+   when the user approved a whole directory. Record the DELETED approved paths
    as a list.
 4. **Reset the worktree to the PUBLISHED TIP -- never `BASE_REF`.** Confirm you
    are in the throwaway worktree before you run it. `clean -fdxq` deletes
@@ -374,11 +404,17 @@ the bundle is pushed to the worker. The task body directs the worker to:
    ```
    Any finding, scanner error, or missing scanner -> fix or report `stuck`; never
    commit around it. This stays the authoritative, hard-failing blocker.
-   Front matter is YAML: double-quote any value containing a `"`, a `: `, or a
-   leading `#`/`&`/`*`/`%`, escaping inner quotes -- matching what
-   `build_template.sh` emits, or validation fails.
 
-7. **Update the manifest -- append only, never regenerate.** Bump the version
+7. **Give the snapshot its empty starter ledger.** Run the publishing workspace's
+   writer in the worker's throwaway worktree after the overlay and scan. It also
+   restores the file on tips published without a starter:
+   ```bash
+   git add -A
+   uv run --no-sync --project "$LEAD_ROOT" "$PT/../python/publish_template_skill/snapshot_ledger.py" . "$(git write-tree)"
+   git add -f -- docs/VERSION_HISTORY.md
+   ```
+
+8. **Update the manifest -- append only, never regenerate.** Bump the version
    to `v(n+1)` in BOTH `template.md`'s front matter and `template.toml`'s
    `[template].version`; add any newly-approved include path or
    `modification_rule` to the TOML's `[recipe]`; update `[environment]` only if
@@ -388,7 +424,10 @@ the bundle is pushed to the worker. The task body directs the worker to:
    date). Newest last; NEVER rewrite an earlier Publication-history entry, and
    NEVER write into "Adaptation history" (that is the adopters' log). Leave the
    thumbnail as published unless the lead's task says the user wants it changed.
-8. **Boot smoke-check** the result -- validate `system/supervisord.conf` via the
+   Front matter is YAML: double-quote any value containing a `"`, a `: `, or a
+   leading `#`/`&`/`*`/`%`, escaping inner quotes -- matching what
+   `build_template.sh` emits, or validation fails.
+9. **Boot smoke-check** the result -- validate `system/supervisord.conf` via the
    supervisor lib (`ServerOptions().realize()` / `process_config()`), NEVER
    `supervisord -t` (which launches the daemon), the same method
    `build_template.sh` step 9 uses. Like step 9, a clean parse is not enough:
@@ -402,22 +441,22 @@ the bundle is pushed to the worker. The task body directs the worker to:
    ```bash
    uv run --no-project --with 'pydantic>=2' python "$PT/validate_template.py" .
    ```
-9. **Mint ONE clean commit parented on the published tip:**
-   ```bash
-   git add -A
-   SNAPSHOT_COMMIT="$(git commit-tree "$(git write-tree)" -p "<PUBLISHED_TIP>" -m "template: <slug> v(n+1)
+10. **Mint ONE clean commit parented on the published tip:**
+    ```bash
+    git add -A
+    SNAPSHOT_COMMIT="$(git commit-tree "$(git write-tree)" -p "<PUBLISHED_TIP>" -m "template: <slug> v(n+1)
 
-   Update of the <slug> template on top of the published v(n) snapshot; app-delta re-cut, recipe re-applied.")"
-   git merge-base --is-ancestor "<PUBLISHED_TIP>" "$SNAPSHOT_COMMIT"   # must pass
-   test "$(git rev-list --count "$SNAPSHOT_COMMIT")" -gt 1              # must pass
-   git reset --soft "$SNAPSHOT_COMMIT"
-   ```
-   Parenting on the published tip -- which itself descends from `BASE_REF` -- means
-   the published `main` advances by EXACTLY ONE commit, `merge-base(template,
-   tip)` stays `BASE_REF` (composability preserved), and the mint is a single
-   atomic post-cleanup snapshot: no pre-scan / pre-generalization state ever
-   exists as its own commit.
-10. **Report `done`** with the worktree's absolute path and the branch
+    Update of the <slug> template on top of the published v(n) snapshot; app-delta re-cut, recipe re-applied.")"
+    git merge-base --is-ancestor "<PUBLISHED_TIP>" "$SNAPSHOT_COMMIT"   # must pass
+    test "$(git rev-list --count "$SNAPSHOT_COMMIT")" -gt 1              # must pass
+    git reset --soft "$SNAPSHOT_COMMIT"
+    ```
+    Parenting on the published tip -- which itself descends from `BASE_REF` -- means
+    the published `main` advances by EXACTLY ONE commit, `merge-base(template,
+    tip)` stays `BASE_REF` (composability preserved), and the mint is a single
+    atomic post-cleanup snapshot: no pre-scan / pre-generalization state ever
+    exists as its own commit.
+11. **Report `done`** with the worktree's absolute path and the branch
     `mngr/<slug>` -- the lead pushes from there. `git status` must be clean.
 
 Launch the worker and background-await its report exactly as `publish-template`'s

@@ -45,7 +45,7 @@ def _aged(
 # User-created services (the "user" key) are excluded -- they are asserted
 # separately as sitting above every one of these.
 _BUILTIN_SERVICE_ORDER = (
-    "owner-exec",
+    "disk_ballast",
     "terminal",
     "terminal-pty",
     "system_interface",
@@ -54,6 +54,7 @@ _BUILTIN_SERVICE_ORDER = (
     "share-gateway",
     "github-sync",
     "host-backup",
+    "backup_setup",
     "cron",
     "screen",
     "files",
@@ -366,6 +367,22 @@ def test_unknown_idle_time_is_treated_as_fresh() -> None:
     )
 
 
+def test_an_idle_recurring_chat_is_shed_first_however_engaged_it_looks() -> None:
+    adj = bands.chat_agent_oom_score_adj(
+        is_open=True,
+        is_visible=True,
+        recency_rank=0,
+        idle_seconds=0.0,
+        is_mid_turn=False,
+        is_idle_recurring=True,
+    )
+    assert adj == bands.IDLE_RECURRING_CHAT
+
+
+def test_an_idle_recurring_chat_ties_with_an_aged_ordinary_chat() -> None:
+    assert bands.IDLE_RECURRING_CHAT == list(bands.CHAT_STAGES.values())[-1].adj == 1000
+
+
 def test_a_registered_apps_priority_resolves_its_program_through_the_band_table() -> (
     None
 ):
@@ -436,3 +453,29 @@ def test_a_table_of_one_stage_keeps_a_chat_there() -> None:
         )
         == bands.CHAT_AGENT_BASE
     )
+
+
+def test_every_chromium_below_the_browser_band_is_raised_into_it_and_nothing_else_is() -> (
+    None
+):
+    # A test's browser writes Chromium's own gradation, below an idle chat's band; a process already in the
+    # band, or no Chromium at all, is left as it is.
+    adj = {10: 300, 11: 0, 12: bands.SHARED_BROWSER, 13: 300}
+    written: dict[int, int] = {}
+
+    def write(pid: int, value: int) -> bool:
+        written[pid] = value
+        return True
+
+    raised = bands.raise_chromium_into_browser_band(
+        {10: "tilion", 11: "chrome", 12: "tilion", 13: "node", 14: "tilion"},
+        read_adj=adj.get,
+        write_adj=write,
+    )
+
+    assert raised == [10, 11]
+    assert written == {
+        10: bands.SHARED_BROWSER,
+        11: bands.SHARED_BROWSER_FLOOR,
+    }
+    assert all(value > bands.CHAT_AGENT_BASE for value in written.values())

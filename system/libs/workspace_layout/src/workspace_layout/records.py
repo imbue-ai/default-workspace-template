@@ -213,14 +213,14 @@ class Viewport(FrozenModel):
 
 
 class ClientRecord(FrozenModel):
-    """What the shell keeps about one browser context (desktop contracts.md section 4.3)."""
+    """What the shell keeps about one client (desktop contracts.md section 4.3)."""
 
-    id: ClientId = Field(description="The client's stored id")
+    id: ClientId = Field(description="The client's id")
     active_desktop: DesktopId | None = Field(default=None, description="The desktop the client is on")
     last_seen: AwareDatetime = Field(description="When the client last arrived or reported")
     user_id: UserId | None = Field(
         default=None,
-        description="The signed-in visitor the client last arrived as; None for the owner or an anonymous client",
+        description="The visiting user whose client it is; None for the owner's or an anonymous client",
     )
     participant: ParticipantKey | None = Field(
         default=None,

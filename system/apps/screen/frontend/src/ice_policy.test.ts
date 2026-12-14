@@ -66,6 +66,18 @@ describe("IcePolicy", () => {
     expect(clock.pendingCount).toBe(1);
   });
 
+  it("gives an attempt the deadline it was started with, when it brings its own", async () => {
+    const { policy, clock, actions } = build();
+    policy.attemptStarted(false, 10000);
+    clock.advance(CONNECT_DEADLINE_MS);
+    expect(actions.log).toEqual([]);
+    clock.advance(10000 - CONNECT_DEADLINE_MS - 1);
+    expect(actions.log).toEqual([]);
+    clock.advance(1);
+    await settle();
+    expect(actions.log).toEqual(["remember", "fetch", "restart"]);
+  });
+
   it("hands a relay attempt that misses the deadline to the screencast", async () => {
     const { policy, clock, actions } = build();
     policy.attemptStarted(true);

@@ -32,7 +32,7 @@ import { ShortcutIcon } from "./ShortcutIcon";
 import { SnapPreview } from "./SnapPreview";
 import { Window } from "./Window";
 import type { WindowControl } from "./TitleBar";
-import { isAppShareable } from "./WindowMenu";
+import { isAppSharedFromTitleBar } from "./WindowMenu";
 
 export interface BackdropAttrs {
   readonly store: DesktopStore;
@@ -43,6 +43,10 @@ export interface BackdropAttrs {
   readonly openMenuWindowId: string | null;
   /** The pinned entries this client draws floating above the windows. */
   readonly floatingEntries: readonly TaskbarEntry[];
+  /** Whether the floating avatar is held out of sight (``FloatingEntries``). */
+  readonly isAvatarHeld: boolean;
+  /** Raised as a page's character lands as the floating avatar. */
+  readonly avatarLandingCount: number;
   readonly openEntryMenuWindowId: string | null;
   /** Spread onto a window's maximize control: resting on it opens that window's size menu. */
   readonly sizeMenuTrigger: (windowId: string) => m.Attributes;
@@ -121,11 +125,14 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           // The wallpaper is the app layout's, painted across the whole viewport so the taskbar has
           // something to blur; this layer stays clear of it, except for the band around a letterboxed desktop,
           // whose wallpaper is the stage's.
-          class: "backdrop relative isolate h-full w-full overflow-hidden select-none",
+          // Clipped, not hidden: a hidden box is a scroll container, which a page's scrollIntoView would scroll.
+          class: "backdrop relative isolate h-full w-full overflow-clip select-none",
           style:
             letterbox === null
               ? {}
-              : { backgroundColor: `color-mix(in srgb, ${letterbox.color} ${LETTERBOX_BAND_TINT}, var(--c-bg))` },
+              : {
+                  backgroundColor: `color-mix(in srgb, ${letterbox.color} ${LETTERBOX_BAND_TINT}, var(--color-surface))`,
+                },
         },
         [
           m(
@@ -217,9 +224,10 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           isFocused: window.id === focusedWindowId,
                           isMoving: window.id === movingWindowId,
                           isTouch: state.modes.isTouch,
+                          isOnViewedDesktop: isViewing,
                           isMenuOpen: attrs.openMenuWindowId === window.id,
                           hasAppChat: isAppChatOffered && app !== undefined && !app.internal,
-                          hasShare: attrs.isAppShareOffered && isAppShareable(app),
+                          hasShare: attrs.isAppShareOffered && isAppSharedFromTitleBar(app),
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),
@@ -244,6 +252,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
           m(FloatingEntries, {
             entries: attrs.floatingEntries,
             avatar: state.avatar,
+            isAvatarHeld: attrs.isAvatarHeld,
+            avatarLandingCount: attrs.avatarLandingCount,
             rectOf: (entry) => store.renderedFloatingEntryRect(entry.window.app, entry.look?.position ?? null),
             openMenuWindowId: attrs.openEntryMenuWindowId,
             onClick: attrs.onEntryClick,

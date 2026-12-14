@@ -112,6 +112,45 @@ class ScreenSize(FrozenModel):
     rate: int = Field(description="Refresh rate in Hz")
 
 
+class VideoCodec(UpperCaseStrEnum):
+    """The codec neko encodes the WebRTC video in (spec section 8.1)."""
+
+    H264 = auto()
+    VP8 = auto()
+
+
+class VideoQuality(UpperCaseStrEnum):
+    """How the VP8 pipelines trade bandwidth for picture (spec section 8.1): ``STANDARD`` at the profile table's
+    rates, ``HIGH`` at twice the bitrate with a finer quantizer floor and a deeper rate-control buffer."""
+
+    STANDARD = auto()
+    HIGH = auto()
+
+
+class DisplaySettings(FrozenModel):
+    """What a Screen's environment decides for the service's life (spec sections 5.3, 7.1, 7.2 and 8.1): its picture
+    and video profile, its desktop session's panel and neko's ICE mode."""
+
+    video_codec: VideoCodec = Field(default=VideoCodec.H264, description="The codec of the WebRTC video")
+    video_quality: VideoQuality = Field(
+        default=VideoQuality.STANDARD, description="How the VP8 pipelines trade bandwidth for picture"
+    )
+    fixed_size: ScreenSize | None = Field(
+        default=None,
+        description="The display's one mode, which viewers' size reports do not change; None to follow them",
+    )
+    is_desktop_panel_shown: bool = Field(
+        default=True, description="Whether the desktop session runs the XFCE panel (spec section 7.1)"
+    )
+    is_ice_lite: bool = Field(
+        default=False, description="Whether neko runs ICE lite, answering connectivity checks without starting its own"
+    )
+    pinned_video_id: str | None = Field(
+        default=None,
+        description="The video profile every viewer is held on whatever the lease and input; None to choose it from them",
+    )
+
+
 class AddedMode(FrozenModel):
     """A RANDR mode the service added this stack life (spec section 7.2)."""
 
@@ -223,6 +262,29 @@ class XWindow(FrozenModel):
     height: int = Field(description="Height in pixels")
     window_class: str = Field(description="The WM_CLASS, ``instance.class``")
     title: str = Field(description="The window's title")
+
+
+class XWindowHints(FrozenModel):
+    """What a window tells the window manager about itself, and the state the window manager keeps for it."""
+
+    role: str | None = Field(description="Its ``WM_WINDOW_ROLE``, or None when it sets none")
+    window_types: tuple[str, ...] = Field(description="Its ``_NET_WM_WINDOW_TYPE`` atoms, none when it sets none")
+    is_transient: bool = Field(description="Whether ``WM_TRANSIENT_FOR`` names the window it belongs to")
+    states: tuple[str, ...] = Field(description="Its ``_NET_WM_STATE`` atoms, as the window manager holds them")
+
+
+class BrowserWindowFit(FrozenModel):
+    """What one pass over the browser's main windows found and did (spec section 7.2)."""
+
+    filling: tuple[XWindowId, ...] = Field(description="The main windows that already filled the Screen")
+    maximized: tuple[XWindowId, ...] = Field(
+        description="The main windows that did not, which the window manager was asked to maximize"
+    )
+
+    @property
+    def is_settled(self) -> bool:
+        """Whether the browser has a main window and every one already filled the Screen."""
+        return bool(self.filling) and not self.maximized
 
 
 class NekoSession(FrozenModel):

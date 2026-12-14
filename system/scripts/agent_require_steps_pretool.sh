@@ -37,7 +37,8 @@ case "$tool_name" in
     Read|Glob|Grep|WebFetch|WebSearch|ToolSearch|Skill|\
     TaskCreate|TaskUpdate|TaskGet|TaskList|TaskOutput|TaskStop|\
     LSP|Monitor|SendMessage|EnterPlanMode|ExitPlanMode|\
-    mcp__sculptor__ask_user_question|mcp__sculptor__exit_plan_mode)
+    mcp__sculptor__ask_user_question|mcp__sculptor__exit_plan_mode|\
+    read_file|list_dir|grep|get_command_or_subagent_output|AwaitShell|GetDynamicTools)
         exit 0
         ;;
 esac

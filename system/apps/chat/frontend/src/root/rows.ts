@@ -3,14 +3,15 @@
  * and provisional chats the chat app streams, so the list is testable without a DOM.
  *
  * The workspace's main chat (the welcome chat) always leads. The rest is ordered by recency: the
- * chat most recently messaged leads, one never messaged trails, except one started from this root,
- * which leads until its first message. A chat
+ * chat most recently active (the user's last message to it, or its agent's last finished turn) leads,
+ * one never active trails, except one started from this root, which leads until its first message. A chat
  * another agent started (a worker, labelled ``agent_created`` and ``lead_agent`` by
  * ``create_worker.py``) is filed under the chat that owns the agent the lead label names, one
  * level deep, and the pair moves together.
  */
 
 import type { ChatSnapshot, ProvisionalChat, ProvisionalChatPhase } from "../models/Chats";
+import { isAgentProcessDead } from "../views/agentLiveness";
 
 /** What a row is: a chat with an agent, one the app has minted but that is not an agent yet, or a room. */
 export type ChatRowKind = "agent" | "provisional" | "room";
@@ -33,6 +34,8 @@ export interface ChatRow {
   /** Who has written in the chat, each once, in order of first message: the row shows their pictures when there
    *  are two or more (the multiplayer spec, section 5.4). */
   participants: readonly string[];
+  /** True when the chat's agent process is positively down; never for a chat that is not an agent yet. */
+  isAgentProcessDead: boolean;
 }
 
 // What a chat that is not an agent yet is doing, as a chat status.
@@ -70,10 +73,11 @@ export function rowsFromSnapshots(
     status: chat.kind === "room" ? roomStatus(chat, chats) : chat.status,
     labels: chat.labels,
     agentIds: chat.agent_ids,
-    lastActiveMs: chat.last_messaged_at === null ? null : chat.last_messaged_at * 1000,
+    lastActiveMs: chat.last_active_at === null ? null : chat.last_active_at * 1000,
     isMain: chat.chat_id === mainChatId,
     hasMention: mentionedChatIds.has(chat.chat_id),
     participants: chat.participants ?? [],
+    isAgentProcessDead: isAgentProcessDead(chat.active_agent.state),
   }));
   for (const chat of provisional) {
     if (known.has(chat.chat_id)) continue;
@@ -88,6 +92,7 @@ export function rowsFromSnapshots(
       isMain: chat.chat_id === mainChatId,
       hasMention: false,
       participants: [],
+      isAgentProcessDead: false,
     });
   }
   return rows;

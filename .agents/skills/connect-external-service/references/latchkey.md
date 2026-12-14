@@ -5,6 +5,14 @@ Credentials are managed on the outside by the Imbue Studio app: sending a permis
 request also triggers a login flow if necessary. No credential ever enters this
 workspace; the gateway attaches it to the request.
 
+## Contents
+
+- Services latchkey already knows (row 1)
+- Custom services (rows 2 to 4)
+- When the gateway is unreachable
+- Proxying requests through the user's desktop
+- Notes
+
 ## Services latchkey already knows (row 1)
 
 - **Use `latchkey curl`** instead of regular `curl` for supported services. Pass
@@ -90,10 +98,13 @@ first call after an approval message, sleep for a few seconds and retry; the
 change can take a moment to propagate. Do not ask the user to tell you when they
 respond; mention that you will continue once they do if you need to wait.
 
-Do not forget to use the `-H 'X-Latchkey-Device: *'` option to send the request
-to all of the user’s available devices. If none are available (usually
-indicated by an HTTP 503 error) or there are connection failures, the request
-will be stored on the outer host and delivered when the user starts Imbue Studio again.
+Do not forget to use the `-H 'X-Latchkey-Device: *'` option, so that the request
+is for every one of the user’s devices. A request is kept for the user whether
+or not an Imbue Studio app is connected, and they see it the next time they
+open one, so a request you filed is filed: wait for the message. The request
+was kept too when the answer is an HTTP 503 or 502 that carries a
+`request_id`, or an HTTP 200 whose `responses` all carry an `error` (no device
+answered): do not file it again.
 
 ### File exactly one permission request per tool call
 
@@ -121,6 +132,30 @@ gated by the `github-git` scope: `github-git-read` covers clone and fetch,
 `github-git-write` covers push. Request them like any other permission. Only
 `https://github.com/<owner>/<repo>[.git]` URLs are supported; prefer one-shot `-c`
 options over persisting the gateway URL or headers into git config.
+
+### Reading from GitHub's REST API
+
+A GitHub read permission covers a set of paths, and its name does not always
+say which. Ask for the one that covers the request you are about to make
+(scope `github-rest-api`):
+
+| To | Request | Permission |
+| --- | --- | --- |
+| list the user's own repositories | `GET /user/repos` | `github-read-user` |
+| read a repository you can name | `GET /repos/<owner>/<repo>/...` | `github-read-repos` |
+| list another account's repositories | `GET /users/<name>/repos` | `github-read-all` |
+
+`github-read-repos` does not cover either list. Cloning or fetching is not the
+REST API: it is `github-git-read` under the scope `github-git`, above.
+
+### GitHub connection options
+
+- By default, the user gets a broadly-scoped PAT.
+- Under `Advanced`, in the UI, they can choose to use a GitHub
+App-based flow with more customization. They might need to
+manually install the app afterwards: https://github.com/apps/imbue-studio.
+- The user can also connect GitHub with an arbitrary manually obtained token instead: in the
+Permissions tab's "Add connection", the small arrow beside GitHub's Connect or Add account button opens the "Advanced:" section.
 
 ### Using multiple accounts
 
@@ -204,11 +239,12 @@ or permissions to tick. It cannot be combined with `login` either.
 
 ### Signing in instead of a key (row 4)
 
-When no key works, the service's own website may still be reachable: its pages
-load their data from endpoints the user's sign-in authorises, and those
-endpoints are fair game. Add a `login` object and approving the request opens a
-sign-in window; latchkey captures the credential the site sets and the gateway
-sends it with every `latchkey curl` to the domain:
+When no key works, or the documented API cannot do the task, the service's own
+website may still be reachable: its pages load their data from endpoints the
+user's sign-in authorises, and those endpoints are fair game. Add a `login`
+object and approving the request opens a sign-in window; latchkey captures the
+credential the site sets and the gateway sends it with every `latchkey curl` to
+the domain:
 
 ```bash
   -d '{... "payload": {"domain": "www.example.com", "scheme": "https", "login": {"url": "https://www.example.com/login", "flow": "cookie-capture", "flow_params": {"cookieKeys": ["session"]}}}}'
@@ -286,6 +322,13 @@ desktop whenever possible.
 
 - All curl arguments are passed through unchanged; return code, stdout and
   stderr come back from curl.
+- A request whose body is larger than the gateway reads is answered an HTTP 413
+  with `Request body too large`, and sending it again fails the same way. The
+  gateway of a workspace that runs on a machine in the cloud (Imbue Cloud, or a
+  VM in the user's own cloud account, and not a Modal sandbox) reads tens of
+  megabytes at most, so send a larger upload as several requests where the
+  service offers that (a resumable upload, or one sent part by part), and
+  otherwise tell the user. A response has no such limit.
 - Unless the user explicitly asks about latchkey, do not mention latchkey or
   any of the underlying technical details: latchkey is an implementation
   detail. Unless they show otherwise, assume the user is non-technical. Do not
@@ -293,11 +336,3 @@ desktop whenever possible.
 - Do not call `latchkey auth` commands yourself. The Imbue Studio app runs them on the
   user's computer as part of approving a permission request; for services with no
   browser auth, it provides the form the user pastes a credential into.
-
-## Currently supported services
-
-Latchkey offers varying levels of support for AWS, Calendly, Coolify, Discord,
-Dropbox, Figma, GitHub, GitLab, Gmail, Google Analytics, Google Calendar, Google
-Docs, Google Drive, Google Sheets, Google Slides, Linear, Mailchimp, Notion, Ramp,
-Sentry, Slack, Stripe, Telegram, Todoist, Umami, Yelp, Zoom, and more. The list
-that counts is `latchkey services list`.

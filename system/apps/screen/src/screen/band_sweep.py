@@ -31,7 +31,6 @@ from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from oom_priority import bands
 from oom_priority.proctree import list_descendant_pids
-from screen.primitives import CHROMIUM_EXECUTABLE_NAMES
 
 SWEEP_INTERVAL_SECONDS: Final[float] = 10.0
 # After a Chromium event, keep sweeping at this cadence until the burst window closes; each event extends it.
@@ -109,7 +108,7 @@ def target_band(executable_name: str, current: int) -> int | None:
     """The band a process under the session should sit in, or None to leave it: Chromium's remap into the
     shared-browser band when it sits below the floor, the agent-subprocess band for anything else that is not the
     session's own and sits below it."""
-    if executable_name in CHROMIUM_EXECUTABLE_NAMES:
+    if executable_name in bands.CHROMIUM_EXECUTABLE_NAMES:
         if current >= bands.SHARED_BROWSER_FLOOR:
             return None
         return bands.shared_browser_oom_score_adj(current)

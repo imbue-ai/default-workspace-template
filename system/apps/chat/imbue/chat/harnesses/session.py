@@ -35,6 +35,7 @@ from loguru import logger
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
+from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import InterruptToComposer
 from imbue.chat.harnesses.interrupt import IsCompactionInFlight
@@ -143,6 +144,10 @@ class SessionDeps(FrozenModel):
     build_shoulder_tap: Callable[[AgentInfo], "AtomicShoulderTap | None"]
     # Where the harness mirrors its uniform ``model_state.json``.
     model_state_path: Path
+    # The agent's lifecycle state as mngr last reported it; None for an agent that is not tracked.
+    read_lifecycle_state: Callable[[], str | None]
+    # Press one key into the agent's pane through mngr's locked message API: None once pressed, else why not.
+    press_key_reporting_failure: Callable[[str], SendFailure | None]
 
 
 class AgentHarnessSession(ABC):
@@ -262,11 +267,20 @@ class FileHarnessSession(AgentHarnessSession):
     @classmethod
     def build(cls, deps: SessionDeps) -> "FileHarnessSession":
         self = cls.__new__(cls)
+        self._init_file_session(deps)
+        return self
+
+    def _init_file_session(self, deps: SessionDeps) -> None:
+        """Set every field this class's methods read.
+
+        A subclass's own ``build`` calls this rather than copying the fields, so a field added
+        here cannot go missing there (agy's copy once lacked ``_handed_back_tokens``, and every
+        stop or harness switch of an agy chat failed with an AttributeError).
+        """
         self._deps = deps
         self._sending = SendingRegistry.build()
         self._sending_lock = threading.Lock()
         self._handed_back_tokens = set()
-        return self
 
     def send(self, text: str, message_id: str, is_resent_when_unsure: bool = True) -> SendOutcome:
         # Record as Sending BEFORE delivery (contract A1): while the synchronous send is in

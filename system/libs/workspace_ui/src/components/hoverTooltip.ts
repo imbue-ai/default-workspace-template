@@ -54,19 +54,35 @@ const TOOLTIP_GAP = 6;
 /** Minimum gap from the window edges. */
 const TOOLTIP_MARGIN = 6;
 
-/** The bubble's skin, as design-system utilities (`hover-tooltip` is a bare
- * marker for tests and devtools, with no CSS attached). One literal string so
- * Tailwind's source scan sees every class. `hidden` is the resting state --
- * ``showBubble`` toggles `display` inline -- and there is deliberately no
- * transition. The colour tokens don't flip with the scheme, so dark mode is
- * spelled out as `dark:` variants off `prefers-color-scheme`. `z-(--z-tooltip)`
- * clears the modal overlays. */
-const TOOLTIP_CLASS =
-  "hover-tooltip type-helper pointer-events-none fixed z-(--z-tooltip) hidden max-w-[480px] items-center gap-1.5 rounded-md bg-inverse px-2 py-1 text-center whitespace-normal text-on-accent shadow-overlay dark:bg-surface dark:text-primary";
+/** Whether a tooltip's text wraps. ``"wrap"`` (the default) breaks a long line at 480px, or at a trigger's own
+ * ``maxWidth``; ``"nowrap"`` keeps it on one line at any width, for a short readout that must not break where its
+ * box is squeezed (near the edge of a chart). */
+export type TooltipWrap = "wrap" | "nowrap";
+
+/** Everything but the wrapping. Literal strings so Tailwind's source scan sees every class. */
+const TOOLTIP_SKIN =
+  "type-caption items-center gap-1.5 rounded-md bg-surface-inverse px-2 py-1 text-center text-content-inverse shadow-overlay";
+const TOOLTIP_WRAP_CLASSES: Record<TooltipWrap, string> = {
+  wrap: "max-w-[480px] whitespace-normal",
+  nowrap: "whitespace-nowrap",
+};
+
+/** The bubble's skin alone, as design-system utilities: what a tooltip looks like, for a still copy of one (a
+ * theme's sample, a chart's readout) that places itself. */
+export function tooltipClass(wrap: TooltipWrap = "wrap"): string {
+  return `${TOOLTIP_SKIN} ${TOOLTIP_WRAP_CLASSES[wrap]}`;
+}
+
+export const TOOLTIP_CLASS = tooltipClass();
+
+/** The live bubble: the skin, fixed over the page (`hover-tooltip` is a bare marker for tests and devtools, with
+ * no CSS attached). `hidden` is the resting state -- ``showBubble`` toggles `display` inline -- and there is
+ * deliberately no transition. `z-tooltip` clears the modal overlays. */
+const BUBBLE_CLASS = `hover-tooltip pointer-events-none fixed z-tooltip hidden ${TOOLTIP_CLASS}`;
 
 /** The second line: the bubble's own text, quieter, and cut off after two lines with an ellipsis -- a glance, not the
  * place to read a long error in full. */
-const DETAIL_CLASS = "hover-tooltip-detail line-clamp-2 opacity-70";
+const DETAIL_CLASS = "hover-tooltip-detail line-clamp-2 text-content-inverse-subtle";
 
 /** The part of a ``DOMRect`` the placement needs. */
 export interface TooltipAnchor {
@@ -176,6 +192,7 @@ const TOOLTIP_ATTR = "data-hover-tooltip";
 const DETAIL_ATTR = "data-hover-tooltip-detail";
 const PLACEMENT_ATTR = "data-hover-tooltip-placement";
 const MAX_WIDTH_ATTR = "data-hover-tooltip-max-width";
+const WRAP_ATTR = "data-hover-tooltip-wrap";
 
 // One bubble is enough: only one tooltip is ever visible, so every trigger
 // shares it. ``pendingFor`` and ``shownFor`` name the trigger a scheduled or
@@ -195,7 +212,7 @@ let shownObserver: MutationObserver | null = null;
 function ensureBubble(): HTMLDivElement {
   if (bubbleElement === null) {
     bubbleElement = document.createElement("div");
-    bubbleElement.className = TOOLTIP_CLASS;
+    bubbleElement.className = BUBBLE_CLASS;
     bubbleElement.setAttribute("role", "tooltip");
     applyPartAttrs(bubbleElement, partAttrs("tooltip"));
     document.body.appendChild(bubbleElement);
@@ -246,8 +263,10 @@ function showBubble(target: Element, text: string, placement: TooltipPlacement):
   element.style.flexDirection = detail === null ? "" : "column";
   element.style.rowGap = detail === null ? "" : "0";
   shownContent = contentKey(text, detail);
+  const isOneLine = target.getAttribute(WRAP_ATTR) === "nowrap";
   const maxWidth = target.getAttribute(MAX_WIDTH_ATTR);
-  element.style.maxWidth = maxWidth === null ? "" : `${maxWidth}px`;
+  element.style.whiteSpace = isOneLine ? "nowrap" : "";
+  element.style.maxWidth = isOneLine ? "none" : maxWidth === null ? "" : `${maxWidth}px`;
   // Measure at the natural width: clear the width a previous show fixed, and
   // park the bubble at the origin first, since a stale ``left`` would cap the
   // shrink-to-fit width at (viewport - left) and wrap the label.
@@ -449,7 +468,7 @@ export function setHoverTooltip(element: Element, text: string | null, placement
 export function hoverTooltipAttrs(
   text: string | null,
   placement: TooltipPlacement = "below",
-  options: { maxWidth?: number; detail?: string | null } = {},
+  options: { maxWidth?: number; detail?: string | null; wrap?: TooltipWrap } = {},
 ): m.Attributes {
   wireListeners();
   // Null values are what mithril removes an attribute for, on the update where
@@ -460,6 +479,8 @@ export function hoverTooltipAttrs(
     [PLACEMENT_ATTR]: placement === "below" ? null : placement,
     // A narrower bubble for a sentence or two of explanation, which reads better wrapped than in one long line.
     [MAX_WIDTH_ATTR]: options.maxWidth ?? null,
+    // One line at any width; a maxWidth has nothing to wrap at then.
+    [WRAP_ATTR]: options.wrap === "nowrap" ? "nowrap" : null,
     // The optional second line, in quieter text under the first.
     [DETAIL_ATTR]: text === null ? null : (options.detail ?? null),
   };

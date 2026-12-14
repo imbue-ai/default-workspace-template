@@ -31,7 +31,7 @@ This module is stdlib-only (see ``paths``): it is imported by the agent-tagging
 and subprocess-tagging Claude hooks, which run under a plain ``python3``.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -95,6 +95,14 @@ AGENT_SUBPROCESS: Final[int] = 900
 # stack is an ordinary service (``SERVICE_BANDS["screen"]``): it holds little
 # memory and brings the stack back with Chromium's tabs.
 SCREEN_STACK: Final[int] = 850
+# The stack's programs: the ``screen-stack`` group in system/supervisord.conf.d/screen.conf, which the Screen
+# service starts.
+SCREEN_STACK_PROGRAMS: Final[tuple[str, ...]] = (
+    "screen-xorg",
+    "screen-session",
+    "screen-pulse",
+    "screen-neko",
+)
 
 # The chat's dynamic band, as the stages of a chat nobody is engaging with.
 # Every knob of the chat policy lives in this table and the next. A chat
@@ -125,6 +133,13 @@ CHAT_STAGES: Final[dict[str, ChatStage]] = {
     "aged": ChatStage(idle_seconds=8 * _HOUR, adj=1000, freshness=0.0),
 }
 
+# A recurring chat while it is idle. The workspace's own programs start a
+# recurring chat, never a user directly, so an open or visible window or a recent
+# message is no sign that anyone is waiting on it: while it is idle it is shed
+# first, earning no protection from any of them, and ties with an ordinary chat
+# that has aged.
+IDLE_RECURRING_CHAT: Final[int] = 1000
+
 # How much each engagement signal protects a *fresh* chat, subtracted from the
 # band idle time has carried it to. The recency bonus starts at its max for the
 # most recently messaged chat and decays by one step per rank.
@@ -145,12 +160,13 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # services.
 #
 # The services are ordered from least- to most-expendable by how much losing one
-# hurts: the two authority paths into the workspace (owner-exec, then the
-# terminal) come first, then the UI and the chat app, then the sharing stack,
-# then the runtime-state sync (github-sync, opt-in) and the host backup, then
-# the job scheduler, then the Screen service (the stack it starts sits far above,
-# at SCREEN_STACK), then the Files app, then the two single-page apps (Getting
-# Started, then System Monitor), and last the System Monitor's resource sampler.
+# hurts: the terminal, the authority path into the workspace, comes first,
+# then the UI and the chat app, then the sharing stack,
+# then the runtime-state sync (github-sync, opt-in), the host backup and the
+# backups' own setup, then the job scheduler, then the Screen service (the stack
+# it starts sits far above, at SCREEN_STACK), then the Files app, then the two
+# single-page apps (Getting Started, then System Monitor), and last the System
+# Monitor's resource sampler.
 # ``user`` is the single band every *user-created* service shares;
 # it sits above every built-in service so a user's own service is shed before any
 # built-in one, while staying below USER_AGENT.
@@ -174,13 +190,9 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # more expendable (browsers, agent subprocesses, agents, user services) is gone.
 USER_SERVICE: Final[int] = 200
 SERVICE_BANDS: Final[dict[str, int]] = {
-    # The owner-authenticated exec service: SSH-equivalent authority over the
-    # workspace (run a command, read/write a file, edit the sharing grants). A
-    # web-only workspace has no desktop and no SSH client, so this is the *only*
-    # way its owner can act on it -- including to repair anything else that
-    # broke -- and it is the single writer of the sharing grants for the desktop
-    # too. It is also a small HTTP server, so shedding it frees almost nothing.
-    "owner-exec": 5,
+    # The disk ballast: a loop that deletes a reserved file when the disk fills. It holds almost
+    # no memory and is what gives the chats room on a full disk, so it is the last service shed.
+    "disk_ballast": 5,
     "terminal": 10,
     # ttyd, on its own origin, framed by the terminal app's wrapper page: a shed pty drops
     # every terminal pane's connection (the tmux sessions survive), so it sits right beside
@@ -204,6 +216,10 @@ SERVICE_BANDS: Final[dict[str, int]] = {
     # Opt-in runtime/ sync (added by the github-sync skill).
     "github-sync": 40,
     "host-backup": 50,
+    # The workspace's own setup of its backups: a small process that is idle but
+    # for a setup and an hourly check. A shed loses nothing: what it was asked is
+    # on disk, and it takes it up when it comes back.
+    "backup_setup": 52,
     # The cron daemon behind the workspace's scheduled jobs. A shed defers those
     # jobs rather than losing them -- the every-minute checkers fire at the due
     # hour when the container is up, or the first minute it is back up after a
@@ -303,10 +319,7 @@ _NON_SERVICE_PROGRAM_BANDS: Final[dict[str, int]] = {
     # The Screen's stack and its watcher: the group ends together, so every member
     # shares the one band, and it is the stack's own rather than the Screen service's
     # (see SCREEN_STACK). Each program passes its own name to the tagging wrapper.
-    "screen-xorg": SCREEN_STACK,
-    "screen-session": SCREEN_STACK,
-    "screen-pulse": SCREEN_STACK,
-    "screen-neko": SCREEN_STACK,
+    **{program: SCREEN_STACK for program in SCREEN_STACK_PROGRAMS},
     "screen-watch": SCREEN_STACK,
 }
 
@@ -371,6 +384,7 @@ def chat_agent_oom_score_adj(
     recency_rank: int | None,
     idle_seconds: float | None,
     is_mid_turn: bool,
+    is_idle_recurring: bool = False,
     stages: Mapping[str, ChatStage] = CHAT_STAGES,
 ) -> int:
     """Map a chat agent's live activity to its ``oom_score_adj``.
@@ -397,7 +411,12 @@ def chat_agent_oom_score_adj(
 
     The result is clamped between ``CHAT_ENGAGEMENT.floor`` and the last stage's
     band.
+
+    An idle recurring chat (``is_idle_recurring``) scores ``IDLE_RECURRING_CHAT``
+    whatever the other signals say; any other chat is scored as above.
     """
+    if is_idle_recurring:
+        return IDLE_RECURRING_CHAT
     engagement_bonus = 0
     if is_open:
         engagement_bonus += CHAT_ENGAGEMENT.open_bonus
@@ -508,6 +527,33 @@ def set_oom_score_adj(pid: int, adj: int) -> bool:
     except OSError:
         return False
     return True
+
+
+# The names (``/proc/<pid>/comm``) Chromium's processes run under, a Fortress build's (``tilion``) included.
+CHROMIUM_EXECUTABLE_NAMES: Final[frozenset[str]] = frozenset(
+    {"chrome", "chromium", "chromium-browser", "tilion"}
+)
+
+
+def raise_chromium_into_browser_band(
+    names_by_pid: Mapping[int, str],
+    read_adj: Callable[[int], int | None] = read_oom_score_adj,
+    write_adj: Callable[[int, int], bool] = set_oom_score_adj,
+) -> list[int]:
+    """Remap every Chromium process below the browser band's floor into the band, whoever launched it, and
+    return the pids raised. Chromium writes its own gradation over whatever it inherited, so a browser an
+    agent or a test launches would otherwise sit more protected than the chats around it. Raise-only, so
+    repeating it writes nothing more."""
+    raised: list[int] = []
+    for pid, name in names_by_pid.items():
+        if name not in CHROMIUM_EXECUTABLE_NAMES:
+            continue
+        current = read_adj(pid)
+        if current is None or current >= SHARED_BROWSER_FLOOR:
+            continue
+        if write_adj(pid, shared_browser_oom_score_adj(current)):
+            raised.append(pid)
+    return raised
 
 
 def oom_tag_shell_prefix(adj: int) -> str:
