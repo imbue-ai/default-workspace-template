@@ -8,7 +8,8 @@ a busy stretch (CPU above 90% for at least two minutes) with the chats and progr
 caused it, records which chats and programs hold the most memory every ten minutes, and
 records a memory stretch (memory above 85% for a minute) with who held it
 (``oom_priority.resource_sampler`` has the policy; ``docs/system/specs/system-monitor.md``
-the design).
+the design). The same walk raises every Chromium process into the browser band
+(``oom_priority.bands.raise_chromium_into_browser_band``), so it also writes ``oom_score_adj``.
 
 Logs only when something changes: the first reading, a stretch opening or closing, a
 walk that starts failing or recovers.

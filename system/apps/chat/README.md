@@ -149,7 +149,10 @@ observe`, its own supervised service) writes, and serves:
   and the Caretaker's check read their agents from `?tracked=true`.
 - `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent, named by
   its id, with `mngr start --restart --no-resume` (each harness resumes its own session),
-  refusing the services agent and a chat that is converging. Its optional body
+  refusing the services agent and a chat that is converging. It, the queue flush, Stop and a taken
+  offer of cloud connections restart the chat's agent through one guard: refused while a switch is in
+  flight on the chat, of the agent the chat has once the restart is under way, and until it ends a
+  recurrence call on the chat is refused `converging`. Its optional body
   (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
   has not ended its turn running and answers 409 with what it is doing
   (`busy_with`); `keep_queue` resends what was queued for the agent as one turn
@@ -385,9 +388,9 @@ reads "Denied by a workspace rule.", one a workspace guard refused reads
 `grok_policy_refusals.jsonl` in the agent's state dir, less that reason's own
 leading "Blocked:", and any other call grok
 gave no result for reads "Grok gave no result for this call.". A failed turn
-reads as an error message carrying grok's details: its `rate_limit` (a usage
-limit) as a rate-limit error, and its `authentication_failed` as a sign-in
-error.
+reads as an error message carrying grok's details: its `rate_limit` as a
+usage-limit error when the details say the usage limit was hit, as a rate-limit
+error otherwise, and its `authentication_failed` as a sign-in error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -769,8 +772,8 @@ repeat gets the answer already given.
 A call is refused before anything is touched (`409`, `refused`, with a `reason`
 and a `detail`): `room` for a chat switched into a room; `converging` for a
 chat in a switch (a handoff or a rebind, a failed handoff waiting on the user,
-an interrupt or a taken offer of cloud connections restarting the chat's agent, or another call on the key);
-`busy` for a chat that is working, in the
+a restart of the chat's agent that a request asked for, whose `detail` is "The chat's agent is being
+restarted. Ask again once it is up.", or another call on the key); `busy` for a chat that is working, in the
 background or waiting on a permission request, unless the call `interrupt`s
 it; `signed_out`, `account_unavailable` or `no_account` when the account the
 next agent would run on is not signed in (the chat's own, unless the call
@@ -989,11 +992,16 @@ below). The turn a handover brings follows the welcome, so the suggestions sit u
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
 The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
-start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
+root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
+manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
+`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
+provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
 whose hover says several providers can be used side by side and whose press opens the provider
-chooser on its lanes under the title "Add another AI"; Skip goes, and Next comes in a beat after the
+chooser on its lanes under the title "Add another AI", drawn as the page's tiles so every lane fits
+the dialog without a scroll on a laptop's window; Skip goes, and Next comes in a beat after the
 first row (with it, under reduced motion). The first account connected there is pinned as the
 workspace's default (see "Provider accounts"), and with two or more connected the page tags the
 default's row "Default" and gives every other row Make default, which pins that account instead.
@@ -1922,11 +1930,11 @@ the click that asks for the sign-in, which is when a browser allows one, and
 shows the sign-in's page in it once the sign-in has started and says where that
 is; the chooser is then on the step that takes the code. A click outside the
 chooser that opens it on one sign-in (a tile of the first run's provider page,
-"Sign in again" in a chat's notice) opens that tab itself and hands it over
+"Sign in again" on a failed turn's card) opens that tab itself and hands it over
 (`signInTab` in the chooser's intent), since the chooser loads its lanes before
 it starts the sign-in. That click goes by the lanes itself, to open no tab for
 a pasted key, and a chat's page otherwise loads them only with its chooser: it
-asks for them when it draws the notice. A sign-in that does not start closes
+asks for them when it draws that card. A sign-in that does not start closes
 the tab, and a browser that opens none leaves the link to the page as the first
 step.
 
@@ -1968,6 +1976,50 @@ account shares; mngr copies the consent answers in the `config.toml` beside it
 into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
+
+A failed turn (`is_api_error` or `is_auth_error`) renders as a card
+(`provider-error-card.ts`): "Couldn't reply", the chat's provider mark, a
+plain-language title and line chosen by the failure's kind, its ways forward as
+buttons, and the harness's own failure text folded under "Show the provider's
+message". A sign-in error offers "Sign in again" and "Switch to another
+provider"; a usage limit offers the switch, and a retry once it resets; any
+other failure offers the switch as a secondary way forward (a provider fault,
+overloaded or a server error, says to try again in a moment and that it is not
+an Imbue Studio problem, and a rate limit to try again in a moment), and its
+chooser names the chat's own account "Current". Every switch but a sign-in
+error's goes once the agent has replied since the failure, which says the
+provider answers again.
+
+A turn that failed because the account's plan ran out (a 5-hour, weekly or
+monthly limit) is not a sign-in error: signing in again would not lift it. It
+reads as a usage-limit error (`api_error_kind` `usage_limit`), whose switch
+opens the chooser with the chat's own account refused as "Limit reached". When
+the harness states when the limit lifts (`limit_resets_at`, from Claude Code's
+`apiErrorParams.rate_limit_info.resetsAt`), the card says so in the user's time,
+and once that time has passed the card gives way to a neutral "Usage limit
+reset." line that offers the refused message again, the way a sign-in error
+does once its account has signed in again ("Signed in again.", above).
+
+While such a limit is still to reset and the failure still has a message to
+send again, the card also offers "Retry when the limit resets"
+(`PUT /api/chats/<chat-id>/limit-retry` with the failure's `failed_event_id`;
+`DELETE` calls it off). The chat app keeps the retry in the chat's folder
+(`limit_retry.json`, `limit_retry.py`), so it survives a restart and runs with
+no page open, and reports it on the snapshot (`active_agent.limit_retry`) until
+it has run: the card says when the message will be sent and offers "Don't
+retry", and the reset line says the message is on its way. A minute after the
+reset it sends the refused messages through the sign-in resend's path, unless
+the chat has moved on: a later message of the user's, a reply, or a switch to
+another agent. A retry that lands before the provider lifts the limit is
+refused again as a new failure, whose card offers its own retry. Only Claude's
+failure record carries the reset time as a field: codex's says it only in its
+text, and the chat app does not yet read the reset codex's rollout reports in
+its `token_count` events' `rate_limits`, so the other harnesses offer no retry
+yet. Each harness says it hit a usage limit its own way: Claude Code stamps the record
+`apiError: "usage_limit_reached"` (its `error` and status are a rate limit's),
+codex tags the turn `usage_limit_exceeded` (its parser reads codex's wording
+when the tag names no kind), and grok, pi and agy say it in their
+error text, which each one's parser reads in its own wording.
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
@@ -2101,7 +2153,9 @@ the choice is kept in the same file (`CLOUD`). The
 route answers 403 to a visitor, 409 for a chat that already loads the
 connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
 the agent will not restart; the switch is written before the restart, so a failed restart still
-takes effect on the agent's next start.
+takes effect on the agent's next start. A card that a previous recurrence of a recurring chat
+(above) left pending is a late answer: taking its offer turns the switch on, keeps the choice and
+withdraws the request, and restarts and tells no agent, whatever the chat's agent loads.
 
 A chat that was running when the switch was turned on, from another chat's dialog or from the
 setting below, has none of the connections until it restarts, and the workspace has already

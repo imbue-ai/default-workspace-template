@@ -80,6 +80,18 @@ class _Uv:
         return migration.Completed(0, "", "")
 
 
+class _CannedLock:
+    """Answers every command with ``result``, recording the package each ``uv lock`` names."""
+
+    def __init__(self, result: migration.Completed) -> None:
+        self.result = result
+        self.locked: list[str] = []
+
+    def __call__(self, command: Sequence[str], cwd: Path) -> migration.Completed:
+        self.locked.append(command[3])
+        return self.result
+
+
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:
     root = tmp_path / "workspace"
@@ -593,6 +605,211 @@ def test_relock_holds_a_directly_declared_root_pinned_package_to_the_root_pin(
         }
     }
     assert locks == ["uv lock --project system/apps/widget"]
+
+
+def _git(*argv: str, cwd: Path) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *argv],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _common_repo(tmp_path: Path) -> tuple[str, str, str]:
+    """A local git repository of ``imbue-common`` at two commits: its URL, the older rev
+    (an earlier update's pin) and the newer one (the root's pin after this update)."""
+    repo = tmp_path / "imbue-common"
+    _write(
+        repo / "pyproject.toml",
+        '[project]\nname = "imbue-common"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n\n'
+        '[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n\n'
+        '[tool.hatch.build.targets.wheel]\npackages = ["src/imbue_common"]\n',
+    )
+    _write(repo / "src/imbue_common/__init__.py", "")
+    _git("init", "-q", cwd=repo)
+    _git("add", "-A", cwd=repo)
+    _git("commit", "-qm", "first", cwd=repo)
+    older = _git("rev-parse", "HEAD", cwd=repo)
+    _write(repo / "NOTES", "second\n")
+    _git("add", "-A", cwd=repo)
+    _git("commit", "-qm", "second", cwd=repo)
+    return f"file://{repo}", older, _git("rev-parse", "HEAD", cwd=repo)
+
+
+def _pinned_workspace(tmp_path: Path) -> tuple[Path, str, str]:
+    """A workspace whose root pins ``imbue-common`` at the newer rev, with a built-in library
+    (``applib``) that takes it from the root's source; returns it, the URL and the older rev."""
+    url, older, newer = _common_repo(tmp_path)
+    root = tmp_path / "workspace"
+    _write(
+        root / "pyproject.toml",
+        '[project]\nname = "workspace"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n\n'
+        '[tool.uv.workspace]\nmembers = ["system/libs/applib"]\n\n[tool.uv.sources]\n'
+        f'imbue-common = {{ git = "{url}", rev = "{newer}" }}\n',
+    )
+    _write(
+        root / "system/libs/applib/pyproject.toml",
+        '[project]\nname = "applib"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n'
+        'dependencies = ["imbue-common"]\n',
+    )
+    return root, url, older
+
+
+def _user_package(
+    root: Path,
+    relative: str,
+    name: str,
+    dependencies: dict[str, str],
+    own_pin: str | None,
+) -> Path:
+    """A standalone user package taking ``dependencies`` (name: directory) by path, and
+    ``imbue-common`` from its own git source at ``own_pin`` when one is given."""
+    package_dir = root / relative
+    requirements = [*dependencies, *(["imbue-common"] if own_pin else [])]
+    sources = "".join(
+        f'{dependency} = {{ path = "{os.path.relpath(root / directory, package_dir)}", editable = true }}\n'
+        for dependency, directory in dependencies.items()
+    )
+    if own_pin:
+        sources += own_pin
+    listed = ", ".join(f'"{requirement}"' for requirement in requirements)
+    _write(
+        package_dir / "pyproject.toml",
+        f'[project]\nname = "{name}"\nversion = "0.1.0"\nrequires-python = ">=3.12"\n'
+        f"dependencies = [{listed}]\n\n[tool.uv.sources]\n{sources}",
+    )
+    return package_dir
+
+
+def test_relock_moves_a_packages_own_stale_pin_to_the_roots_before_it_locks(
+    tmp_path: Path,
+) -> None:
+    # The package's own pin stays at its rev while the root's moves on, and the built-in
+    # library brings the root's: two URLs for one package, which uv refuses to lock.
+    root, url, older = _pinned_workspace(tmp_path)
+    app = _user_package(
+        root,
+        "system/apps/widget",
+        "widget",
+        {"applib": "system/libs/applib"},
+        f'imbue-common = {{ git = "{url}", rev = "{older}" }}\n',
+    )
+    root_source = tomllib.loads((root / "pyproject.toml").read_text())["tool"]["uv"][
+        "sources"
+    ]["imbue-common"]
+
+    code = migration.main(
+        ["--repo-root", str(root), "relock", "system/apps/widget"],
+        run=_Uv(tmp_path / "cache" / "uv"),
+    )
+
+    assert code == 0
+    sources = tomllib.loads((app / "pyproject.toml").read_text())["tool"]["uv"][
+        "sources"
+    ]
+    assert sources["imbue-common"] == root_source
+    assert (app / "uv.lock").is_file()
+
+
+def test_relock_all_relocks_a_user_library_before_the_app_that_takes_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The stale pin is the library's: the app has none of its own, so relocking the app
+    # before the library fails however the app's own sources are aligned.
+    root, url, older = _pinned_workspace(tmp_path)
+    _user_package(
+        root,
+        "system/libs/archive",
+        "archive",
+        {"applib": "system/libs/applib"},
+        f'imbue-common = {{ git = "{url}", rev = "{older}" }}\n',
+    )
+    _user_package(
+        root, "system/apps/widget", "widget", {"archive": "system/libs/archive"}, None
+    )
+    uv = _Uv(tmp_path / "cache" / "uv")
+
+    code = migration.main(["--repo-root", str(root), "relock", "--all"], run=uv)
+
+    assert code == 0, capsys.readouterr().err
+    locks = [call[3] for call in uv.calls if call[:3] == ["uv", "lock", "--project"]]
+    assert locks.index("system/libs/archive") < locks.index("system/apps/widget")
+    assert (root / "system/apps/widget/uv.lock").is_file()
+
+
+def test_a_relock_whose_lock_fails_leaves_the_packages_pyproject_as_it_was(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A rerun once the cause is fixed moves the stale pin again, so it reports the
+    # pyproject it changed for the commit beside the new lock.
+    root, url, older = _pinned_workspace(tmp_path)
+    app = _user_package(
+        root,
+        "system/apps/widget",
+        "widget",
+        {"applib": "system/libs/applib"},
+        f'imbue-common = {{ git = "{url}", rev = "{older}" }}\n',
+    )
+    before = (app / "pyproject.toml").read_text()
+
+    code = migration.main(
+        ["--repo-root", str(root), "relock", "system/apps/widget"],
+        run=_CannedLock(migration.Completed(1, "", "no solution found")),
+    )
+
+    assert code == 1
+    assert "no solution found" in capsys.readouterr().err
+    assert (app / "pyproject.toml").read_text() == before
+
+
+def test_relock_all_skips_a_package_whose_library_did_not_relock(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, _url, _older = _pinned_workspace(tmp_path)
+    _user_package(root, "system/libs/archive", "archive", {}, None)
+    _user_package(
+        root, "system/apps/widget", "widget", {"archive": "system/libs/archive"}, None
+    )
+    run = _CannedLock(migration.Completed(1, "", "no solution found"))
+
+    code = migration.main(["--repo-root", str(root), "relock", "--all"], run=run)
+
+    assert code == 1
+    assert run.locked == ["system/libs/archive"]
+    errors = capsys.readouterr().err
+    assert "system/libs/archive: error:" in errors
+    assert "system/apps/widget: skipped; it takes system/libs/archive" in errors
+
+
+def test_relock_all_reports_a_user_pyproject_that_does_not_parse_as_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, _url, _older = _pinned_workspace(tmp_path)
+    _write(root / "system/apps/widget/pyproject.toml", "[project\n")
+    run = _CannedLock(migration.Completed(0, "", ""))
+
+    code = migration.main(["--repo-root", str(root), "relock", "--all"], run=run)
+
+    assert code == 1
+    assert run.locked == []
+    assert "error: " in capsys.readouterr().err
+
+
+def test_relock_of_a_path_with_no_package_is_an_error_not_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, _url, _older = _pinned_workspace(tmp_path)
+    run = _CannedLock(migration.Completed(0, "", ""))
+
+    code = migration.main(
+        ["--repo-root", str(root), "relock", "system/apps/missing"], run=run
+    )
+
+    assert code == 1
+    assert run.locked == []
+    assert "error: " in capsys.readouterr().err
 
 
 def test_a_package_that_is_still_a_root_member_is_refused(tmp_path: Path) -> None:

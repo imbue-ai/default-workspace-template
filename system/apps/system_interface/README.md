@@ -155,7 +155,13 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
-  what that app answers is passed back under its status. A preview shell names
+  what that app answers is passed back under its status. Whether the first
+  run's provider page is still owed is asked the same way, of whichever
+  registered app names a `first_run_provider_step_path`
+  (`shell/first_run_provider_step.py`), as the shell serves its own page to
+  the owner: the page then names that app in a meta tag and covers the
+  desktop with its provider page from the first drawing, where it would
+  otherwise learn that the page is owed only from a window of that app. A preview shell names
   no operation and refuses every route that changes the workspace.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route
@@ -665,6 +671,13 @@ out the maximize control, and any way to maximize, snap, or go fullscreen;
 the backdrop's bottom-left corner) and at what size in pixels a window first
 opens for a client that has not placed it (`open_frame` in
 `shell/desktop_document.py`). The onboarding checklist declares them all.
+A preview frame's registration gives its row `title_bar = "preview"`: the
+standard bar in the frame's pale warning colour with no rule under it, and a
+dashed outline the size of an app tile where the icon would be, in the bar
+("Sketch: [outline] Book Tracker") and wherever else the window is drawn by its
+icon. Beside the outline everywhere but the bar the title's kind is left out
+("[outline] Book Tracker"), since the outline says it; a screen reader still
+reads it (`views/windowName.ts`).
 The taskbar shows the launcher field, the overview button, one entry per window
 of the active desktop, and the tray. A pinned window's entry is a plain entry
 like any other window's, except that its Close closes the window for this client

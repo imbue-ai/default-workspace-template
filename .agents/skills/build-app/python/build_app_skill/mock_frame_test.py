@@ -199,6 +199,21 @@ def test_up_with_refresh_reloads_the_mock_window_rather_than_opening_another(
     assert layout.ops == [["refresh", "--app", "inbox-status-sketch"]]
 
 
+def test_up_alone_says_how_to_open_the_window_only_when_none_shows_the_frame(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _registered_app(tmp_path, monkeypatch)
+    layout = _RecordingLayout()
+
+    assert mock_frame.up(_APP, tmp_path, frames=_RecordingFrames(), layout=layout) == 0
+    assert "workspace-layout open inbox-status-sketch" in capsys.readouterr().err
+
+    # A later round, with the window open: it loads the round in place, and a hint to open it would mislead.
+    layout.run(["open", "inbox-status-sketch", "--beside"])
+    assert mock_frame.up(_APP, tmp_path, frames=_RecordingFrames(), layout=layout) == 0
+    assert capsys.readouterr().err == ""
+
+
 def test_a_frame_that_does_not_come_up_leaves_the_app_an_ordinary_app(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -563,6 +578,23 @@ def test_down_removes_the_frame_and_restores_the_app(
     assert code == 0
     assert frames.downs == [_APP]
     assert _row(registry) == plain_row
+
+
+def test_down_deletes_the_sketchs_copy_of_the_users_data_only_once_the_frame_is_down(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A sketch over fetched data keeps a copy of the user's sample for as long as it is shown; a dropped
+    idea must not leave that copy behind, and a frame still up still needs it."""
+    _registered_app(tmp_path, monkeypatch)
+    sample = tmp_path / "data" / ".apps" / _APP / "sketch-data" / "sample.json"
+    sample.parent.mkdir(parents=True)
+    sample.write_text("{}")
+
+    assert mock_frame.down(_APP, tmp_path, frames=_RecordingFrames(down_code=1)) == 1
+    assert sample.is_file()
+
+    assert mock_frame.down(_APP, tmp_path, frames=_RecordingFrames()) == 0
+    assert not sample.parent.exists()
 
 
 def test_down_restores_the_app_even_when_the_frame_will_not_come_down(

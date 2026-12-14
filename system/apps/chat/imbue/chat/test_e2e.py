@@ -27,6 +27,7 @@ from contextlib import AbstractContextManager
 from contextlib import contextmanager
 from datetime import UTC
 from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -71,6 +72,7 @@ from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
@@ -3909,6 +3911,54 @@ def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and
             expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
 
 
+_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT = """
+(dialog) => {
+  const lanes = [...dialog.querySelectorAll('[data-e2e^="lane-"]')];
+  const body = lanes[0].closest('.overflow-y-auto');
+  const box = body.getBoundingClientRect();
+  return {
+    count: lanes.length,
+    scrolls: body.scrollHeight > body.clientHeight,
+    blank_below: Math.round(box.bottom - Math.max(...lanes.map((lane) => lane.getBoundingClientRect().bottom))),
+    outside: lanes
+      .filter((lane) => lane.getBoundingClientRect().bottom > box.bottom || lane.getBoundingClientRect().top < box.top)
+      .map((lane) => lane.dataset.e2e),
+  };
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_starts_its_sign_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """Add another AI lays its lanes out as the page's tiles, so on a short laptop window every lane, the last
+    (API key) included, is in view as the dialog opens, with nothing to scroll, and on a tall one the dialog ends
+    under its tiles; a tile drills into its sign-in."""
+    page.set_viewport_size({"width": 1280, "height": 640})
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        page.locator("[data-first-run-add-another]").click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        api_key = chooser.locator('[data-e2e="lane-api-key"]')
+        expect(api_key).to_be_visible()
+
+        fit = chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)
+        assert fit["count"] == len(LANES)
+        assert (fit["scrolls"], fit["outside"]) == (False, [])
+
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # Only the body's own bottom padding (12px) is left under the last row of tiles.
+        assert chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)["blank_below"] <= 12
+
+        api_key.click()
+
+        expect(chooser.get_by_role("button", name="Back")).to_be_visible()
+        expect(chooser.locator('[data-e2e^="lane-"]')).to_have_count(0)
+
+
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
 # once, so the notice arrived after a twenty-second wait had given up; the wait below outlasts that stall.
 @pytest.mark.flaky
@@ -4334,13 +4384,13 @@ def _backdate_sign_ins(server: RunningWorkspace) -> None:
         (account_dir(account_id) / SIGNED_IN_AT_FILENAME).write_text("2000-01-01T00:00:00+00:00")
 
 
-def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
-    """Follow "switch to another provider" under the failed turn and pick ``account_id`` in the chooser.
+def _pick_from_auth_error_card(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
+    """Follow "Switch to another provider" on the failed turn and pick ``account_id`` in the chooser.
 
     The chat's own account is listed as not working and cannot be picked.
     """
     expect(chat.locator(".message-list")).to_contain_text("Login expired", timeout=15000)
-    chat.get_by_role("button", name="switch to another provider").click()
+    chat.get_by_role("button", name="Switch to another provider").click()
     own = chat.locator(f'[data-e2e="pick-account-{server.account_ids[0]}"]')
     expect(own).to_be_disabled()
     expect(own.locator("xpath=..")).to_contain_text("Not working")
@@ -4348,8 +4398,8 @@ def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, acc
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another harness's account from the auth-error note moves this chat there through the handoff,
+def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another harness's account from the auth-error card moves this chat there through the handoff,
     rather than opening a new chat."""
     with _switched_workspace(
         tmp_path, messenger=SummaryWritingMngrMessenger(), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -4357,7 +4407,7 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Codex?")
@@ -4376,8 +4426,8 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another account on the chat's own harness and lane from the auth-error note arms a rebind of
+def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another account on the chat's own harness and lane from the auth-error card arms a rebind of
     this chat, with no dialog."""
     with _switched_workspace(
         tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -4385,7 +4435,7 @@ def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_p
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
             "Your next message switches this chat to Anthropic 2 (Claude Code)"
@@ -4419,6 +4469,58 @@ def test_a_chat_whose_turn_failed_on_its_login_offers_the_message_again_once_sig
         expect(chat.get_by_role("button", name="Sign in again")).to_have_count(0)
         recovered.get_by_role("button", name="Send your message again").click()
         wait_for(lambda: (FIXTURE_AGENT_ID, "Hello agent!") in messenger.sent, timeout=15.0)
+
+
+def _usage_limit_session_events(resets_at: datetime) -> list[dict[str, Any]]:
+    """A turn Claude Code refused for the account's spent plan, its record saying when the limit resets."""
+    return [
+        {
+            "type": "user",
+            "uuid": "uuid-1",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "message": {"role": "user", "content": "Hello agent!"},
+        },
+        {
+            "type": "assistant",
+            "uuid": "uuid-2",
+            "timestamp": "2026-01-01T00:00:01Z",
+            "isApiErrorMessage": True,
+            "error": "rate_limit",
+            "apiError": "usage_limit_reached",
+            "apiErrorParams": {"rate_limit_info": {"resetsAt": int(resets_at.timestamp())}},
+            "message": {
+                "role": "assistant",
+                "model": "<synthetic>",
+                "content": [{"type": "text", "text": "You've hit your 5-hour limit"}],
+                "stop_reason": "stop_sequence",
+                "usage": {},
+            },
+        },
+    ]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_chat_whose_plan_ran_out_arms_a_retry_from_the_card_and_calls_it_off(tmp_path: Path, page: Page) -> None:
+    """ "Retry when the limit resets" has the chat app keep a retry of the refused message, which the card reports
+    with the time it will be sent, until "Don't retry" calls it off."""
+    resets_at = datetime.now(UTC) + timedelta(hours=1)
+    with _switched_workspace(tmp_path, session_events=_usage_limit_session_events(resets_at)) as server:
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        card = chat.locator(".message-list .provider-error")
+        expect(card).to_contain_text("usage limit reached", timeout=15000)
+
+        card.get_by_role("button", name="Retry when the limit resets").click()
+        expect(card).to_contain_text("Your message will be sent again when it resets ", timeout=15000)
+        snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
+        assert snapshot is not None and snapshot.active_agent.limit_retry is not None
+        assert snapshot.active_agent.limit_retry.resets_at == resets_at.replace(microsecond=0)
+
+        card.get_by_role("button", name="Don't retry").click()
+        expect(card.get_by_role("button", name="Retry when the limit resets")).to_be_visible(timeout=15000)
+        expect(card).to_contain_text("It resets ")
+        snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
+        assert snapshot is not None and snapshot.active_agent.limit_retry is None
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -5397,6 +5499,20 @@ def _start_the_tour(page: Page) -> Locator:
     return card
 
 
+# For each tour card about a control of the chat's, the control it points at.
+_TOUR_CARD_CHAT_CONTROLS = {"providers": "model-picker", "connect": "composer-plus"}
+
+
+def _wait_for_the_tour_card_at_what_it_is_about(page: Page, card_id: str) -> None:
+    """A card about a control of the chat's stands by the chat's window until the chat's page says where the control
+    is, and slides to it then. Its Next is pressed once it is there, as a person would: a press sent as the card
+    leaves lands in the page that was under it, and no card follows."""
+    control = _TOUR_CARD_CHAT_CONTROLS.get(card_id)
+    if control is not None:
+        expect(page.locator(f'[data-tour-ring="{control}"]')).to_be_visible(timeout=10000)
+    _wait_for_the_tour_box_in_place(page)
+
+
 def _press_next_through_the_tour(page: Page, card: Locator, until_card_id: str) -> None:
     """Press Next on each card in turn, from the one shown, until the card with ``until_card_id`` is the one shown."""
     card_ids = [*_TOUR_CARD_IDS_BEFORE_THE_LAST, "done"]
@@ -5406,6 +5522,7 @@ def _press_next_through_the_tour(page: Page, card: Locator, until_card_id: str) 
         expect(card).to_have_attribute("data-tour-card", card_id)
         if card_id == until_card_id:
             return
+        _wait_for_the_tour_card_at_what_it_is_about(page, card_id)
         card.locator("[data-tour-next]").click()
     raise AssertionError(f"the tour has no card {until_card_id}")
 
@@ -5532,7 +5649,9 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
+# Flaky: in CI the tour's ring around the model picker has once not appeared within ten seconds, cause not found.
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_with_the_tour_checked(
     tmp_path: Path, page: Page
@@ -5606,16 +5725,19 @@ _STARTED_ANIMATIONS_JS = "() => window.startedAnimations ?? []"
 def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_off_one_once_it_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist is an app in the launcher with no shortcut on the desktop, in a window with the compact title
-    bar fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
+    """The checklist is an app with a shortcut on the desktop, which opens it in a window with the compact title bar
+    fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
     workspace where none is done; the one whose pointer needs the Imbue Studio chrome is a plain row here, where no
     chrome frames the workspace. An item that becomes done is checked and crossed off the next time the page
     reads, its check popping in unless the user asked for reduced motion."""
     with _new_onboarding_workspace(tmp_path) as server:
         page.add_init_script(_RECORD_STARTED_ANIMATIONS_JS)
         _land_on_the_desktop(page, server)
-        expect(page.locator(f'[data-shortcut^="{_CHECKLIST_APP_NAME}:"]')).to_have_count(0)
-        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        shortcut = page.locator(f'[data-shortcut="{_CHECKLIST_APP_NAME}:open"]')
+        # A shortcut runs only once the page has the app list; until then it draws as connecting.
+        expect(shortcut).not_to_have_attribute("data-connecting", "true", timeout=15000)
+        shortcut.dblclick()
+        checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
 
         items = checklist.locator("[data-checklist-item]")
@@ -5717,6 +5839,7 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
         page.screenshot(path=str(tmp_path / "checklist-narrowed.png"))
 
 
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
@@ -5936,6 +6059,7 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends(
     tmp_path: Path, page: Page

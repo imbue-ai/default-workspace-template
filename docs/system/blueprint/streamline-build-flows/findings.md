@@ -356,6 +356,139 @@ that app behind a preview instead.
 - No run was made on main in the same workspace, so there is no before and
   after from one machine, and the dashboard has one run.
 
+### Where the time went after the worker's commit
+
+Read from the per-agent transcripts of the same runs (each tool call's
+duration, and the model's time before it). Seconds from the ask:
+
+| Ask | Sketch on screen | Backend committed | Worker's `done` | Real app on screen |
+|---|---|---|---|---|
+| Habit tracker, no reply | 96 | 149 | 180 | 265 |
+| Packing checklist, no reply | 130 | 185 | 229 | 362 |
+| Reading list, a field added at 150 | 118 | 130 (230 with the field) | 239 | 361 |
+| Tip calculator, "Looks good" at 141 | 109 | 109 (145 after its own check's fix) | 164 | 229 |
+| Sleep tracker, main screen changed at 204 | 163 | 194 | 302 | 479 |
+
+The worker's code was committed within about a minute of the sketch
+appearing. The real app then took another 2 to 5 minutes. The join alone, from
+the lead being woken to the swap, took 78 to 124 seconds and holds no backend
+work, against about 70 seconds for a lead building the whole app itself.
+
+The fastest run (habit tracker, 265 seconds) breaks down as:
+
+| Seconds | What |
+|---|---|
+| 36 | Before the worker's launch could start: guides and progress steps 10, the contract 8, the icon 9, scaffold and commit 8 |
+| 19 | Launching the worker |
+| 28 | The worker reading its guides, the scaffold and the SDK's source, and filling the app's venv |
+| 66 | Writing storage and routes, with one type-check fix |
+| 31 | The worker's own check and its report |
+| 8 | Before the lead's wait picked the report up |
+| 78 | The join: the page rewritten against the real routes 21, a private-copy check with a hand-written script 18, `go-real` 17, guide reads, the side checkout and recording the check 22 |
+
+Meanwhile the lead sat idle for 87 seconds between showing the sketch and the
+report arriving. Across the runs:
+
+- **The lead idled, then wired the page after `done`.** Early wiring was
+  allowed only once the user had accepted the sketch. With no reply the lead
+  waited 87 to 103 seconds, then spent 14 to 41 on the wiring.
+- **The page was written twice.** The sketch's script (7 to 12 KB) was
+  rewritten against the routes at the join: 20 to 35 seconds of generation,
+  and 60 in the sleep tracker run, where the sketch was redrawn first.
+- **Three checks ran in series.** The worker's on a private copy (15 to 30
+  seconds), the lead's on another private copy with a browser script written
+  each time (18 to 65, and the script broke in 4 of the 9 runs), and
+  `go-real`'s restart, which failed once on a marker a script draws.
+- **`go-real` held the lead for 17 to 29 seconds**, about 10 of them removing
+  the worker after the app's window was already open.
+- **The report.** Writing `done` took 9 to 23 seconds and the wait added 3 to
+  10.
+- **The worker started late and cold.** It could not launch until the
+  contract and the icon were written (18 to 25 seconds), launching took 16 to
+  19 (29 to 43 with another worker running), and it read for 23 to 40 before
+  its first line of code.
+
+So none of the gap was the cost of coordinating two agents as such. What that
+needs (a contract, one launch, one merge and one check) comes to well under a
+minute, against a minute or more of backend writing moved off the lead.
+
+### The join made mechanical
+
+What was changed in answer (MIND-967), in the order the list above gives:
+
+- The sketch's page is the real page. It calls the contract's routes, and a
+  sketch-only script answers them from made-up data, so nothing is rewired.
+- The contract states each route's status and the shape it answers, and the
+  worker builds it to the letter. In the first two live runs of this both
+  workers reported no departures; five of six had reported some before.
+- One command merges the worker's branch into the live checkout, deletes the
+  sketch's scripts, restarts the app and checks that its page loads with no
+  script error and no failed request, putting the sketch back when it does
+  not. The side checkout and the lead's own check are gone.
+- A report is handed over within a second of landing, and each contract
+  change names the report that covers it, so an earlier `done` is never taken
+  for one.
+- The worker is launched as soon as the app has a name, before the icon, the
+  scaffold and the contract, and reads its guides meanwhile.
+
+### Before and after, on one workspace
+
+Measured on 2026-12-11 in one dev workspace (4 vCPU, 7.5 GiB) baked from
+`main`, with three asks (a habit tracker, a packing checklist, a tip
+calculator), one run at a time, each lead and worker on Claude Opus 5.5.
+"Worker" is the bare ask, with no reply. "Alone" is the same ask with "Show me
+a sketch first, before you build anything", answered "Looks good." about 11
+seconds after the sketch turn ended, which the lead then builds with no
+worker. The real app's window time is the shell's log line for the open.
+Medians (range), in seconds from the ask:
+
+| | `main`, worker (n=9) | `main`, alone (n=9) | Changed, worker (n=9) | Changed, alone (n=3) |
+|---|---|---|---|---|
+| Sketch on screen | 96 | 92 | 105 | 101 |
+| Real app's window opens | 256 (199 to 329) | 242 (194 to 410) | 164 (134 to 225) | 185 (182 to 226) |
+| Turn ends | 282 | 259 | 193 | 200 |
+
+Where the worker flow's 92 seconds went:
+
+- **The join.** From the lead being woken by `done` to `go-real` being called
+  fell from 69 seconds to 8. No lead wrote a check of its own, and every
+  `go-real` passed on its first call.
+- **The worker's start.** Its task arrives 27 seconds after the ask, down from
+  46, and its `done` is sent at 146, down from 183. All nine workers reported
+  no departures from the contract.
+- **The lead's idle time** between the sketch and `done` fell from 69 seconds
+  to 24.
+
+What got slower:
+
+- **The sketch is about 9 seconds later.** `start` takes about 11 seconds
+  against 4, because the scaffolded app takes 6 to 8 seconds to come up when
+  it starts as the worker is being created (3 when `start` runs later). That
+  reads as the two competing for the workspace's CPUs; it was not profiled.
+- **`go-real` opens the window about 9 seconds after it is called**, against
+  3: it now restarts the app and checks its page first.
+
+What a first round of these runs showed, and what was changed for the second
+(the numbers above are the second):
+
+- Four of twelve leads tried the real app out after the swap by writing
+  records to it. The guides and `go-real`'s own output now say not to, and a
+  lead building alone calls its routes on a private instance before the swap
+  (4 to 7 seconds). In the second round none of twelve made any request to the
+  live app after the swap.
+- A worker stopped a copy of the app it had started by hand with `pkill -f`
+  on the app's name, which also killed the live app and the lead's wait, so
+  the lead was never woken. The shared guide for a private instance now says
+  it is stopped with `preview_app.py down` and never by name, and gives a way
+  to call a route over fetched records with no server. No by-name kill and no
+  hand-started copy appeared in the second round, a dashboard build outside
+  the timed runs included.
+- `create_worker.py reply` ran `mngr list` after every send (about 6 seconds
+  of `start`). It no longer does for a worker the chat app shows running.
+
+The baseline and the changed runs used different Claude accounts on the same
+plan, since the first reached its weekly limit between them.
+
 ## Caveats
 
 - **One harness.** Only Claude chats are identifiable. Other harnesses may

@@ -14,7 +14,9 @@ import "../testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SHELL_CAPABILITIES,
+  SHELL_ATTACH_FILES,
   SHELL_CLOSE_REQUEST,
+  SHELL_FILES_ATTACHED,
   SHELL_DRAFT_TEXT,
   SHELL_FOCUSED,
   SHELL_HANDSHAKE,
@@ -199,6 +201,14 @@ function spyOnFrame(windowId: string): ReturnType<typeof vi.fn> {
 /** The ``ttyd-focus`` messages ``spy`` (from ``spyOnFrame``) has seen. */
 function grantsSeen(spy: ReturnType<typeof vi.fn>): number {
   return spy.mock.calls.filter(([message]) => (message as { type?: string }).type === "ttyd-focus").length;
+}
+
+/** Let the watcher tick until ``spy`` (from ``spyOnFrame``) has seen its page's second ``ttyd-focus``, a later one
+ *  of the schedule the shell posts a raised window's page. */
+function tickUntilTheSecondGrant(spy: ReturnType<typeof vi.fn>): void {
+  const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
+  for (let count = 0; grantsSeen(spy) < 2 && count < scheduleTicks; count += 1) tick();
+  expect(grantsSeen(spy)).toBe(2);
 }
 
 /** What the layers last said of whether any page has an agent working in it. */
@@ -1995,6 +2005,57 @@ describe("the contract", () => {
     expect(reloads).toEqual(["http://127.0.0.1:7001/?doc=2", "http://127.0.0.1:7001/?doc=2"]);
   });
 
+  it("asks a window's page to take the keyboard when told to, though its window was not just raised", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    vi.advanceTimersByTime(2000);
+    spy.mockClear();
+
+    layer.focusPage("win-1");
+    vi.advanceTimersByTime(2000);
+
+    expect(grantsSeen(spy)).toBe(3);
+    // A window with no page is ignored.
+    layer.focusPage("win-none");
+  });
+
+  it("hands files to a window's page until the page says it took them", async () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    spy.mockClear();
+    const picture = new File(["png"], "harbour.png", { type: "image/png" });
+    const attached = layer.attachFiles("win-1", [picture]);
+    vi.advanceTimersByTime(1000);
+    const sent = spy.mock.calls
+      .map(([message]) => message as { type: string; id: string; files: File[] })
+      .filter((message) => message.type === SHELL_ATTACH_FILES);
+    expect(sent).toHaveLength(3);
+    expect(sent[0].files).toEqual([picture]);
+    expect(new Set(sent.map((message) => message.id)).size).toBe(1);
+
+    // An answer naming another hand-over changes nothing: this one is still sent.
+    messageFromPage("win-1", { type: SHELL_FILES_ATTACHED, id: "another" });
+    vi.advanceTimersByTime(500);
+    expect(
+      spy.mock.calls.filter(([message]) => (message as { type: string }).type === SHELL_ATTACH_FILES),
+    ).toHaveLength(4);
+    messageFromPage("win-1", { type: SHELL_FILES_ATTACHED, id: sent[0].id });
+    await expect(attached).resolves.toBe(true);
+    spy.mockClear();
+    vi.advanceTimersByTime(2000);
+    expect(spy.mock.calls.filter(([message]) => (message as { type: string }).type === SHELL_ATTACH_FILES)).toEqual(
+      [],
+    );
+  });
+
+  it("gives up on a hand-over of files no page answers, and on a window with no page", async () => {
+    load("win-1");
+    const unanswered = layer.attachFiles("win-1", [new File(["png"], "harbour.png")]);
+    vi.advanceTimersByTime(11_000);
+    await expect(unanswered).resolves.toBe(false);
+    await expect(layer.attachFiles("win-none", [new File(["png"], "harbour.png")])).resolves.toBe(false);
+  });
+
   it("tells the focused page about the close chord before closing its window", async () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
@@ -2246,9 +2307,7 @@ describe("raising the window the document's focus lands in", () => {
   it("takes a landing that answers the latest ttyd-focus posted to the page for no press, however late the post", () => {
     const grants = spyOnFrame("win-2");
     // A later grant to win-2 goes out just before the user chooses win-1.
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     const raise = vi.spyOn(store, "raiseWindow");
@@ -2259,14 +2318,31 @@ describe("raising the window the document's focus lands in", () => {
     expect(document.activeElement).toBe(host);
   });
 
+  it("raises nothing for a page's report of the focus it took in answer to a ttyd-focus posted before the user chose another window", () => {
+    const grants = spyOnFrame("win-2");
+    // A later grant to win-2 goes out just before the user chooses win-1, and win-2's page answers it after.
+    tickUntilTheSecondGrant(grants);
+    store.raiseWindow("win-1");
+    layer.reconcile();
+    frameOf("win-2").focus();
+    messageFromPage("win-2", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-1");
+    tick();
+    expect(topWindowId()).toBe("win-1");
+    expect(document.activeElement).toBe(host);
+    // Past the settle, the same report is a press into the page.
+    pastThePromptSettle();
+    frameOf("win-2").focus();
+    messageFromPage("win-2", { type: SHELL_FOCUSED });
+    expect(topWindowId()).toBe("win-2");
+  });
+
   it("takes a landing that answers a ttyd-focus posted while the page held the focus from an earlier one for no press", () => {
     const grants = spyOnFrame("win-2");
     vi.advanceTimersByTime(0);
     expect(grantsSeen(grants)).toBe(1);
     frameOf("win-2").focus();
-    const scheduleTicks = FOCUS_GRANT_SCHEDULE_MS / FOCUS_WATCH_INTERVAL_MS;
-    for (let count = 0; grantsSeen(grants) < 2 && count < scheduleTicks; count += 1) tick();
-    expect(grantsSeen(grants)).toBe(2);
+    tickUntilTheSecondGrant(grants);
     store.raiseWindow("win-1");
     layer.reconcile();
     expect(document.activeElement).toBe(host);

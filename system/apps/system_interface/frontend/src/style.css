@@ -11,20 +11,19 @@
    with `@source inline("...")`. */
 @source "./**/*.ts";
 
-/* The wallpaper chooser's swatches, and the avatar chooser's design cells. They are the only
-   toggles a modal carries, so ``aria-pressed`` is what tells them apart from its Cancel/Save row.
-   Their size and selection ring are utilities and a swatch's image is inline, leaving the grids'
-   shared feedback here. */
-.modal-card button[aria-pressed] {
+/* The tiles of the wallpaper, avatar and theme choosers: the ones to pick from and the dashed one that adds
+   another. They are the only tiles a modal carries. Their size and selection ring are utilities and a
+   wallpaper's image is inline, leaving the shared feedback here. */
+.modal-card button.tile {
   transition: transform var(--duration-fast) var(--ease-out);
 }
 
-.modal-card button[aria-pressed]:hover {
-  transform: scale(1.08);
+.modal-card button.tile:not([aria-disabled="true"]):hover {
+  transform: scale(1.04);
 }
 
 /* Pressed: the tile settles back to its resting size under the press. */
-.modal-card button[aria-pressed]:active {
+.modal-card button.tile:active {
   transform: none;
 }
 

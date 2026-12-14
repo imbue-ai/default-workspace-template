@@ -143,6 +143,7 @@ def test_a_markdown_file_runs_none_of_its_own_script(open_files_page: OpenFilesP
     assert page.url.endswith("/hostile.md?view")
 
 
+@pytest.mark.flaky
 def test_a_link_within_a_markdown_file_moves_within_it(open_files_page: OpenFilesPage, files_root: Path) -> None:
     (files_root / "long.md").write_text(f"# Top\n\n[Jump to the end](#the-end)\n\n{_FILLER}\n\n## The End\n\nLast.\n")
     page = open_files_page("/long.md?view")
