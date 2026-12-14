@@ -488,8 +488,9 @@ class ShellState(MutableModel):
         """Start a stoppable app that is stopped and wait for it to answer, so a window opened on it next loads the
         app and not the loading page its parked port answers with (the stop-when-no-windows spec, section 5.6).
         Nothing for an app that is running or that the workspace cannot start, nor when the lifecycle manager does
-        not own the live workspace's apps (a preview's). An app that does not come up in time is left as it is: the
-        first request for it wakes it, as it does any stopped app."""
+        not own the live workspace's apps (a preview's). An app that does not come up in time is left as the wake
+        left it, started and not answering yet or still stopped: a window opened on it reloads until the app
+        answers, as a window of any stopped app does."""
         entry = self.inventory.entry(str(app))
         if entry is None or entry.is_running or not self.lifecycle.is_enabled:
             return
