@@ -267,6 +267,34 @@ def test_clean_up_leaves_alone_a_chat_running_again_and_finishes_one_gone(
     assert owners.asked == []
 
 
+def test_a_chat_stopped_twice_before_a_cleanup_is_finished_through_its_owner_once(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [chat_app_agent("agent-chat", name="trip", chat_id="chat-trip")]
+    }
+    first = _AgentProcesses(proc_dir, "agent-chat", "trip")
+    stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
+    first.exited()
+    # A message started it again, and it was stopped again before any cleanup ran.
+    again = _AgentProcesses(proc_dir, "agent-chat", "trip")
+    stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
+    again.exited()
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [
+            chat_app_agent("agent-chat", name="trip", chat_id="chat-trip", state="DONE")
+        ]
+    }
+
+    outcomes = _clean_up(tmp_path, proc_dir)
+
+    assert outcomes == [
+        CleanupOutcome("chat", "trip", CleanupAction.STOPPED, True, None)
+    ]
+    assert owners.asked == ["/api/chats/chat-trip/stop"]
+    assert ledger.pending_memory_stops(ledger.read_records()) == []
+
+
 def test_clean_up_keeps_a_stop_its_owner_refused_for_the_next_run(
     tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
 ) -> None:

@@ -512,7 +512,12 @@ def clean_up(
     by_id = {agent.agent_id: agent for agent in agents}
     outcomes: list[CleanupOutcome] = []
     pending = ledger.pending_memory_stops(ledger.read_records())
+    # An agent stopped more than once before a cleanup is finished once; its later stops share that outcome.
+    finished: dict[str, CleanupAction] = {}
     for stop in pending:
+        if stop.agent_id in finished:
+            ledger.append_memory_stop_cleaned(stop, finished[stop.agent_id].value)
+            continue
         agent = by_id.get(stop.agent_id)
         try:
             action = _finish_memory_stop(
@@ -530,6 +535,7 @@ def clean_up(
             )
             continue
         ledger.append_memory_stop_cleaned(stop, action.value)
+        finished[stop.agent_id] = action
         outcomes.append(CleanupOutcome(stop.kind, stop.agent_name, action, True, None))
     recorded = {stop.agent_id for stop in pending}
     last_stop = ledger.last_stop_by_agent(ledger.read_records(), _STOPPED_OUTCOMES)
