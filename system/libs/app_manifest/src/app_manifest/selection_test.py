@@ -308,12 +308,14 @@ def test_every_non_documentation_change_runs_the_always_run_set(workspace: Path)
     [
         ("system/scripts/run_notes.sh", True),
         (".agents/skills/update-self/SKILL.md", True),
+        ("system/libs/supervisord_client/src/supervisord_client/rpc.py", True),
         ("system/libs/corelib/src/corelib/core.py", False),
         ("system/test_layout.py", False),
     ],
     ids=[
         "a-studio-run-script",
         "the-update-self-skill",
+        "a-library-the-bug-report-collector-puts-on-its-path",
         "a-library-nothing-in-the-contract-uses",
         "another-repo-wide-guard",
     ],

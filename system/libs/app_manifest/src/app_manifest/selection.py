@@ -120,8 +120,10 @@ STUDIO_COMMAND_CONTRACT_PATHS: Final[tuple[str, ...]] = (
     "system/libs/routines/with_agent_env.sh",
     "system/services/share_gateway",
     "system/services/host_backup",
-    # background_tasks.py puts it on sys.path rather than depending on it.
+    # background_tasks.py and collect_bug_report_diagnostics.py put these on sys.path rather than
+    # depending on them.
     "system/libs/chat_background_tasks",
+    "system/libs/supervisord_client",
     "system/entry_points_testing.py",
     "pyproject.toml",
     "uv.lock",
