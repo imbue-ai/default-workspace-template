@@ -123,6 +123,75 @@ def test_stop_chats_pauses_what_is_busy_and_resume_brings_each_back_with_one_not
     assert fake_agents.notes() == {}
 
 
+def test_the_apply_pauses_the_routines_before_any_chat_and_lets_them_run_again_after_every_chat_is_back(
+    tmp_path: Path, fake_agents: FakeAgents
+) -> None:
+    fake_agents.set_agents(_workspace_agents())
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+    paused = fake_agents.tools_in_order()
+    fake_agents.clear_calls()
+    assert _main(tmp_path, "run-status", "resume-chats") == 0
+    resumed = fake_agents.tools_in_order()
+
+    # Paused first, so a routine's run waiting on its chat stops as paused before the chat stops under it;
+    # resumed last, so that run's next one finds the chat at work again.
+    assert paused[0] == "routines" and paused.count("routines") == 1
+    assert "mngr" in paused[1:]
+    assert resumed[-1] == "routines" and resumed.count("routines") == 1
+    assert fake_agents.routines_calls() == ["resume-after-update"]
+
+
+def test_a_pause_for_memory_leaves_the_routines_running_and_a_resume_with_nothing_to_resume_still_lets_them_run(
+    tmp_path: Path, fake_agents: FakeAgents
+) -> None:
+    fake_agents.set_agents(
+        [chat("agent-lead", _LEAD, "RUNNING"), chat("agent-a", "Chat-A", "WAITING")]
+    )
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats", "--agent", "Chat-A") == 0
+    assert fake_agents.routines_calls() == []
+    fake_agents.clear_calls()
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+    assert _main(tmp_path, "run-status", "resume-chats") == 0
+
+    assert fake_agents.routines_calls() == ["pause-for-update", "resume-after-update"]
+
+
+def test_a_checkout_whose_routines_cannot_pause_leaves_them_running_and_the_pause_goes_on(
+    tmp_path: Path, fake_agents: FakeAgents, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_agents.set_agents(
+        [chat("agent-lead", _LEAD, "RUNNING"), chat("agent-a", "Chat-A", "RUNNING")]
+    )
+    fake_agents.fail(
+        {"routines": {"pause-for-update": update_chat_pause.ROUTINES_USAGE_ERROR_EXIT}}
+    )
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+
+    assert "predate pausing for an update" in capsys.readouterr().out
+    assert fake_agents.states()["Chat-A"] == "STOPPED"
+
+
+def test_routines_that_would_not_pause_are_an_error_and_the_chats_are_paused_all_the_same(
+    tmp_path: Path, fake_agents: FakeAgents, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_agents.set_agents(
+        [chat("agent-lead", _LEAD, "RUNNING"), chat("agent-a", "Chat-A", "RUNNING")]
+    )
+    fake_agents.fail({"routines": {"pause-for-update": 1}})
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats") == 1
+
+    assert "could not pause the routines" in capsys.readouterr().err
+    assert fake_agents.states()["Chat-A"] == "STOPPED"
+
+
 def test_a_start_the_lead_records_again_keeps_the_chats_it_has_not_resumed(
     tmp_path: Path, fake_agents: FakeAgents
 ) -> None:

@@ -122,6 +122,20 @@ MAIN_CHAT_ID_KEY = "chat_id"
 
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 
+# The checkout's own ``routines`` command pauses its routines around the apply and lets them run again after it,
+# stopping the runs in flight the way that tree's library runs them.
+# own-process: other-tier -- this script runs with no venv, from the staged copy, and the routines library it drives is the checkout's venv-tier code, whose own version decides how its runs stop
+ROUTINES_PAUSE_ARGV = ("uv", "run", "--no-sync", "routines", "pause-for-update")
+
+# own-process: other-tier -- as for the pause: the checkout's routines library lifts its own pause
+ROUTINES_RESUME_ARGV = ("uv", "run", "--no-sync", "routines", "resume-after-update")
+
+# How click answers a subcommand it does not have: a checkout from before routines paused for updates.
+ROUTINES_USAGE_ERROR_EXIT = 2
+
+# A pause stops each run in flight, giving its runner and then its command a few seconds each.
+ROUTINES_STEP_TIMEOUT_SECONDS = 180.0
+
 
 class AgentListingError(Exception):
     """``mngr list`` could not say which agents exist, so nothing was paused."""
@@ -276,6 +290,46 @@ def parse_agent_listing(stdout: str) -> list[ListedAgent]:
             )
         )
     return agents
+
+
+@dataclass(frozen=True)
+class RoutinesStep:
+    """What pausing or resuming the workspace's routines printed, and what went wrong with it."""
+
+    lines: list[str]
+    problems: list[str]
+
+
+def pause_routines(run: CommandRunner) -> RoutinesStep:
+    """Pause the workspace's routines for the apply: no run starts until ``resume_routines``, and every run in
+    flight stops, to run again after. A checkout from before routines paused has nothing to pause them with, and
+    its runs go on as they always did."""
+    return _routines_step(run, ROUTINES_PAUSE_ARGV, "pause the routines")
+
+
+def resume_routines(run: CommandRunner) -> RoutinesStep:
+    """Let the workspace's routines run again, the ones the pause stopped first."""
+    return _routines_step(run, ROUTINES_RESUME_ARGV, "let the routines run again")
+
+
+def _routines_step(run: CommandRunner, argv: Sequence[str], what: str) -> RoutinesStep:
+    result = run(argv, ROUTINES_STEP_TIMEOUT_SECONDS)
+    if result.returncode == ROUTINES_USAGE_ERROR_EXIT:
+        return RoutinesStep(
+            lines=[
+                "This workspace's routines predate pausing for an update; they were left running."
+            ],
+            problems=[],
+        )
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if result.returncode != 0:
+        detail = (
+            result.stderr.strip()
+            or result.stdout.strip()
+            or f"exit {result.returncode}"
+        )
+        return RoutinesStep(lines=lines, problems=[f"could not {what}: {detail}"])
+    return RoutinesStep(lines=lines, problems=[])
 
 
 def list_agents(run: CommandRunner) -> list[ListedAgent]:
