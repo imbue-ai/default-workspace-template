@@ -99,6 +99,7 @@ vi.mock("../models/AccountModelOptions", () => ({
 import m from "mithril";
 import { DROPDOWN_OPTION_ATTR, DROPDOWN_PART_ATTR } from "@imbue/workspace-ui/src/components/dropdown";
 import type { ChatSnapshot } from "../models/Chats";
+import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
@@ -233,7 +234,7 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
     expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
@@ -336,8 +337,8 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
-    expect(notice.describe(notice.error).body).toEqual([
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "button").body).toEqual([
       "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
       sentence,
     ]);

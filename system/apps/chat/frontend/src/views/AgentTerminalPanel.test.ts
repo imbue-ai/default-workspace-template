@@ -8,6 +8,7 @@
  * reports alive skips the start, so opening its terminal never claims to start an agent that is running.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 
 vi.hoisted(() => {
   globalThis.requestAnimationFrame ??= ((cb: FrameRequestCallback): number =>
@@ -23,7 +24,10 @@ vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
 
 const raisedNotices = vi.hoisted(
   () =>
-    [] as { chatId: string; notice: { describe: (error: unknown) => { body: (string | null)[] }; error: unknown } }[],
+    [] as {
+      chatId: string;
+      notice: { describe: (error: unknown, retry: RetryMeans) => { body: (string | null)[] }; error: unknown };
+    }[],
 );
 vi.mock("./MessageInput", () => ({
   raiseFailureNotice: (chatId: string, notice: (typeof raisedNotices)[number]["notice"]) =>
