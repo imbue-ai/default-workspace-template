@@ -14,6 +14,8 @@ The workspace desktop says what failed in its own words, names apps as people kn
 
 - Once an app has taken a launch, a failed write of where its window is does not fail it: the window shows the page and a note says its position couldn't be saved. When no window could be opened for it, the toast says "Couldn't open “Build log”.", or, for a message or text that reached the app, "Your message was sent to Chat, but its window couldn't be opened.", with an agent and no Try again.
 
+- An app's refused launch may say when to ask again (`retry_advice`: `now`, or `soon` while it starts), which the shell's launch route passes on beside the app's sentence: the desktop offers Try again where it can (the phone's start sheet) and adds "Try again." or "Try again in a few seconds." where nothing on screen asks again (the launcher, whose Enter sends again).
+
 - The launcher keeps a typed message until the app has taken it (asking again for up to a minute while no app has), and lets it go once taken, its window opened or not; a failure is toasted, Enter in the field being its Try again, with "Open Chat" where Chat itself refused it. The phone's start sheet keeps an unsent message for its next opening.
 
 - Until the startup reads answer, the page shows a spinner; while one goes unanswered and is tried again (on a timer of 2 to 15 seconds, and on every reconnect), "The workspace is not responding right now. Trying again…" under it, with Report a bug after about a minute.

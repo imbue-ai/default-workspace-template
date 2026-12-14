@@ -37,6 +37,7 @@ import {
   windowRecord,
 } from "../testing/records";
 import { refusedWith } from "../testing/failures";
+import { LaunchNotTakenError } from "../model/api";
 import type { FailureNotice } from "../model/failures";
 import type { AppRecord, BubbleWire, GridCell } from "../model/records";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
@@ -883,6 +884,79 @@ describe("opening", () => {
     expect(notices()).toEqual(["Couldn't send that to Buddy."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
+  });
+
+  it("adds Chat's retry advice where nothing on screen sends again, and leaves it off beside a Try again", async () => {
+    const store = await storeWithIntakeBuddy();
+    // The chat's intake leaves the advice out of its sentence and says when to send again; the shell passes both on.
+    const notTaken = (): HttpError =>
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: {
+            detail: "buddy refused the launch: the agent did not take the message",
+            user_facing_message: "Chat couldn't take this.",
+            retry_advice: "now",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      );
+    const stillStarting = (): LaunchNotTakenError =>
+      new LaunchNotTakenError(
+        readFailure({
+          status: 502,
+          body: {
+            detail: "buddy answered the launch with 503: agent list not read",
+            user_facing_message: "Chat is still starting in this workspace.",
+            routine: true,
+            retry_advice: "soon",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      );
+    const told = (): [string, string[]] | undefined => {
+      const toast = last(store.toasts.current());
+      return toast === undefined ? undefined : [toast.message, toast.actions.map((action) => action.label)];
+    };
+
+    // The launcher's field keeps the text, and its Enter is how it is sent again.
+    api.launchFailures.push(notTaken());
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    // No agent can be asked through the very app that refused, so the launcher offers Buddy itself to send it in.
+    expect(told()).toEqual(["Chat couldn't take this. Try again.", ["Open Buddy"]]);
+    api.launchFailures.push(...Array.from({ length: 100 }, stillStarting));
+    const sending = store.sendLauncherText("buddy", "main", "hello there");
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(await sending).toBe(false);
+    expect(told()).toEqual(["Chat is still starting in this workspace. Try again in a few seconds.", []]);
+    api.launchFailures.length = 0;
+
+    // The phone's start sheet offers Try again on its toast.
+    api.launchFailures.push(notTaken());
+    expect(await store.sendStartSheetText("buddy", "main", "hello there")).toBe(false);
+    expect(told()).toEqual(["Chat couldn't take this.", ["Try again"]]);
+    api.launchFailures.push(stillStarting());
+    expect(await store.sendStartSheetText("buddy", "main", "hello there")).toBe(false);
+    expect(told()).toEqual(["Chat is still starting in this workspace.", ["Try again"]]);
+
+    // A chat that words the advice into its sentence and sends no field is shown as it wrote it.
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: {
+            detail: "buddy refused the launch: the agent did not take the message",
+            user_facing_message: "Chat couldn't take this. Try again.",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    expect(await store.sendStartSheetText("buddy", "main", "hello there")).toBe(false);
+    expect(told()?.[0]).toBe("Chat couldn't take this. Try again.");
   });
 
   it("shell:start-with-text runs the primary text action, and answers its failure without a toast", async () => {

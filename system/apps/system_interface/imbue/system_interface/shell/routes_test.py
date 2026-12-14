@@ -3669,6 +3669,65 @@ def test_a_show_launch_leaves_a_window_that_cannot_maximize_at_its_own_frame_and
     ]
 
 
+def test_a_refused_post_launch_passes_on_the_apps_word_on_when_to_ask_again(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The chat's intake answers a refused send with a sentence that leaves the retry advice out and ``retry_advice``
+    saying when to ask again; the shell passes it on beside the sentence, and drops a value it does not know."""
+    poster = _RecordingLaunchPoster(
+        [
+            LaunchPostOutcome(
+                status_code=503,
+                body={
+                    "detail": "agent list not read",
+                    "user_facing_message": "Chat is still starting in this workspace.",
+                    "routine": True,
+                    "kind": "chat_starting",
+                    "retry_advice": "soon",
+                },
+            ),
+            LaunchPostOutcome(
+                status_code=409,
+                body={
+                    "detail": "the agent did not take the message",
+                    "user_facing_message": "Chat couldn't take this.",
+                    "kind": "not_submitted",
+                    "retry_advice": "now",
+                },
+            ),
+            LaunchPostOutcome(
+                status_code=500,
+                body={"detail": "boom", "user_facing_message": "Chat couldn't take this.", "retry_advice": "later"},
+            ),
+        ]
+    )
+    app = _launching_shell(tmp_path, broadcaster, poster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    body = {"app": "buddy", "launch": "new", "params": {"message": "hi"}, "target": {"kind": "new"}}
+
+    starting = _launch(client, body)
+    assert starting.status_code == 502
+    assert starting.get_json() == {
+        "detail": "buddy answered the launch with 503: agent list not read",
+        "user_facing_message": "Chat is still starting in this workspace.",
+        "routine": True,
+        "retry_advice": "soon",
+    }
+    not_taken = _launch(client, body)
+    assert not_taken.status_code == 400
+    assert not_taken.get_json() == {
+        "detail": "buddy refused the launch: the agent did not take the message",
+        "user_facing_message": "Chat couldn't take this.",
+        "retry_advice": "now",
+    }
+    unknown = _launch(client, body)
+    assert unknown.get_json() == {
+        "detail": "buddy answered the launch with 500: boom",
+        "user_facing_message": "Chat couldn't take this.",
+    }
+
+
 def test_a_post_launch_the_app_refuses_or_cannot_answer_is_passed_on_and_opens_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:

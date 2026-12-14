@@ -45,6 +45,8 @@ import {
   appNotFoundSentence,
   isRetryable,
   refusalKindOf,
+  retryAdviceOf,
+  retryAdviceSentence,
   tookLaunchLead,
 } from "../model/failures";
 import type { FailureNotice } from "../model/failures";
@@ -463,6 +465,14 @@ function tryAgainOf(asked: AskedFor): ToastAction[] {
 function sentenceRetryOf(asked: AskedFor, tryAgain: readonly ToastAction[]): RetryMeans {
   if (tryAgain.length > 0 || asked.retriedBy === "dialog") return "button";
   return asked.retriedBy === "nothing" ? "none" : "redo";
+}
+
+/** ``told`` with the retry advice an app's refusal carries added, where the person retries by doing it again: beside
+ *  a Try again, or where nothing can retry it, the app's sentence stands alone. */
+function withRetryAdvice(told: FailureMessage, failure: Failure, retry: RetryMeans): FailureMessage {
+  const advice = retryAdviceOf(failure);
+  if (advice === null || retry !== "redo") return told;
+  return { ...told, message: `${told.message} ${retryAdviceSentence(advice)}` };
 }
 
 /** What a refused request did not do, as its sentence says. */
@@ -1058,7 +1068,7 @@ export class DesktopStore {
     const app = asked.app;
     const shownTryAgain = isRetryable(failure) ? tryAgain : [];
     const retry = sentenceRetryOf(asked, shownTryAgain);
-    const told = failureSentence(failure, whatFailed, { retry });
+    const told = withRetryAdvice(failureSentence(failure, whatFailed, { retry }), failure, retry);
     const aboutApp: AgentAsk = app === undefined ? "shell" : { about: app, windowId: null };
     const outcome = outcomeOf(asked);
     switch (refusalKindOf(failure)) {

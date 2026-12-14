@@ -90,6 +90,22 @@ export function isRetryable(failure: Failure): boolean {
     case "not_answered":
       return failure.requestKind === "read";
     case "user_facing":
-      return false;
+      return retryAdviceOf(failure) !== null;
   }
+}
+
+/** When an app's refusal says to try again (its ``retry_advice``, which the shell passes on from the app's launch
+ *  answer): at once (``now``) or after a short wait (``soon``). Its sentence leaves the advice out, for the surface to
+ *  add where it offers no Try again. */
+export type RetryAdvice = "now" | "soon";
+
+/** The retry advice ``failure``'s answer carries; null where it carries none. */
+export function retryAdviceOf(failure: Failure): RetryAdvice | null {
+  const advice = failure.body?.retry_advice;
+  return advice === "now" || advice === "soon" ? advice : null;
+}
+
+/** ``advice`` as the sentence a surface with no Try again adds after the app's. */
+export function retryAdviceSentence(advice: RetryAdvice): string {
+  return advice === "now" ? "Try again." : "Try again in a few seconds.";
 }
