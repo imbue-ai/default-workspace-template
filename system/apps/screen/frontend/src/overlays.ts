@@ -74,9 +74,9 @@ function stateView(
   };
 }
 
-/** What the main overlay shows when the page could not load the Screen's state at all. */
+/** What the main overlay shows when the page could not load the Screen's state at all: its Try again is the retry. */
 function describeLoadFailure(failure: Failure): OverlayView {
-  const told = failureSentence(failure, LOAD_FAILED_STEM);
+  const told = failureSentence(failure, LOAD_FAILED_STEM, { retry: "button" });
   // These sentences do not name the Screen, so they follow a stem that does.
   const isUnnamed = failure.cause === "not_answered" || failure.cause === "user_facing";
   return {
@@ -93,7 +93,7 @@ function stoppedView(state: ScreenStateDocument): OverlayView {
     case "start_failed":
       return {
         kind: "failure",
-        failure: { message: fallbackSentence(START_FAILED_STEM), details, isHelpOwed: true },
+        failure: { message: fallbackSentence(START_FAILED_STEM, { retry: "button" }), details, isHelpOwed: true },
         lead: { label: "Try again", does: "start" },
         request: { whatFailed: START_FAILED_STEM, details },
       };

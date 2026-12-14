@@ -85,7 +85,7 @@ describe("A Start the service fails", () => {
     const toast = await raisedToast(toasts);
 
     expect(toast.classList.contains("toast--lasting")).toBe(true);
-    expect(toast.querySelector(".toast-message")?.textContent).toBe("The Screen couldn't start. Try again.");
+    expect(toast.querySelector(".toast-message")?.textContent).toBe("The Screen couldn't start.");
     expect(toast.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nsupervisord refused the start");
     expect(Array.from(toast.querySelectorAll(".toast-action"), (button) => button.textContent)).toEqual([
       "Ask an agent to fix this",

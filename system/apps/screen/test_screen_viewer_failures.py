@@ -174,7 +174,7 @@ def test_a_failed_start_is_a_lasting_toast_and_the_overlay_stays_as_it_was(deskt
     viewer.locator("[data-screen-overlay] .failure-state-action").click()
 
     toast = viewer.locator("[data-toast].toast--lasting")
-    expect(toast.locator(".toast-message")).to_have_text("The Screen couldn't start. Try again.")
+    expect(toast.locator(".toast-message")).to_have_text("The Screen couldn't start.")
     expect(toast.locator(".see-details pre")).to_have_text("HTTP 500\nsupervisord refused the start")
     expect(toast.locator(".toast-action")).to_have_text(["Ask an agent to fix this"])
     expect(viewer.locator(".failure-state-message")).to_have_text("The Screen stopped unexpectedly.")
@@ -195,7 +195,7 @@ def test_a_state_nothing_answered_names_the_screen_and_try_again_loads_it(deskto
     _page, viewer = _open_unsettled(desktop_context)
     failure = viewer.locator("[data-screen-overlay] .failure-state")
     expect(failure.locator(".failure-state-message")).to_have_text(
-        "The Screen couldn't load. The workspace didn't answer. Try again in a moment."
+        "The Screen couldn't load. The workspace didn't answer."
     )
     expect(failure.locator("button")).to_have_text(["Try again"])
     expect(viewer.locator("[data-screen-agent-overlay]")).to_be_hidden()

@@ -41,7 +41,7 @@ export class ScreenToasts {
   /** A Start (or Try again) the service refused or nothing answered; the agent is told why the Screen had stopped
    *  as well. No "Try again" on the toast: the overlay's own button is still there. */
   showStartFailure(failure: Failure, stopReason: string | null): void {
-    const told = failureSentence(failure, START_FAILED_STEM);
+    const told = failureSentence(failure, START_FAILED_STEM, { retry: "button" });
     const context = [told.details, stopReason].filter((part): part is string => part !== null && part.trim() !== "");
     this.queue.show(told.message, {
       isLasting: true,

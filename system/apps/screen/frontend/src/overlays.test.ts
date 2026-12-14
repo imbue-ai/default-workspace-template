@@ -310,7 +310,7 @@ describe("Overlays for a failure, drawn as the shared failure state", () => {
     expect(shown(overlays)).toEqual({
       title: null,
       body: null,
-      failure: "The Screen couldn't start. Try again.",
+      failure: "The Screen couldn't start.",
       details: "the stack did not start: neko never answered",
       buttons: ["Try again", "Ask an agent to fix this"],
     });
@@ -333,7 +333,7 @@ describe("Overlays for a failure, drawn as the shared failure state", () => {
     expect(shown(overlays)).toEqual({
       title: null,
       body: null,
-      failure: "The Screen couldn't load. The workspace didn't answer. Try again in a moment.",
+      failure: "The Screen couldn't load. The workspace didn't answer.",
       details: "Failed to fetch",
       buttons: ["Try again"],
     });
@@ -348,7 +348,7 @@ describe("Overlays for a failure, drawn as the shared failure state", () => {
       readFailure({ status: 500, body: null, rawText: "Internal Server Error", requestKind: "read" }),
     );
     expect(shown(overlays)).toMatchObject({
-      failure: "The Screen couldn't load. Try again.",
+      failure: "The Screen couldn't load.",
       details: "HTTP 500\nInternal Server Error",
       buttons: ["Try again", "Ask an agent to fix this"],
     });
