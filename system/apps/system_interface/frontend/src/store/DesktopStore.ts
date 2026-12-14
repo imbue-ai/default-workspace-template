@@ -274,6 +274,7 @@ export interface DesktopApi {
     clientId: string,
     payload: Readonly<Record<string, unknown>>,
     sender: string,
+    isAppStartedFirst: boolean,
   ): Promise<MessageRelay>;
 }
 
@@ -2177,7 +2178,7 @@ export class DesktopStore {
   private async deliverMessage(message: EmbedderMessage, sender: string): Promise<boolean> {
     let relay: MessageRelay;
     try {
-      relay = await this.relayMessage(message, sender);
+      relay = await this.relayMessage(message, sender, false);
     } catch (error) {
       this.toast((error as Error).message);
       return false;
@@ -2192,11 +2193,16 @@ export class DesktopStore {
    *  the message may have the shell raise a window, which the shell does over the stored layout: a gesture still
    *  waiting in the debounce (the raise of the window whose page was clicked) goes into the file first, or the
    *  shell raises over a stack that already has that window on top, changes nothing, and the gesture then puts
-   *  the clicked window back in front of the one the message was for. */
-  private async relayMessage(message: EmbedderMessage, sender: string): Promise<MessageRelay> {
+   *  the clicked window back in front of the one the message was for. With ``isAppStartedFirst`` the shell starts
+   *  a stopped app, and waits for it to answer, before it shows a page of it. */
+  private async relayMessage(
+    message: EmbedderMessage,
+    sender: string,
+    isAppStartedFirst: boolean,
+  ): Promise<MessageRelay> {
     const { type, ...payload } = message;
     await this.flushPendingSave();
-    return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
+    return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender, isAppStartedFirst);
   }
 
   /** Send the apps registered for ``type`` a message of the shell's own. The shell puts what a ``show`` handler shows
@@ -2204,11 +2210,13 @@ export class DesktopStore {
    *  app says its windows first open, on top), so this places nothing itself. The shell names no app: whichever
    *  registered the type takes the message. Nothing happens when none did, in a preview shell (whose backend refuses
    *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
-   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing. */
+   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing, and the shell starts
+   *  an app that is stopped before it shows the page: with no click waiting on an answer, the window can wait for
+   *  the app instead of coming up on its loading page. */
   async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
     try {
-      await this.relayMessage({ type }, SHELL_SENDER);
+      await this.relayMessage({ type }, SHELL_SENDER, true);
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
     }
