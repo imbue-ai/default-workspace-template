@@ -41,6 +41,7 @@ def account_switch_note(previous_account_label: str, target_account_label: str, 
         "restarted you on it. Your conversation carried over. If your work stopped "
         "because the previous account reached a usage limit or stopped answering, carry on with it now.\n\n"
         f"{workers_left_behind_section(previous_account_label, worker_names)}"
-        "If nothing was interrupted and nothing above asks anything of you, end your turn without a reply.\n"
+        "If nothing was interrupted and nothing above asks anything of you, reply in one short line that this chat "
+        f"now runs on {target_account_label}, and end your turn.\n"
         f"</{ACCOUNT_SWITCH_NOTE_TAG}>"
     )

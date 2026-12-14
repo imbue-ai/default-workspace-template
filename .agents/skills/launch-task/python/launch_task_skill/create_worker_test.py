@@ -5281,10 +5281,10 @@ class _SwitchingRunner(_RecordingRunner):
 
     switch_answer: Any = None
     switches_seen: list[object] = field(default_factory=list)
-    switch_requests: list[tuple[str, str, str]] = field(default_factory=list)
+    switch_requests: list[tuple[str, str]] = field(default_factory=list)
 
-    def switch_chat_account(self, chat_id: str, account_id: str, message: str) -> Any:
-        self.switch_requests.append((chat_id, account_id, message))
+    def switch_chat_account(self, chat_id: str, account_id: str) -> Any:
+        self.switch_requests.append((chat_id, account_id))
         return self.switch_answer
 
     def chat_snapshots(self) -> tuple[Mapping[str, object], ...] | None:
@@ -5334,8 +5334,7 @@ def test_switch_account_moves_the_worker_chat_to_the_leads_account_and_waits_unt
     )
 
     assert rc == 0
-    ((chat_id, account_id, _message),) = runner.switch_requests
-    assert (chat_id, account_id) == (_WORKER_ID, "acct-lead")
+    assert runner.switch_requests == [(_WORKER_ID, "acct-lead")]
     assert len(slept) == 1
     assert "demo-worker now runs on account acct-lead" in capsys.readouterr().err
 

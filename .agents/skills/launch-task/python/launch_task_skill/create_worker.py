@@ -246,7 +246,6 @@ import subprocess
 import sys
 import time
 import urllib.parse
-import uuid
 from pathlib import Path
 from typing import Callable, Mapping, NamedTuple, Sequence, TextIO
 
@@ -711,9 +710,9 @@ class Runner:
         return tuple(agent for agent in agents if isinstance(agent, dict))
 
     def switch_chat_account(
-        self, chat_id: str, account_id: str, message: str
+        self, chat_id: str, account_id: str
     ) -> message_chat.ChatAppAnswer:
-        """Ask the chat app to move the chat to ``account_id`` with ``message`` as its first send there.
+        """Ask the chat app to move the chat to ``account_id``, with nothing to send there, as a switch from the menu.
 
         Raises ``ChatAppUnreachableError`` when the chat app cannot be reached, and ``OSError`` or
         ``http.client.HTTPException`` when the request was dropped after the connect.
@@ -723,8 +722,7 @@ class Runner:
             f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/handoff",
             {
                 "account_id": account_id,
-                "message": message,
-                "message_id": uuid.uuid4().hex,
+                "message": "",
             },
         )
 
@@ -2451,9 +2449,6 @@ _CHATS_PATH = "/api/chats"
 # summary, which the chat app waits up to five minutes for.
 _SWITCH_TIMEOUT_SECONDS = 600.0
 _SWITCH_POLL_INTERVAL_SECONDS = 2.0
-# The first message a moved worker gets: a move in place is announced by the chat app's own note, and a move to
-# another lane hands it to a new agent whose prompt carries this as the message it answers.
-_SWITCH_MESSAGE = "Your lead moved you to another account. Carry on with your task from where you left off."
 
 
 def _own_account(records: Sequence[Mapping[str, object]]) -> str | None:
@@ -2501,7 +2496,7 @@ def switch_account(
         )
         return 0
     try:
-        answer = runner.switch_chat_account(chat_id, target, _SWITCH_MESSAGE)
+        answer = runner.switch_chat_account(chat_id, target)
     except message_chat.ChatAppUnreachableError as e:
         print(f"create_worker: could not move {name}: {e}", file=sys.stderr)
         return 1
