@@ -1,0 +1,1 @@
+The desktop interface's contracts list the show-around tour's markers as they stand: `data-tour-back` is gone, and `data-tour-title`, `data-tour-qr`, `data-tour-logos` and the `launcher` ring are new. The npm workspace's lockfile gains `qrcode-generator`, which draws the tour's codes in the page.

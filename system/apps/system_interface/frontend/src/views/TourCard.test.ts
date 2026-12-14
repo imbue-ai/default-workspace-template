@@ -5,16 +5,25 @@ import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TourController } from "../model/tour";
 import type { ChromeAnchor, PageTourTarget, TourCard as TourCardRecord } from "../model/tourCards";
-import { TOUR_EXIT_BADGE_TEXT, TOUR_PAUSED_TEXT } from "../model/tourCards";
+import { TOUR_EXIT_BADGE_TEXT, TOUR_PAUSED_TEXT, TOUR_PHONE_LINK_MISSING_TEXT } from "../model/tourCards";
 import type { Box } from "../model/tourPlacement";
+import { TOUR_GAP } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 import type { ChromeTargets, PageTargets } from "./TourCard";
 import { TourCard, TourRing, placeCard } from "./TourCard";
+import { TOUR_LOGO_SERVICE_COUNT } from "./TourLogoStrip";
 
 afterEach(() => {
   unmountViews();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
+
+/** jsdom has no ``matchMedia``, so the card takes motion as unwelcome and nothing travels; this gives the page one,
+ *  whose reader asks for less motion or does not. */
+function stubMotion(isReduced: boolean): void {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: isReduced, media: query }));
+}
 
 function controller(cards: readonly TourCardRecord[] = CARDS): {
   tour: TourController;
@@ -82,6 +91,8 @@ interface MountOptions {
   readonly avatarWindowId?: string | null;
   readonly pageTargets?: PageTargets;
   readonly chrome?: ChromeTargets;
+  /** The address that opens the workspace on a phone; none by default. */
+  readonly phoneLink?: string | null;
 }
 
 /** Mount the ring and the card over the tour, which draw nothing once the tour is idle. */
@@ -92,13 +103,14 @@ function mountCard(tour: TourController, options: MountOptions = {}): void {
     avatarWindowId = null,
     pageTargets = fakePageTargets(),
     chrome = fakeChrome(),
+    phoneLink = null,
   } = options;
   mountView(() =>
     tour.getState().phase === "idle"
       ? null
       : [
           m(TourRing, { tour, avatarWindowId, pageTargets, root }),
-          m(TourCard, { tour, avatarWindowId, pageTargets, chrome, openLink, root, viewport: VIEWPORT }),
+          m(TourCard, { tour, avatarWindowId, pageTargets, chrome, openLink, phoneLink, root, viewport: VIEWPORT }),
         ],
   );
 }
@@ -123,8 +135,12 @@ describe("TourCard", () => {
     expect(card()?.getAttribute("data-tour-card")).toBe("a");
     expect(card()?.textContent).toContain("Hello there.");
     expect(card()?.querySelector("img")).toBeNull();
+    // Exit at the left, Next at the right, and how far along the tour is: the tour only goes forward.
+    expect([...(card()?.querySelectorAll("button") ?? [])].map((button) => button.textContent)).toEqual([
+      "Exit",
+      "Next",
+    ]);
     expect(document.querySelector("[data-tour-exit]")?.textContent).toBe("Exit");
-    expect(document.querySelector("[data-tour-back]")).toBeNull();
     expect(document.querySelector("[data-tour-count]")?.textContent).toBe("1 of 3");
     expect(document.querySelector("[data-tour-next]")?.textContent).toBe("Next");
 
@@ -132,28 +148,130 @@ describe("TourCard", () => {
     expect(card()?.getAttribute("data-tour-card")).toBe("b");
     expect(document.querySelector("[data-tour-count]")?.textContent).toBe("2 of 3");
     const link = document.querySelector<HTMLElement>("[data-tour-link]");
+    expect(link?.getAttribute("data-tour-link")).toBe("discord");
     expect(link?.getAttribute("href")).toBe("https://example.com/discord");
-    // The link sits in a row of its own, in the middle of the card.
-    expect(link?.parentElement?.classList.contains("justify-center")).toBe(true);
+    expect(link?.textContent).toBe("Join us");
+    // The link stands in the middle of the card, with no code above it: this one has none.
+    expect(link?.parentElement?.parentElement?.classList.contains("justify-center")).toBe(true);
+    expect(card()?.querySelector("[data-tour-qr]")).toBeNull();
     // A plain click goes through the shell's link routing; a modified click is left to the browser.
     link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
     link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, metaKey: true }));
     expect(opened).toEqual(["https://example.com/discord"]);
-    expect(document.querySelector("[data-tour-back]")?.textContent).toBe("Back");
 
     press("data-tour-next");
     expect(card()?.getAttribute("data-tour-card")).toBe("c");
     // The picture keeps its shape before it loads, so the card does not jump when it does.
     const picture = document.querySelector<HTMLElement>("[data-tour-card] img[alt='devices']");
     expect(picture?.style.aspectRatio).toBe("2 / 1");
-    expect(document.querySelector("[data-tour-count]")?.textContent).toBe("3 of 3");
     expect([...document.querySelectorAll("[data-tour-card] li")].map((item) => item.textContent)).toEqual([
       "Laptops",
       "Phones",
     ]);
-    expect(document.querySelector("[data-tour-next]")?.textContent).toBe("Done");
-    press("data-tour-back");
-    expect(card()?.getAttribute("data-tour-card")).toBe("b");
+    // The last card has its one button alone: nothing to exit from, and no count.
+    expect([...(card()?.querySelectorAll("button") ?? [])].map((button) => button.textContent)).toEqual(["Done"]);
+    expect(document.querySelector("[data-tour-exit]")).toBeNull();
+    expect(document.querySelector("[data-tour-count]")).toBeNull();
+    press("data-tour-next");
+    expect(card()).toBeNull();
+  });
+
+  it("draws a card's title as its heading, and the italics and icons its words name", () => {
+    const { tour } = controller([
+      {
+        ...CARDS[0],
+        text: "**Meet your workspace**\n\nPress {icon:plus} to add _anything_, or {icon:nothing} for snake_case_words.",
+      },
+      CARDS[2],
+    ]);
+    tour.start();
+    mountCard(tour);
+    const paragraphs = [...(card()?.querySelectorAll("p") ?? [])];
+    expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual([
+      "Meet your workspace",
+      // An icon is drawn, not spelled; a name that is no icon's stays as written, and so do underscores inside a word.
+      "Press  to add anything, or {icon:nothing} for snake_case_words.",
+    ]);
+    expect(paragraphs.map((paragraph) => paragraph.hasAttribute("data-tour-title"))).toEqual([true, false]);
+    // The title's words are the heading itself, not a bold run inside it.
+    expect(paragraphs[0].querySelector("strong")).toBeNull();
+    expect([...paragraphs[1].querySelectorAll("em")].map((run) => run.textContent)).toEqual(["anything"]);
+    expect(
+      [...paragraphs[1].querySelectorAll("[data-tour-icon]")].map((drawn) => [
+        drawn.getAttribute("data-tour-icon"),
+        drawn.querySelector("svg") !== null,
+      ]),
+    ).toEqual([["plus", true]]);
+  });
+
+  it("puts a link's code above its button when it has one", () => {
+    const { tour } = controller([
+      {
+        ...CARDS[0],
+        links: [
+          { label: "Join Discord", url: "https://example.com/discord", service: "discord", hasQr: true },
+          { label: "Read more", url: "https://example.com/more", service: "discord", hasQr: false },
+        ],
+      },
+      CARDS[2],
+    ]);
+    tour.start();
+    mountCard(tour);
+    const links = [...document.querySelectorAll<HTMLElement>("[data-tour-link]")];
+    expect(links.map((link) => link.textContent)).toEqual(["Join Discord", "Read more"]);
+    // Side by side, each in a column of its own, the first under its code.
+    expect(links[0].parentElement?.parentElement).toBe(links[1].parentElement?.parentElement);
+    const code = links[0].previousElementSibling;
+    expect(code?.getAttribute("data-tour-qr")).toBe("https://example.com/discord");
+    expect(code?.querySelector("svg")?.getAttribute("aria-label")).toBe("QR code: Join Discord");
+    expect(code?.querySelector("path")?.getAttribute("d")).toMatch(/^M\d+ \d+h1v1h-1z/);
+    expect(links[1].previousElementSibling).toBeNull();
+    expect(document.querySelectorAll("[data-tour-qr]")).toHaveLength(1);
+  });
+
+  it("shows the code that opens the workspace on a phone beside its line, and how to get one where there is none", () => {
+    const cards: readonly TourCardRecord[] = [
+      { ...CARDS[0], text: "Use it anywhere.\n\nScan this on your phone.", hasPhoneQr: true },
+      CARDS[2],
+    ];
+    const { tour } = controller(cards);
+    tour.start();
+    mountCard(tour, { phoneLink: "https://share.example/workspace" });
+    const code = card()?.querySelector("[data-tour-qr]");
+    expect(code?.getAttribute("data-tour-qr")).toBe("https://share.example/workspace");
+    // The card's last paragraph stands beside the code, the rest above the pair.
+    expect([...(card()?.querySelectorAll("p") ?? [])].map((paragraph) => paragraph.textContent)).toEqual([
+      "Use it anywhere.",
+      "Scan this on your phone.",
+    ]);
+    expect(code?.parentElement?.querySelector("p")?.textContent).toBe("Scan this on your phone.");
+    expect(card()?.textContent).not.toContain(TOUR_PHONE_LINK_MISSING_TEXT);
+    unmountViews();
+
+    // A workspace no phone can open yet: no code, and the line about scanning gives way to how to get one.
+    const unshared = controller(cards).tour;
+    unshared.start();
+    mountCard(unshared);
+    expect(card()?.querySelector("[data-tour-qr]")).toBeNull();
+    expect([...(card()?.querySelectorAll("p") ?? [])].map((paragraph) => paragraph.textContent)).toEqual([
+      "Use it anywhere.",
+      TOUR_PHONE_LINK_MISSING_TEXT,
+    ]);
+  });
+
+  it("shows the row of service logos on a card that carries it, twice over for its loop", () => {
+    const { tour } = controller([{ ...CARDS[0], hasLogoStrip: true }, CARDS[2]]);
+    tour.start();
+    mountCard(tour);
+    const strip = card()?.querySelector("[data-tour-logos]");
+    expect(strip?.getAttribute("role")).toBe("img");
+    expect(strip?.getAttribute("aria-label")).toContain("Gmail");
+    const logos = [...(strip?.querySelectorAll("img") ?? [])].map((logo) => logo.getAttribute("src"));
+    expect(logos).toHaveLength(2 * TOUR_LOGO_SERVICE_COUNT);
+    expect(logos.slice(TOUR_LOGO_SERVICE_COUNT)).toEqual(logos.slice(0, TOUR_LOGO_SERVICE_COUNT));
+    // The next card carries none.
+    press("data-tour-next");
+    expect(card()?.querySelector("[data-tour-logos]")).toBeNull();
   });
 
   it("is hidden until measured, placed where it belongs without a slide, and slides from one place to the next", () => {
@@ -168,6 +286,128 @@ describe("TourCard", () => {
 
     press("data-tour-next");
     expect(card()?.className).toContain("motion-safe:transition-[left,top]");
+    // Its bubble takes the next card's size on the way.
+    expect(card()?.querySelector("[data-tour-bubble]")?.className).toContain("motion-safe:transition-[width,height]");
+  });
+
+  it("draws its bubble under its words at its own size, with the tail on the edge that faces what it is about", () => {
+    const { tour } = controller();
+    const root = document.createElement("div");
+    root.append(shellElement("data-pinned-entry", "chat", { left: 1100, top: 700, width: 72, height: 72 }));
+    tour.start();
+    mountCard(tour, { root });
+    const box = card();
+    Object.defineProperty(box, "offsetWidth", { get: () => 360 });
+    Object.defineProperty(box, "offsetHeight", { get: () => 160 });
+    m.redraw.sync();
+    m.redraw.sync();
+    const bubble = box?.querySelector<HTMLElement>("[data-tour-bubble]");
+    expect([bubble?.style.width, bubble?.style.height]).toEqual(["360px", "160px"]);
+    // The bubble is the first thing in the box, so the words are drawn over it; it takes no clicks and is not read.
+    expect(box?.firstElementChild).toBe(bubble);
+    expect(bubble?.getAttribute("aria-hidden")).toBe("true");
+    expect(bubble?.classList.contains("pointer-events-none")).toBe(true);
+    // The card stands above the avatar, held inside the viewport's right edge: its tail leaves its bottom edge under
+    // the avatar's middle, overlapping the bubble's outline, and says where the bubble's middle is from there.
+    expect(box?.style.left).toBe(`${1200 - 360 - 12}px`);
+    expect(box?.style.top).toBe(`${700 - TOUR_GAP - 160}px`);
+    const tail = bubble?.querySelector<HTMLElement>("[data-tour-arrow]");
+    expect(tail?.getAttribute("data-tour-arrow")).toBe("above");
+    const offset = 1100 + 36 - (1200 - 360 - 12);
+    expect([tail?.style.left, tail?.style.top]).toEqual([`${offset - 13}px`, `${160 - 2}px`]);
+    expect(tail?.style.getPropertyValue("--tour-centre-x")).toBe(`${180 - (offset - 13)}px`);
+    expect(tail?.style.getPropertyValue("--tour-centre-y")).toBe(`${80 - (160 - 2)}px`);
+    expect(tail?.children).toHaveLength(2);
+  });
+
+  it("sends its bubble off at once for the next card's place, whose words, tail and ring come in once it is there", () => {
+    vi.useFakeTimers();
+    stubMotion(false);
+    const { tour } = controller(CARDS_ABOUT_THE_CHAT);
+    const root = document.createElement("div");
+    root.append(shellElement("data-window-id", "chat-window", CHAT_WINDOW_BOX));
+    const pageTargets = fakePageTargets();
+    pageTargets.boxes.set("model-picker", MODEL_PICKER_BOX);
+    pageTargets.boxes.set("composer-plus", { left: 110, top: 440, width: 24, height: 24 });
+    tour.start();
+    mountCard(tour, { root, avatarWindowId: "chat-window", pageTargets });
+    m.redraw.sync();
+    m.redraw.sync();
+    const words = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-tour-words]");
+    const isAway = (element: Element | null | undefined): boolean => element?.classList.contains("opacity-0") === true;
+    // The first card is simply there: nothing travelled to it.
+    expect(words()?.textContent).toContain("Switch models here.");
+    expect(
+      [words(), card()?.querySelector("[data-tour-arrow]"), document.querySelector("[data-tour-ring]")].map(isAway),
+    ).toEqual([false, false, false]);
+
+    press("data-tour-next");
+    // The box is at the next card's place already, which its slide takes it to, and holds the next card's words:
+    // away, as its tail and the ring are, and out of reach of a click or a reader.
+    expect(card()?.getAttribute("data-tour-card")).toBe("connect");
+    expect(card()?.style.left).toBe("12px");
+    expect(words()?.textContent).toContain("Connect your data here.");
+    expect(
+      [words(), card()?.querySelector("[data-tour-arrow]"), document.querySelector("[data-tour-ring]")].map(isAway),
+    ).toEqual([true, true, true]);
+    expect(words()?.classList.contains("pointer-events-none")).toBe(true);
+    // The last card's words fade out over the bubble, as a copy none of the tour's markers find and no one reads.
+    const departing = document.querySelector<HTMLElement>("[data-tour-departing]");
+    expect(departing?.textContent).toContain("Switch models here.");
+    expect(departing?.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+    expect(isAway(departing?.firstElementChild)).toBe(true);
+    expect(document.querySelectorAll("[data-tour-next]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-tour-exit]")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-tour-count]")).toHaveLength(1);
+
+    // The copy is gone once it has faded, well before the bubble arrives.
+    vi.advanceTimersByTime(299);
+    expect(departing?.childElementCount).toBe(0);
+    expect(isAway(words())).toBe(true);
+    vi.advanceTimersByTime(1);
+    m.redraw.sync();
+    expect(
+      [words(), card()?.querySelector("[data-tour-arrow]"), document.querySelector("[data-tour-ring]")].map(isAway),
+    ).toEqual([false, false, false]);
+    expect(words()?.classList.contains("pointer-events-none")).toBe(false);
+    expect(document.querySelector("[data-tour-ring]")?.getAttribute("data-tour-ring")).toBe("composer-plus");
+  });
+
+  it("waits for the bubble once when Next is pressed again before it has arrived", () => {
+    vi.useFakeTimers();
+    stubMotion(false);
+    const { tour } = controller(CARDS_ABOUT_THE_CHAT);
+    tour.start();
+    mountCard(tour);
+    m.redraw.sync();
+    m.redraw.sync();
+    const words = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-tour-words]");
+
+    tour.next();
+    vi.advanceTimersByTime(200);
+    tour.next();
+    // The words passed over were never seen, so only the first card's fade out, and the wait starts again.
+    expect(card()?.getAttribute("data-tour-card")).toBe("a");
+    expect(document.querySelector("[data-tour-departing]")?.childElementCount).toBe(0);
+    vi.advanceTimersByTime(299);
+    m.redraw.sync();
+    expect(words()?.classList.contains("opacity-0")).toBe(true);
+    vi.advanceTimersByTime(1);
+    m.redraw.sync();
+    expect(words()?.classList.contains("opacity-0")).toBe(false);
+  });
+
+  it("changes cards in place, with nothing away, for a reader who asks for less motion", () => {
+    stubMotion(true);
+    const { tour } = controller();
+    tour.start();
+    mountCard(tour);
+    m.redraw.sync();
+    m.redraw.sync();
+    press("data-tour-next");
+    expect(card()?.getAttribute("data-tour-card")).toBe("b");
+    expect(document.querySelector("[data-tour-words]")?.classList.contains("opacity-0")).toBe(false);
+    expect(document.querySelector("[data-tour-departing]")?.childElementCount).toBe(0);
   });
 
   it("is placed by the height of what it shows now, in the same draw that shows it", () => {
@@ -226,7 +466,7 @@ describe("TourCard", () => {
       "400px",
     ]);
     // The card sits to the window's right, arrow at it.
-    expect(card()?.style.left).toBe(`${100 + 500 + 12}px`);
+    expect(card()?.style.left).toBe(`${100 + 500 + TOUR_GAP}px`);
     expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("right");
 
     pageTargets.boxes.set("model-picker", MODEL_PICKER_BOX);
@@ -241,7 +481,7 @@ describe("TourCard", () => {
       "26px",
     ]);
     // The card stands below the control, centred on it, arrow up at it.
-    expect(card()?.style.top).toBe(`${440 + 24 + 12}px`);
+    expect(card()?.style.top).toBe(`${440 + 24 + TOUR_GAP}px`);
     expect(card()?.style.left).toBe(`${360 - 180}px`);
     expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("below");
 
@@ -304,7 +544,7 @@ describe("TourCard", () => {
     chrome.boxes.set("share", { left: 900, top: -36, width: 72, height: 28 });
     m.redraw.sync();
     expect(card()?.style.left).toBe(`${936 - 180}px`);
-    expect(card()?.style.top).toBe("12px");
+    expect(card()?.style.top).toBe(`${TOUR_GAP}px`);
     expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("below");
   });
 
@@ -314,6 +554,34 @@ describe("TourCard", () => {
     mountCard(tour, { root: document.createElement("div"), avatarWindowId: "chat-window" });
     expect(card()?.getAttribute("data-tour-card")).toBe("models");
     expect(document.querySelector("[data-tour-ring]")).toBeNull();
+  });
+
+  it("rings the launcher's field on the card about it, a pixel clear of it and following its corner", () => {
+    const { tour } = controller();
+    const root = document.createElement("div");
+    const field = shellElement("data-launcher-field", "", { left: 100, top: 760, width: 300, height: 32 });
+    field.style.borderTopLeftRadius = "8px";
+    root.append(field);
+    document.body.append(root);
+    tour.start();
+    tour.next();
+    mountCard(tour, { root });
+    expect(card()?.getAttribute("data-tour-card")).toBe("b");
+    expect(document.querySelector("[data-tour-ring]")).toBeNull();
+
+    press("data-tour-next");
+    expect(card()?.getAttribute("data-tour-card")).toBe("c");
+    const ring = document.querySelector<HTMLElement>("[data-tour-ring]");
+    expect(ring?.getAttribute("data-tour-ring")).toBe("launcher");
+    expect([ring?.style.left, ring?.style.top, ring?.style.width, ring?.style.height]).toEqual([
+      "99px",
+      "759px",
+      "302px",
+      "34px",
+    ]);
+    expect(ring?.classList.contains("tour-ring-control")).toBe(true);
+    expect(ring?.style.getPropertyValue("--tour-ring-inner-radius")).toBe("9px");
+    root.remove();
   });
 
   it("leaves the exit badge on Exit, which Got it dismisses", () => {
@@ -359,6 +627,19 @@ describe("TourCard", () => {
     ).toEqual([["Just ask!"], ["settings"]]);
   });
 
+  it("keeps a page's words to paragraphs and bold: no title, no italics, no icons", () => {
+    const { tour } = controller();
+    tour.showCoachCard("**Just ask!**\n\nPress {icon:plus} for _anything_.", { target: "avatar" });
+    mountCard(tour);
+    const paragraphs = [...(card()?.querySelectorAll("p") ?? [])];
+    expect(paragraphs.map((paragraph) => paragraph.textContent)).toEqual([
+      "Just ask!",
+      "Press {icon:plus} for _anything_.",
+    ]);
+    expect(card()?.querySelector("[data-tour-title], em, [data-tour-icon]")).toBeNull();
+    expect(paragraphs[0].querySelector("strong")?.textContent).toBe("Just ask!");
+  });
+
   it("shows a page's coach card as its words and one button, which Got it dismisses and clears the ring", () => {
     const { tour, highlights } = controller();
     tour.showCoachCard("Your connections live here.\n\nAsk me to connect any of them.", {
@@ -375,9 +656,9 @@ describe("TourCard", () => {
     expect(card()?.querySelectorAll("button")).toHaveLength(1);
     expect(document.querySelector("[data-tour-next]")?.textContent).toBe("Got it");
     expect(document.querySelector("[data-tour-exit]")).toBeNull();
-    expect(document.querySelector("[data-tour-back]")).toBeNull();
+    expect(document.querySelector("[data-tour-count]")).toBeNull();
     // Under the title bar's Settings, which holds a workspace's permissions, held inside the viewport, arrow up.
-    expect(card()?.style.top).toBe("12px");
+    expect(card()?.style.top).toBe(`${TOUR_GAP}px`);
     expect(card()?.style.left).toBe("828px");
     expect(card()?.querySelector("[data-tour-arrow]")?.getAttribute("data-tour-arrow")).toBe("below");
     expect(highlights).toEqual(["permissions"]);
@@ -423,7 +704,7 @@ const CARD_SIZE = { width: 360, height: 120 };
 /** The avatar's box, and where a card of ``CARD_SIZE`` it says goes: above it, as the viewport's bottom leaves no
  *  room below it, held inside the viewport's left edge, its arrow at the avatar's middle. */
 const AVATAR_BOX = { left: 24, top: 680, width: 72, height: 72 };
-const BY_THE_AVATAR = { left: 12, top: 680 - 12 - 120, arrow: { side: "above", offset: 24 + 36 - 12 } };
+const BY_THE_AVATAR = { left: 12, top: 680 - TOUR_GAP - 120, arrow: { side: "above", offset: 24 + 36 - 12 } };
 
 /** A root holding the avatar and ``others``, as the shell draws them. */
 function rootWithTheAvatar(...others: HTMLElement[]): HTMLElement {
@@ -442,20 +723,20 @@ describe("placeCard", () => {
     // A card at the launcher stands above the field, centred on it, its arrow down at it.
     expect(placeCard(CARDS[2], CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 250 - 180,
-      top: 760 - 12 - 120,
+      top: 760 - TOUR_GAP - 120,
       arrow: { side: "above", offset: 180 },
     });
     // The fake tour's chrome card is about Share, at the bar's right end: the card is held inside the viewport, its
     // arrow still under Share.
     expect(placeCard(CARDS[1], CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
-      top: 12,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 1200 - 47 - (1200 - 360 - 12) },
     });
     // Off a Mac, the chrome's own window buttons stand at the right of Share.
     expect(placeCard(CARDS[1], CARD_SIZE, { ...lookup, chrome: fakeChrome(false) }, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
-      top: 12,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 1200 - 47 - 112 - (1200 - 360 - 12) },
     });
     expect(placeCard(CARDS[0], CARD_SIZE, lookup, VIEWPORT)).toEqual(BY_THE_AVATAR);
@@ -472,7 +753,7 @@ describe("placeCard", () => {
     });
     expect(placeCard({ coachPlace: { chromeAnchor: "permissions" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 1200 - 360 - 12,
-      top: 12,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 1200 - 108 - (1200 - 360 - 12) },
     });
     // A coach card at the avatar is said by it as the tour's own avatar cards are.
@@ -486,14 +767,14 @@ describe("placeCard", () => {
     chrome.boxes.set("workspace-switcher", { left: 150, top: -36, width: 150, height: 28 });
     expect(placeCard({ coachPlace: { chromeAnchor: "workspace-switcher" } }, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 225 - 180,
-      top: 12,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 180 },
     });
     // What the chrome says wins over where its layout would put the control.
     chrome.boxes.set("share", { left: 900, top: -36, width: 72, height: 28 });
     expect(placeCard(CARDS[1], CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 936 - 180,
-      top: 12,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 180 },
     });
     chrome.boxes.set("share", null);
@@ -507,7 +788,7 @@ describe("placeCard", () => {
     const modelsCard = CARDS_ABOUT_THE_CHAT[0];
 
     expect(placeCard(modelsCard, CARD_SIZE, lookup, VIEWPORT)).toEqual({
-      left: 100 + 500 + 12,
+      left: 100 + 500 + TOUR_GAP,
       top: 100 + 200 - 60,
       arrow: { side: "right", offset: 60 },
     });
@@ -519,7 +800,7 @@ describe("placeCard", () => {
     pageTargets.boxes.set("model-picker", MODEL_PICKER_BOX);
     expect(placeCard(modelsCard, CARD_SIZE, lookup, VIEWPORT)).toEqual({
       left: 360 - 180,
-      top: 440 + 24 + 12,
+      top: 440 + 24 + TOUR_GAP,
       arrow: { side: "below", offset: 180 },
     });
   });

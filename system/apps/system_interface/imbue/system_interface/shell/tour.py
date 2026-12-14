@@ -11,6 +11,7 @@ come up by itself.
 Whether a tour is finished is the page's to decide and to write. A write that says so also sets the ``tour_finished``
 marker, which outlives the record and is what the rest of the workspace reads."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -82,9 +83,14 @@ _LEGACY_RESUME_CARD_IDS: Final[tuple[str, ...]] = (
     "devices",
     "feedback",
     "providers",
-    "durable",
+    "done",
     "done",
 )
+
+# CLEANUP: drop ``_DROPPED_RESUME_CARD_IDS`` with the legacy positions above.
+# A card the tour had and has dropped since its id was stored, and the card a tour paused on it resumes at: the one
+# that followed it, so no card that tour had yet to show is skipped.
+_DROPPED_RESUME_CARD_IDS: Final[Mapping[str, str]] = {"durable": "done"}
 
 
 class _TourDocument(TourProgress):
@@ -100,9 +106,12 @@ class _TourDocument(TourProgress):
 
 
 def _resume_card_id(document: _TourDocument) -> str | None:
-    """The card the stored tour resumes at: its id, or, in an older file, the card at its position."""
-    if document.resume_card_id is not None or document.resume_index is None:
-        return document.resume_card_id
+    """The card the stored tour resumes at: its id, or, in an older file, the card at its position; for a card
+    dropped since, the card that followed it."""
+    if document.resume_card_id is not None:
+        return _DROPPED_RESUME_CARD_IDS.get(document.resume_card_id, document.resume_card_id)
+    if document.resume_index is None:
+        return None
     if document.resume_index >= len(_LEGACY_RESUME_CARD_IDS):
         return None
     return _LEGACY_RESUME_CARD_IDS[document.resume_index]

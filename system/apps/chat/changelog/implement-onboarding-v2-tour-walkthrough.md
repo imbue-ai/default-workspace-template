@@ -1,0 +1,1 @@
+The onboarding tour's browser tests follow the tour's nine cards and their new words, wait for a card's words to be shown (they are away while its bubble travels from the last card's place) before pressing its Next, and check that the closing card has Done alone and rings the launcher's field.

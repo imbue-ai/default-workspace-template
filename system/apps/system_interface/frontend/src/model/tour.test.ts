@@ -14,7 +14,6 @@ import {
   isLastCardShown,
   nextCard,
   parseTourRecord,
-  previousCard,
   showCoach,
   startTour,
   tourStartDelayFromSearch,
@@ -27,18 +26,16 @@ import { makeAgentWorkingSignal } from "./agentWorking";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 
 describe("the tour's state machine", () => {
-  it("walks the cards forward and back, ends on Done with no badge, and leaves a badge on an early exit", () => {
+  it("walks the cards forward, ends on Done with no badge, and leaves a badge on an early exit", () => {
     let state = startTour();
     expect(cardShown(state, CARDS)?.id).toBe("a");
-    expect(previousCard(state)).toBe(state);
+    expect(chromeAnchorShown(state, CARDS)).toBeNull();
     state = nextCard(state, CARDS);
     expect(cardShown(state, CARDS)?.id).toBe("b");
     expect(chromeAnchorShown(state, CARDS)).toBe("share");
-    state = previousCard(state);
-    expect(cardShown(state, CARDS)?.id).toBe("a");
-    expect(chromeAnchorShown(state, CARDS)).toBeNull();
-    state = nextCard(nextCard(state, CARDS), CARDS);
+    state = nextCard(state, CARDS);
     expect(cardShown(state, CARDS)?.id).toBe("c");
+    expect(chromeAnchorShown(state, CARDS)).toBeNull();
     expect(nextCard(state, CARDS)).toEqual(IDLE_TOUR);
     expect(exitTour(state)).toEqual({ phase: "exit-badge" });
     expect(cardShown(exitTour(state), CARDS)).toBeNull();
@@ -50,7 +47,6 @@ describe("the tour's state machine", () => {
   it("pauses on the Next after an interruption, holding the card that would have come next, and not after the last card", () => {
     const interrupted = interruptTour(startTour(1));
     expect(cardShown(interrupted, CARDS)?.id).toBe("b");
-    expect(previousCard(interrupted)).toEqual({ phase: "card", index: 0, isInterrupted: true });
     expect(nextCard(interrupted, CARDS)).toEqual({ phase: "paused", resumeIndex: 2 });
     expect(cardShown(nextCard(interrupted, CARDS), CARDS)).toBeNull();
     expect(dismissPause(nextCard(interrupted, CARDS))).toEqual(IDLE_TOUR);
@@ -59,7 +55,7 @@ describe("the tour's state machine", () => {
     expect(dismissPause(IDLE_TOUR)).toEqual(IDLE_TOUR);
   });
 
-  it("ships ten cards, each with words, ending on a Done card at the launcher", () => {
+  it("ships nine cards, each a title, a description and one line to act on, ending on a Done card at the launcher", () => {
     expect(TOUR_CARDS.map((card) => card.id)).toEqual([
       "agent",
       "workspace",
@@ -69,17 +65,25 @@ describe("the tour's state machine", () => {
       "share",
       "devices",
       "feedback",
-      "durable",
       "done",
     ]);
-    for (const card of TOUR_CARDS) expect(card.text.length).toBeGreaterThan(0);
+    for (const card of TOUR_CARDS) {
+      const paragraphs = card.text.split("\n\n");
+      // The title is the one paragraph wholly in bold; the first card says what to do in its description's line.
+      expect(paragraphs[0], card.id).toMatch(/^\*\*[^*]+\*\*$/);
+      expect(
+        paragraphs.slice(1).some((paragraph) => paragraph.startsWith("**")),
+        card.id,
+      ).toBe(false);
+      expect(paragraphs, card.id).toHaveLength(card.id === "agent" ? 2 : 3);
+    }
     const last = TOUR_CARDS[TOUR_CARDS.length - 1];
     expect(last.target).toBe("launcher");
     expect(last.buttonLabel).toBe("Done");
     expect(last.text.split("\n\n")).toEqual([
-      "That’s the tour.",
-      "You can take it again anytime from the launcher.",
-      "Click on any of the entries in the onboarding checklist to learn more!",
+      "**You’re all set!**",
+      "Try something from your checklist, or just ask me anything.",
+      "Replay this anytime: “Show me around”, in the launcher.",
     ]);
     // The cards about controls in the agent's chat point at those controls: the model picker under the composer, and
     // the composer's "+".
@@ -92,11 +96,23 @@ describe("the tour's state machine", () => {
       ["providers", "model-picker"],
       ["connect", "composer-plus"],
     ]);
-    expect(TOUR_CARDS.filter((card) => card.image !== null).map((card) => card.id)).toEqual(["connect", "devices"]);
-    for (const card of TOUR_CARDS) {
-      if (card.image !== null) expect(card.image.aspect, card.id).toBeGreaterThan(0);
-    }
-    expect(TOUR_CARDS.find((card) => card.id === "connect")?.bullets).toHaveLength(2);
+    // What the cards carry under their words: the logos on the card about connecting, the phone's code on the card
+    // about devices, under Share where the code is found again, and the community's link, with its code, on the card
+    // about feedback. None carries a picture or a list.
+    const idsWhere = (has: (card: TourCard) => boolean): string[] => TOUR_CARDS.filter(has).map((card) => card.id);
+    expect(idsWhere((card) => card.hasLogoStrip)).toEqual(["connect"]);
+    expect(idsWhere((card) => card.hasPhoneQr)).toEqual(["devices"]);
+    expect(TOUR_CARDS.find((card) => card.id === "devices")?.chromeAnchor).toBe("share");
+    expect(idsWhere((card) => card.links.length > 0)).toEqual(["feedback"]);
+    expect(TOUR_CARDS.find((card) => card.id === "feedback")?.links).toEqual([
+      { label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", service: "discord", hasQr: true },
+    ]);
+    expect(idsWhere((card) => card.image !== null || card.bullets !== null)).toEqual([]);
+    // The icons a card's words name are ones the card can draw.
+    const iconsNamed = TOUR_CARDS.flatMap((card) =>
+      [...card.text.matchAll(/\{icon:([a-z]+)\}/g)].map((run) => run[1]),
+    );
+    expect(iconsNamed).toEqual(["plus", "settings"]);
   });
 
   it("reads the record's fields tolerantly, and the start delay from the query string", () => {
@@ -419,18 +435,14 @@ describe("TourController", () => {
     tour.next();
     expect(actions).toEqual([]);
     expect(highlights).toEqual(["share"]);
-    tour.next();
-    expect(highlights).toEqual(["share", null]);
-    tour.back();
-    expect(highlights).toEqual(["share", null, "share"]);
     tour.exit();
     expect(tour.getState()).toEqual({ phase: "exit-badge" });
-    expect(highlights).toEqual(["share", null, "share", null]);
+    expect(highlights).toEqual(["share", null]);
     tour.dismissBadge();
     expect(tour.getState()).toEqual(IDLE_TOUR);
-    expect(redraws()).toBe(6);
+    expect(redraws()).toBe(4);
     await settle();
-    // The launcher's start clears the card that waited to resume, and reaching the last card finishes it.
+    // The launcher's start clears the card that waited to resume, and leaving the tour finishes it.
     expect(api.writes).toEqual([seenRecord(null, false), seenRecord(null, true, true)]);
   });
 
@@ -454,18 +466,10 @@ describe("TourController", () => {
     tour.noteAgentWorking(false);
     expect(tour.getState()).toEqual({ phase: "card", index: 2, isInterrupted: true });
     expect(actions).toHaveLength(2);
-    tour.back();
-    expect(tour.shownCard()?.id).toBe("models");
-    expect(actions).toHaveLength(3);
     // Exit asks for the checklist once its write has settled, and for no window of the avatar's.
     tour.exit();
     await settle();
-    expect(actions).toEqual([
-      "show-avatar-window",
-      "show-avatar-window",
-      "show-avatar-window",
-      "show-onboarding-checklist",
-    ]);
+    expect(actions).toEqual(["show-avatar-window", "show-avatar-window", "show-onboarding-checklist"]);
   });
 });
 
@@ -1003,7 +1007,7 @@ describe("the onboarding checklist at the tour's end", () => {
     expect(checklistAsks(actions)).toBe(1);
   });
 
-  it("is asked for again by a tour run again from the launcher, and by a last card come back to", async () => {
+  it("is asked for again by a tour run again from the launcher, as its last card shows again", async () => {
     const api = new FakeTourApi({ isSeen: true, isFinished: true });
     const { tour, actions } = controller(api);
     await tour.load();
@@ -1013,21 +1017,24 @@ describe("the onboarding checklist at the tour's end", () => {
     await settle();
     expect(checklistAsks(actions)).toBe(1);
 
-    tour.back();
+    tour.next();
+    expect(tour.getState()).toEqual(IDLE_TOUR);
+    tour.start();
+    tour.next();
+    await settle();
+    expect(checklistAsks(actions)).toBe(1);
     tour.next();
     await settle();
     expect(checklistAsks(actions)).toBe(2);
   });
 
-  it("is asked for by a last card come back to only once the record's write still under way has settled", async () => {
+  it("is asked for by the last card only once the record's write still under way has settled", async () => {
     const api = new FakeTourApi();
     api.isWriteDeferred = true;
     const { tour, actions } = controller(api);
     await tour.load();
     tour.start();
     tour.next();
-    tour.next();
-    tour.back();
     tour.next();
     await settle();
     // The record that says finished goes out once the write before it has settled.
@@ -1039,7 +1046,7 @@ describe("the onboarding checklist at the tour's end", () => {
 
     api.resolveWrites();
     await settle();
-    expect(checklistAsks(actions)).toBe(2);
+    expect(checklistAsks(actions)).toBe(1);
   });
 
   it("is asked for by a tour that resumes at its last card, and never by the pause notice", async () => {

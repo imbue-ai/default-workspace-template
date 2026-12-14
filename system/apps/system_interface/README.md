@@ -212,8 +212,19 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
-  in a pulled-out window. Each card points an arrow at what it is about. A
-  card the avatar says stands beside the avatar, as a speech bubble. A card
+  in a pulled-out window. The tour only goes forward: a card has Exit and
+  Next, the last one Done alone. Each card is a speech bubble in an outline
+  of every hue, turning slowly, with a tail joined to it that points at what
+  the card is about; from one card to the next, where motion is welcome, the
+  bubble travels to the next card's place and takes its size, the last
+  card's words fading out as it sets off and the next card's coming in, with
+  the tail and the ring, once it is there. A card holds a title, a short
+  description, and what it carries under them: the row of service logos
+  (Imbue Studio's own icon set, fetched with the mngr assets), a code that
+  opens the workspace on a phone (the shell app's sharing address; a
+  workspace with none is told how to get one instead), or a link out with a
+  code to follow it from a phone. A
+  card the avatar says stands beside the avatar. A card
   about a control of the Imbue Studio chrome asks the chrome to ring it
   (`minds:highlight-chrome`) and stands under it, its arrow at where the
   chrome says the control is (`minds:locate-chrome-anchor`, answered with
@@ -247,7 +258,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
   The last card and the exit badge stand above the launcher field, their
-  arrow at it, which puts them over the checklist window while they are up.
+  tail at it, which puts them over the checklist window while they are up;
+  the last card rings the field as well.
   The shell holds the message's type, never an app's name, nothing happens
   when no app registered it, and a relay that fails is logged to the console
   with no notice.

@@ -66,18 +66,13 @@ export function startTour(index = 0): TourState {
   return { phase: "card", index, isInterrupted: false };
 }
 
-/** Forward: the next card, or the end after the last; after an interruption, the pause notice instead, holding
- *  the card that would have come next. */
+/** Forward, the only way the tour goes: the next card, or the end after the last; after an interruption, the pause
+ *  notice instead, holding the card that would have come next. */
 export function nextCard(state: TourState, cards: readonly TourCard[] = TOUR_CARDS): TourState {
   if (state.phase !== "card") return state;
   const next = state.index + 1;
   if (next >= cards.length) return IDLE_TOUR;
   return state.isInterrupted ? { phase: "paused", resumeIndex: next } : startTour(next);
-}
-
-export function previousCard(state: TourState): TourState {
-  if (state.phase !== "card" || state.index === 0) return state;
-  return { phase: "card", index: state.index - 1, isInterrupted: state.isInterrupted };
 }
 
 /** The agent answered while a card was up: the card stays, and the next Next pauses the tour. */
@@ -374,10 +369,6 @@ export class TourController {
     } else if (isCardShown && next.phase === "idle") {
       void this.persist({ isSeen: true, resumeCardId: null, isFinished: true });
     }
-  }
-
-  back(): void {
-    this.apply(previousCard(this.state));
   }
 
   exit(): void {

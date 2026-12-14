@@ -1531,6 +1531,8 @@ export function App(): m.Component<AppAttrs> {
         pageTargets,
         chrome,
         openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+        // The desktop's own address on the domain the workspace is shared under, which a phone opens.
+        phoneLink: appByName(current.getState(), SHELL_APP_NAME)?.share_url ?? null,
       }),
     ];
   }
