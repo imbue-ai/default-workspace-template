@@ -10,15 +10,16 @@ Four parts, each printed as a section of one report:
    (read from ``system/supervisord.conf.d/``; 0 when it names none), is marked as
    expected and is not a finding.
 2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
-   (``Traceback``, ``Exception``, ``ERROR``, ``Error``, ``CRITICAL``, ``FATAL`` or
-   ``Fatal`` anywhere, and lower-case ``error``, ``fatal`` or ``critical`` as a level
-   or a message's lead: ``error:``, ``[error]``, ``level=error``) and soft failures,
-   in any case (``failed``, ``refused``, ``timed out``, ``permission denied``,
-   ``falling back``, ``keeping last``, ``skipped``, ...). Identical lines, ignoring a
-   leading timestamp, are one entry with their count, their first and last line
-   numbers out of the log's total and when the first was written, showing the newest
-   occurrence. A Python traceback is one entry at its header's line, named by the
-   exception line that ends it. Each kind is capped per log.
+   (``Traceback``, ``Exception``, ``ERROR``, ``Error`` (not as a count or field such as
+   ``Errors: 0``), ``CRITICAL``, ``FATAL`` or ``Fatal`` anywhere, and lower-case
+   ``error``, ``fatal`` or ``critical`` as a level or a message's lead: ``error:``,
+   ``[error]``, ``level=error``) and soft failures, in any case (``failed``,
+   ``refused``, ``timed out``, ``permission denied``, ``falling back``, ``keeping last``,
+   ``skipped``, ...). Identical lines, ignoring a leading timestamp, are one entry with
+   their count, their first and last line numbers out of the log's total and when the
+   first was written, showing the newest occurrence. A Python traceback is one entry at
+   its header's line, named by the exception line that ends it. Each kind is capped per
+   log.
 3. Recent tails: the last lines of every log changed in the last day, newest first,
    for the failures no word list catches.
 4. Routines: each Failing, Overdue, Broken or Needs-you routine, through the routines

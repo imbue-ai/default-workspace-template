@@ -19,8 +19,8 @@ rather than parsing that report.
   returns a `LogSurvey`: per log, the matching lines grouped as
   `ErrorLineGroup`s. A group is every occurrence of one line ignoring a leading
   timestamp, with its `kind` (`LineKind.ERROR` for the capitalized and
-  upper-case error words anywhere and the lower-case ones as a level or a
-  message's lead, `LineKind.SOFT` for failure prose in any case), its count,
+  upper-case error words anywhere, `Error` not as a count or field such as
+  `Errors: 0`, and the lower-case ones as a level or a message's lead, `LineKind.SOFT` for failure prose in any case), its count,
   its first and last line numbers, the newest occurrence's text, and
   `first_written_at` and `newest_written_at`, the times their leading
   timestamps name. A Python traceback is one group named by the exception that
