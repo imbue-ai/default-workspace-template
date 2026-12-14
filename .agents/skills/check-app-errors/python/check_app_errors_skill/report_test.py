@@ -124,6 +124,7 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
             "terror at the gates",
             "error=None retries=0",
             "Warnings: 0, Errors: 0",
+            "AT-SPI: Error retrieving accessibility bus address: org.freedesktop.DBus.Error.ServiceUnknown",
             *errors,
         ],
         age_seconds=60,
@@ -151,7 +152,7 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
     soft_lines = subprocess.run(
         ["sh", "-c", soft_command], capture_output=True, text=True, check=True
     ).stdout.splitlines()
-    assert error_lines == [f"{index + 6}:{line}" for index, line in enumerate(errors)]
+    assert error_lines == [f"{index + 7}:{line}" for index, line in enumerate(errors)]
     assert soft_lines == ["1:item 7 skipped"]
 
 

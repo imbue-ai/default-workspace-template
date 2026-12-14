@@ -10,8 +10,8 @@ Four parts, each printed as a section of one report:
    (read from ``system/supervisord.conf.d/``; 0 when it names none), is marked as
    expected and is not a finding.
 2. Error lines: every ``/var/log/supervisor/*.log`` scanned for hard errors
-   (``Traceback``, ``Exception``, ``ERROR``, ``Error`` (not as a count or field such as
-   ``Errors: 0``), ``CRITICAL``, ``FATAL`` or ``Fatal`` anywhere, and lower-case
+   (``Traceback``, ``Exception``, ``ERROR``, ``Error:`` (not ``Errors: 0`` or
+   ``Error retrieving``), ``CRITICAL``, ``FATAL`` or ``Fatal`` anywhere, and lower-case
    ``error``, ``fatal`` or ``critical`` as a level or a message's lead: ``error:``,
    ``[error]``, ``level=error``) and soft failures, in any case (``failed``,
    ``refused``, ``timed out``, ``permission denied``, ``falling back``, ``keeping last``,

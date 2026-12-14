@@ -73,10 +73,10 @@ unreadable). The other parts' results above it still stand. A wrong
   happening now; a log missing from the recent tails has been quiet for a day,
   and a rotated backup is older than its live log; a repeated entry also says
   when it first appeared. Error lines match `Traceback`, `Exception`, `ERROR`,
-  `Error` (not as a count or field: `Errors: 0`, `Error=None`), `CRITICAL`,
-  `FATAL` or `Fatal` anywhere, and lower-case `error`, `fatal` or `critical`
-  where it names a level or leads a message (`error:`, `[error]`,
-  `level=error`); soft lines match failure words such as `failed`,
+  `Error:` (so not `Errors: 0`, `Error=None` or `Error retrieving`),
+  `CRITICAL`, `FATAL` or `Fatal` anywhere, and lower-case `error`, `fatal`
+  or `critical` where it names a level or leads a message (`error:`,
+  `[error]`, `level=error`); soft lines match failure words such as `failed`,
   `permission denied` and `falling back`, in any case. A traceback is one
   entry at its first line, named by the exception that ends it; read the
   frames above that exception with `sed -n '<line>,+40p' <log>`, the end of a

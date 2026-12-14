@@ -26,14 +26,15 @@ from app_error_scan.errors import SurveyPartError
 _TIMESTAMP: Final[str] = (
     r"\[?([0-9]{4}-[0-9]{2}-[0-9]{2})[T ]([0-9]{2}:[0-9]{2}:[0-9]{2})([.,][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})?\]?"
 )
-# Hard errors: the capitalized and upper-case words anywhere ("Error" not as a count or field, so "Errors: 0"
-# and "Error=None" do not match), and the lower-case ones only where they name a level or lead a message, after
+# Hard errors: the capitalized and upper-case words anywhere, "Error" only with a colon after it ("Error: ...",
+# "TypeError: ...", so "Errors: 0", "Error=None" and a desktop warning's "Error retrieving ... DBus.Error.X" do
+# not match), and the lower-case ones only where they name a level or lead a message, after
 # any leading timestamp ("error: ...", "[error]", "level=error"), so "error=None", '"error": null' and
 # "no error" do not match. A soft failure, matched in any case, is a step
 # that reports failing in prose, exits 0 and carries on (a pipeline keeping its last good copy looks exactly
 # like "nothing changed"). The error pattern must stay valid for ``grep -E`` and the soft one for ``grep -iE``.
 ERROR_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"Traceback|Exception|ERROR|Error([^s=]|$)|CRITICAL|FATAL|Fatal"
+    r"Traceback|Exception|ERROR|Error:|CRITICAL|FATAL|Fatal"
     rf"|\b(error|fatal|critical):|^({_TIMESTAMP})?\s*\[?(error|fatal|critical)([^=A-Za-z0-9_]|$)"
     r"|\[(error|fatal|critical)\]"
     r'|level"?[=:] ?"?(error|fatal|critical)\b'
