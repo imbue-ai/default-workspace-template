@@ -1,5 +1,11 @@
 import m from "mithril";
-import { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL, REPORT_A_BUG_LABEL, askAgentToFix } from "../app_contract";
+import {
+  ASK_AGENT_TO_FIX_LABEL,
+  ASKING_AN_AGENT_LABEL,
+  REPORT_A_BUG_LABEL,
+  askAgentToFix,
+  failureButtonVariant,
+} from "../app_contract";
 import type {
   AgentFixRequest,
   FailureStateAction,
@@ -157,8 +163,10 @@ const INLINE_ACTIONS_CLASS =
  * The in-page failure state: what a page, a pane, a list or a section shows when what it was to show could not load.
  * One sentence, its "See details", the surface's own way out (``action``: "Try again", "Start", "Reload") and the
  * remedies of a failure that owes help (``FailureRemedies``). Page-sized it is ``emptyState``'s sibling, centred in the
- * space it fills; ``inline`` is the same inside a section, left-aligned at caption size. A page without Mithril draws
- * the same with ``mountFailureState`` from the app contract module.
+ * space it fills; ``inline`` is the same inside a section, left-aligned at caption size. Its first button is primary
+ * and the rest secondary: the way out leads where there is one, else the remedy does; ``onInverse`` takes the dark
+ * surface's pair (``primary-inverse``, ``secondary-inverse``). A page without Mithril draws the same with
+ * ``mountFailureState`` from the app contract module.
  */
 export const FailureState: m.Component<FailureStateAttrs> = {
   view(vnode) {
@@ -166,6 +174,7 @@ export const FailureState: m.Component<FailureStateAttrs> = {
       vnode.attrs;
     const isInline = inline === true;
     const isOnInverse = onInverse === true;
+    const hasAction = action !== undefined && action !== null;
     const stateClass = isInline ? INLINE_STATE_CLASS : fillsWindow === true ? WINDOW_STATE_CLASS : PAGE_STATE_CLASS;
     return m("div", { class: `${stateClass} ${extra ?? ""}` }, [
       m(
@@ -179,7 +188,7 @@ export const FailureState: m.Component<FailureStateAttrs> = {
       ),
       m(SeeDetails, { details: failure.details, onInverse: isOnInverse }),
       m("div", { class: isInline ? INLINE_ACTIONS_CLASS : PAGE_ACTIONS_CLASS }, [
-        action === undefined || action === null ? null : leadAction(action),
+        hasAction ? leadAction(action, isOnInverse) : null,
         m(FailureRemedies, {
           connection,
           failure,
@@ -187,13 +196,22 @@ export const FailureState: m.Component<FailureStateAttrs> = {
           request,
           askLabel,
           sm: true,
-          variant: isOnInverse ? "ghost-inverse" : undefined,
+          variant: failureButtonVariant(!hasAction, isOnInverse),
         }),
       ]),
     ]);
   },
 };
 
-function leadAction(action: FailureStateAction): m.Vnode {
-  return m(Button, { sm: true, extra: "failure-state-action", onclick: action.onclick }, action.label);
+function leadAction(action: FailureStateAction, isOnInverse: boolean): m.Vnode {
+  return m(
+    Button,
+    {
+      variant: failureButtonVariant(true, isOnInverse),
+      sm: true,
+      extra: "failure-state-action",
+      onclick: action.onclick,
+    },
+    action.label,
+  );
 }

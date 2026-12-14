@@ -269,7 +269,7 @@ describe("FailureState", () => {
     expect(root.querySelector(".see-details")).toBeNull();
   });
 
-  it("reads on the inverse surface with onInverse: the sentence, the details and the remedies take its colours", () => {
+  it("reads on the inverse surface with onInverse: the sentence and the details take its colours", () => {
     const { live } = greetedPage();
     const view = (onInverse: boolean): m.Children =>
       m(FailureState, {
@@ -282,12 +282,23 @@ describe("FailureState", () => {
     expect(root.querySelector(".failure-state-message")?.className).toContain("text-content-inverse");
     expect(root.querySelector(".see-details-toggle")?.className).toContain("text-content-inverse-subtle");
     expect(root.querySelector(".see-details-text")?.className).not.toContain("bg-surface-sunken");
-    expect(root.querySelector(".ask-agent-to-fix")?.className).toContain("btn--ghost-inverse");
-    expect(root.querySelector(".failure-state-action")?.className).toContain("btn--secondary");
 
     m.render(root, view(false));
     expect(root.querySelector(".failure-state-message")?.className).toContain("text-content-subtle");
     expect(root.querySelector(".see-details-text")?.className).toContain("bg-surface-sunken");
-    expect(root.querySelector(".ask-agent-to-fix")?.className).toContain("btn--secondary");
+  });
+
+  it("makes its first button primary and the rest secondary, the way out leading, in the dark pair with onInverse", () => {
+    const { live } = greetedPage({ canReportBug: true });
+    const retry = { label: "Try again", onclick: () => undefined };
+    const variants = (attrs: Partial<m.Attributes>): (string | null)[] => {
+      m.render(root, m(FailureState, { connection: live, failure: FAILED, ...attrs }));
+      return Array.from(root.querySelectorAll("button"), (button) => button.getAttribute("data-variant"));
+    };
+    expect(variants({ action: retry })).toEqual(["primary", "secondary"]);
+    expect(variants({})).toEqual(["primary"]);
+    expect(variants({ action: retry, isAgentWithheld: true, inline: true })).toEqual(["primary", "secondary"]);
+    expect(variants({ action: retry, onInverse: true })).toEqual(["primary-inverse", "secondary-inverse"]);
+    expect(variants({ onInverse: true })).toEqual(["primary-inverse"]);
   });
 });

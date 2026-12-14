@@ -113,6 +113,40 @@ describe("Toasts", () => {
     expect(queue.current()).toEqual([]);
   });
 
+  it("draws a lasting note's first button primary and the rest secondary, in the dark surface's pair, none bare", () => {
+    const queue = new ToastQueue(() => m.redraw.sync());
+    queue.show("Docs couldn't open that.", {
+      isLasting: true,
+      details: "HTTP 500",
+      isHelpOwed: true,
+      actions: [
+        { label: "Try again", run: vi.fn() },
+        { label: "Open Docs", run: vi.fn() },
+      ],
+    });
+    const root = mountQueue(
+      queue,
+      () => null,
+      () => () => Promise.resolve(OPENED),
+    );
+    const drawn = Array.from(root.querySelectorAll<HTMLButtonElement>(".toast-action"), (button) => [
+      button.textContent,
+      button.dataset.variant,
+    ]);
+    expect(drawn).toEqual([
+      ["Try again", "primary-inverse"],
+      ["Open Docs", "secondary-inverse"],
+      ["Ask an agent to fix this", "secondary-inverse"],
+    ]);
+    // A note whose only button is a remedy leads with it.
+    queue.show("Notes couldn't open that.", { isLasting: true, details: "HTTP 500", isHelpOwed: true });
+    m.redraw.sync();
+    const second = root.querySelectorAll<HTMLElement>("[data-toast]")[1];
+    expect(second.querySelector<HTMLButtonElement>(".ask-agent-to-fix")?.dataset.variant).toBe("primary-inverse");
+    // Its close stays the bare control it is.
+    expect(second.querySelector<HTMLButtonElement>(".toast-close")?.dataset.variant).toBe("ghost-inverse");
+  });
+
   it("keeps a lasting note up when the button pressed hands the failure on", () => {
     const queue = new ToastQueue(() => m.redraw.sync());
     const ask = vi.fn();

@@ -99,10 +99,14 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   container under 280px wide its buttons stack full width and their words
   wrap. `fillsWindow: true` is for a page whose only content is the state:
   it is as tall as the window and centred in it.
-  `onInverse: true` draws it on the inverse surface (a dark cover): the
-  sentence in `content-inverse`, See details in the inverse colours, and the
-  remedies as `ghost-inverse` buttons, the surface's own way out staying the
-  secondary button that leads (`mountFailureState` takes the same options):
+  Its first button is primary and the rest secondary, none bare: the
+  surface's own way out leads where there is one, else its remedy does
+  (`failureButtonVariant` in `src/app_contract.ts`, which toasts and the page
+  kit's failure state follow too). `onInverse: true` draws it on the inverse
+  surface (a dark cover): the sentence in `content-inverse`, See details in
+  the inverse colours, and the buttons in the dark surface's pair,
+  `primary-inverse` and `secondary-inverse` (`mountFailureState` takes the
+  same options):
 
   ```ts
   m(FailureState, {
@@ -116,7 +120,9 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   the caller of `ToastQueue.show` says which kind it shows. A plain note goes
   after five seconds; a lasting one (`isLasting: true`) stays until
   dismissed, with a close control, its details behind "See details" and its
-  buttons ("Try again", ...), at most three on screen. A toast that says the
+  buttons ("Try again", ...), the first `primary-inverse` and the rest
+  `secondary-inverse`, at most three on screen. Every toast has a hairline
+  edge, so it stands off a dark surface under it. A toast that says the
   same as one already up (message and details) replaces it. A lasting toast
   says whether its failure owes the person help (`isHelpOwed`), and
   `Toasts` draws "Ask an agent to fix this" on it while the page passes

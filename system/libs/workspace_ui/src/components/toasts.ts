@@ -7,7 +7,8 @@
  * the shell's never stand between the user and what is under them, while a page whose notes run longer (Files lists
  * what failed) gives each a close button. A plain toast with details takes presses either way, for its "See details"
  * and close button; opening the details holds it up (``onHold``). A lasting toast (one that stays until dismissed)
- * takes presses and carries a close button wherever the page offers ``onDismiss``. A lasting toast whose failure
+ * takes presses and carries a close button wherever the page offers ``onDismiss``; its buttons are the dark surface's,
+ * the first ``primary-inverse`` and the rest ``secondary-inverse``. A lasting toast whose failure
  * owes help gets "Ask an agent to fix this" while the page gives ``onAskAgent`` (unless the toast withholds it), and
  * "Report a bug" in its place while the page gives only ``onReportBug`` (unless its caller withheld it), each
  * decided as it draws: whether a shell frames the page and whether the embedder opens a bug report can be learned
@@ -18,7 +19,13 @@
 
 import m from "mithril";
 
-import { ASK_AGENT_TO_FIX_LABEL, ASKING_AN_AGENT_LABEL, REPORT_A_BUG_LABEL, askAgentToFix } from "../app_contract";
+import {
+  ASK_AGENT_TO_FIX_LABEL,
+  ASKING_AN_AGENT_LABEL,
+  REPORT_A_BUG_LABEL,
+  askAgentToFix,
+  failureButtonVariant,
+} from "../app_contract";
 import type { AgentFixRequest, ReportedFailure, ShellConnection, StartOutcome } from "../app_contract";
 import type { HandOffOutcome, Toast, ToastAction } from "../models/toasts";
 import { Button } from "./Button";
@@ -157,12 +164,12 @@ function lastingToast(
         : m(
             "div",
             { class: "toast-actions flex flex-wrap gap-1" },
-            actions.map((action) => {
+            actions.map((action, index) => {
               const isPending = action.pending?.isPending() === true;
               return m(
                 Button,
                 {
-                  variant: "ghost-inverse",
+                  variant: failureButtonVariant(index === 0, true),
                   sm: true,
                   iconStart: action.icon,
                   extra:

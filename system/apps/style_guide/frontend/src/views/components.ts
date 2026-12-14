@@ -54,8 +54,8 @@ import {
 import { ResizeHandle } from "@imbue/workspace-ui/src/components/ResizeHandle";
 import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import { Switch } from "@imbue/workspace-ui/src/components/Switch";
-import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
-import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import { Toasts, askAgentFromToasts } from "@imbue/workspace-ui/src/components/toasts";
+import { ToastQueue, type Toast } from "@imbue/workspace-ui/src/models/toasts";
 import type { ShellConnection, StartOutcome } from "@imbue/workspace-ui/src/app_contract";
 import { BADGE_PART, FIELD_PART, LIST_ROW_PART, TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
@@ -68,9 +68,18 @@ export const BUTTON_VARIANTS: readonly ButtonVariant[] = [
   "destructive",
   "ghost-destructive",
   "inverse",
+  "primary-inverse",
+  "secondary-inverse",
   "ghost-inverse",
   "quiet",
 ];
+
+/** The variants drawn for a dark surface, shown on one. */
+const ON_DARK_VARIANTS: ReadonlySet<ButtonVariant> = new Set([
+  "primary-inverse",
+  "secondary-inverse",
+  "ghost-inverse",
+]);
 
 export const BADGE_TONES: readonly BadgeTone[] = ["neutral", "success", "warning", "danger"];
 
@@ -125,6 +134,8 @@ export class ComponentDemos {
   lastMenuPick = "nothing yet";
   openDialog: OpenDialog = null;
   readonly toasts = new ToastQueue(() => m.redraw());
+  /** A lasting toast with its buttons, shown in place on the page and over a dark cover. */
+  readonly sampleToasts: readonly Toast[] = sampleLastingToasts();
   readonly menu: Menu = createMenu({ placement: "below", minWidth: 220, extraClass: "catalog-menu" });
   readonly noticeDialog = makeNoticeDialog();
 
@@ -225,13 +236,15 @@ function buttonsSection(demos: ComponentDemos): CatalogSection {
     body: () => [
       demoRow(
         "Variants",
-        BUTTON_VARIANTS.filter((variant) => variant !== "ghost-inverse").map((variant) =>
+        BUTTON_VARIANTS.filter((variant) => !ON_DARK_VARIANTS.has(variant)).map((variant) =>
           m(Button, { variant, id: `button-${variant}` }, variant),
         ),
       ),
       demoRow(
         "On a dark surface",
         m("div", { class: "flex items-center gap-2 rounded-lg bg-surface-inverse p-3" }, [
+          m(Button, { variant: "primary-inverse", id: "button-primary-inverse" }, "primary-inverse"),
+          m(Button, { variant: "secondary-inverse", id: "button-secondary-inverse" }, "secondary-inverse"),
           m(Button, { variant: "ghost-inverse", id: "button-ghost-inverse" }, "ghost-inverse"),
           m(
             Button,
@@ -782,9 +795,13 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
       code("bannerClass(marker, tone)"),
       " sits in the page on its tone's pair, with no edge and no shadow; ",
       code('bannerClass(marker, "neutral-bold", { floating: true })'),
-      " floats on the inverse surface (",
+      " floats on the inverse surface with a hairline edge, so it stands off a dark cover too (",
       code("Toasts"),
-      " stacks them). ",
+      " stacks them). A toast's first button is ",
+      code("primary-inverse"),
+      " and the rest ",
+      code("secondary-inverse"),
+      ": the workspace color may not read on it. ",
       code("activityDotClass"),
       " is the pulsing working dot; ",
       code(".spinner"),
@@ -837,6 +854,18 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
               }),
           },
           "Show a lasting one",
+        ),
+      ]),
+      demoRow("Toasts with buttons", [
+        m(
+          "div",
+          { id: "toast-on-page", class: "flex w-full max-w-[560px] rounded-xl border border-border bg-surface py-6" },
+          sampleToastStack(demos),
+        ),
+        m(
+          "div",
+          { id: "toast-on-dark", class: "flex w-full max-w-[560px] rounded-xl bg-surface-inverse py-6" },
+          sampleToastStack(demos),
         ),
       ]),
       demoRow("Activity dots", [
@@ -975,7 +1004,7 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
       // Before the dialogs, as the shell mounts its toasts: a toast must still paint over an open dialog.
       m(Toasts, {
         toasts: demos.toasts.current(),
-        placementClass: "fixed bottom-6",
+        placementClass: "page-toasts fixed bottom-6",
         onDismiss: (id) => demos.toasts.dismiss(id),
         closesPlainToasts: true,
       }),
@@ -1021,6 +1050,28 @@ function overlaysSection(demos: ComponentDemos): CatalogSection {
   };
 }
 
+/** The lasting toast the toast demos show in place: a failure that owes help, with its retry. */
+function sampleLastingToasts(): readonly Toast[] {
+  const queue = new ToastQueue(() => undefined);
+  queue.show("The routines couldn't load.", {
+    isLasting: true,
+    details: "HTTP 503\nthe routines app is not running",
+    isHelpOwed: true,
+    actions: [{ label: "Try again", run: () => undefined }],
+  });
+  return queue.current();
+}
+
+/** The sample toast as a page stacks it, its ask going to the demo shell; it stays up whatever is pressed. */
+function sampleToastStack(demos: ComponentDemos): m.Children {
+  return m(Toasts, {
+    toasts: demos.sampleToasts,
+    placementClass: "relative",
+    onDismiss: () => undefined,
+    onAskAgent: askAgentFromToasts(demoShell(demos)),
+  });
+}
+
 /** A stand-in for a framed page's connection to the shell, so the failure state shows its remedies here: an ask
  *  that takes a moment, and a bug report, each saying it ran. */
 function demoShell(
@@ -1060,7 +1111,8 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
       code("inline"),
       " inside a section, wrapping its buttons in a narrow sidebar, ",
       code("onInverse"),
-      " on a dark cover). This frame is one such page.",
+      " on a dark cover). Its first button is primary and the rest secondary: the way out leads, else the remedy " +
+        "does, and on a dark cover they take the dark surface's pair. This frame is one such page.",
     ],
     body: () =>
       m("div", { id: "page-pattern-frame", class: "overflow-hidden rounded-xl border border-border bg-surface" }, [
@@ -1171,6 +1223,19 @@ function pagePatternsSection(demos: ComponentDemos): CatalogSection {
             onInverse: true,
             extra: "pattern-failure-inverse rounded-xl bg-surface-inverse py-10",
           }),
+          m("div", { class: "flex rounded-xl bg-surface-inverse p-4" }, [
+            m(FailureState, {
+              connection: demoShell(demos),
+              failure: {
+                message: "The display settings couldn't load.",
+                details: "HTTP 500\nxrandr: can't open display",
+                isHelpOwed: true,
+              },
+              inline: true,
+              onInverse: true,
+              extra: "pattern-failure-inverse-inline",
+            }),
+          ]),
         ]),
       ]),
   };
