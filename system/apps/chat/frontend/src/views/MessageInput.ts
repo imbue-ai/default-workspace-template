@@ -2149,7 +2149,6 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           actions: [
             {
               label: "Open providers",
-              isLead: true,
               onclick: () => {
                 notices.delete(forChatId);
                 clearCommand();
@@ -2268,7 +2267,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
       }
 
       function tryAgainButton(forChatId: string, run: () => void): ComposerNoticeButton {
-        return { ...closingButton(forChatId, "Try again", run), isLead: true };
+        return closingButton(forChatId, "Try again", run);
       }
 
       /** Close ``forChatId``'s notice. The message a failed send put back is still in the box, so nothing is lost. */
@@ -2503,12 +2502,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             tone: "danger",
             message: plainFailureSentence(shown.failure),
             details: shown.failure.details,
-            buttons: [
-              {
-                ...closingButton(forChatId, "Choose a provider", () => chooseProviderToContinue(forChatId)),
-                isLead: true,
-              },
-            ],
+            buttons: [closingButton(forChatId, "Choose a provider", () => chooseProviderToContinue(forChatId))],
             remedies: null,
             connection: getShellConnection(),
             isBusy,
@@ -2563,7 +2557,6 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
               ? [
                   {
                     label: repeatLabel,
-                    isLead: true,
                     tooltip: repeatTooltip,
                     extra: "composer-notice-try-again",
                     onclick: () => void retryFromNotice(forChatId, shown),

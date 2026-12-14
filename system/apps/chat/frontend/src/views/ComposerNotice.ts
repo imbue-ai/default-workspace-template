@@ -2,12 +2,14 @@
  * The notice over a chat's composer: what went wrong with something done in this chat (a send, a stop, a switch, a
  * model change), or why the composer held a message back, in that chat rather than over the whole page, since the
  * person may be looking at another chat by the time it lands. One sentence, its "See details", the case's own ways
- * forward and, for a failure that owes help, its remedies; a dismiss control on the right. A danger banner for a
+ * forward and, for a failure that owes help, its remedies, the first of them primary and the rest secondary (the
+ * caller orders them, the most likely to help first); a dismiss control on the right. A danger banner for a
  * failure, a neutral one for a message the composer held back on purpose. The composer keeps one per chat and
  * draws it; this file only draws.
  */
 
 import m from "mithril";
+import { failureButtonVariant } from "@imbue/workspace-ui/src/app_contract";
 import type { AgentFixRequest, ShellConnection, ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
@@ -19,8 +21,6 @@ import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 export interface ComposerNoticeButton {
   readonly label: string;
   readonly onclick: () => void;
-  /** The one way forward the notice leads with. */
-  readonly isLead?: boolean;
   readonly tooltip?: string;
   /** A marker class, for tests and styles. */
   readonly extra?: string;
@@ -76,11 +76,11 @@ export const ComposerNotice: m.Component<ComposerNoticeAttrs> = {
         ]),
         m(SeeDetails, { details }),
         m("div", { class: "composer-notice-actions flex flex-wrap items-center gap-2 empty:hidden" }, [
-          ...buttons.map((button) =>
+          ...buttons.map((button, index) =>
             m(
               Button,
               {
-                variant: button.isLead === true ? "primary" : "secondary",
+                variant: failureButtonVariant(index === 0, false),
                 sm: true,
                 readonly: isBusy,
                 extra: button.extra,
@@ -100,6 +100,7 @@ export const ComposerNotice: m.Component<ComposerNoticeAttrs> = {
                 request: remedies.request,
                 isAgentWithheld: remedies.isAgentWithheld,
                 sm: true,
+                variant: failureButtonVariant(buttons.length === 0, false),
               }),
         ]),
       ],
