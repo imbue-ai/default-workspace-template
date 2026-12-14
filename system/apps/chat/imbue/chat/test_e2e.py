@@ -2533,7 +2533,7 @@ def test_a_send_no_agent_could_be_asked_about_offers_a_bug_report_through_the_sh
             body=json.dumps(
                 {
                     "detail": "mngr observe is down",
-                    "user_facing_message": "Chat couldn't load this workspace's chats. Restart the workspace.",
+                    "user_facing_message": "Chat couldn't load this workspace's chats.",
                     "kind": "agent_list_unreadable",
                 }
             ),

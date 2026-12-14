@@ -7805,9 +7805,7 @@ def test_a_failed_first_listing_with_no_observer_is_told_apart_from_the_start_up
 
     assert response.status_code == 503
     assert response.get_json()["kind"] == "agent_list_unreadable"
-    assert response.get_json()["user_facing_message"] == (
-        "Chat couldn't load this workspace's chats. Restart the workspace."
-    )
+    assert response.get_json()["user_facing_message"] == "Chat couldn't load this workspace's chats."
     assert "routine" not in response.get_json()
 
 

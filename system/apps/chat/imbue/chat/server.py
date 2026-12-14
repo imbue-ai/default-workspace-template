@@ -312,7 +312,7 @@ PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
 PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
 
 # What the chat origin's page says when its bundle is missing.
-CHAT_NOT_BUILT_SENTENCE: Final[str] = "Chat isn't available in this workspace right now. Restart the workspace."
+CHAT_NOT_BUILT_SENTENCE: Final[str] = "Chat isn't available in this workspace right now."
 
 
 def _chat_not_built_page() -> Response:
@@ -405,7 +405,7 @@ CHAT_STARTING_KIND: Final[str] = "chat_starting"
 AGENT_LIST_UNREADABLE_KIND: Final[str] = "agent_list_unreadable"
 # The composer's sentence while the chat app has not read its agent list yet.
 WORKSPACE_STARTING_SENTENCE: Final[str] = "This workspace is still starting up."
-AGENT_LIST_UNREADABLE_SENTENCE: Final[str] = "Chat couldn't load this workspace's chats. Restart the workspace."
+AGENT_LIST_UNREADABLE_SENTENCE: Final[str] = "Chat couldn't load this workspace's chats."
 
 
 def _chat_not_found_error(chat_id: str) -> ErrorResponse:
