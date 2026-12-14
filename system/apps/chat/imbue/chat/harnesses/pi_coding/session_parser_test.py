@@ -207,6 +207,16 @@ def test_failed_turn_classifies_a_provider_fault() -> None:
     assert event["is_auth_error"] is False
 
 
+def test_a_spent_chatgpt_plan_is_a_usage_limit() -> None:
+    """The message pi 0.87.1 composes for the ChatGPT backend's `usage_limit_reached`, which it
+    throws in place of the provider's body."""
+    text = "You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min."
+    message = {"role": "assistant", "content": [], "stopReason": "error", "errorMessage": text}
+    event = parse_record(_message_record("m", message))[0]
+    assert (event["is_api_error"], event["api_error_kind"], event["is_auth_error"]) == (True, "usage_limit", False)
+    assert event["is_provider_fault"] is False
+
+
 def test_a_reply_that_merely_quotes_an_error_is_not_one() -> None:
     """The gate is `stopReason`, not the presence of `errorMessage`.
 

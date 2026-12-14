@@ -137,7 +137,6 @@ from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
-from imbue.chat.cloud_connections_bridge import RestartRefusedError
 from imbue.chat.compaction_status import compact_command_instructions
 from imbue.chat.compaction_status import is_compact_command
 from imbue.chat.compaction_status import is_context_compacted_event
@@ -147,6 +146,7 @@ from imbue.chat.documents import document_response
 from imbue.chat.documents import inject_base_path_meta_tag
 from imbue.chat.documents import inject_chat_identity_meta_tags
 from imbue.chat.documents import inject_chat_kind_meta_tag
+from imbue.chat.documents import inject_chat_welcome_meta_tag
 from imbue.chat.documents import inject_hostname_meta_tag
 from imbue.chat.documents import inject_plugin_script_tags
 from imbue.chat.documents import inject_primary_agent_id_meta_tag
@@ -179,6 +179,7 @@ from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.identity import forbid_unless_inside_the_workspace
 from imbue.chat.identity import request_identity
 from imbue.chat.identity import request_participant
+from imbue.chat.limit_retry import LimitRetryRefusedError
 from imbue.chat.mention_parser import MentionTarget
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
@@ -233,6 +234,8 @@ from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
 from imbue.chat.models import InterruptBusyResponse
 from imbue.chat.models import InvalidRecurrenceResponse
+from imbue.chat.models import LimitRetryRequest
+from imbue.chat.models import LimitRetryResponse
 from imbue.chat.models import MeResponse
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import NewChatSuggestionsResponse
@@ -369,6 +372,23 @@ def _refuse_while_converging(chat_id: str) -> Response | None:
     if handoff is None:
         return None
     return _converging_response(handoff)
+
+
+_RestartedT = TypeVar("_RestartedT")
+
+
+def _restart_chat_agent(chat_id: str, restart: Callable[[AgentInfo], _RestartedT]) -> _RestartedT | Response:
+    """Every restart of a chat's agent that a request asks for (an interrupt, a queue flush, Stop, a taken offer of
+    cloud connections) runs ``restart`` through here: refused with the converging 409 while a switch is in flight on
+    the chat, in flight for the chat's recurrence calls until ``restart`` returns, and given the agent the chat has
+    once it is in flight, which ``restart`` restarts by its id. A chat with no agent by then is a 404."""
+    with get_state().agent_manager.restarting_on_request(ChatId(chat_id)) as switch:
+        if switch is not None:
+            return _converging_response(switch)
+        agent_info = _find_active_agent(chat_id)
+        if agent_info is None:
+            return _chat_not_found_response(chat_id)
+        return restart(agent_info)
 
 
 # How long a request to a chat whose handoff has landed waits for the deliveries to its successor. Each delivery
@@ -932,24 +952,12 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
         return _find_active_agent(chat_id)
 
     def refuse_restart(self, chat_id: str, agent_info: AgentInfo) -> Response | None:
-        converging = _refuse_while_converging(chat_id)
-        if converging is not None:
-            return converging
         return _refuse_queue_action_on_primary(agent_info, "restart")
 
-    def restart(self, chat_id: str) -> str:
-        """An interrupt's restart: in flight for the recurrence calls on the chat until it ends, and of the agent the
-        chat has once it is."""
-        agent_manager = get_state().agent_manager
-        with agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
-            if switch is not None:
-                raise RestartRefusedError(_converging_response(switch))
-            agent_info = _find_active_agent(chat_id)
-            if agent_info is None:
-                raise AgentRestartError(f"Chat '{chat_id}' has no agent to restart")
-            watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
-            with agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
-                return restart_drain(agent_info, watcher, restart_process, settle_activity)
+    def restarting(self, chat_id: str, work: Callable[[AgentInfo, Callable[[], str]], Response]) -> Response:
+        return _restart_chat_agent(
+            chat_id, lambda agent_info: work(agent_info, lambda: _restart_draining_queue(agent_info))
+        )
 
     def send(self, chat_id: str, text: str) -> None:
         message_id = uuid4().hex
@@ -964,6 +972,13 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
         )
         if isinstance(accepted, _SendRefused):
             raise ChatSendRefusedError(accepted.answer.detail)
+
+
+def _restart_draining_queue(agent_info: AgentInfo) -> str:
+    """Restart the agent by its id and return the messages that were queued for it."""
+    watcher, restart_process, settle_activity = _interrupt_capabilities(agent_info)
+    with get_state().agent_manager.letting_go_of_unrecorded_sends(agent_info.id):
+        return restart_drain(agent_info, watcher, restart_process, settle_activity)
 
 
 def _build_handoff_capabilities(state: ChatAppState) -> HandoffCapabilities:
@@ -1867,23 +1882,16 @@ def _interrupt_agent_endpoint(chat_id: str) -> Response:
     never a chat), so this is defense-in-depth for callers that hit the
     endpoint directly (curl, scripted use, etc.).
 
-    A recurrence call on the chat is refused as converging from the check for a
-    switch in flight until the restart, and any resend, has ended. The agent is
-    looked up after that check, so a switch that finished before it cannot have
-    the agent it retired restarted.
+    The restart is one a request asks for (``_restart_chat_agent``): a recurrence
+    call on the chat is refused as converging until the restart, and any resend,
+    has ended.
     """
     _wait_for_landed_switch(chat_id)
-    with get_state().agent_manager.restarting_for_interrupt(ChatId(chat_id)) as switch:
-        if switch is not None:
-            return _converging_response(switch)
-        return _interrupt_agent(chat_id)
+    return _restart_chat_agent(chat_id, lambda agent_info: _interrupt_agent(chat_id, agent_info))
 
 
-def _interrupt_agent(chat_id: str) -> Response:
-    """The interrupt of a chat no switch is moving, its restart registered as in flight."""
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
+def _interrupt_agent(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The interrupt of the chat's agent, its restart registered as in flight."""
     if agent_info.labels.get("is_primary") == "true":
         return error_response(
             f"Refusing to interrupt agent '{agent_info.name}': it carries "
@@ -2137,14 +2145,14 @@ def _flush_queue_endpoint(chat_id: str) -> Response:
     Combining is required: after the restart the agent is idle, so sending the
     messages one at a time would let the first open a turn and the rest re-queue.
     Returns 404 for an unknown agent, 400 for the primary services agent, 500 if
-    the restart or the resend fails, 200 otherwise.
+    the restart or the resend fails, 200 otherwise. The restart is one a request
+    asks for (``_restart_chat_agent``).
     """
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
-        return _chat_not_found_response(chat_id)
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    return _restart_chat_agent(chat_id, lambda agent_info: _flush_queue(chat_id, agent_info))
+
+
+def _flush_queue(chat_id: str, agent_info: AgentInfo) -> Response:
+    """The flush of the chat's agent's queue, its restart registered as in flight."""
     refusal = _refuse_queue_action_on_primary(agent_info, "flush the queue of")
     if refusal is not None:
         return refusal
@@ -2265,19 +2273,22 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
     activity-settle, and the native cancel keypress (routed through mngr's locked message API,
     like the tap) -- and the implementation uses whichever it needs. Returns 404 for an unknown
     agent, 400 for the primary services agent, 500 if the interrupt fails, 200 with ``{block}``
-    otherwise.
+    otherwise. The interrupt is a restart a request asks for (``_restart_chat_agent``), since the
+    harness's implementation may restart the agent.
     """
     agent_manager: AgentManager = get_state().agent_manager
-    agent_info = _find_active_agent(chat_id)
-    if agent_info is None:
+    if _find_active_agent(chat_id) is None:
         parsed = parse_chat_ref(chat_id)
         held = None if parsed is None else agent_manager.withdraw_sends_held_for_chat_being_created(parsed)
         if held is None:
             return _chat_not_found_response(chat_id)
         return model_response(DrainToComposerResponse(block="\n".join(held)))
-    converging = _refuse_while_converging(chat_id)
-    if converging is not None:
-        return converging
+    return _restart_chat_agent(chat_id, _stop_agent)
+
+
+def _stop_agent(agent_info: AgentInfo) -> Response:
+    """Stop's interrupt of the chat's agent, its restart registered as in flight."""
+    agent_manager: AgentManager = get_state().agent_manager
     refusal = _refuse_queue_action_on_primary(agent_info, "interrupt the queue of")
     if refusal is not None:
         return refusal
@@ -2413,6 +2424,29 @@ def _retry_handoff_endpoint(chat_id: str) -> Response:
     except HandoffError as e:
         return error_response(str(e), 400)
     return model_response(HandoffRetryResponse(status="converging", phase=phase), 202)
+
+
+def _arm_limit_retry_endpoint(chat_id: str) -> Response:
+    """Arm the chat's retry of the messages a usage limit refused, sent once the limit resets; 409 when the failure is
+    not one a retry can answer (``AgentManager.arm_limit_retry``)."""
+    parsed = parse_chat_ref(chat_id)
+    if parsed is None:
+        return _chat_not_found_response(chat_id)
+    retry_request = parse_request_body(LimitRetryRequest)
+    try:
+        retry = get_state().agent_manager.arm_limit_retry(parsed, retry_request.failed_event_id)
+    except LimitRetryRefusedError as e:
+        return error_response(str(e), 409)
+    return model_response(LimitRetryResponse(limit_retry=retry))
+
+
+def _disarm_limit_retry_endpoint(chat_id: str) -> Response:
+    """Call the chat's armed usage-limit retry off; answers 200 for a chat with none too."""
+    parsed = parse_chat_ref(chat_id)
+    if parsed is None:
+        return _chat_not_found_response(chat_id)
+    get_state().agent_manager.disarm_limit_retry(parsed)
+    return model_response(OkResponse())
 
 
 def _chat_agent_not_found_response(chat_id: str, agent_id: str) -> Response:
@@ -3520,11 +3554,13 @@ def _chat_document(key: str) -> Response:
     root_path = (request.script_root or "").rstrip("/")
     with_workspace_tags = _inject_workspace_meta_tags(document_path.read_text(), root_path)
     with_identity = inject_chat_identity_meta_tags(with_workspace_tags, chat_id, agent_id, session_id)
+    agent_manager = get_state().agent_manager
     # The kind as the chat app lists the chat now; a chat it does not list yet (one still being created) is an
     # agent's until the list says otherwise.
-    snapshot = get_state().agent_manager.get_chat_snapshot(chat_id)
+    snapshot = agent_manager.get_chat_snapshot(chat_id)
     kind = snapshot.kind if snapshot is not None else ChatKind.AGENT
-    html_content = inject_chat_kind_meta_tag(with_identity, kind.value)
+    with_kind = inject_chat_kind_meta_tag(with_identity, kind.value)
+    html_content = inject_chat_welcome_meta_tag(with_kind, agent_manager.is_welcome_unanswered(ChatId(chat_id)))
     if config.javascript_plugin_basenames:
         html_content = inject_plugin_script_tags(html_content, config.javascript_plugin_basenames, root_path)
     return document_response(html_content, is_frontend_built=True)
@@ -3684,6 +3720,8 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("handoff", _switch_chat_endpoint, ("POST",)),
     ("handoff/cancel", _cancel_handoff_endpoint, ("POST",)),
     ("handoff/retry", _retry_handoff_endpoint, ("POST",)),
+    ("limit-retry", _arm_limit_retry_endpoint, ("PUT",)),
+    ("limit-retry", _disarm_limit_retry_endpoint, ("DELETE",)),
 )
 
 
@@ -3854,6 +3892,12 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/{chat_id}/handoff/retry"): RouteModels(
         request_model=HandoffRetryRequest, response_model=HandoffRetryResponse, success_status=202
     ),
+    ("PUT", "/api/chats/{chat_id}/limit-retry"): RouteModels(
+        request_model=LimitRetryRequest,
+        response_model=LimitRetryResponse,
+        alternate_responses=(AlternateResponse(status=409, model=ErrorResponse),),
+    ),
+    ("DELETE", "/api/chats/{chat_id}/limit-retry"): RouteModels(response_model=OkResponse),
     ("GET", "/api/chats/{chat_id}/fast-mode"): RouteModels(response_model=FastModeStateResponse),
     ("PUT", "/api/chats/{chat_id}/fast-mode"): RouteModels(
         request_model=ChatFastModeState, response_model=FastModeStateResponse
