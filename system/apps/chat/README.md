@@ -107,15 +107,23 @@ observe`, its own supervised service) writes, and serves:
   (`frontend/src/embedApi.ts`), and through `frontend/src/root/relay.ts`, the
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
-  `shell:message`, and `shell:open-link` messages, and passes the desktop
-  app's answers to them (`minds:provider-sign-in-ack`,
-  `minds:permission-resolutions`) back down. Their `shell:agent-working` it keeps, and sends
-  the shell one of its own for all of them (see "Telling the shell a reply is under way").
+  `shell:message`, and `shell:open-link` messages, and their `shell:avatar-flight` with its
+  box put in the root's own viewport, and passes the desktop app's answers to them
+  (`minds:provider-sign-in-ack`, `minds:permission-resolutions`) and the shell's
+  `shell:avatar-flight-taken` back down. Their `shell:agent-working` and `shell:avatar-hold` it
+  keeps, and sends the shell one of each of its own for all of them (see "Telling the shell a
+  reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
-  chat document, the built `chat.html` with the chat's ids, the workspace
-  hostname, and the origin label of the terminal's pty (the terminal app's while
-  no pty is registered) in meta tags. Every chat page reports its path and the
-  chat's title to the shell.
+  chat document, the built `chat.html` with the chat's ids, its kind
+  (`system-interface-chat-kind`), whether it is the welcome chat, the one a
+  first-run workspace opened on, with nothing yet answered to its welcome
+  (`system-interface-chat-welcome`), the workspace hostname, and the origin
+  label of the terminal's pty (the terminal app's while no pty is registered) in
+  meta tags. The kind is what a page goes by until the chat list reaches it, the
+  welcome tag is the page's only word on its chat being the welcome chat with
+  its welcome to come, and a subagent view's document says of its chat what the
+  chat's own does. Every chat page reports its path and the chat's title to the
+  shell.
 - Every `/api/chats/<chat-id>/...` route (events, streams, sends, model choice,
   the queue actions, presence and watchers, a notification's desktop bubble, the next-step suggestions,
   destroy, rename, make-main, start, stop; the subagent reads under
@@ -135,14 +143,19 @@ observe`, its own supervised service) writes, and serves:
   view of background agents too); the older `/api/agents/<id>/...` spellings of
   the per-chat routes are gone. Beside each agent's chat and busy verdict it
   says what the agent is (`kind`: `chat`, `worker`, `room` or `primary`), its
-  `title`, whether it is the main chat's (`is_main_chat`), and `last_engaged_at`,
+  `title`, whether it carries a non-empty `archived_at` label (`is_archived`: a
+  chat's agent a handoff retired, or a worker stopped on purpose), whether it is
+  the main chat's (`is_main_chat`), and `last_engaged_at`,
   the epoch seconds of the latest engagement with its chat or of its process
   starting: the clock the chat's memory priority ages on, kept for workers too.
   The workspace memory command (`system/services/oom_priority/bin/workspace_memory.py`)
-  reads its agents from `?tracked=true`.
-- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent with
-  `mngr start --restart --no-resume` (each harness resumes its own session),
-  refusing the services agent and a chat that is converging. Its optional body
+  and the Caretaker's check read their agents from `?tracked=true`.
+- `POST /api/chats/<chat-id>/interrupt`: restarts the chat's agent, named by
+  its id, with `mngr start --restart --no-resume` (each harness resumes its own session),
+  refusing the services agent and a chat that is converging. It, the queue flush, Stop and a taken
+  offer of cloud connections restart the chat's agent through one guard: refused while a switch is in
+  flight on the chat, of the agent the chat has once the restart is under way, and until it ends a
+  recurrence call on the chat is refused `converging`. Its optional body
   (`InterruptAgentRequest`) asks for more: `only_if_idle` leaves a chat that
   has not ended its turn running and answers 409 with what it is doing
   (`busy_with`); `keep_queue` resends what was queued for the agent as one turn
@@ -171,6 +184,11 @@ observe`, its own supervised service) writes, and serves:
   it, `settings_updated` whenever a settings route writes the workspace's chat
   settings, and `suggestions_updated` (`{"chat_id"}`) whenever a chat's stored
   next-step suggestions are replaced or removed.
+- `/api/recurring-chats/<key>`: the recurring chats (below). `POST
+  .../recurrences` starts the key's next recurrence, `GET` names the key's chat
+  and its current recurrence, and `DELETE` removes the key. Only the
+  workspace's own programs reach them: a request from loopback, under a
+  loopback `Host`, with no `X-Imbue-Identity` header; any other gets `403`.
 - `POST /api/focus-chat`: what the shell posts for the Imbue Studio app's `minds:focus-chat` (the user opened a
   chat's notification), since the manifest registers the type under `[[message_handlers]]`. It takes the
   message's `chatId` and the `client_id` the shell adds, and asks the shell's `show` op
@@ -295,7 +313,9 @@ closing: busy and `working`, with no activity on the strip, until the marker
 goes; the poller rechecks a closing turn on every pass, since that removal is
 the only sign of its end. The tasks
 are the chat's, so a handoff moves nothing: the successor reads the same
-directory. A switch stops the agent, which ends its tasks: the harness's own end
+directory. A recurrence of a recurring chat (below) ends the chat's runners and
+removes their markers before it stops the previous agent, so no task of one
+run reports to the next. A switch stops the agent, which ends its tasks: the harness's own end
 unreported, while the runner reports how its command ended to the chat. The
 handoff prompt tells the successor which was which, and Claude Code itself tells
 a Claude that resumes after a restart (a rebind, or any other) which of its own
@@ -381,9 +401,9 @@ reads "Denied by a workspace rule.", one a workspace guard refused reads
 `grok_policy_refusals.jsonl` in the agent's state dir, less that reason's own
 leading "Blocked:", and any other call grok
 gave no result for reads "Grok gave no result for this call.". A failed turn
-reads as an error message carrying grok's details: its `rate_limit` (a usage
-limit) as a rate-limit error, and its `authentication_failed` as a sign-in
-error.
+reads as an error message carrying grok's details: its `rate_limit` as a
+usage-limit error when the details say the usage limit was hit, as a rate-limit
+error otherwise, and its `authentication_failed` as a sign-in error.
 
 Every `/events` read also carries `history_missing`: whether a segment read so
 far holds history that existed and is gone. For Claude that is a session the
@@ -428,7 +448,9 @@ step again, keeping the pre-minted id so a successor an earlier attempt made is
 adopted rather than made twice. A retry may name another account until the
 successor is the chat's own agent; after that only the account it moved to. The
 event fan-out and the SSE streams are keyed by chat id, so an open page follows
-the chat through the switch and sees the node live. The summaries and prompts live
+the chat through the switch and sees the node live. A successor's events reach
+the stream only once the record lists it: the switch's marker, then what the
+successor wrote meanwhile, in the order a read of the chat has them. The summaries and prompts live
 beside the record under `data/.apps/chat/chats/<chat-id>/`.
 
 A rebind (`chat_rebinds.py`) is how a chat changes account on its own harness
@@ -498,6 +520,23 @@ after a handoff, on the same harness and lane after a rebind) and "Start a new
 chat instead". The verbs the app refuses meanwhile answer 409 with a detail
 written for the user, which the page shows as is.
 
+Where a recurrence of a recurring chat (below) begins, the `agent_switch`
+marker carries `recurrence_start`, `{"recurrence": <number>, "started_at":
+<ISO 8601>}`, and the page draws a divider across the conversation, "Recurrence
+3" and the time it began in the user's locale
+(`frontend/src/views/recurrence-divider.ts`). The app decides where, from the
+labels of the chat's agents (`chat_transcript.py`), as it reads the chat, and an
+open page gets that read from the marker on as the next agent is adopted: walking the agents in order and
+carrying the recurrence id forward, an agent whose `recurrence_id` differs
+from the one carried begins a recurrence, numbered from its own
+`recurrence_seq` and timed from the start of its entry in the record, which is
+when that agent took its opening message (below). An agent
+with no id belongs to the recurrence before it, a switch inside a recurrence
+keeps the id and draws no divider, and the chat's first agent draws none. The
+page's two rules that carry a step across a switch (a step in progress moves
+into the next agent's section, and steps never started wait at the chat's tail)
+stop at a divider.
+
 A handoff's successor is created silent: its model pick is applied first
 (`POST /api/chats/<chat-id>/handoff` takes `model`), then the handoff prompt
 goes to it through the send path, then the held messages. A held message the
@@ -530,7 +569,7 @@ picker does not list shows in the bar with its one effort but is not offered.
 
 The send route is also how anything inside the workspace messages a chat:
 `system/scripts/message_chat.py` posts to it by chat id (the browser app's
-wake-ups, a lead's replies to a worker, the automation runner, and the
+wake-ups, a lead's replies to a worker, and the
 `<background-task-report>` that `system/scripts/workspace_bare_scripts/run_in_background.py` sends when
 a command it ran exits, which the page shows as a one-line notice) and falls back
 to `mngr message` only when the chat app cannot be reached or does not know the
@@ -712,12 +751,201 @@ and update chats go through it, run inside the workspace by `mngr exec`). Beside
 agent (`auto_open=true` has the shell surface its window; the labels the app sets
 itself are refused) and `should_wait`, which holds the answer until `mngr create`
 has finished: the chat's identity when it landed, a 500 carrying the create's own
-reason when it failed, a 504 if it is still running at the wait's ceiling. The
+reason when it failed (a chat deleted while it is being created is answered so as
+soon as its create ends), a 504 if it is still running at the wait's ceiling. The
 script falls back to a plain `mngr create --template chat` on the send's terms
 plus one of its own: a chat app that cannot be reached, one with no create
 route, and one whose create route predates these fields, which it tells apart by
 the 400 naming the field it does not know (a workspace that has taken a template
 update and has not restarted its chat app yet).
+
+A **recurring chat** is one chat that a program starts over, again and again,
+in place (`chat_recurrences.py`; the design is `specs/recurring-chats/spec.md`
+in the mngr repo). Each run is a **recurrence**: a new agent in the same chat,
+built from the program's recipe and holding none of the earlier runs' context,
+while the chat keeps its id, title, URL, window and settings, and the earlier
+runs stay readable above a divider. A program names its chat by a **key** it
+chooses (a routine's is `routine:<id>`, the updates' is `update`; lower-case
+letters, digits, `:`, `-`, `_` and `.`, at most 128), and nothing on the chat
+itself says it is recurring. `POST /api/recurring-chats/<key>/recurrences`
+(the routines library, and `message_chat.py --recurrence-key`) takes a
+`recipe` (`title`, `template`, `chat` or `automation`, and `labels`, none of
+them one the app sets itself), the `opening_message`, delivered as written, a
+`request_id`, and optionally `interrupt`, `account` and `adopt_chat_id`. A key
+with no chat gets one, created as any chat is but from the recipe with the
+opening message as its first message, and that is recurrence 1 once the agent
+has taken the message (below). A key with a chat has its agent replaced: the call is written
+down as in flight on the key and on the chat's record (the chat converges, and
+a send is held, as in a handoff), the previous agent is stopped, the requests
+it left pending are written into the call (below), the previous agent, when it
+holds the chat's name, is renamed aside, and the next agent is created under the
+chat's name with the recipe's template and labels and the chat's settings,
+given the previous agent's model, effort and fast mode when it runs on the same
+harness, and sent the opening message. The agent has taken it once its
+transcript shows a user turn carrying it, compared word for word whatever the
+spacing (Claude records a slash command as `/name args`); mngr's report that it
+delivered the message is not enough, since mngr reports a slash command Claude
+rejected as delivered too. The call waits for that turn for
+`OPENING_ACCEPTANCE_SECONDS` (two minutes) after the delivery
+(`chat_recurrences.py`), and once it shows, the call commits: the previous
+agent gets its archival name and labels, the record gains the next agent, and
+the key's count goes up. An archival mngr refuses holds nothing: the commit
+goes on, and the agent, which the record now lists as ended, is archived under
+the record's archival name by whatever next holds the key: a call that commits,
+after its answer and its work after the commit; a settle, before it lets go of
+the key; or the app's next start, which holds the key while it archives. A
+failure there is logged and stops nothing. Only what holds the key archives, so
+a call's own answer waits on no archival, and a call arriving meanwhile is
+refused `converging`. An agent already under its archival name without the
+`archived_at` label gets its archival labels with `mngr label`, since mngr
+renames nothing, and so sets no label, when the name does not change.
+The recurrence began at the time the harness wrote on that turn, or, for a
+turn that carries none, when the chat app read the transcript and found the
+turn (the call's look while it waits, or the settle's read after a restart),
+which the record's entry, the key's `started_at` and the
+divider all carry, also for a commit finished after a restart. A key's first call
+writes no record, since a chat of one agent has none: it keeps that time as the
+key's `started_at`, and the record the chat gets at its first switch begins its
+first agent there, where an ordinary chat's begins when mngr created the agent.
+The call answers `200` `started` then, with
+`chat_id`, `agent_id`, `recurrence`, `recurrence_id`, `is_chat_created`,
+`is_busy_replaced`, `opening_event_id` (the switch that opens the recurrence,
+as the live stream finds it in the chat's transcript, which a commit whose
+record could not move yet names before the transcript holds it; null for
+recurrence 1 and for a next agent no listed agent precedes, whose reader starts
+at the transcript's beginning),
+`name` and `display_name`. After the answer the held sends are delivered,
+except one that is wholly a background task's report, which belongs to the
+previous recurrence and is dropped; the chat's window is raised (below); the
+workers of the chat's archived agents are stopped; and old recurrences are
+pruned. None of these can fail the call, and the call holds the key until they
+have returned: another call arriving meanwhile is refused `converging`, and a
+repeat gets the answer already given.
+
+A call is refused before anything is touched (`409`, `refused`, with a `reason`
+and a `detail`): `room` for a chat switched into a room; `converging` for a
+chat in a switch (a handoff or a rebind, a failed handoff waiting on the user,
+a restart of the chat's agent that a request asked for, whose `detail` is "The chat's agent is being
+restarted. Ask again once it is up.", or another call on the key); `busy` for a chat that is working, in the
+background or waiting on a permission request, unless the call `interrupt`s
+it; `signed_out`, `account_unavailable` or `no_account` when the account the
+next agent would run on is not signed in (the chat's own, unless the call
+names another, which then becomes the chat's); `not_adoptable`; and
+`unavailable` on a secondary instance or for a pointer file this build cannot
+read or write. A call that fails after that (`502`, `failed`, the reason in
+`detail`), an agent that has not taken the opening message by the end of the
+wait included, is undone. A key's first call then leaves no chat and no entry
+and keeps no answer, so its repeat creates the chat again; a later call is
+undone in reverse (the next agent destroyed, the previous one renamed back, the
+call cleared), so the chat stays on its previous recurrence, stopped; an undo that fails leaves the call in flight.
+What a call leaves in flight (an undo that failed, a commit that could not write
+the record or the pointer file) is finished by one settle, which reads the
+pointer file, the chat's record and mngr and nothing this app kept in memory,
+so it ends the call the same way whichever process runs it: at the app's next
+start, or before the
+key's next call is taken in, which is refused `converging` while the settle
+still cannot finish, or `unavailable` while the chat's record cannot be read (a
+record this app could not read at its start is read again by each settle, and
+taken in once it reads). A settle holds the key until the work after its commit
+has returned: a repeat of the call it settles, whether it claimed the settle
+itself or found it running, is answered at the settle's commit once that
+commit has closed the key's entry, and another call arriving meanwhile is
+refused `converging` and settles nothing itself; a call the key's entry no
+longer names is left alone without touching an agent. A call answered `failed`
+has its failure
+written into the call in flight too, so the settle keeps it as the key's answer;
+a failure that could not be written is not remembered, and a repeat then runs
+the call again. A call answered `started` whose commit could not finish keeps
+its entry in flight, and its repeat is answered by the settle: `started` once
+the commit is finished. An error no step names, raised anywhere between
+the call written in flight and the commit, is undone the same way, and the call
+is answered with that error, the app's own `500`, which is not kept: a repeat
+starts the call again. An undo that fails then is left in flight as above,
+keeping no answer, and the caller still gets the error; the settle ends it by
+what it finds, a next agent that took the opening message having started its
+recurrence. A chat deleted under a call takes its key with it, and a next agent
+the call could not destroy then is destroyed by the settle. A call on a key whose chat's active agent this
+app does not track looks at a fresh listing of mngr's agents first. When it
+does not show the active agent, the chat is gone for the key, whatever other
+agents of it are listed: a recurring chat keeps no settings of its own, and
+they live on its active agent. The entry is dropped and the old chat left as
+it is, a repeat of the key's last request is `502` `failed`, and any other
+call creates a chat. When it shows the active agent, only this app's view
+lags: a call touches nothing and is answered `503`, as before the agent list
+is read, and a repeat of a call answered `started` gets that answer from what
+the key keeps of it (`503` too when what it keeps carries no names); so does
+any call when mngr cannot be listed.
+A key or a body the app cannot read is `400` `invalid` on every route; a call
+this app's stop cut short, or that arrives while it stops, is `503`; and
+before the agent list has been read once every route answers `503`. Calls on one key
+run one at a time: a repeat of a request id gets the first call's answer,
+waiting for it while it runs, and starts nothing; another request id while one
+runs is refused `converging`. An undo that this app's own stop caused stores no
+answer, so the caller's repeat starts the recurrence, and at its next start the
+app finishes or undoes every call it finds in flight, a next agent whose
+transcript shows the opening message taken by the same test having started its
+recurrence; an undo finished there stores no answer either, except the failure
+of a call that was answered `failed` before the stop with its undo stuck. Such
+a call is always undone, even when its next agent took the opening message
+after the call gave up on it: a call answered `failed` never becomes `started`.
+A commit whose record already lists its next agent stands as the record has it,
+even when mngr no longer lists that agent: the key's entry moves on, keeping
+`started`, and the window is raised; the chat's active agent is then gone, so
+the key's next call or `GET` finds the chat gone, as above.
+
+A key with no chat may name an ordinary chat to take up, `adopt_chat_id`, which
+the routines library passes for the chats routines had before they had keys
+(`message_chat.py --adopt-chat` passes it too). An agent's chat the app lists, that no key points at and that is not the
+main chat is entered under the key as recurrence 1 (or, when its agents carry
+`recurrence_seq` already, under the highest number they carry) and then replaced; any other
+chat the app lists is refused `not_adoptable`, one in a switch `converging`,
+and an id that names no chat is ignored.
+
+Every agent of a recurrence carries its **recurrence id**, `recurrence-`
+followed by the id of the recurrence's first agent (so a chat's first is
+`recurrence-<chat id>`), as the label `recurrence_id` and the variable
+`MINDS_RECURRENCE_ID`, and its number as the label `recurrence_seq`, an agent
+that a switch inside the recurrence creates included (`primitives.py` keeps
+the names). Anything that tells one run from another matches on the id: tk
+scopes a step by it (`system/vendor/tk/ticket`), so each recurrence starts with
+no open steps while a switch inside one keeps them, and the update's run record
+and lease carry it. Nothing else of one recurrence's work reaches the next:
+the chat's background-task runners are ended before the previous agent stops
+(above), the workers whose `lead_agent` chain reaches any of the chat's
+archived agents are stopped after the commit, deepest first, and the permission and secret
+requests the previous recurrence left pending are noted on the key, so a
+message that later announces the answer to one is dropped and its sender told
+it was delivered. Which requests those are is decided when the previous agent
+is stopped: the pending permission requests of every agent of its recurrence,
+and the chat's pending secret requests, are written into the call in flight
+right after the stop (a write that fails fails the call, which is undone), and
+the commit notes that set and nothing else, a commit finished after a restart
+included, so a request the next agent files before the commit is answered as
+usual.
+
+The keys live in `data/.apps/chat/recurring_chats.json`, beside
+`main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,
+whole, under its lock. For each key it holds the chat it points at (`chat_id`), the current
+`recurrence` and when it `started_at`, the `last_request` and its answer (a
+`started` one with the chat's `name` and `display_name` it was given under), the
+call `in_flight` with what a restart needs to finish or undo it (with the
+`abandoned_requests` its stop left pending, and the `failure` of a call
+answered `failed` whose undo is stuck), and
+`abandoned_requests`, the newest 64 pending requests a replaced recurrence
+left. The app reads the file once, as it starts; when that read fails (a
+version this build does not know, a file that is not JSON or does not fit),
+the file is never overwritten, and all three routes answer `refused`
+`unavailable` until the app restarts. `GET
+/api/recurring-chats/<key>` answers the key's `chat_id`, `recurrence` and
+`recurrence_id`, or `404` before its first recurrence has started and once its
+chat is gone, dropping the entry then. `DELETE` removes the key and leaves the
+chat as an ordinary chat (`200` whether or not the key had an entry, `409`
+`converging` while a call runs), and deleting a recurring chat removes its key.
+A chat keeps its `KEPT_RECURRENCES` most recent ended recurrences
+(`recurrence_cleanup.py`; `None`, which keeps every one, as released): after a
+commit the agents of every older recurrence that mngr still lists are
+destroyed, and the record keeps their entries, which the transcript passes
+over.
 
 A chat can also open on turns no agent wrote, its seed (`chat_seed.py`): the
 first chat of a new workspace and the main chat of a workspace updated from
@@ -817,11 +1045,16 @@ below). The turn a handover brings follows the welcome, so the suggestions sit u
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
 The message moves the chat's tree as one the user sent would, so a slash command leaves it at its
-start. The provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
+root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
+manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
+`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
+provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
 whose hover says several providers can be used side by side and whose press opens the provider
-chooser on its lanes under the title "Add another AI"; Skip goes, and Next comes in a beat after the
+chooser on its lanes under the title "Add another AI", drawn as the page's tiles so every lane fits
+the dialog without a scroll on a laptop's window; Skip goes, and Next comes in a beat after the
 first row (with it, under reduced motion). The first account connected there is pinned as the
 workspace's default (see "Provider accounts"), and with two or more connected the page tags the
 default's row "Default" and gives every other row Make default, which pins that account instead.
@@ -848,7 +1081,7 @@ The workspace has one **main chat**, where a text with no chat of its own goes
 `data/.apps/chat/main_chat.json`; no chat is special in itself, so a handoff, a
 crash, or a relaunch leaves it where it is. The welcome chat a new workspace opens takes it first, named
 "Main" (`MAIN_CHAT_NAME`), and a chat's "Make main chat" menu row (`POST
-/api/chats/<chat-id>/make-main`, 409 for a helper another agent started) moves it there.
+/api/chats/<chat-id>/make-main`, 409 for a helper another agent started or a recurring chat) moves it there.
 A workspace that had chats before there was a main chat (one updated from an earlier
 version) gets a new one instead: when the app first reads the agent list and finds chats
 but no `main_chat.json`, it opens a seeded chat named "Main" on a short introduction to the
@@ -860,7 +1093,7 @@ welcome chat goes the other way round: it is recorded in `main_chat.json` before
 are written. The update's main chat is opened in the same step that makes the agent list known, which the
 opener of a new workspace's welcome chat waits for, so the two never race.
 When the chat it names is deleted, another takes it at once: the chat
-messaged most recently, never a helper another agent started; with no chat left, the
+messaged most recently, never a helper another agent started nor a recurring chat; with no chat left, the
 chat the list opens (one awaiting its first send) takes it. Every `chats_updated` push
 and `GET /api/chats` carry its id as `main_chat_id`. The chat list leads with it, alone
 above a rule and in a medium weight, its helpers right under the rule; the root
@@ -986,11 +1219,13 @@ chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no gene
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
-ending at the column's right edge (where the composer's box ends) with each label set in 16px, as
-a bubble sets in its text, and a label too long for the column wrapping inside its pill. A pill
-has a dashed outline, small corners, the body text size, a light shadow and a solid fill, the
-chat's own background (`--c-bg-chat`), and the recommended one (at most one, and the first) is
-green. The pills rise into place over 150 ms.
+ending at the column's right edge (where the composer's box ends), and a label too long for the
+column wrapping inside its pill. A pill has a dashed outline in `--color-neutral-8`, small corners,
+the caption text size (`type-caption`), a light shadow and a solid fill, the raised surface
+(`--color-surface-raised`), and the recommended one (at most one, and the first) is green. A
+pressed pill shrinks a little, except under reduced motion. The pills rise into place over 200 ms
+(`--duration-slow`), inside the layer below, which clips them as they rise, so the rise never adds
+to the transcript's scroll.
 
 The pills of the strip above the composer float over the end of the transcript, directly above
 the footer, which holds the strip's line and nothing else of it: the footer's height and the
@@ -1012,6 +1247,56 @@ A chat's transcript ends with no padding of its own. What it ends on (the last r
 mark, a person's bubble, the status row) brings a 20px margin, which is all that separates it
 from the footer's line, and the first pill of a shown strip sits 4px under that.
 
+The first-run welcome is carried in by the agent's character, once, in the welcome chat, the one a
+first-run workspace opened on (`models/FirstRunWelcome.ts`, `views/first-run-welcome.ts`,
+`views/WelcomeCharacter.ts`): the onboarding prototype's workspace entrance played inside the chat.
+It plays once the first run's provider page is off the chat (`isFirstRunProviderPageUp`,
+`models/Providers.ts`: while the step is owed and, under a chrome that washes the page's exit, for
+the cover time the shell keeps the page up after it, `FIRST_RUN_EXIT_COVER_MS`; the provider
+page's frame hears of the wash and leaves it in session storage for the chat pages under it, which
+take the step as ended when that frame says the owner left the page, as the shell does, rather than
+when their own next read of the accounts, which can come back well after, says so), and
+somebody can be looking at the chat (`isChatOnScreen`, `shell.ts`: shown by the shell and laid
+out, and for a page visited directly in a visible document). The character appears 160px across in
+the middle of what the chat shows, jumps, and is carried over an arc into the face beside the
+welcome's first message; each message then fades in whole as the character lands beside it, the
+next one gliding it down a beat after the last could be read, and the agent's name comes in on its
+first landing. A beat after the last message it leaves. In a desktop shell whose avatar floats over
+the windows as the agent's character, the page asks the shell to fly it there (`askAvatarFlight`,
+`shell.ts`: `shell:avatar-flight` with the box it draws the character's body in), and on a yes stops
+drawing its own at once while the shell draws one in the same spot and flies it into the avatar;
+the chat's own picture beside the first message fades in as it lands. Otherwise (no shell, a no, or
+no answer within a second) it slides straight back up to the face beside the first, easing in and
+out, where the chat's own picture fades in as it fades out. Either way the welcome is left drawn
+exactly as a later page draws it. From the first time the chat is drawn on screen with its welcome
+still to play (before the transcript has loaded, and while the welcome waits for the provider page)
+until the shell takes its character to fly or the welcome is over, the page holds the floating
+avatar out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character
+lands as it, so the avatar is never seen in its corner before the character flies into it. The
+character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop character's
+colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the workspace
+colour's primary, so a chat page falls back to `--color-surface-primary-bold`), drawn in the box the
+stretch's picture sits in, so it scrolls with the transcript and moves nothing in it: the welcome's
+messages keep their places unseen until they come in, and its name, picture and line are held back
+the same way. The page knows that it shows the welcome chat, with nothing yet answered to its
+welcome, from its own document (`isWelcomeUnanswered`, `document-meta.ts`, which the chat app writes
+from the chat's first-run mark and tree), so the welcome is held from the first draw of its
+transcript, whether or not the chat list has reached the page, and a browser that never saw the
+welcome holds nothing in a chat whose welcome was answered elsewhere. A welcome still waiting to
+play is drawn unseen as well until the page has read its accounts and while the chat is off screen.
+Past that it is drawn whole while it waits on the provider page, which covers the owner's chat and
+nobody else's (a viewer who is not the owner, a preview and a visit to the chat's own address read
+the welcome meanwhile), and what it holds back goes at once, without a fade, as it starts to play.
+The chat's start suggestions wait behind the welcome (`isWelcomeComingIn`, which `chatStrips`
+reads): from the draw that finds the welcome chat with nobody having spoken in it until the welcome
+is over and the character gone, about eight seconds in (nine when it flies into the avatar), the
+line above the composer stays empty and nothing floats over the transcript, and no answered reply's
+line is drawn under the welcome, nor the one saying when its last message was; then the set rises in
+as any set does. The welcome is marked played in the page's `localStorage` as it starts, so a reload
+in the middle of it, or any later visit, shows it as it ends, and so does another page of the
+browser that was still waiting to play it, which reads the mark on each draw until it plays; reduced
+motion skips it, and a message sent while it plays ends it at once.
+
 Next-step suggestions wait on one quiet line directly above the composer
 (`views/NextStepSuggestions.ts`). In a chat with an agent the line's height is always kept,
 with or without a set, so a set that arrives moves nothing; it is given up only in a room and
@@ -1029,7 +1314,7 @@ its right end, as quietly as a strip's disable link. A click shows the pills abo
 turns the words into "Hide", which hides them again; while they are shown the line carries
 "Disable" immediately left of that, 12px away, for the workspace's owner. Each names itself in
 full ("Hide suggestions", "Disable suggestions") in a tooltip and to screen readers, and the
-line's words end 16px in from the column's edge, in line with the pills' labels.
+line's words end 16px in from the column's edge, in line with a bubble's text.
 A fixed set
 starts shown, so the first conversation's choices are never behind a click, and a generated set
 starts hidden. Every suggestion of a shown set is drawn.
@@ -1052,12 +1337,15 @@ no way to switch the placement off. Every answered reply the page knows a set fo
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one
 under its reply unless that reply is the one the chat now waits on, whose set belongs above the
-composer. Whether a line's pills are shown is the page's own memory, gone with a reload. Since
-the chat app remembers the sets in memory alone, a restart of the app leaves a newly loaded
-page with the line of the last reply only. The line is a part of its own in the reply's stretch
-of the transcript, after the message (`views/conversation-rows.ts`), not inside the message,
-which is drawn once and kept. A room shows neither the line above the composer nor any in its
-transcript, and nor does a chat while next-step suggestions are switched off.
+composer. The welcome chat draws none while its welcome comes in (`isWelcomeComingIn`, read in
+`views/ChatPanel.ts`): no reply there has been answered, and a page the chat list has not
+reached cannot yet tell that the chat waits on its last one. Whether a line's pills are shown is the page's own memory, gone
+with a reload. Since the chat app remembers the sets in memory alone, a restart of the app
+leaves a newly loaded page with the line of the last reply only. The line is a part of its own
+in the reply's stretch of the transcript, after the message (`views/conversation-rows.ts`), not
+inside the message, which is drawn once and kept. A room shows neither the line above the
+composer nor any in its transcript, and nor does a chat while next-step suggestions are switched
+off.
 
 A first-run chat's first conversation is a small tree (`first_run_tree.py`), and the
 suggestions under its scripted replies are the chat app's own. The chat's folder holds the step
@@ -1113,22 +1401,23 @@ way.
 
 New-chat suggestions are things worth trying in Studio that this workspace's owner has not done
 yet, offered on a chat nobody has spoken in (`new_chat_suggestions.py`). They are the
-workspace's four onboarding items, whose order, labels and rule for when one is done are kept
-in `system/libs/onboarding_activity` (`items.py`). Each is an action suggestion, offered until
-its item is done:
+workspace's onboarding items, whose order, labels and rule for when one is done are kept in
+`system/libs/onboarding_activity` (`items.py`), but for the first, "Take a quick tour", which
+the onboarding checklist and the launcher offer instead. Each is an action suggestion, offered
+until its item is done:
 
 | Id | Label | Action | Done when |
 |---|---|---|---|
-| `new_chat` | Work in parallel by starting a new chat | `new_chat_coach` | `second_chat_started` is set |
-| `phone_access` | Access Studio from your phone | `phone_access` | `phone_layout_used` is set |
 | `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
-| `connect_data` | Connect some data | `connect_data_request` | `permission_request_filed` is set |
+| `connect_data` | Connect your data | `connect_data_request` | `permission_request_filed` is set |
+| `phone_access` | Access Studio on mobile | `phone_access` | `phone_layout_used` is set |
+| `new_chat` | Work in parallel | `new_chat_coach` | `second_chat_started` is set |
 
 `build_app` is also held back while a build may be under way, which is while
 `app_build_started` was last set within the past hour. The onboarding checklist app
-(`system/apps/onboarding_checklist`) shows the same four items from the same library. A click
-on its `new_chat` entry reaches the same coach mark from outside the chat: the checklist sends
-`onboarding:show-new-chat-pointer` through the shell, which posts it to
+(`system/apps/onboarding_checklist`) shows the same items, the tour first, from the same
+library. A click on its `new_chat` entry reaches the same coach mark from outside the chat: the
+checklist sends `onboarding:show-new-chat-pointer` through the shell, which posts it to
 `POST /api/show-new-chat-pointer` (`new_chat_pointer.py`), and the chat app has the shell bring
 the chat root forward at `/?open=new-chat-pointer`, which the root reads as an ask to draw the
 mark at its New chat button and drops from the path it reports, keeping the chat it shows.
@@ -1165,10 +1454,17 @@ suggestion that is offered, in the table's order, each as
 `{"suggestion_id", "label", "action", "is_recommended": false}`. The list is empty when none is
 offered here at all, which is when any of these holds: the requester is not the workspace's
 owner (`X-Imbue-Identity`; a request with no header is the owner's); new-chat suggestions are
-switched off; `tour_finished` is not set; or `chat_id` names the first-run chat while its
-tree's step is not `done`. `chat_id` may be left out or name a chat the app does not know yet,
-and then no tree holds anything back. The route answers every suggestion that is offered and
-leaves it to the page to drop the ones it cannot carry out and to decide how many to draw.
+switched off; the workspace's first conversation is still following its tree
+(`AgentManager.get_first_conversation_state`, below) and the tour has not finished
+(`tour_finished` is not set, or cannot be read); or `chat_id` names the first-run chat while
+its tree's step is not `done`. So the owner is offered them once the tour has finished or the
+first conversation has left its tree, whichever comes first. The first conversation's end is
+when the shell puts the onboarding checklist up, which offers the same things to try; an owner
+whose tour finished while the first-run chat sat unanswered is offered them in every other
+chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
+tree of its own, and is held back only as every chat is. The route answers every suggestion
+that is offered and leaves it to the page to drop the ones it cannot carry out and to decide
+how many to draw.
 
 The page draws them as one strip (`frontend/src/models/NewChatSuggestions.ts`,
 `views/NewChatStrip.ts`), named "Things to try" to a screen reader. It is there on a chat
@@ -1217,7 +1513,7 @@ its first send. That is what lets the chat app count each as a chat a person sta
 script's create names none.
 
 A marker or a registry that cannot be read counts against the suggestions that read it, so
-nothing is offered rather than everything: an unreadable `tour_finished` closes the whole gate.
+nothing is offered rather than everything: an unreadable marker directory offers nothing.
 A marker that cannot be written is logged, and the request or the transcript read that noticed
 the fact goes on as it would have; the suggestion it would have retired may then be offered
 again.
@@ -1253,36 +1549,46 @@ showing the chat. While the page cannot tell, the chat or its transcript not hav
 it says nothing new. A chat whose agent is stopped, or whose create or switch to another agent
 failed, has no reply on its way, so no turn is under way in it until a message is sent. The
 shell hears every page the chat root frames as the root, so the root does not pass the message
-on: it keeps each page's last word (`frontend/src/root/agentWorkingReports.ts`) and tells the
+on: it keeps each page's last word (`frontend/src/root/pageReports.ts`) and tells the
 shell `isWorking: true` while any page it holds says so and `false` once none does, when that
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
-shell's show-around tour begins on the message, since the avatar's status is prompt only for a
-harness that reports its activity to mngr.
+shell puts the onboarding checklist up (or begins its show-around tour) on the message, since the
+avatar's status is prompt only for a harness that reports its activity to mngr.
 
 ## Telling the shell the first conversation is under way
 
-The shell's tour does not begin while a new workspace's first conversation is still following
-its tree (`first_run_tree.py`), so the user is not shown around on top of the scripted first
-replies. The chat app holds the one fact (`AgentManager.is_first_conversation_pending`): true
-exactly while a chat it lists is a first-run chat whose step is not `done`, by the same reading
-of the step as everywhere else (a chat with no step file is at `start` until its first agent
-joins it). A workspace with no first-run chat, or one whose first-run chat was deleted, has
-none. Every `chats_updated` push carries it as `is_first_conversation_pending`, so a page learns
-it as it connects, and the message that moves the tree to `done` pushes the chat list at once
-rather than leaving the news to the next change of a chat.
+The shell shows nothing by itself on the agent's work (neither the onboarding checklist nor
+its tour) while a new workspace's first conversation is still following its tree
+(`first_run_tree.py`), so nothing comes up on top of the scripted first replies. The chat app
+holds the fact (`AgentManager.get_first_conversation_state`): pending exactly while a chat it
+lists is a first-run chat whose step is not `done`, by the same reading of the step as
+everywhere else (a chat with no step file is at `start` until its first agent joins it). A
+workspace with no first-run chat, or one whose first-run chat was deleted, has none. Every
+`chats_updated` push carries it as `is_first_conversation_pending`, so a page learns it as it
+connects, and the message that moves the tree to `done` pushes the chat list at once rather
+than leaving the news to the next change of a chat.
 
-The chat root passes it to the shell (`frontend/src/root/firstConversationReport.ts`) as
-`shell:first-conversation-step {isPending}`: once its first chat list has arrived, each time
-the answer changes, and again when a shell greets it. The root sends it, not a chat page,
-since the root is loaded whichever chat is on screen. The shell keeps the root's word until
-its frame loads again or goes, and starts the tour as the conversation ends when a reply is
-already under way, else with the next reply. A shell that frames no chat root (its chat
-window not shown since the shell's page loaded) hears nothing, and holds nothing. With "Describe what you want to make" or "See
-what Studio can do" as the first pick the tree is done at that message, and the tour begins
-with its reply; with "Get ideas for what to make" it waits until an idea is picked, or
-anything but "More ideas" is said, at the list of ideas.
+The tree file also records whether the message that ended it was the first pick "See what
+Studio can do", clicked or typed (`FirstRunTree.is_tour_asked`), and every `chats_updated`
+push carries that as `is_tour_asked_by_first_conversation`, read with the same call: true
+while a chat the app lists is a first-run chat whose tree says so.
+
+The chat root passes both to the shell (`frontend/src/root/firstConversationReport.ts`) as
+`shell:first-conversation-step {isPending, isTourAsked}`: once its first chat list has
+arrived, each time either changes, and again when a shell greets it. The root sends it, not a
+chat page, since the root is loaded whichever chat is on screen. The shell keeps the root's
+word until its frame loads again or goes, and acts as the conversation ends when a reply is
+already under way, else with the next reply: it runs its show-around tour when the
+conversation asked for it, and otherwise puts the onboarding checklist up. A shell brings up
+neither until a root has spoken, so one that loads while an agent works does not take a
+conversation its root has yet to speak of for one that is over; a shell that frames no chat
+root (its chat window not shown since the shell's page loaded) hears nothing, and stops waiting
+after 10 seconds. With "Describe what you want to make" or "See what Studio can do" as the first
+pick the tree is done at that message, and the checklist or the tour comes up with its reply;
+with "Get ideas for what to make" it waits until an idea is picked, or anything but "More
+ideas" is said, at the list of ideas.
 
 ## Chat names
 
@@ -1613,13 +1919,10 @@ signed in to or picked depends on where it was pressed:
 - On the page of a chat whose create failed, beside "Try again": the chat is
   launched on that account.
 - On the composer's notice for a send whose agent could not be started
-  (`agent_start_failed`), and under a failed turn in the transcript that is a
-  rate or usage limit (`api_error_kind: rate_limit`) or a provider fault
-  (`is_provider_fault`): the chat is switched to that account, as a provider
+  (`agent_start_failed`): the chat is switched to that account, as a provider
   row in the model menu switches it (a rebind or a handoff, above). The
-  message of a refused send stays in the composer. A turn that failed on the
-  chat's sign-in keeps its own note, which offers the same switch beside "Sign
-  in again".
+  message of a refused send stays in the composer. A failed turn's card offers
+  its own switch (its "Switch to another provider").
 
 It is not offered where another provider would not help: a send nothing
 answered, a conversation too long for the model, a half-done delete, an agent
@@ -1684,22 +1987,29 @@ While a retry or a restart from the composer's notice runs, the notice's other
 buttons wait.
 
 **A conversation too long for the model** (`api_error_kind:
-context_too_long`). The failed turn offers "Start a new chat", on the account
-a new chat would start on, and "Compact", which sends `/compact` to the chat
-as a typed one is sent (Compaction, above). A conversation over the limit may
+context_too_long`). The failed-turn card offers "Start a new chat", on the
+account a new chat would start on, and, where the chat's agent can compact,
+"Compact", which sends `/compact` to the chat as a typed one is sent
+(Compaction, above; `frontend/src/views/failed-turn-remedies.ts`). A conversation over the limit may
 be too long to compact as well, so both buttons stay under the turn whatever
 comes of it: a `/compact` the chat app declines says so in a neutral notice
 over the composer, and one that fails is told there too, with Try again unless
 nothing answered it.
 
-The buttons under a failed turn are left out of a subagent view: they act on
-the chat, and the turns a subagent view shows are not the chat's own.
+These two are left out of a subagent view: they act on the chat, and the turns
+a subagent view shows are not the chat's own.
 
 ## Provider accounts
 
 Accounts live under `~/.minds/accounts` (`accounts.py`): one folder per
 signed-in provider account plus an index, minted by the sign-in flows
-(`harnesses/auth_flows.py`) the chat page's provider chooser drives. A chat
+(`harnesses/auth_flows.py`) the chat page's provider chooser drives. The
+index's models and its reader are the `ai-integration` library's
+(`ai_integration.account_index`), whose model calls read the same file; the
+chat raises any index that reader refuses as an `AccountError`. So are how an
+account is numbered and labeled, the default-account rule below, and which
+lanes there are with each one's provider, harness and key providers
+(`ai_integration.account_types`); `harnesses/lanes.py` adds how each signs in. A chat
 binds to an account when it is created and moves to another only through a
 switch (a handoff or a rebind, above). A launch that names no account (the
 launcher, a desktop shortcut, `workspace-layout open chat`) goes to the account
@@ -1760,11 +2070,11 @@ the click that asks for the sign-in, which is when a browser allows one, and
 shows the sign-in's page in it once the sign-in has started and says where that
 is; the chooser is then on the step that takes the code. A click outside the
 chooser that opens it on one sign-in (a tile of the first run's provider page,
-"Sign in again" in a chat's notice) opens that tab itself and hands it over
+"Sign in again" on a failed turn's card) opens that tab itself and hands it over
 (`signInTab` in the chooser's intent), since the chooser loads its lanes before
 it starts the sign-in. That click goes by the lanes itself, to open no tab for
 a pasted key, and a chat's page otherwise loads them only with its chooser: it
-asks for them when it draws the notice. A sign-in that does not start closes
+asks for them when it draws that card. A sign-in that does not start closes
 the tab, and a browser that opens none leaves the link to the page as the first
 step.
 
@@ -1806,6 +2116,50 @@ account shares; mngr copies the consent answers in the `config.toml` beside it
 into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
+
+A failed turn (`is_api_error` or `is_auth_error`) renders as a card
+(`provider-error-card.ts`): "Couldn't reply", the chat's provider mark, a
+plain-language title and line chosen by the failure's kind, its ways forward as
+buttons, and the harness's own failure text folded under "Show the provider's
+message". A sign-in error offers "Sign in again" and "Switch to another
+provider"; a usage limit offers the switch, and a retry once it resets; any
+other failure offers the switch as a secondary way forward (a provider fault,
+overloaded or a server error, says to try again in a moment and that it is not
+an Imbue Studio problem, and a rate limit to try again in a moment), and its
+chooser names the chat's own account "Current". Every switch but a sign-in
+error's goes once the agent has replied since the failure, which says the
+provider answers again.
+
+A turn that failed because the account's plan ran out (a 5-hour, weekly or
+monthly limit) is not a sign-in error: signing in again would not lift it. It
+reads as a usage-limit error (`api_error_kind` `usage_limit`), whose switch
+opens the chooser with the chat's own account refused as "Limit reached". When
+the harness states when the limit lifts (`limit_resets_at`, from Claude Code's
+`apiErrorParams.rate_limit_info.resetsAt`), the card says so in the user's time,
+and once that time has passed the card gives way to a neutral "Usage limit
+reset." line that offers the refused message again, the way a sign-in error
+does once its account has signed in again ("Signed in again.", above).
+
+While such a limit is still to reset and the failure still has a message to
+send again, the card also offers "Retry when the limit resets"
+(`PUT /api/chats/<chat-id>/limit-retry` with the failure's `failed_event_id`;
+`DELETE` calls it off). The chat app keeps the retry in the chat's folder
+(`limit_retry.json`, `limit_retry.py`), so it survives a restart and runs with
+no page open, and reports it on the snapshot (`active_agent.limit_retry`) until
+it has run: the card says when the message will be sent and offers "Don't
+retry", and the reset line says the message is on its way. A minute after the
+reset it sends the refused messages through the sign-in resend's path, unless
+the chat has moved on: a later message of the user's, a reply, or a switch to
+another agent. A retry that lands before the provider lifts the limit is
+refused again as a new failure, whose card offers its own retry. Only Claude's
+failure record carries the reset time as a field: codex's says it only in its
+text, and the chat app does not yet read the reset codex's rollout reports in
+its `token_count` events' `rate_limits`, so the other harnesses offer no retry
+yet. Each harness says it hit a usage limit its own way: Claude Code stamps the record
+`apiError: "usage_limit_reached"` (its `error` and status are a rate limit's),
+codex tags the turn `usage_limit_exceeded` (its parser reads codex's wording
+when the tag names no kind), and grok, pi and agy say it in their
+error text, which each one's parser reads in its own wording.
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
 tells the Imbue Studio app's feed (`sign_in_notices.py`,
@@ -1851,6 +2205,13 @@ finally connects. The one
 exception is a workspace with no ledger to read (its chats predate this app
 keeping one, or the file was lost): every labeled chat it already has is adopted
 as shown, since a window for each is worse than missing one.
+
+A recurring chat (above) is owed its window again at every recurrence, the
+first included: each commit asks the same reactor (`request_open_again`), which
+drops the chat from the ledger and owes it its window again, held as a labeled
+chat's is, so recurrences that pass while nobody is connected raise it once,
+and one still owed when this app restarts is raised when a client connects.
+The window earns the chat no protection from the memory guard.
 
 ## Cloud connections
 
@@ -1932,7 +2293,9 @@ the choice is kept in the same file (`CLOUD`). The
 route answers 403 to a visitor, 409 for a chat that already loads the
 connections, is switching agents, or is a preview, and 500 when the switch cannot be written or
 the agent will not restart; the switch is written before the restart, so a failed restart still
-takes effect on the agent's next start.
+takes effect on the agent's next start. A card that a previous recurrence of a recurring chat
+(above) left pending is a late answer: taking its offer turns the switch on, keeps the choice and
+withdraws the request, and restarts and tells no agent, whatever the chat's agent loads.
 
 A chat that was running when the switch was turned on, from another chat's dialog or from the
 setting below, has none of the connections until it restarts, and the workspace has already
@@ -2179,7 +2542,8 @@ calls are never the agent's. The status line is the stretch's last piece on the 
 whenever it shows; the done mark sits just under the stretch. Under the latest message of
 a chat that is not working, a line says when that message was, from either side and by
 the transcript's own time ("Last message 3 days ago", the exact time on hover); it hides
-while a turn runs, during a switch, and while a message is on its way. A command a person
+while a turn runs, during a switch, while a message is on its way, and while the first-run
+welcome comes in. A command a person
 runs in bash mode (`!ls`) and its output are theirs, not the agent's: they stand on the
 person's side and end the stretch (display `person_chip`). The reply the agent is still
 writing, and a switch the transcript does not show yet, end the last stretch while it is
@@ -2293,7 +2657,14 @@ The chat app re-tags chat agents' `oom_score_adj` from live activity
 (`oom_prioritizer.py`), fed by the pages' presence reports and by its own send
 path, and keeps each chat's last-messaged stamp under `data/.apps/chat/` so a
 restart seeds the ranking from real history. The app itself runs in the `chat`
-band, just above the shell.
+band, just above the shell. A recurring chat whose status is `idle` sits at
+`oom_priority`'s `IDLE_RECURRING_CHAT` (1000, which the guard takes first), whatever its windows,
+presence or messages: a program started it, and its next recurrence replaces
+its agent anyway. With any other status it is placed as any chat is, and so is
+one whose key has a call in flight: that call is starting a recurrence on an
+agent that may read `idle` while it starts, and a kill would fail it. The status
+is taken as this app answers it, so after a restart a recurring chat blocked on
+a permission request reads `idle` until its transcript is read.
 
 It also keeps its own footprint down. Folding the agent stream is a continuous
 churn of short-lived allocations, and glibc keeps the freed pages in the

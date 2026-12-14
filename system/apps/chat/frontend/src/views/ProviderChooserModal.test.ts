@@ -72,7 +72,13 @@ import {
   prepareReauthTab,
 } from "./ProviderChooserModal";
 import { framePageInShell } from "../shellConnectionFixture";
-import { ACCOUNT_FAILING_NOTE, ACCOUNT_NEUTRAL_NOTE, FIRST_RUN_DIALOG } from "./providerSignInStyles";
+import {
+  ACCOUNT_FAILING_NOTE,
+  ACCOUNT_NEUTRAL_NOTE,
+  FIRST_RUN_DIALOG,
+  LANE_TILE_GRID,
+  ROW_STACK,
+} from "./providerSignInStyles";
 
 /** Render into a real element, not just call `view()`.
  *
@@ -190,14 +196,18 @@ describe("the provider chooser", () => {
     expect(fromElsewhere.firstElementChild?.classList.contains("modal-overlay")).toBe(true);
   });
 
-  it("is the first run's Add another AI once an account is connected there: the lanes alone, under a word on using several", () => {
+  it("is the first run's Add another AI once an account is connected there: the lanes alone, as the page's tiles, under a word on using several", () => {
+    state.lanes = [lane({ subtitle: "Use your Claude Pro or Max subscription, or pay per token." })];
     state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
     const root = document.createElement("div");
     m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
 
     expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe(ADD_ANOTHER_AI_TITLE);
     expect(root.textContent).toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
-    expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+    // The tile's short line, not the row's long one, so every lane fits the dialog without a scroll.
+    const tile = root.querySelector('[data-e2e="lane-anthropic"]');
+    expect(tile?.textContent).toBe("AnthropicPro, Max or Ultra");
+    expect(tile?.parentElement?.className).toBe(LANE_TILE_GRID);
     // The page lists the accounts, so the dialog does not list them again.
     expect(root.textContent).not.toContain("Signed in");
     expect(root.textContent).not.toContain("Anthropic (Claude Code)");
@@ -213,7 +223,7 @@ describe("the provider chooser", () => {
     for (const root of [firstRunEmpty, elsewhere]) {
       expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe("Pick your AI provider");
       expect(root.textContent).not.toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
-      expect(root.querySelector('[data-e2e="lane-anthropic"]')).not.toBeNull();
+      expect(root.querySelector('[data-e2e="lane-anthropic"]')?.parentElement?.className).toBe(ROW_STACK);
     }
     expect(elsewhere.textContent).toContain("Signed in");
   });
@@ -420,9 +430,9 @@ describe("picking a signed-in account", () => {
     expect(root.textContent).toContain("Remove account");
   });
 
-  it("reads the note as an error only for an account the caller is leaving because it failed", () => {
-    // An account is refused for two unrelated reasons -- it just failed, or the chat already runs
-    // on it -- and only the first is bad news, so the two must not look alike.
+  it("reads the note as an error only for an account the caller is leaving because it failed or ran out", () => {
+    // An account is refused for unrelated reasons -- it just failed, its plan ran out, or the chat
+    // already runs on it -- and only the first two are bad news, so they must not look alike.
     function noteClassFor(reason: UnpickableReason, note: string): string {
       openProviderChooser({ onSignedIn: vi.fn(), unpickable: { accountId: OPENAI.id, reason } });
       const { root } = mount();
@@ -433,6 +443,7 @@ describe("picking a signed-in account", () => {
     }
 
     expect(noteClassFor("failing", "Not working")).toBe(ACCOUNT_FAILING_NOTE);
+    expect(noteClassFor("limited", "Limit reached")).toBe(ACCOUNT_FAILING_NOTE);
     expect(noteClassFor("current", "Current")).toBe(ACCOUNT_NEUTRAL_NOTE);
   });
 

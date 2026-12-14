@@ -147,6 +147,14 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
 /** Who started a compaction (the backend's ``CompactionCause``). */
 export type CompactionCause = "idle" | "manual" | "native";
 
+/** The API-error kind of a plan whose usage ran out (a 5-hour, weekly or monthly limit): unlike a
+ *  rate limit it does not pass in a moment, so its card leads with the move to another provider. */
+export const USAGE_LIMIT_KIND = "usage_limit";
+
+/** The API-error kind of a conversation too long for the model to take in: another provider meets the same limit, so
+ *  its card offers a new chat instead, and a compaction where the chat's agent can compact. */
+export const CONTEXT_TOO_LONG_KIND = "context_too_long";
+
 /**
  * A model turn: prose text and/or tool calls. Every field below is always
  * present in the backend's emit (`session_parser._parse_assistant_message`);
@@ -172,12 +180,12 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // style it as an error. Harness-agnostic: any harness that surfaces a provider error
   // stamps these same fields.
   is_api_error: boolean;
-  // The normalized error kind ("overloaded", "rate_limit", "api_error", ...). Null when
+  // The normalized error kind ("overloaded", "rate_limit", "usage_limit", ...). Null when
   // this is not an API error, and also when it is one whose kind we do not name -- so it
-  // is carried for wording only, and never gates whether the error renders.
+  // decides what the failed turn's card says, and never whether the card renders.
   api_error_kind: string | null;
   // True when the API error is the model provider's fault (a 5xx / overloaded)
-  // rather than our request -- these get the "not Imbue Studio's fault" note.
+  // rather than our request -- these say it isn't an Imbue Studio problem.
   is_provider_fault: boolean;
   // The provider's own message for a request it refused ("max_tokens: too large"), read by the
   // backend out of the response body the failure carried. Null when this is not an API error,
@@ -186,6 +194,9 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // True when a failed turn's ``text`` is a response body or a status line rather than a
   // sentence written for people, so it is kept behind "See details".
   is_error_text_raw: boolean;
+  // When a usage-limit error's limit lifts (ISO 8601), on a harness that states it (claude);
+  // absent otherwise.
+  limit_resets_at?: string;
   // True when the harness recorded READABLE reasoning for this turn (codex summaries,
   // pi thinking blocks, agy step reasoning; never claude, whose thinking is encrypted).
   // The text itself loads on demand through the detail endpoint.
@@ -262,6 +273,14 @@ export const SEED_SOURCE = "seed";
 /** The pseudo-harness a seed segment reads as (the backend's ``HarnessType.SEED``). */
 export const SEED_HARNESS = "seed";
 
+/** Where a recurrence of a recurring chat begins (the backend's ``RECURRENCE_START_FIELD``): its number, and when
+ *  its first agent started. */
+export interface RecurrenceStart {
+  recurrence: number;
+  // ISO 8601.
+  started_at: string;
+}
+
 /**
  * The chat moved from one agent to the next (a handoff between harnesses): the chat-level
  * event the backend synthesizes between two agents' segments (`chat_transcript.py`), never
@@ -286,6 +305,8 @@ export interface AgentSwitchEvent extends BaseTranscriptEvent {
   // asked for and no handoff prompt delivered. There was no handoff to show, so the page shows no
   // node for it.
   is_fresh_start: boolean;
+  // Present only on the switch into the first agent of another recurrence, where the page draws a divider.
+  recurrence_start?: RecurrenceStart;
 }
 
 /**

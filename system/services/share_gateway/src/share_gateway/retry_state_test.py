@@ -3,13 +3,19 @@ from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 
+import pytest
+
 from share_gateway.retry_state import ProvisioningRetryState
 from share_gateway.retry_state import RETRY_DELAYS_SECONDS
 from share_gateway.retry_state import STATUS_RETRYING
 from share_gateway.retry_state import ShareStackStartError
+from share_gateway.retry_state import StartAttempts
 from share_gateway.retry_state import delay_for_failed_attempt
+from share_gateway.retry_state import read_start_attempts
 from share_gateway.retry_state import remove_gateway_status
+from share_gateway.retry_state import remove_start_attempts
 from share_gateway.retry_state import write_gateway_status
+from share_gateway.retry_state import write_start_attempts
 
 
 def _retryable(retry_after_seconds: int | None = None) -> ShareStackStartError:
@@ -42,6 +48,31 @@ def test_failures_space_attempts_out_and_success_resets() -> None:
     state.reset()
     assert state.failed_attempt_count == 0
     assert state.is_attempt_due(now=145.0) is True
+
+
+def test_a_retryable_failure_that_never_clears_is_retried_at_the_cap_and_never_halts() -> None:
+    state = ProvisioningRetryState()
+    unrecognized = ShareStackStartError(
+        "the connector no longer recognizes this share's relay token", is_retryable=True, retry_after_seconds=None
+    )
+    now = 0.0
+    delays: list[int] = []
+
+    # A share that is gone for good: far more attempts than the table has delays.
+    for _ in range(500):
+        assert state.is_attempt_due(now) is True
+        delay = state.record_failure(unrecognized, now)
+        assert delay is not None
+        delays.append(delay)
+        now += delay
+
+    assert state.is_halted is False
+    assert delays[: len(RETRY_DELAYS_SECONDS)] == list(RETRY_DELAYS_SECONDS)
+    assert set(delays[len(RETRY_DELAYS_SECONDS) :]) == {RETRY_DELAYS_SECONDS[-1]}
+    # One request every fifteen minutes, and the share comes back at once when its materials change.
+    assert RETRY_DELAYS_SECONDS[-1] == 15 * 60
+    state.reset()
+    assert state.is_attempt_due(now) is True
 
 
 def test_permanent_refusal_halts_retries_until_reset() -> None:
@@ -86,3 +117,70 @@ def test_status_file_reports_the_next_retry_and_truncates_the_error(tmp_path: Pa
     remove_gateway_status(status_path)
     assert not status_path.exists()
     remove_gateway_status(status_path)
+
+
+def test_a_resumed_schedule_waits_out_what_is_left_of_the_delay_the_last_attempt_earned() -> None:
+    state = ProvisioningRetryState()
+
+    assert state.resume(failed_attempt_count=2, seconds_since_last_attempt=10.0, now=1000.0) == 20
+    assert state.failed_attempt_count == 2
+    assert state.is_attempt_due(now=1019.0) is False
+    assert state.is_attempt_due(now=1020.0) is True
+    # The attempt after a resumed one is delayed as the third failure in a row.
+    assert state.record_failure(_retryable(), now=1020.0) == 60
+
+
+def test_a_resumed_schedule_whose_delay_has_passed_is_due_at_once() -> None:
+    state = ProvisioningRetryState()
+
+    assert state.resume(failed_attempt_count=1, seconds_since_last_attempt=3600.0, now=1000.0) == 0
+    assert state.is_attempt_due(now=1000.0) is True
+
+
+def test_a_last_attempt_stamped_in_the_future_waits_no_longer_than_the_schedules_own_delay() -> None:
+    state = ProvisioningRetryState()
+
+    assert state.resume(failed_attempt_count=6, seconds_since_last_attempt=-86400.0, now=1000.0) == 900
+
+
+def test_recorded_start_attempts_round_trip_and_are_gone_once_removed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    attempts_path = tmp_path / "state" / "start_attempts.json"
+    attempts = StartAttempts(
+        materials_digest="d" * 64,
+        attempt_count=3,
+        attempted_at=datetime(2026, 12, 12, 9, 30, tzinfo=timezone.utc),
+    )
+
+    assert read_start_attempts(attempts_path) is None
+    assert capsys.readouterr().err == ""
+    write_start_attempts(attempts_path, attempts)
+    assert read_start_attempts(attempts_path) == attempts
+    assert not attempts_path.with_name("start_attempts.json.tmp").exists()
+
+    remove_start_attempts(attempts_path)
+    assert read_start_attempts(attempts_path) is None
+    remove_start_attempts(attempts_path)
+
+
+@pytest.mark.parametrize(
+    "stored_text",
+    [
+        "not json",
+        "[]",
+        json.dumps({"materials_digest": "d", "attempt_count": 0, "attempted_at": "2026-12-12T09:30:00+00:00"}),
+        json.dumps({"materials_digest": "d", "attempt_count": True, "attempted_at": "2026-12-12T09:30:00+00:00"}),
+        json.dumps({"materials_digest": "d", "attempt_count": 2, "attempted_at": "yesterday"}),
+        json.dumps({"materials_digest": "d", "attempt_count": 2, "attempted_at": "2026-12-12T09:30:00"}),
+        json.dumps({"attempt_count": 2, "attempted_at": "2026-12-12T09:30:00+00:00"}),
+    ],
+)
+def test_a_start_attempts_record_that_is_not_one_reads_as_none_and_is_logged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], stored_text: str
+) -> None:
+    attempts_path = tmp_path / "start_attempts.json"
+    attempts_path.write_text(stored_text)
+
+    assert read_start_attempts(attempts_path) is None
+    assert f"start attempts record at {attempts_path}" in capsys.readouterr().err

@@ -1,6 +1,8 @@
 from datetime import datetime
 from enum import auto
 from pathlib import Path
+from typing import Literal
+from typing import Self
 
 from chat_background_tasks.markers import TaskSource
 from pydantic import Field
@@ -24,12 +26,17 @@ from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelChoice
 from imbue.chat.harnesses.model import ModelOption
+from imbue.chat.limit_retry import ArmedLimitRetry
 from imbue.chat.primitives import AGENT_ID_PATTERN
 from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
+from imbue.chat.primitives import RecurrenceId
 from imbue.chat.primitives import SUBAGENT_KEY_SEPARATOR
+from imbue.chat.recurring_chats import RecurrenceOutcome
+from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurrenceRefusalReason
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
@@ -143,6 +150,10 @@ class AgentListItem(FrozenModel):
         description="What the agent is: a chat's, a worker, a room's reader, or the services agent"
     )
     title: str = Field(description="The name the user sees: the ``display_name`` label, else the mngr name")
+    is_archived: bool = Field(
+        description="Whether the agent carries a non-empty ``archived_at`` label: a chat's agent a handoff retired, or "
+        "a worker its lead or the user stopped on purpose"
+    )
     is_main_chat: bool = Field(description="Whether the agent belongs to the workspace's main chat")
     last_engaged_at: float | None = Field(
         description="Epoch seconds of the latest engagement with the agent's chat (a message to it, a key or pointer "
@@ -845,6 +856,18 @@ class InterruptBusyResponse(ErrorResponse):
     busy_with: str = Field(description="What the chat is in the middle of, in plain words")
 
 
+class LimitRetryRequest(FrozenModel):
+    """Body of PUT /api/chats/{id}/limit-retry."""
+
+    failed_event_id: str = Field(description="The usage-limit failure whose refused messages to send once it resets")
+
+
+class LimitRetryResponse(FrozenModel):
+    """Response from PUT /api/chats/{id}/limit-retry."""
+
+    limit_retry: ArmedLimitRetry = Field(description="The retry now armed")
+
+
 class HandoffCancelResponse(FrozenModel):
     """Response from POST /api/chats/{id}/handoff/cancel."""
 
@@ -921,6 +944,13 @@ class ActiveAgentSnapshot(FrozenModel):
             "Whether the account was signed in again and the chat app is restarting the agent to send it "
             "the message its sign-in failure refused, if any"
         )
+    )
+    limit_retry: ArmedLimitRetry | None = Field(
+        default=None,
+        description=(
+            "The retry the user armed on this agent's usage-limit failure, which sends the messages the limit refused "
+            "once it resets; kept until that send is over. None when none is armed"
+        ),
     )
     is_busy: bool = Field(
         description="Whether the agent will resume on its own: a turn is in flight, or a pending background task"
@@ -1004,6 +1034,9 @@ class ChatSegmentInfo(FrozenModel):
     is_fresh_start: bool = Field(
         default=False, description="Whether the handoff that started this agent asked for no summary (a fresh start)"
     )
+    started_at: datetime | None = Field(
+        default=None, description="When the agent's entry in the chat's record began; None for a chat with no record"
+    )
 
 
 class ChatListResponse(FrozenModel):
@@ -1040,8 +1073,8 @@ class CreateChatRequest(FrozenModel):
         default_factory=dict,
         description="Extra labels for the chat's agent (an ``auto_open`` that surfaces its window, say); "
         "the labels the app sets itself (``APP_OWNED_LABEL_KEYS``: ``user_created``, ``display_name``, "
-        "``account``, ``project``, ``chat_id``, ``chat_seq``, ``autocompact``) are refused, and a chat minted "
-        "earlier keeps the ones it was minted with",
+        "``account``, ``project``, ``chat_id``, ``chat_seq``, ``autocompact``, ``recurrence_id``, "
+        "``recurrence_seq``) are refused, and a chat minted earlier keeps the ones it was minted with",
     )
     should_wait: bool = Field(
         default=False,
@@ -1069,13 +1102,30 @@ class CreateChatRequest(FrozenModel):
     )
 
 
+class ContradictoryChatCreationOutcomeError(ValueError):
+    """An outcome that says both that the chat was created and that it was not."""
+
+
 class ChatCreationOutcome(FrozenModel):
     """How a chat's ``mngr create`` ended, for a caller that waited for it."""
 
     is_created: bool = Field(description="Whether the chat now runs on its agent")
-    error: str = Field(
-        default="", description="Why the create failed, as the provisional record holds it; '' on success"
+    error: str = Field(default="", description="Why no chat was created, when a reason is known; '' on success")
+    is_first_message_delivered: bool = Field(
+        default=False,
+        description=(
+            "Whether the first message of a chat that was created, when it has one, reached its agent: it rode "
+            "the create, or the send that followed the create landed"
+        ),
     )
+
+    @model_validator(mode="after")
+    def _check_only_a_created_chat_took_a_message_and_only_a_failed_create_has_a_reason(self) -> Self:
+        if self.is_first_message_delivered and not self.is_created:
+            raise ContradictoryChatCreationOutcomeError("a chat that was not created took its first message")
+        if self.is_created and self.error:
+            raise ContradictoryChatCreationOutcomeError(f"a chat that was created has a failure: {self.error}")
+        return self
 
 
 class ChatAccountBinding(FrozenModel):
@@ -1310,6 +1360,13 @@ class IntakeApplyResponse(FrozenModel):
     )
 
 
+class RecurrenceMembership(FrozenModel):
+    """The recurrence an agent of a recurring chat belongs to, as its create stamps it on the agent."""
+
+    recurrence_id: RecurrenceId = Field(description="The recurrence's id")
+    recurrence_seq: int = Field(ge=1, description="The recurrence's number in its chat")
+
+
 class CreatedChat(FrozenModel):
     """A freshly-created chat's identity: its id and its name pair."""
 
@@ -1354,6 +1411,75 @@ class StopAgentResponse(FrozenModel):
     """Response from the agent stop endpoint."""
 
     status: str = Field(description="Result of the stop operation")
+
+
+class NewRecurrenceRequest(FrozenModel):
+    """The body of ``POST /api/recurring-chats/<key>/recurrences``: every argument of ``newRecurrence`` but the key,
+    which the path carries."""
+
+    recipe: RecurrenceRecipe = Field(description="What the recurrence's agent is created from")
+    opening_message: str = Field(min_length=1, description="The first message of the recurrence, delivered as written")
+    request_id: str = Field(
+        min_length=1, description="The caller's id for the call; a repeat of it gets the first answer"
+    )
+    interrupt: bool = Field(default=False, description="Whether the call may stop a busy recurrence")
+    account: str | None = Field(
+        default=None, description="The account the recurrence runs on; null for the chat's own account"
+    )
+    adopt_chat_id: ChatId | None = Field(
+        default=None, description="An ordinary chat to enter under the key when the key has no chat; else null"
+    )
+
+
+class StartedRecurrenceResponse(FrozenModel):
+    """The answer ``started`` of ``POST /api/recurring-chats/<key>/recurrences``: the chat is on a new recurrence,
+    whose agent has taken the opening message."""
+
+    outcome: Literal[RecurrenceOutcome.STARTED] = Field(description="Always started")
+    chat_id: ChatId = Field(description="The recurring chat")
+    agent_id: str = Field(description="The new recurrence's agent")
+    recurrence: int = Field(ge=1, description="The recurrence's number")
+    recurrence_id: RecurrenceId = Field(description="The recurrence's id")
+    is_chat_created: bool = Field(description="Whether the call created the chat")
+    is_busy_replaced: bool = Field(description="Whether the call stopped a busy recurrence")
+    opening_event_id: str | None = Field(
+        description="The switch event that opens the recurrence, which the chat's transcript holds, or will hold once "
+        "the record has moved; null when no agent mngr lists precedes the recurrence's agent: always when the call "
+        "created the chat"
+    )
+    name: str = Field(description="The chat's true (canonical) name")
+    display_name: str = Field(description="The chat's human-readable name")
+
+
+class CurrentRecurrence(FrozenModel):
+    """The answer of ``GET /api/recurring-chats/<key>``: the chat the key points at, and its current recurrence."""
+
+    chat_id: ChatId = Field(description="The recurring chat")
+    recurrence: int = Field(ge=1, description="The number of the chat's current recurrence")
+    recurrence_id: RecurrenceId = Field(description="The id of the chat's current recurrence")
+
+
+class RecurringChatKeyRemoved(FrozenModel):
+    """The answer of ``DELETE /api/recurring-chats/<key>``: the key points at nothing, whether or not it pointed at a
+    chat before."""
+
+
+class InvalidRecurrenceResponse(FrozenModel):
+    """The answer of the recurring chats' routes to a request the chat app cannot read at all: a key that does not
+    fit, or a body of ``POST /api/recurring-chats/<key>/recurrences`` that does not fit the route's model, names an
+    unknown template or a label the chat app owns, or has a title no chat can be named after. Nothing was looked
+    at."""
+
+    outcome: Literal["invalid"] = Field(description="Always invalid")
+    detail: str = Field(description="What in the request cannot be read")
+
+
+class RefusedRecurrenceResponse(FrozenModel):
+    """The answer ``refused`` of the recurring chats' routes: nothing was touched."""
+
+    outcome: Literal[RecurrenceOutcome.REFUSED] = Field(description="Always refused")
+    reason: RecurrenceRefusalReason = Field(description="Why the call was refused, as a code a caller branches on")
+    detail: str = Field(description="A sentence for a log")
 
 
 class ClaudeAuthStatusResponse(FrozenModel):

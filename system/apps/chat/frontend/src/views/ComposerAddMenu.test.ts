@@ -62,6 +62,11 @@ function openFromKeyboard(): void {
 }
 
 describe("the composer's + menu", () => {
+  it("marks the + as the control the tour's connect card points at", () => {
+    mountMenu();
+    expect(plus().getAttribute("data-tour-target")).toBe("composer-plus");
+  });
+
   it("offers Connect your data and then Attach files, each doing its own thing and closing the menu", () => {
     const onConnectData = vi.fn();
     const attrs = mountMenu({ onConnectData });

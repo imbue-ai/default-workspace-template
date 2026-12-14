@@ -178,8 +178,8 @@ describe("the next-step strip", () => {
     // Short beside each other, with the full words as their names (and tooltips).
     expect(toggle?.getAttribute("aria-label")).toBe("Hide suggestions");
     expect(link?.getAttribute("aria-label")).toBe("Disable suggestions");
-    // The link just left of the button, 12px apart, the pair set in 16px from the line's right end as a pill sets in
-    // its label and a bubble its text.
+    // The link just left of the button, 12px apart, the pair set in 16px from the line's right end as a bubble sets
+    // in its text.
     const words = toggle!.parentElement!;
     expect([...words.children]).toEqual([link, toggle]);
     expect([...words.classList]).toEqual(expect.arrayContaining(["flex", "gap-3", "pr-4"]));
