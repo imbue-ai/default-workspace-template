@@ -153,7 +153,7 @@ describe("an ask sent to a running chat", () => {
     expect(outcome).toMatchObject({
       isOpened: false,
       failure: {
-        message: 'Couldn\'t ask "Main chat". Try again.',
+        message: 'Couldn\'t ask "Main chat".',
         details: expect.stringContaining("mngr message exited 1"),
         isHelpOwed: true,
       },

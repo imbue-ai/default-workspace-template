@@ -50,8 +50,10 @@ function describeAskFailure(error: unknown, targetChatId: string): FailureLines 
           details: failure.details,
           isHelpOwed: !failure.isRoutine,
         }
-      : plainFailureLinesOf(failure, lead, {
+      : // Its toast offers no Try again.
+        plainFailureLinesOf(failure, lead, {
           notAnswered: `The workspace didn't answer. ${askedAtStart} may not have been asked.`,
+          retry: "none",
         });
   return { ...lines, details: lines.details === null ? null : `Asking ${asked}:\n${lines.details}` };
 }
