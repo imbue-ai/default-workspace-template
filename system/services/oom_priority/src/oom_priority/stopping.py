@@ -4,8 +4,8 @@ stops it the way the rest of the workspace expects.
 The rule, the same for every caller (``bin/workspace_memory.py``'s listing and ``stop``, and the System Monitor's
 Stop buttons), decided here from the facts its owner reports (``owners``):
 
-- stopped as asked: an idle chat or worker, an agent's code helpers (its language servers), an app, a browser, and the Screen while no
-  agent drives it;
+- stopped as asked: an idle chat or worker, an agent's code helpers (its language servers), an app, a browser, and
+  the Screen while no agent drives it;
 - stopped only when forced, since stopping interrupts work in progress: a chat or worker the chat app reports busy
   (mid-turn, or waiting on a background task), a test run or code check, and the Screen or a browser on it while an
   agent drives the Screen. So is anything whose owner cannot be asked, since then nothing says it is idle;
