@@ -228,7 +228,12 @@ def load_assignment(connector_url: str, relay_token: str, cache_path: Path) -> R
     """Fetch the current assignment (caching it); fall back to the cache only when no answer was fetched."""
     fetched = fetch_assignment(connector_url, relay_token)
     if fetched is not None:
-        write_cached_assignment(cache_path, fetched)
+        # The cache only serves a later start that finds the connector down, so a disk that refuses it costs
+        # this answer nothing.
+        try:
+            write_cached_assignment(cache_path, fetched)
+        except OSError as exc:
+            _log(f"could not cache the relay assignment at {cache_path}: {exc}")
         return fetched
     cached = read_cached_assignment(cache_path)
     if cached is not None:

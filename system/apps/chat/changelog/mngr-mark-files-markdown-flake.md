@@ -1,1 +1,0 @@
-Marked `test_e2e.py::test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends` flaky: in CI the tour card sometimes still shows its providers step when the test expects the connect step, and the same test passes in a workspace every time.

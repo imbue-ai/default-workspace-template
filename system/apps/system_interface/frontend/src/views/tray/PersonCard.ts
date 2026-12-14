@@ -14,7 +14,8 @@ import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { desktopsOf, isClientOf } from "../../model/Ownership";
 import type { AppRecord, ClientRecord, Desktop, RosterParticipant, WindowRecord } from "../../model/records";
 import { OWNER_KEY, type PresenceState, presenceStateOf, statusLineOf } from "../../model/Roster";
-import { appGlyph } from "../glyphs";
+import { windowGlyph } from "../glyphs";
+import { windowName } from "../windowName";
 import { TrayAvatar } from "./TrayAvatar";
 const CARD_PICTURE_SIZE_PX = 32;
 const LOOKING_AT_ICON_SIZE = 16;
@@ -94,12 +95,14 @@ function lookingAtLine(looking: LookingAt, isIdle: boolean): m.Vnode {
       m(
         "span",
         { class: "flex size-icon shrink-0 items-center [&>svg]:size-full" },
-        m.trust(appGlyph(looking.app, LOOKING_AT_ICON_SIZE)),
+        m.trust(windowGlyph(looking.app, LOOKING_AT_ICON_SIZE)),
       ),
       m(
         "span",
         { class: "truncate" },
-        looking.window.title !== "" ? looking.window.title : (looking.app?.display_name ?? looking.window.app),
+        looking.window.title !== ""
+          ? windowName(looking.app, looking.window.title)
+          : (looking.app?.display_name ?? looking.window.app),
       ),
     ]),
   ]);
