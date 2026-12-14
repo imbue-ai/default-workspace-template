@@ -6,8 +6,17 @@
 
 import { THEME_LINK_ATTRIBUTE } from "@imbue/workspace-ui/src/themes/themeClient";
 
-/** The `:root` declarations of every stylesheet a theme brought, later files winning. */
-function themeRootValues(doc: Document): Map<string, string> {
+/** The stylesheets a theme brought, in the page's order. Read from the document's short list of sheets rather than by
+ *  a selector over the whole page, since every caption of a redraw asks. */
+function themeSheets(doc: Document): CSSStyleSheet[] {
+  return Array.from(doc.styleSheets).filter((sheet) => {
+    const owner = sheet.ownerNode;
+    return owner instanceof Element && owner.hasAttribute(THEME_LINK_ATTRIBUTE);
+  });
+}
+
+/** The `:root` declarations of ``sheets`` and the files they import, later files winning. */
+function themeRootValues(sheets: readonly CSSStyleSheet[]): Map<string, string> {
   const values = new Map<string, string>();
   const visit = (sheet: CSSStyleSheet): void => {
     let rules: CSSRuleList;
@@ -29,27 +38,20 @@ function themeRootValues(doc: Document): Map<string, string> {
       }
     }
   };
-  for (const sheet of Array.from(doc.styleSheets)) {
-    const owner = sheet.ownerNode;
-    if (owner instanceof Element && owner.hasAttribute(THEME_LINK_ATTRIBUTE)) visit(sheet);
-  }
+  for (const sheet of sheets) visit(sheet);
   return values;
 }
 
-/** The last walk, kept while the same theme stylesheets are on the page: every caption of a redraw asks. */
-let cached: { doc: Document; key: string; values: Map<string, string> } | null = null;
+/** The last walk, kept while the same theme stylesheets are on the page. */
+let cached: { sheets: readonly CSSStyleSheet[]; values: Map<string, string> } | null = null;
 
-function cacheKey(doc: Document): string {
-  const links = Array.from(
-    doc.querySelectorAll(`[${THEME_LINK_ATTRIBUTE}]`),
-    (link) => link.getAttribute("href") ?? "",
-  );
-  return `${links.join(" ")}|${doc.styleSheets.length}`;
+function isSameSheets(left: readonly CSSStyleSheet[], right: readonly CSSStyleSheet[]): boolean {
+  return left.length === right.length && left.every((sheet, index) => sheet === right[index]);
 }
 
 /** The worn theme's value for the token `name`, or null when the theme does not set it (or none is worn). */
 export function themeValue(name: string, doc: Document = document): string | null {
-  const key = cacheKey(doc);
-  if (cached === null || cached.doc !== doc || cached.key !== key) cached = { doc, key, values: themeRootValues(doc) };
+  const sheets = themeSheets(doc);
+  if (cached === null || !isSameSheets(cached.sheets, sheets)) cached = { sheets, values: themeRootValues(sheets) };
   return cached.values.get(name) ?? null;
 }

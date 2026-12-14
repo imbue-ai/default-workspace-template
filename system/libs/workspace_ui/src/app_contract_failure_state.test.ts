@@ -101,7 +101,7 @@ describe("mountFailureState", () => {
     // No shell has greeted the page yet, and no bug report can open: only the page's own way out.
     expect(buttons(root)).toEqual(["Reload"]);
     const reload = button(root, "Reload");
-    expect([reload.dataset.variant, reload.dataset.size]).toEqual(["secondary", "sm"]);
+    expect(reload.dataset.size).toBe("sm");
     reload.click();
     expect(reloads).toEqual(["reload"]);
   });
@@ -162,15 +162,24 @@ describe("mountFailureState", () => {
     expect(root.querySelector(".failure-state-actions")).toBeNull();
   });
 
-  it("marks itself and its remedies for the inverse surface with onInverse, the page's own way out staying the lead", () => {
-    const { parent, root } = mounted({
-      failure: PAGE_FAILURE,
-      action: { label: "Reload", onclick: () => undefined },
-      onInverse: true,
-    });
-    greet(parent);
-    expect(root.querySelector(".failure-state")?.classList.contains("failure-state--inverse")).toBe(true);
-    expect(button(root, "Ask an agent to fix this").dataset.variant).toBe("ghost-inverse");
-    expect(button(root, "Reload").dataset.variant).toBe("secondary");
+  it("makes its first button primary and the rest secondary, the way out leading, in the dark pair with onInverse", () => {
+    const reload = { label: "Reload", onclick: () => undefined };
+    const cases: readonly [Partial<PageFailureState>, readonly string[]][] = [
+      [{ action: reload }, ["primary", "secondary"]],
+      [{}, ["primary"]],
+      [{ action: reload, onInverse: true }, ["primary-inverse", "secondary-inverse"]],
+      [{ onInverse: true }, ["primary-inverse"]],
+    ];
+    for (const [options, variants] of cases) {
+      const { parent, root } = mounted({ failure: PAGE_FAILURE, ...options });
+      greet(parent);
+      const drawn = Array.from(root.querySelectorAll("button"), (drawnButton) => drawnButton.dataset.variant);
+      expect(drawn, JSON.stringify(options)).toEqual(variants);
+      expect(root.querySelector(".failure-state")?.classList.contains("failure-state--inverse")).toBe(
+        options.onInverse === true,
+      );
+      connection?.disconnect();
+      document.body.replaceChildren();
+    }
   });
 });
