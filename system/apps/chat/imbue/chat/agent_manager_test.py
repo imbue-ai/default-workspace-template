@@ -18791,7 +18791,12 @@ def test_a_handoff_of_a_worker_creates_its_successor_in_the_workers_worktree_as_
         manager,
         worker_id,
         "update-self",
-        {"account": "acct-anthropic", "lead_agent": lead_chat_id, "runtime_dir": "data/.tasks/update-self"},
+        {
+            "account": "acct-anthropic",
+            "lead_agent": lead_chat_id,
+            "lead_agent_id": lead_chat_id,
+            "runtime_dir": "data/.tasks/update-self",
+        },
         str(worktree),
     )
     try:
@@ -18803,7 +18808,7 @@ def test_a_handoff_of_a_worker_creates_its_successor_in_the_workers_worktree_as_
     (create,) = [line for line in argv_log.read_text().splitlines() if line.startswith("create ")]
     assert "--template worker" in create and "--template chat" not in create
     assert f"--source :{worktree}" in create
-    assert f"--label lead_agent={lead_chat_id}" in create
+    assert f"--label lead_agent={lead_chat_id}" in create and f"--label lead_agent_id={lead_chat_id}" in create
     assert "--label agent_created=true" in create and "--label runtime_dir=data/.tasks/update-self" in create
     assert "user_created" not in create
     successor = manager.get_agent_by_id(record.agents[-1].agent_id)
@@ -18860,22 +18865,26 @@ def test_the_workers_left_behind_are_the_chats_own_live_workers_on_the_account_i
     assert left_behind == ("by-chat-id", "by-successor")
 
 
-def test_after_a_recurrence_a_worker_created_once_the_new_agent_began_is_kept(
+def test_after_a_recurrence_a_worker_naming_the_chat_is_stopped_only_when_an_ended_agent_launched_it(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Workers name their lead by the chat, so an ended recurrence's workers and the new one's carry the same label:
-    the ones mngr created before the new agent began are stopped, the rest are the new agent's and run on."""
+    """Workers name their lead's chat in ``lead_agent``, so an ended recurrence's workers and the new one's carry the
+    same chat; ``lead_agent_id``, the agent that launched each, tells them apart. The new agent's id is minted by the
+    call, so a worker launched by an agent that is none of the ended ones stands in for the new agent's."""
     mngr = write_scripted_mngr_binary(tmp_path)
     chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
-    old_worker_id, old_worker = _seed_worker(chat.manager, chat.chat_id)
-    new_worker_id, new_worker = _seed_worker(chat.manager, chat.chat_id)
-    now = datetime.now(timezone.utc)
-    with chat.manager._lock:
-        chat.manager._agent_details_by_id[old_worker_id] = _agent_details(
-            old_worker, agent_id=MngrAgentId(old_worker_id), create_time=now - timedelta(hours=1)
-        )
-        chat.manager._agent_details_by_id[new_worker_id] = _agent_details(
-            new_worker, agent_id=MngrAgentId(new_worker_id), create_time=now + timedelta(hours=1)
+    old_worker_id = f"agent-{uuid4().hex}"
+    new_worker_id = f"agent-{uuid4().hex}"
+    old_worker, new_worker = f"worker-{old_worker_id[-12:]}", f"worker-{new_worker_id[-12:]}"
+    for worker_id, name, launching_agent_id in (
+        (old_worker_id, old_worker, chat.chat_id),
+        (new_worker_id, new_worker, f"agent-{uuid4().hex}"),
+    ):
+        seed_agent_state(
+            chat.manager,
+            worker_id,
+            name=name,
+            labels={"lead_agent": chat.chat_id, "lead_agent_id": launching_agent_id, "agent_created": "true"},
         )
     try:
         chat.manager.new_recurrence(_DIGEST_KEY, _digest_call())

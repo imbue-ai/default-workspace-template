@@ -29,10 +29,10 @@ hold an exact path, and `TASK_FILE` is that path. `LEAD_AGENT` is the chat id
 of the lead that dispatched you (an `agent-<hex>` value, the id of the chat's
 first agent; older launchers stamped the dispatching agent's own id, or its
 name, which a rename of the lead's chat invalidates mid-task, so never resolve
-or copy it as a name). `mngr transcript $LEAD_AGENT` reads the chat's first
-agent. A switch to another account can move the lead's chat to later agents:
-`mngr list --include "labels.chat_id == \"$LEAD_AGENT\""` lists them, and the
-one that dispatched you is the one running when your task arrived.
+or copy it as a name). `LEAD_AGENT_ID` is the agent of that chat that
+dispatched you, whose transcript holds the dispatch: read it with
+`mngr transcript "${LEAD_AGENT_ID:-$LEAD_AGENT}"` (a launcher that predates the
+stamp leaves `LEAD_AGENT_ID` unset, and then `LEAD_AGENT` names that agent).
 `LEAD_WORK_DIR` is the lead's own checkout, where your report must
 land, and `FINISH_REPORT_PATH` is the report's path relative to it -- the lead
 polls for exactly this file. Any additional string fields the lead set in the

@@ -5,14 +5,13 @@ an incident, a turn of work, or a design conversation -- and anchors it
 with verbatim quotes under `## Anchors`. Use those quotes to find the real
 turns.
 
-`$LEAD_AGENT` comes from the task frontmatter (parsed per
-`.agents/shared/references/worker-reporting.md`); it is the lead's chat id, which `mngr transcript`
-takes directly and which a rename of the lead's chat does not change. If the
-anchors are not there, the lead's chat moved to a later agent before it
-dispatched you: `worker-reporting.md` ("Task-file inputs") says how to list it. To
-explore:
+`$LEAD_AGENT_ID` comes from the task frontmatter (parsed per
+`.agents/shared/references/worker-reporting.md`); it is the agent that dispatched
+you, which `mngr transcript` takes directly and which a rename of the lead's chat
+does not change. A task file from a launcher that predates it has only
+`$LEAD_AGENT`, which then names that agent. To explore:
 
-1. Run `mngr transcript $LEAD_AGENT --role user --role agent` to read
+1. Run `mngr transcript "${LEAD_AGENT_ID:-$LEAD_AGENT}" --role user --role agent` to read
    the conversation with tool output stripped, and search it for the
    anchor quotes.
 2. Once you have located the relevant region, re-read it in full detail

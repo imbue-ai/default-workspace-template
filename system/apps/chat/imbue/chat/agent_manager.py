@@ -4804,37 +4804,19 @@ class AgentManager:
         return pending
 
     def _stop_workers_of_ended_recurrences(self, chat_id: ChatId) -> None:
-        """Stop every worker an ended recurrence of the chat launched, each after the workers it launched. Run after a
-        commit, so that no worker of the chat's ended recurrences runs on. A stop that fails is logged, a stop mngr
-        could not even be started included, and the next is still tried. Lock not held.
-
-        A worker's ``lead_agent`` names the chat by its id or by the agent that launched it, so the chat's own
-        workers are told apart by when mngr created them: one created once the active agent had begun is the active
-        recurrence's, and is kept with everything below it."""
+        """Stop every worker an ended recurrence of the chat launched, each after the workers it launched: the workers
+        of every agent of the chat's record but its active one (``workers_to_stop``). Run after a commit, so that no
+        worker of the chat's ended recurrences runs on. A stop that fails is logged, a stop mngr could not even be
+        started included, and the next is still tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
-            create_time_by_id = {
-                agent_id: details.create_time for agent_id, details in self._agent_details_by_id.items()
-            }
         if record is None:
             return
-        active = record.agents[-1]
-        # The chat's id, and every agent of it but the active one, whose own workers are all the active recurrence's.
-        lead_ids = tuple(
-            dict.fromkeys(
-                (str(chat_id), *(agent_id for agent_id in record.mngr_agent_ids if agent_id != active.agent_id))
-            )
-        )
-        kept_worker_ids = tuple(
-            agent.id
-            for agent in agents
-            if agent.labels.get(LEAD_AGENT_LABEL) in lead_ids
-            and (created := create_time_by_id.get(agent.id)) is not None
-            and created >= active.started_at
-        )
+        active_id = record.agents[-1].agent_id
+        ended_agent_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
         names_by_id = {agent.id: agent.name for agent in agents}
-        for worker_id in workers_to_stop(agents, lead_ids, kept_worker_ids):
+        for worker_id in workers_to_stop(agents, ended_agent_ids):
             try:
                 self._run_mngr_stop(names_by_id[worker_id])
             except (AgentStopError, ConcurrencyGroupError) as e:

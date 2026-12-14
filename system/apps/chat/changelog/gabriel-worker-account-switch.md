@@ -4,4 +4,4 @@ Both also name the chat's workers that still run on the account it left, with th
 
 A handoff of a worker (an agent another agent launched) keeps it a worker: its successor is built from the worker template, runs in the retiring worker's worktree, and keeps its lead and runtime dir labels, instead of starting as a user chat in the workspace checkout.
 
-Once a recurring chat starts its next recurrence, the workers stopped are the ones mngr created before the new agent began, since workers now name their lead by its chat id.
+Once a recurring chat starts its next recurrence, the workers stopped are the ones an ended recurrence's agent launched, read from their new `lead_agent_id` label (or, on older workers, `lead_agent`), since every recurrence's workers now name the same chat in `lead_agent`.

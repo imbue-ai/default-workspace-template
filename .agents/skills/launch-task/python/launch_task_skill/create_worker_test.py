@@ -231,10 +231,13 @@ def _copied_in(create_argv: Sequence[str]) -> list[str]:
     ]
 
 
-def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
-    """The `mngr create` argv launch builds: the OOM band, the lead edge and the
-    runtime dir as labels, the jsonl format that names the worker's id, and the
-    command that copies the runtime dir in."""
+def _create_argv(
+    runtime: Path, lead: str = "lead", launching_agent_id: str | None = None
+) -> list[str]:
+    """The `mngr create` argv launch builds: the OOM band, the lead edge (and,
+    run inside an agent, the agent that launched it) and the runtime dir as
+    labels, the jsonl format that names the worker's id, and the command that
+    copies the runtime dir in."""
     return [
         "mngr",
         "create",
@@ -248,6 +251,11 @@ def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
         "--exclude-unclean",
         "--label",
         f"lead_agent={lead}",
+        *(
+            ()
+            if launching_agent_id is None
+            else ("--label", f"lead_agent_id={launching_agent_id}")
+        ),
         "--label",
         f"runtime_dir={runtime}",
         "--extra-provision-command",
@@ -1062,9 +1070,11 @@ def test_lead_agent_stamped_from_env_over_literal(
     body = task.read_text()
     assert "lead_agent: agent-real0000000000000000000000000lead" in body
     assert "$MNGR_AGENT_ID" not in body
-    assert _create_argv(runtime, "agent-real0000000000000000000000000lead") in [
-        c.argv for c in runner.calls
-    ]
+    assert _create_argv(
+        runtime,
+        "agent-real0000000000000000000000000lead",
+        "agent-real0000000000000000000000000lead",
+    ) in [c.argv for c in runner.calls]
 
 
 def test_lead_work_dir_stamped_from_env_beside_the_lead_agent(
@@ -5175,7 +5185,8 @@ def _task_naming_the_worker_chat(tmp_path: Path) -> Path:
 def test_launch_names_the_lead_by_its_chat_when_a_switch_gave_the_chat_a_new_agent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A lead whose chat moved to a new agent runs as that agent, but its workers name the chat, which outlives it."""
+    """A lead whose chat moved to a new agent runs as that agent: its workers name the chat, which outlives it, and
+    the agent that launched them beside it."""
     runtime, task, _ = _make_layout(tmp_path)
     monkeypatch.setenv("MNGR_AGENT_ID", "agent-0000000000000000000000successor")
     monkeypatch.setenv("MINDS_CHAT_ID", _LEAD_CHAT_ID)
@@ -5191,8 +5202,11 @@ def test_launch_names_the_lead_by_its_chat_when_a_switch_gave_the_chat_a_new_age
 
     assert rc == 0
     assert f"lead_agent: {_LEAD_CHAT_ID}" in task.read_text()
+    assert "lead_agent_id: agent-0000000000000000000000successor" in task.read_text()
     (create,) = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"]]
     assert f"lead_agent={_LEAD_CHAT_ID}" in create
+    assert "lead_agent_id=agent-0000000000000000000000successor" in create
+    assert_mngr_argv_valid(create)
 
 
 def test_reply_to_a_switched_worker_unarchives_its_current_agent_not_the_retired_one(

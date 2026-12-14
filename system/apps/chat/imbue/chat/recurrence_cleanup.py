@@ -1,7 +1,6 @@
 """What the chat app clears away once a recurring chat's next recurrence has started: the agents of the
 recurrences it no longer keeps, and the workers the chat's ended recurrences launched."""
 
-from collections.abc import Collection
 from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -13,6 +12,7 @@ from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.errors import ChatAppError
 from imbue.chat.models import AgentStateItem
 from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
+from imbue.chat.worker_labels import LEAD_AGENT_ID_LABEL
 from imbue.chat.worker_labels import LEAD_AGENT_LABEL
 from imbue.imbue_common.pure import pure
 
@@ -67,46 +67,49 @@ def prunable_agent_ids(
 
 
 @pure
-def workers_to_stop(
-    agents: Sequence[AgentStateItem], lead_ids: Iterable[str], kept_worker_ids: Collection[str] = ()
-) -> tuple[str, ...]:
-    """Every agent whose ``lead_agent`` chain reaches one of ``lead_ids``, each after all of its own workers.
+def workers_to_stop(agents: Sequence[AgentStateItem], ended_agent_ids: Iterable[str]) -> tuple[str, ...]:
+    """Every worker one of ``ended_agent_ids`` launched, and every worker below those, each after its own workers.
 
-    Each is named once, the leads never, and a dead agent not at all, though its running workers are. A worker in
-    ``kept_worker_ids`` is passed over with everything below it. A worker's own workers name it by its chat: its
-    ``chat_id`` label once a switch made it a successor, else its own id.
+    A worker names the agent that launched it in ``lead_agent_id``, or, launched before that label was stamped, in
+    ``lead_agent``; below that, a worker's own workers name it by its chat in ``lead_agent``: its ``chat_id`` label
+    once a switch made it a successor, else its own id (and before launches stamped the chat, the id of whichever of
+    its agents launched them). Each is named once, the ended agents never, and a dead agent not at all, though its
+    running workers are.
     """
+    worker_ids_by_launching_agent_id: dict[str, list[str]] = {}
     worker_ids_by_lead_id: dict[str, list[str]] = {}
     for agent in agents:
         lead_id = agent.labels.get(LEAD_AGENT_LABEL)
+        launching_agent_id = agent.labels.get(LEAD_AGENT_ID_LABEL) or lead_id
+        if launching_agent_id is not None:
+            worker_ids_by_launching_agent_id.setdefault(launching_agent_id, []).append(agent.id)
         if lead_id is not None:
             worker_ids_by_lead_id.setdefault(lead_id, []).append(agent.id)
     chat_id_by_agent_id = {agent.id: agent.labels.get(CHAT_ID_LABEL_KEY) or agent.id for agent in agents}
-    lead_id_tuple = tuple(lead_ids)
-    # Seeded with the leads, so that no lead is named, even one that another lead launched.
-    seen_ids = {*lead_id_tuple, *kept_worker_ids}
+    ended_id_tuple = tuple(ended_agent_ids)
+    # Seeded with the ended agents, so that none of them is named, even one that another agent launched.
+    seen_ids = set(ended_id_tuple)
     ordered_ids: list[str] = []
-    for lead_id in lead_id_tuple:
-        _append_workers_deepest_first(lead_id, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids)
+    for ended_id in ended_id_tuple:
+        for worker_id in worker_ids_by_launching_agent_id.get(ended_id, ()):
+            _append_worker_deepest_first(worker_id, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids)
     # A dead worker has nothing left to stop, but the workers it launched may still run.
     dead_ids = frozenset(agent.id for agent in agents if is_lifecycle_dead(agent.state))
     return tuple(agent_id for agent_id in ordered_ids if agent_id not in dead_ids)
 
 
-def _append_workers_deepest_first(
-    lead_id: str,
+def _append_worker_deepest_first(
+    worker_id: str,
     worker_ids_by_lead_id: Mapping[str, Sequence[str]],
     chat_id_by_agent_id: Mapping[str, str],
     seen_ids: set[str],
     ordered_ids: list[str],
 ) -> None:
-    """Append to ``ordered_ids`` each worker below ``lead_id`` not in ``seen_ids``, after its own workers."""
-    for worker_id in worker_ids_by_lead_id.get(lead_id, ()):
-        if worker_id in seen_ids:
-            continue
-        seen_ids.add(worker_id)
-        for worker_key in dict.fromkeys((worker_id, chat_id_by_agent_id.get(worker_id, worker_id))):
-            _append_workers_deepest_first(
-                worker_key, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids
-            )
-        ordered_ids.append(worker_id)
+    """Append ``worker_id`` to ``ordered_ids`` unless it is in ``seen_ids``, after every worker below it."""
+    if worker_id in seen_ids:
+        return
+    seen_ids.add(worker_id)
+    for lead_key in dict.fromkeys((worker_id, chat_id_by_agent_id.get(worker_id, worker_id))):
+        for child_id in worker_ids_by_lead_id.get(lead_key, ()):
+            _append_worker_deepest_first(child_id, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids)
+    ordered_ids.append(worker_id)

@@ -42,6 +42,7 @@ it to another account, mid-pass would otherwise strand the worker's report.
 cat << FRONTMATTER_EOF
 ---
 lead_agent: ${MINDS_CHAT_ID:-$MNGR_AGENT_ID}
+lead_agent_id: $MNGR_AGENT_ID
 finish_report_path: data/.tasks/update-self/reports/report.md
 target_ref: $REF
 ---

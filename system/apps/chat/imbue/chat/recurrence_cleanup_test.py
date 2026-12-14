@@ -12,6 +12,7 @@ from imbue.chat.recurrence_cleanup import prunable_agent_ids
 from imbue.chat.recurrence_cleanup import recurrences_of_agents
 from imbue.chat.recurrence_cleanup import workers_to_stop
 from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
+from imbue.chat.worker_labels import LEAD_AGENT_ID_LABEL
 
 
 def _agent_id() -> str:
@@ -68,27 +69,39 @@ def test_a_dead_worker_is_left_out_while_its_running_worker_is_stopped() -> None
         _running_agent(running_worker_id, lead_id=dead_worker_id),
     )
 
-    assert workers_to_stop(agents, lead_ids=(lead_id,)) == (running_worker_id,)
+    assert workers_to_stop(agents, ended_agent_ids=(lead_id,)) == (running_worker_id,)
 
 
-def test_a_switched_workers_own_workers_are_reached_through_its_chat_and_a_kept_worker_is_passed_over_whole() -> None:
-    """A worker a switch handed to a new agent is listed only as its successor, whose ``chat_id`` label is the id its
-    own workers name; a kept worker keeps everything below it running."""
-    lead_id, worker_chat_id, successor_id, child_id, kept_id, kept_child_id = (_agent_id() for _ in range(6))
+def test_an_ended_agents_workers_are_stopped_and_the_chats_new_agents_are_kept_though_both_name_the_chat() -> None:
+    """Workers name their lead's chat in ``lead_agent`` and the agent that launched them in ``lead_agent_id``: an
+    ended agent's are stopped with everything below them, while the new agent's, naming the same chat, run on. A
+    worker a switch handed to a new agent is listed only as its successor, whose ``chat_id`` label is what its own
+    workers name; a worker from before ``lead_agent_id`` names its launching agent in ``lead_agent``."""
+    chat_id, new_agent_id = _agent_id(), _agent_id()
+    worker_chat_id, successor_id, child_id, older_worker_id, new_worker_id, new_child_id = (
+        _agent_id() for _ in range(6)
+    )
     agents = (
         AgentStateItem(
             id=successor_id,
             name=f"worker-{successor_id}",
             state="RUNNING",
-            labels={"lead_agent": lead_id, CHAT_ID_LABEL_KEY: worker_chat_id},
+            labels={"lead_agent": chat_id, LEAD_AGENT_ID_LABEL: chat_id, CHAT_ID_LABEL_KEY: worker_chat_id},
             work_dir=None,
         ),
         _running_agent(child_id, lead_id=worker_chat_id),
-        _running_agent(kept_id, lead_id=lead_id),
-        _running_agent(kept_child_id, lead_id=kept_id),
+        _running_agent(older_worker_id, lead_id=chat_id),
+        AgentStateItem(
+            id=new_worker_id,
+            name=f"worker-{new_worker_id}",
+            state="RUNNING",
+            labels={"lead_agent": chat_id, LEAD_AGENT_ID_LABEL: new_agent_id},
+            work_dir=None,
+        ),
+        _running_agent(new_child_id, lead_id=new_worker_id),
     )
 
-    assert workers_to_stop(agents, lead_ids=(lead_id,), kept_worker_ids=(kept_id,)) == (child_id, successor_id)
+    assert workers_to_stop(agents, ended_agent_ids=(chat_id,)) == (child_id, successor_id, older_worker_id)
 
 
 def _labels_of_recurrence(first_agent_id: str, number: int) -> dict[str, str]:

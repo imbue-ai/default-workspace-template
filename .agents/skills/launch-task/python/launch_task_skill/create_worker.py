@@ -7,7 +7,7 @@ at the top, or a worker that dispatches work of its own. Nothing here depends
 on which level the launching agent sits at, so a worker launches a sub-worker
 with exactly the commands a chat agent uses.
 
-Three stamps in the task file's frontmatter make that work without any path or
+Four stamps in the task file's frontmatter make that work without any path or
 address being re-derived downstream:
 
 ``lead_agent``
@@ -22,6 +22,12 @@ address being re-derived downstream:
     stamped the chat names the launching agent instead, which is one of its
     chat's agents, so every reader matches a label against the chat's id and
     every agent of the chat.
+
+``lead_agent_id``
+    The launching agent's own id (``MNGR_AGENT_ID``), stamped and labelled
+    beside ``lead_agent``: the agent whose transcript holds the dispatch, and,
+    since every recurrence of a recurring chat is the same chat, the
+    recurrence a worker belongs to.
 
 ``lead_work_dir``
     The launching agent's own checkout (``MNGR_AGENT_WORK_DIR``), where the
@@ -250,6 +256,8 @@ from workspace_bare_scripts import message_chat
 _COMMON_TRANSCRIPT_REL = Path("commands/common_transcript.sh")
 
 _LEAD_AGENT_FIELD = "lead_agent"
+# The launching agent itself, beside its chat in ``lead_agent``: the agent whose transcript holds the dispatch.
+_LEAD_AGENT_ID_FIELD = "lead_agent_id"
 _LEAD_WORK_DIR_FIELD = "lead_work_dir"
 _WORKER_CHAT_ID_FIELD = "worker_chat_id"
 # CLEANUP: the field launches wrote before ``worker_chat_id``, read when a task file has no
@@ -524,6 +532,8 @@ class _LeadResolution(NamedTuple):
 
     lead_id: str | None
     exit_code: int | None
+    # The launching agent's own id (``MNGR_AGENT_ID``), stamped beside the chat; None outside an agent.
+    lead_agent_id: str | None = None
 
 
 def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
@@ -584,10 +594,15 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
             f"create_worker: set {_LEAD_AGENT_FIELD} to {lead_id!r} (was {current!r})",
             file=sys.stderr,
         )
+    lead_agent_id = os.environ.get("MNGR_AGENT_ID") or None
+    if lead_agent_id and frontmatter.get(_LEAD_AGENT_ID_FIELD) != lead_agent_id:
+        stamped = _set_frontmatter_field(stamped, _LEAD_AGENT_ID_FIELD, lead_agent_id)
     if stamped != text:
         _write_task_file(task_file, stamped)
     if lead_id:
-        return _LeadResolution(lead_id=lead_id, exit_code=None)
+        return _LeadResolution(
+            lead_id=lead_id, exit_code=None, lead_agent_id=lead_agent_id
+        )
     # No launcher identity in the environment: fall back to the file's own value.
     if isinstance(current, str) and current.strip() and "$" not in current:
         return _LeadResolution(lead_id=current, exit_code=None)
@@ -1189,6 +1204,10 @@ def launch(
         # is waiting on children of its own) without opening a task file. An id
         # rather than a name so a rename mid-dispatch cannot orphan a subtree.
         create_argv += ["--label", f"{_LEAD_AGENT_LABEL}={lead.lead_id}"]
+    if lead.lead_agent_id is not None:
+        # Which of the lead chat's agents launched the worker: a recurring chat stops the workers of its ended
+        # recurrences by it, since every recurrence's workers name the same chat.
+        create_argv += ["--label", f"{_LEAD_AGENT_ID_LABEL}={lead.lead_agent_id}"]
     # Where the worker's task file and reports live, relative to the repo root,
     # so ``destroy`` can carry this worker's runtime dir up into the destroying
     # lead's tree without opening the task file.
@@ -1410,6 +1429,7 @@ _LIVE_CHILD_STATES = ("RUNNING", "RUNNING_BACKGROUND", "WAITING")
 
 # Labels ``launch`` stamps on every worker it creates.
 _LEAD_AGENT_LABEL = "lead_agent"
+_LEAD_AGENT_ID_LABEL = "lead_agent_id"
 _RUNTIME_DIR_LABEL = "runtime_dir"
 # Labels the chat app gives the agents of a chat a switch handed to a new agent: the chat's id and each agent's
 # place in it (the first agent's own id is the chat's id, and it is seq 1).

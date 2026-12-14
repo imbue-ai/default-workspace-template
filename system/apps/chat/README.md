@@ -436,7 +436,7 @@ successor is the chat's own agent; after that only the account it moved to. A
 worker's handoff (an agent labelled `agent_created=true`) keeps it a worker: its
 successor is built from the `worker` template, runs in place in the retiring
 worker's worktree (`--transfer none --source :<worktree>`), carries its
-`agent_created`, `lead_agent` and `runtime_dir` labels, and is not
+`agent_created`, `lead_agent`, `lead_agent_id` and `runtime_dir` labels, and is not
 `user_created`. The prompt also names the account the chat left and the workers
 the chat launched that still run on it (`account_switch_note.py`), with the
 launch-task command that moves each. The
@@ -866,9 +866,9 @@ scopes a step by it (`system/vendor/tk/ticket`), so each recurrence starts with
 no open steps while a switch inside one keeps them, and the update's run record
 and lease carry it. Nothing else of one recurrence's work reaches the next:
 the chat's background-task runners are ended before the previous agent stops
-(above), the workers whose `lead_agent` chain reaches the chat (its id, or any
-of its archived agents) and that mngr created before the new agent began are
-stopped after the commit, deepest first, and the permission and secret
+(above), the workers any of the chat's agents but the new one launched (their
+`lead_agent_id` label, or `lead_agent` on a worker from before that label), and
+every worker below them, are stopped after the commit, deepest first, and the permission and secret
 requests the previous recurrence left pending are noted on the key, so a
 message that later announces the answer to one is dropped and its sender told
 it was delivered. Which requests those are is decided when the previous agent

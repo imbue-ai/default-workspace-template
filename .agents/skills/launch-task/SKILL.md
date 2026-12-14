@@ -149,10 +149,11 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
     --task-file data/.tasks/launch-task/$NAME/task.md
 ```
 
-`launch` stamps this task file's own path as `task_file` and your chat's id
-as `lead_agent` into its frontmatter before sending it (and, once the worker has
-it, the worker's own chat id as `worker_chat_id`), and labels the worker
-`lead_agent=<your chat>` and `runtime_dir=<the runtime dir>`, so the worker knows
+`launch` stamps this task file's own path as `task_file`, your chat's id as
+`lead_agent` and your own agent id as `lead_agent_id` into its frontmatter before
+sending it (and, once the worker has it, the worker's own chat id as
+`worker_chat_id`), and labels the worker with the same `lead_agent` and
+`lead_agent_id` and `runtime_dir=<the runtime dir>`, so the worker knows
 exactly where its task file is and who to report to, and a later `destroy`
 knows where its runtime dir lives. The same steps apply when you are yourself
 a worker: your worker's runtime dir and report land in your worktree, and
