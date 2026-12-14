@@ -1013,7 +1013,9 @@ export function App(): m.Component<AppAttrs> {
       .catch((error: unknown) => {
         console.warn("[si] could not list the wallpapers", error);
         if (read === wallpaperReads) {
-          wallpapersLoadError = failureSentence(describeRequestFailure(error, "read"), WALLPAPERS_NOT_LOADED);
+          wallpapersLoadError = failureSentence(describeRequestFailure(error, "read"), WALLPAPERS_NOT_LOADED, {
+            retry: "button",
+          });
         }
       })
       .finally(() => m.redraw());
@@ -1186,7 +1188,9 @@ export function App(): m.Component<AppAttrs> {
       .catch((error: unknown) => {
         console.warn("[si] could not list the avatar designs", error);
         if (avatarChooser === opened) {
-          const loadError = failureSentence(describeRequestFailure(error, "read"), DESIGNS_NOT_LOADED);
+          const loadError = failureSentence(describeRequestFailure(error, "read"), DESIGNS_NOT_LOADED, {
+            retry: "button",
+          });
           avatarChooser = { designs: null, loadError };
         }
       })
@@ -1227,7 +1231,7 @@ export function App(): m.Component<AppAttrs> {
       loadError: wallpapersLoadError,
       failureConnection: current.failureConnection,
       onRetry: readWallpapers,
-      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onSave: async (wallpaper) => {
         if (!isSameWallpaper(wallpaper, desktop.wallpaper)) await current.setDesktopWallpaper(desktop.id, wallpaper);
         wallpaperDialogDesktopId = null;
@@ -1275,7 +1279,7 @@ export function App(): m.Component<AppAttrs> {
     if (view === null) return null;
     return m(ResourceGaugeDialog, {
       settings: view.settings,
-      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onSave: (settings) => saveResourceGaugeSettings(settings, () => m.redraw()),
       onClose: () => {
         isResourceGaugeDialogOpen = false;
@@ -1286,7 +1290,7 @@ export function App(): m.Component<AppAttrs> {
   function keyboardShortcutsDialogView(current: DesktopStore): m.Children {
     return m(KeyboardShortcutsDialog, {
       failureConnection: current.failureConnection,
-      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onClose: () => {
         isKeyboardShortcutsDialogOpen = false;
       },
@@ -1298,7 +1302,7 @@ export function App(): m.Component<AppAttrs> {
     if (desktop === null) return null;
     return m(ThemeChooserDialog, {
       desktop,
-      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error),
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onSave: async (themeChoice) => {
         // A theme made the workspace's default is worn by this desktop as the default, not as its own.
         if (themeChoice.isWorkspaceDefault) await current.setDefaultTheme(themeChoice.theme);

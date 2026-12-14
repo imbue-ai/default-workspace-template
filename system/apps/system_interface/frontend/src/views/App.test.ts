@@ -1612,9 +1612,7 @@ describe("a chooser whose list could not be read", () => {
     const dialog = await openFromBackdrop("change-wallpaper", "[data-wallpaper-chooser]");
     const state = failureState(dialog, "wallpapers-failure") as HTMLElement;
     expect(state).not.toBeNull();
-    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "The wallpapers couldn't be loaded. Try again.",
-    );
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("The wallpapers couldn't be loaded.");
     expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nboom");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Try again",
@@ -1636,9 +1634,7 @@ describe("a chooser whose list could not be read", () => {
     const dialog = await openFromBackdrop("change-theme", "[data-theme-chooser]");
     const state = failureState(dialog, "themes-failure") as HTMLElement;
     expect(state).not.toBeNull();
-    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "The themes couldn't be loaded. Try again.",
-    );
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("The themes couldn't be loaded.");
     expect(state.querySelector(".see-details pre")?.textContent).toBe("the themes could not be read");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Try again",
@@ -1650,6 +1646,61 @@ describe("a chooser whose list could not be read", () => {
     await pressTryAgain(state);
     expect(failureState(dialog, "themes-failure")).toBeNull();
     expect(dialog.querySelector('[data-theme="ink"]')).not.toBeNull();
+  });
+});
+
+describe("a toast's Ask an agent to fix this", () => {
+  const FAILED = "The wallpaper couldn't be saved.";
+
+  /** A lasting toast of the shell's own that owes help, with an app an agent can be asked through. */
+  function toastAFailureThatOwesHelp(): void {
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    store.toastChangeFailure(
+      "The wallpaper couldn't be saved",
+      new HttpError(readFailure({ status: 500, body: null, rawText: "boom", requestKind: "change" })),
+    );
+    m.redraw.sync();
+  }
+
+  function toastMessages(): string[] {
+    return [...document.querySelectorAll("[data-toast]")].map(
+      (toast) => toast.querySelector(".toast-head")?.textContent ?? "",
+    );
+  }
+
+  async function pressAsk(): Promise<void> {
+    const toast = [...document.querySelectorAll("[data-toast]")].find((candidate) =>
+      candidate.textContent?.includes(FAILED),
+    ) as HTMLElement;
+    const ask = [...toast.querySelectorAll("button")].find(
+      (button) => button.textContent === "Ask an agent to fix this",
+    ) as HTMLButtonElement;
+    ask.click();
+    await settle();
+    m.redraw.sync();
+  }
+
+  it("goes once its ask is delivered, the agent's chat open", async () => {
+    toastAFailureThatOwesHelp();
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(true);
+    await pressAsk();
+    expect(api.calls.some((call) => call.startsWith("launch:home:chat:"))).toBe(true);
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(false);
+  });
+
+  it("stays when its ask was refused, beside the toast that tells the refusal", async () => {
+    toastAFailureThatOwesHelp();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500: boom" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
+    await pressAsk();
+    expect(toastMessages().some((message) => message.includes(FAILED))).toBe(true);
+    expect(store.toasts.current().map((toast) => toast.message)).toHaveLength(2);
   });
 });
 
@@ -1702,7 +1753,7 @@ describe("a dialog's failed save", () => {
     // The wallpaper the desktop names is no longer on offer, so Save writes the default over it.
     await press(".wallpaper-chooser-save");
     expect(api.calls).toContain("setDesktopWallpaper:home:null");
-    expectToastedAndNotDrawn("The wallpaper couldn't be saved. Try again.", "[data-wallpaper-chooser]");
+    expectToastedAndNotDrawn("The wallpaper couldn't be saved.", "[data-wallpaper-chooser]");
   });
 
   it("toasts a refused theme save the same way, drawing nothing in the dialog", async () => {
@@ -1713,7 +1764,7 @@ describe("a dialog's failed save", () => {
     (document.querySelector('[data-theme="ink"]') as HTMLButtonElement).click();
     m.redraw.sync();
     await press(".theme-chooser-save");
-    expectToastedAndNotDrawn("The theme couldn't be saved. Try again.", "[data-theme-chooser]");
+    expectToastedAndNotDrawn("The theme couldn't be saved.", "[data-theme-chooser]");
   });
 });
 

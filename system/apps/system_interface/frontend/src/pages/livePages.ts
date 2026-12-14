@@ -70,7 +70,7 @@ import type {
   ShownFailure,
   StartOutcome,
 } from "@imbue/workspace-ui/src/app_contract";
-import { DEFAULT_WHAT_FAILED, fallbackSentence } from "@imbue/workspace-ui/src/models/failure";
+import { DEFAULT_WHAT_FAILED, fallbackSentence, type RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
 import type { PixelRect } from "../geometry/frames";
@@ -1220,6 +1220,7 @@ export class LivePagesLayer implements PageDriver {
       SHELL_START_WITH_TEXT_RESULT,
       (text) => this.store.startWithText(text),
       (failure) => this.store.showStartFailure(failure),
+      "redo",
     );
   }
 
@@ -1241,12 +1242,14 @@ export class LivePagesLayer implements PageDriver {
         delivery === "draft"
           ? this.store.showStartFailure(failure)
           : this.store.showAskFailure(failure, text, windowId),
+      "none",
     );
   }
 
   /** Run ``start`` with a page's text and answer the page with ``resultType`` once the window opened or the start
-   *  failed; a start that throws is answered with the fallback, so the page's button never stays pending. A failure
-   *  is the shell's to tell (``tell``): no page draws it. */
+   *  failed; a start that throws is answered with the fallback, so the page's button never stays pending, worded for
+   *  how it is asked again (``retry``: an ask's failure offers no second ask). A failure is the shell's to tell
+   *  (``tell``): no page draws it. */
   private startAndAnswer(
     frame: HTMLIFrameElement,
     payload: Record<string, unknown>,
@@ -1254,6 +1257,7 @@ export class LivePagesLayer implements PageDriver {
     resultType: string,
     start: (text: string) => Promise<StartOutcome>,
     tell: (failure: ShownFailure, text: string) => void,
+    retry: RetryMeans,
   ): void {
     const text = this.textFromPage(frame, payload, type);
     if (text === null) return;
@@ -1268,7 +1272,7 @@ export class LivePagesLayer implements PageDriver {
         return {
           isOpened: false,
           failure: {
-            message: fallbackSentence(DEFAULT_WHAT_FAILED),
+            message: fallbackSentence(DEFAULT_WHAT_FAILED, { retry }),
             details: error instanceof Error ? error.message : String(error),
             isHelpOwed: true,
           },
