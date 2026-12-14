@@ -158,7 +158,9 @@ class CaretakerState(FrozenModel):
         "as long as it waited: harden passes may start until then. None on a night it did not wait",
     )
     update_wait: UpdateWait | None = Field(
-        default=None, description="Where the last check's wait for the update began; None before any check waited"
+        default=None,
+        description="Where the wait for the update of the last check a routine ran began, which every such check "
+        "records as it starts, whether or not it then waits; None before any",
     )
 
     def finding(self, key: str) -> FindingRecord | None:
