@@ -22,7 +22,7 @@ A genuinely breaking case is a migration-required update instead
 
 A catch-up, a retry after a rollback (`apply-outcomes.md`, "Exit 2") and a
 user's decision (`resuming-after-a-decision.md`) all reach the worker the
-same way: `message_chat.py`, addressed by the agent id the launcher stamped
+same way: `message_chat.py`, addressed by the chat id the launcher stamped
 into the task file, with `MESSAGE` set in the same command. It starts a
 worker that stopped. When `system/scripts/message_chat.py` does not exist, or
 `WORKER_ID` comes back empty, send as `older-workspaces.md` ("Sending the
@@ -90,7 +90,7 @@ worker:
 
 ```bash
 MESSAGE="Catch up to $(git rev-parse HEAD) per Step 7 of your worker guide, then report done again."
-WORKER_ID=$(sed -n 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
+WORKER_ID=$(sed -n -e 's/^worker_chat_id: *//p' -e 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
 python3 system/scripts/message_chat.py "$WORKER_ID" -m "$MESSAGE"
 ```
 

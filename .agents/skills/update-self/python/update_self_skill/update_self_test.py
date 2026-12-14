@@ -2171,7 +2171,7 @@ def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     order = [
         _first_index(relanding, "run-status start"),
         _first_index(relanding, "git merge-base --is-ancestor HEAD mngr/update-self"),
-        _first_index(relanding, "worker_agent_id"),
+        _first_index(relanding, "worker_chat_id"),
         _first_index(relanding, 'message_chat.py "$WORKER_ID" -m "$MESSAGE"'),
     ]
     assert order == sorted(order)
