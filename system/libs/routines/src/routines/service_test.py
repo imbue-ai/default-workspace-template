@@ -148,9 +148,12 @@ def test_a_manual_start_answers_once_the_run_has_taken_hold(
     repository: RecordingRepository,
     chat_app: ScriptedChatApp,
     notifier: RecordingNotifier,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The receipt means a run is going: a page that reads the routine right after it sees the run, not a gap
-    before the spawned interpreter has taken the lock."""
+    before the spawned interpreter has taken the lock. A start that names no requesting chat records none, even
+    from a process whose environment names a chat."""
+    monkeypatch.setenv("MINDS_CHAT_ID", "some-chat")
     service = build_test_service(paths, repository, FileStateStore(paths=paths), SystemClock(), chat_app, notifier)
     service.add(
         SYNC,
@@ -167,6 +170,7 @@ def test_a_manual_start_answers_once_the_run_has_taken_hold(
     last_run = wait_for_last_run(service.states, SYNC, 15)
     assert last_run.run_id == receipt.run_id
     assert last_run.trigger is RunTrigger.MANUAL
+    assert last_run.requesting_chat_id is None
 
 
 def test_a_manual_start_that_loses_the_routine_to_another_run_is_refused(

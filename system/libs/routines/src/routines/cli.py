@@ -441,8 +441,8 @@ def run_command(
     chat's agent, the run is recorded as that chat's."""
     service = _service()
     run_trigger = RunTrigger(trigger.upper())
-    # A scheduled run is the tick's, even when an agent's shell ran the tick.
-    requester = requesting_chat_id if run_trigger is RunTrigger.MANUAL else None
+    # A scheduled run is the tick's, even when an agent's shell ran the tick; an empty id names no chat.
+    requester = (requesting_chat_id or None) if run_trigger is RunTrigger.MANUAL else None
     if not is_waited and run_trigger is RunTrigger.MANUAL and run_id is None:
         try:
             receipt = service.start_run_detached(RoutineId(routine_id), requester)

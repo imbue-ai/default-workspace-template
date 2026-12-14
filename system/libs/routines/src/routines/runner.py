@@ -144,7 +144,9 @@ def spawn_run_process(
         trigger.lower(),
         "--run-id",
         str(run_id),
-        *(("--requesting-chat-id", requesting_chat_id) if requesting_chat_id is not None else ()),
+        # Always given, so a run nobody's chat asked for never takes the chat id from the inherited environment.
+        "--requesting-chat-id",
+        requesting_chat_id or "",
     ]
     with log_path.open("ab") as log_handle:
         process = subprocess.Popen(
