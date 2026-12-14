@@ -22,11 +22,16 @@ from ai_integration.account_index import (
     read_account_index,
 )
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
-from ai_integration.agy_exec import AGY_OAUTH_TOKEN_RELATIVE_PATH
+from ai_integration.agy_exec import (
+    AGY_OAUTH_TOKEN_RELATIVE_PATH,
+    read_agy_gemini_api_key,
+    read_agy_gemini_base_url,
+)
 from ai_integration.claude_p import (
     read_workspace_ai_credentials,
     write_anthropic_env_snapshot,
 )
+from ai_integration.codex_exec import CodexConfigError, read_codex_base_url
 from ai_integration.data_types import (
     AIAccountListing,
     AIBilling,
@@ -63,6 +68,7 @@ class AICredentialKind(StrEnum):
     OPENAI_API_KEY = "openai_api_key"
     OPENAI_SIGN_IN = "openai_sign_in"
     GOOGLE_SIGN_IN = "google_sign_in"
+    GOOGLE_API_KEY = "google_api_key"
     PI_KEY = "pi_key"
 
 
@@ -94,7 +100,7 @@ class AICredential(BaseModel):
         description="The API key, for the API-key kinds only"
     )
     api_base: str | None = Field(
-        description="The base URL an Anthropic key is sent to, for a proxy"
+        description="The base URL an Anthropic, OpenAI or Gemini key is sent to in place of the provider's own, for a proxy"
     )
     pi_provider_id: str | None = Field(
         description="pi's id of the provider the account's key is for, e.g. groq; for a pi key only"
@@ -105,15 +111,13 @@ class AICredential(BaseModel):
         is_api_key_kind = self.kind in (
             AICredentialKind.ANTHROPIC_API_KEY,
             AICredentialKind.OPENAI_API_KEY,
+            AICredentialKind.GOOGLE_API_KEY,
         )
         if is_api_key_kind != (self.api_key is not None):
             raise ValueError(
                 f"a {self.kind} credential holds an API key exactly when it is a key kind"
             )
-        if (
-            self.api_base is not None
-            and self.kind is not AICredentialKind.ANTHROPIC_API_KEY
-        ):
+        if self.api_base is not None and not is_api_key_kind:
             raise ValueError(f"a {self.kind} credential has no API base URL")
         if is_api_key_kind and self.billing is not AIBilling.API_KEY:
             raise ValueError(f"a {self.kind} credential is billed per token")
@@ -425,16 +429,31 @@ def _read_openai_credential(account: AIAccount) -> AICredential:
         raise NoUsableAccountError(
             f"The OpenAI account {account.label} has no API key; sign in to it again."
         )
+    try:
+        api_base = read_codex_base_url(account.account_dir)
+    except CodexConfigError as e:
+        raise NoUsableAccountError(
+            f"The OpenAI account {account.label} cannot be called: {e}"
+        ) from e
     return AICredential(
         kind=AICredentialKind.OPENAI_API_KEY,
         billing=AIBilling.API_KEY,
         api_key=api_key,
-        api_base=None,
+        api_base=api_base,
         pi_provider_id=None,
     )
 
 
 def _read_google_credential(account: AIAccount) -> AICredential:
+    gemini_api_key = read_agy_gemini_api_key(account.account_dir)
+    if gemini_api_key is not None:
+        return AICredential(
+            kind=AICredentialKind.GOOGLE_API_KEY,
+            billing=AIBilling.API_KEY,
+            api_key=gemini_api_key,
+            api_base=read_agy_gemini_base_url(account.account_dir),
+            pi_provider_id=None,
+        )
     if not (account.account_dir / AGY_OAUTH_TOKEN_RELATIVE_PATH).is_file():
         raise NoUsableAccountError(
             f"The Gemini account {account.label} is signed out; sign in to it again."
