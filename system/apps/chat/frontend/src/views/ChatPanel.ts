@@ -646,24 +646,20 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 label: "Choose a provider",
                 onclick: () => openProviderChooser({ onSignedIn: (accountId) => void launchOn(chatId, accountId) }),
               },
+          // In the same row as the way out that may still start the chat, after it.
+          moreActions: [
+            {
+              label: "Remove this chat",
+              onclick: () =>
+                runPageAction(
+                  chatId,
+                  () => destroyChat(chatId),
+                  "Couldn't remove {chat}",
+                  "The workspace didn't answer, so {chat} may not have been removed.",
+                ),
+            },
+          ],
         }),
-        m(
-          Button,
-          {
-            sm: true,
-            variant: "ghost",
-            extra: "message-list-remove-chat",
-            readonly: pageActionInFlight,
-            onclick: () =>
-              runPageAction(
-                chatId,
-                () => destroyChat(chatId),
-                "Couldn't remove {chat}",
-                "The workspace didn't answer, so {chat} may not have been removed.",
-              ),
-          },
-          "Remove this chat",
-        ),
       ],
     );
   }
