@@ -233,9 +233,11 @@ what this workspace records about an app its agent built or installed, which
   read, and `select_tests_for_pass_scope` selects from a pass scope file.
 - `app_manifest.user_apps`: `has_user_built_app(repo_root, registry)`, whether
   the registry holds an app the workspace's user built: a row that is neither
-  `system` nor `internal`, registered by a package under `system/apps/` that
-  the root `pyproject.toml` does not list as a workspace member, under its
-  manifest's name. The template's own apps never count, and neither does an
+  `system` nor `internal`, registered under its manifest's name by a package
+  under `system/apps/` that the root `pyproject.toml` does not list as a
+  workspace member, or by a directory there that an app record says this
+  workspace built (an app with a manifest and no package, such as a wrapped
+  server). The template's own apps never count, and neither does an
   app installed from someone else's repository (its record's `origin` is
   `installed`), a new app's mock frame or a preview: a frame's row belongs to
   no package, and the app behind one is `internal` while the frame is up.

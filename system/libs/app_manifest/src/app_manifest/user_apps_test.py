@@ -145,6 +145,40 @@ def test_an_app_installed_from_someone_elses_repository_is_not_one_the_user_buil
     assert has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notes") + _row("todo-list")))
 
 
+def test_an_app_with_a_manifest_and_no_package_counts_once_its_record_says_the_workspace_built_it(
+    repo_root: Path,
+) -> None:
+    # A wrapped server: a manifest and an icon, registered through its record, with no package of its own.
+    _app(repo_root, "notebook", "notebook")
+    rows = _TEMPLATE_ROWS + _row("notebook")
+    # With no record it stands as the template's own datalib app does, which no record names either.
+    assert not has_user_built_app(repo_root, _registry(repo_root, rows))
+
+    write_app_record(repo_root, "notebook", "notebook", {})
+
+    assert has_user_built_app(repo_root, _registry(repo_root, rows))
+    assert not has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS))
+    assert not has_user_built_app(
+        repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notebook", "internal = true\n"))
+    )
+
+
+def test_an_app_with_no_package_installed_from_someone_elses_repository_does_not_count(repo_root: Path) -> None:
+    _app(repo_root, "notebook", "notebook")
+    write_record(
+        repo_root,
+        AppRecord(
+            name=AppName("notebook"),
+            package="notebook",
+            port=8091,
+            origin=AppOrigin.INSTALLED,
+            upstream_url="https://github.com/someone/notebook",
+        ),
+    )
+
+    assert not has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notebook")))
+
+
 def test_an_app_record_that_cannot_be_read_raises(repo_root: Path) -> None:
     write_repo_file(repo_root, "system/config/apps/notes.toml", "name = \n")
 

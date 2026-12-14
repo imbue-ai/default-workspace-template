@@ -1400,7 +1400,8 @@ proved it is gone (a deleted chat, a phone put away). The chat app sets two of t
 The shell sets `tour_finished` and `phone_layout_used`, and the build-app skill's scaffolder sets
 `app_build_started` on every run. An app the user built is what `app_manifest.has_user_built_app`
 says it is: a registry row that is neither `system` nor `internal`, registered by a package the
-root `pyproject.toml` does not list as its own, which leaves out the template's apps, a new
+root `pyproject.toml` does not list as its own or by a directory an app record says this workspace
+built (a wrapped server, which has no package), which leaves out the template's apps, a new
 app's mock frame, and a preview.
 
 `GET /api/suggestions/new-chat?chat_id=<chat-id>` answers `{"suggestions": [...]}`: every
