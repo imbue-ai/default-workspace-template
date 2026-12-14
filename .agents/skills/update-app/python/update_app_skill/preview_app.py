@@ -57,9 +57,9 @@ Exit codes:
        one of its siblings (without ``--close-windows``, or one could not be
        closed), or a process survived SIGKILL. A re-run reaches the siblings not
        yet torn down. For ``rebuilding``, no preview with a frame is up (a
-       ``--private`` one has none). For ``check``, also a call that is malformed, names a field no earlier call
-       answered, or got no answer; a call the app answered with an error status is
-       printed like any other.
+       ``--private`` one has none). For ``check``, also a call that is malformed,
+       names a field no earlier call answered, or got no answer; a call the app
+       answered with an error status is printed like any other.
 """
 
 from __future__ import annotations
