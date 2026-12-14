@@ -12,6 +12,9 @@ one of them adds never moves the versions the built-ins, or another user package
 the root ``[tool.uv.workspace] exclude`` names is a standalone project too, but not the
 user's, and no workspace syncs it: something other than a workspace installs it.
 
+A user package's ``[tool.uv.sources]`` paths must also keep resolving after the checkout
+they were written in is gone; ``path_source_problems`` names each one that will not.
+
 The update apply and its migration use this too, and update-self is staged and run as a
 self-contained unit, so this file exists twice, byte for byte:
 
