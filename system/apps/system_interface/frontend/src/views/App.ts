@@ -22,6 +22,7 @@ import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu"
 import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
+import { emptyState, loadingState } from "@imbue/workspace-ui/src/components/page";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
 import { watchWallpaper, type WallpaperWatch } from "../theme/wallpaperWatch";
 import { appShortcutsOf, launchPathOf } from "../model/launch";
@@ -1777,11 +1778,9 @@ export function App(): m.Component<AppAttrs> {
             },
             [
               desktop === null
-                ? m(
-                    "div",
-                    { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
-                    state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
-                  )
+                ? state.isDesktopsLoaded
+                  ? emptyState("h-full justify-center", "No desktop yet.")
+                  : loadingState("h-full", "Loading the desktop…")
                 : m(Backdrop, {
                     store: current,
                     desktop,

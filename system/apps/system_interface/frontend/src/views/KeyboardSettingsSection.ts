@@ -11,7 +11,7 @@ import m from "mithril";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { FIELD_ERROR_CLASS, FIELD_HELP_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
-import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { SECTION_HEADING_CLASS, loadingState } from "@imbue/workspace-ui/src/components/page";
 import { chordFromKeydown } from "@imbue/workspace-ui/src/keybindings";
 import {
   type KeybindingActionView,
@@ -259,7 +259,7 @@ export function KeyboardSettingsSection(): m.Component {
           `The shortcuts could not be loaded: ${loadError}`,
         );
       }
-      if (catalog === null) return m("p", { class: "type-caption text-content-subtle" }, "Loading the shortcuts...");
+      if (catalog === null) return loadingState("", "Loading the shortcuts…", { isNote: true });
       const loaded = catalog;
       return m("div", { class: "mb-3", "data-keyboard-settings": true }, [
         ...loaded.apps

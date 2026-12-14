@@ -66,8 +66,11 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
   `neutral-bold`, the inverse surface (`block` for one of several lines). `floating` lifts it onto the overlay
   shadow, and a toast is that: a floating `neutral-bold` banner. `Toasts` stacks toasts.
 - `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `listRowClass({ current })` (and
-  `LIST_ROW_CLASS`), `LINK_CLASS`, `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and
-  `EMPTY_NOTE_CLASS`.
+  `LIST_ROW_CLASS`), `LINK_CLASS`, `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState`
+  (options `detail`, `action` with `primary`, `isFailure` for a failure in the danger text, `isOnScrim`),
+  `EMPTY_NOTE_CLASS` for a section's one-line empty note, and `loadingState` (the ring and a line saying what is
+  coming; `isNote` for a section's or a form's line). Every "nothing here", "could not load" and "loading" is one
+  of these, never hand-centred text or a bare "Loading…".
 - `breadcrumb(crumbs)`: the trail to a page, its last crumb the page itself; `{ trail: true }` is the way back
   alone, for a page whose title stands right under it.
 - `cardClass({ interactive })`, and `tileClass({ selected, dashed, disabled })` for a tile picked from a set.

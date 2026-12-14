@@ -1,0 +1,1 @@
+The sidebar's shared-files section shows a spinner and "Looking for shared files..." while it looks, and the app's empty states take their detail and action through the shared empty state's new options.

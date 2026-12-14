@@ -14,6 +14,7 @@ import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { loadingState } from "@imbue/workspace-ui/src/components/page";
 import type { Desktop } from "../model/records";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { glyph as genericGlyph } from "./glyphs";
@@ -191,11 +192,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   function themeRow(attrs: ThemeChooserDialogAttrs): m.Children {
     const catalog = attrs.themes;
     if (catalog === null) {
-      return m(
-        "p",
-        { "data-themes-loading": "", class: "mb-3 type-caption text-content-subtlest" },
-        "Loading themes…",
-      );
+      return loadingState("mb-3", "Loading themes…", { isNote: true, attrs: { "data-themes-loading": "" } });
     }
     const defaultTheme = resolveDesktopTheme(catalog, null);
     // The standard look is the default when the catalog's own default is unavailable, and has no record of its own.

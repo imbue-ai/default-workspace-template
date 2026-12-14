@@ -13,6 +13,7 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
+import { loadingState } from "@imbue/workspace-ui/src/components/page";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
 
 export interface WallpaperChooserDialogAttrs {
@@ -146,8 +147,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
-    if (attrs.wallpapers === null)
-      return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
+    if (attrs.wallpapers === null) return loadingState("", "Loading wallpapers…", { isNote: true });
     const selected = shownWallpaper(attrs);
     return m("div", { class: PICKER_GRID_CLASS, role: "group", "aria-label": `Wallpaper of ${attrs.desktop.name}` }, [
       wallpaperChoice(attrs, "Default", null, null, selected),

@@ -1,0 +1,1 @@
+The desktop's "no desktop yet", gone-window, stopped-app, Overview "no windows" and launcher "no match" messages use the shared empty state, and the desktop, the startup notice and the wallpaper, theme, avatar and keyboard-shortcut dialogs show loading with the shared spinner and a line saying what is coming.

@@ -29,6 +29,7 @@ import type { LauncherMenuRows, LauncherRow, TextRow } from "../reducers/launche
 import { isRowEnabled } from "../reducers/launcherRows";
 import { appGlyph, glyph } from "./glyphs";
 import { MENU_ITEM_PART, MENU_PART, MENU_SEPARATOR_PART } from "@imbue/workspace-ui/src/themes/parts";
+import { EMPTY_NOTE_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 /** An app's icon in a row, filling the cell that holds it, so its tile reads as the tile it wears
  *  everywhere else. */
@@ -86,7 +87,7 @@ const SHEET_ROW_CLASS =
   `${MENU_ROW_SLAB} ${MENU_ROW_FOCUS} `;
 const CAPTION_CLASS = "type-caption shrink-0 truncate text-content-subtlest";
 const ENTER_KEY_LABEL = "Enter";
-const NO_MATCH_CLASS = "launcher-no-matches my-0 mx-3 py-1 type-body text-content-subtlest";
+const NO_MATCH_CLASS = `launcher-no-matches my-0 mx-3 py-1 ${EMPTY_NOTE_CLASS}`;
 
 function rowAttrs(row: LauncherRow, index: number, attrs: LauncherSectionsAttrs): m.Attributes {
   const isEnabled = isRowEnabled(row);

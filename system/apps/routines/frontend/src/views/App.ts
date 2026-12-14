@@ -7,6 +7,7 @@ import m from "mithril";
 
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import { emptyState, loadingState } from "@imbue/workspace-ui/src/components/page";
 
 import {
   clearScheduleOverride,
@@ -264,14 +265,14 @@ export const App: m.Component<AppAttrs> = {
     let body: m.Children;
     switch (loaded.kind) {
       case "loading":
-        body = m("p", { class: "type-body p-6 text-content-subtlest", "data-loading": "" }, "Loading.");
+        body = loadingState("px-6 pt-20", "Loading your routines…", { attrs: { "data-loading": "" } });
         break;
       case "error":
-        body = m(
-          "p",
-          { class: "type-body p-6 text-content-danger", "data-error": "" },
-          `Couldn't read your routines: ${loaded.message}`,
-        );
+        body = emptyState("px-6 pt-20", "Couldn't read your routines", {
+          isFailure: true,
+          detail: loaded.message,
+          attrs: { "data-error": "" },
+        });
         break;
       case "list":
         body = m(ListPage, {

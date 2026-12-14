@@ -157,7 +157,10 @@ function findByClass(node: unknown, className: string): AnyVnode | undefined {
 
 /** A Button by the `extra` class the page marks it with. */
 function findButton(node: unknown, extra: string): AnyVnode | undefined {
-  return flatten(node).find((vnode) => vnode.attrs?.extra === extra);
+  return flatten(node).find((vnode) => {
+    const classes = vnode.attrs?.extra;
+    return typeof classes === "string" && classes.split(" ").includes(extra);
+  });
 }
 
 function click(button: AnyVnode | undefined): void {

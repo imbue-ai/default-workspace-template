@@ -17,7 +17,7 @@ describe("KeyboardShortcutsDialog", () => {
     mountView(() => m(KeyboardShortcutsDialog, { onClose }));
     expect(card().textContent).toContain("Keyboard shortcuts");
     // The section is still fetching the catalog when the dialog first paints.
-    expect(card().textContent).toContain("Loading the shortcuts...");
+    expect(card().textContent).toContain("Loading the shortcuts…");
     (card().querySelector(".keyboard-shortcuts-close") as HTMLButtonElement).click();
     expect(onClose).toHaveBeenCalledTimes(1);
   });
