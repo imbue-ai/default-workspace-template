@@ -98,9 +98,11 @@ unreadable). The other parts' results above it still stand. A wrong
   no recent sign of success.
 - **A job that succeeds without doing its work.** A routine listed with "its
   latest finished run succeeded, but its log reports failures" exits 0 while
-  its work fails, which the status alone never shows; it is listed only when
-  most of its recent successes logged failures too, and the report counts
-  them. A `RUNNING` service whose every cycle logs a failure is the same.
+  its work fails, which the status alone never shows. A routine whose health
+  is otherwise fine is listed for it only when most of its recent successes
+  logged failures too; one listed for its health (Overdue, say) shows the
+  line for its latest run alone. Either way the report counts how many
+  successes logged failures. A `RUNNING` service whose every cycle logs a failure is the same.
   Judge from the lines whether the work got done: one that never does is a
   problem, named by the line that says why.
 - **A recent tail.** A word list cannot be complete, so read each tail and ask
