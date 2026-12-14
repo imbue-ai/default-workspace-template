@@ -11,6 +11,7 @@ document.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -26,14 +27,17 @@ from contextlib import AbstractContextManager
 from contextlib import contextmanager
 from datetime import UTC
 from datetime import datetime
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from typing import Final
+from uuid import uuid4
 
 import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
+from flask import Flask
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -59,13 +63,17 @@ from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.auto_open import chat_root_path
+from imbue.chat.chat_recurrences import RecurrenceCall
+from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.first_run import finish_provider_step
 from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
+from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
@@ -73,15 +81,20 @@ from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
+from imbue.chat.recurring_chats import RecurrenceRecipe
+from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
+from imbue.chat.testing import FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV
 from imbue.chat.testing import FIXTURE_AGENT_ID
 from imbue.chat.testing import FIXTURE_SESSION_ID
 from imbue.chat.testing import HookedSendMngrMessenger
 from imbue.chat.testing import InlineExecutor
 from imbue.chat.testing import RecordingMngrMessenger
 from imbue.chat.testing import RunningWorkspace
+from imbue.chat.testing import SessionWritingMngrMessenger
 from imbue.chat.testing import SummaryWritingMngrMessenger
 from imbue.chat.testing import assistant_record
 from imbue.chat.testing import bash_call_record
@@ -184,6 +197,7 @@ def _running_e2e_server(
     additional_agents: Sequence[tuple[str, str]] = (),
     background_tasks_root: Path | None = None,
     extra_rows: Sequence[str] = (),
+    messenger: MngrMessenger | None = None,
 ) -> AbstractContextManager[RunningWorkspace]:
     """The two-server workspace, the shell and the chat each on a free port of their own."""
     return running_workspace(
@@ -193,6 +207,7 @@ def _running_e2e_server(
         is_account_signed_in=is_account_signed_in,
         background_tasks_root=background_tasks_root,
         extra_rows=extra_rows,
+        messenger=messenger,
     )
 
 
@@ -642,11 +657,10 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
 def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_good_on_its_first_message(
     tmp_path: Path, page: Page
 ) -> None:
-    """Once the tour has finished, a chat nobody has spoken in shows the Things to try strip above the composer:
-    the things this page can point at, over a quiet line with the link that switches them off. The chat's first
-    message takes the strip away, and nothing is left to open it by."""
+    """With no first conversation under way, a chat nobody has spoken in shows the Things to try strip above the
+    composer: the things this page can point at, over a quiet line with the link that switches them off. The chat's
+    first message takes the strip away, and nothing is left to open it by."""
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
-        mark(Marker.TOUR_FINISHED)
         _open_fixture_chat(page, server)
         chat = _chat(page)
         expect(chat.locator(".message-list")).to_contain_text("Welcome! What shall we build?")
@@ -659,9 +673,7 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         composer = chat.locator(".message-input-box")
 
         # No Imbue Studio app frames this workspace, so the one suggestion that needs one is not offered.
-        expect(pills).to_have_text(
-            ["Work in parallel by starting a new chat", "Build an app", "Connect some data"], timeout=15000
-        )
+        expect(pills).to_have_text(["Build an app", "Connect your data", "Work in parallel"], timeout=15000)
         expect(shown).to_have_attribute("aria-label", "Things to try")
         expect(disable).to_have_text("Disable new chat suggestions")
         # The strip's line is the column's one quiet line, and holds the link alone.
@@ -690,21 +702,21 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_the_connect_some_data_suggestion_asks_the_chats_agent_for_help_connecting_data(
+def test_the_connect_your_data_suggestion_asks_the_chats_agent_for_help_connecting_data(
     tmp_path: Path, page: Page
 ) -> None:
-    """ "Connect some data" among the Things to try sends the chat's agent "Can you help me connect my data?" as the
+    """ "Connect your data" among the Things to try sends the chat's agent "Can you help me connect my data?" as the
     chat's first message, which takes the strip away."""
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
         messenger = server.chat_state.agent_manager._messenger
         assert isinstance(messenger, RecordingMngrMessenger)
-        mark(Marker.TOUR_FINISHED)
         _open_fixture_chat(page, server)
         chat = _chat(page)
         pills = chat.locator('.suggestion-layer [data-placement="new_chat"] .suggestion-strip-pills .suggestion-pill')
-        expect(pills.last).to_have_text("Connect some data", timeout=15000)
+        connect_data = pills.filter(has_text="Connect your data")
+        expect(connect_data).to_have_count(1, timeout=15000)
 
-        pills.last.click()
+        connect_data.click()
 
         wait_for(lambda: (FIXTURE_AGENT_ID, _CONNECT_DATA_REQUEST_TEXT) in messenger.sent, timeout=10.0)
         assert len(messenger.sent) == 1
@@ -822,6 +834,90 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
         assert _box(composer) == composer_box
         assert 12 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
+
+
+# The pill's design tokens as the chat page resolves them, so the test pins the pill to the tokens rather than to
+# values copied out of tokens.css.
+_SUGGESTION_PILL_TOKENS_JS = """
+() => {
+  const probe = document.createElement("div");
+  probe.style.backgroundColor = "var(--color-surface-raised)";
+  probe.style.borderTopColor = "var(--color-neutral-8)";
+  probe.style.fontSize = "var(--text-caption)";
+  probe.style.lineHeight = "var(--text-caption--line-height)";
+  document.body.appendChild(probe);
+  const resting = getComputedStyle(probe);
+  const tokens = {
+    fill: resting.backgroundColor,
+    edge: resting.borderTopColor,
+    fontSize: resting.fontSize,
+    lineHeight: resting.lineHeight,
+  };
+  probe.style.backgroundColor = "var(--_state-pressed-neutral)";
+  tokens.pressedFill = getComputedStyle(probe).backgroundColor;
+  probe.remove();
+  return tokens;
+}
+"""
+
+_SUGGESTION_PILL_LOOKS_JS = """
+(pills) => pills.map((pill) => {
+  const style = getComputedStyle(pill);
+  return {
+    fill: style.backgroundColor,
+    edge: style.borderTopColor,
+    edgeStyle: style.borderTopStyle,
+    fontSize: style.fontSize,
+    lineHeight: style.lineHeight,
+  };
+})
+"""
+
+_PRESSED_PILL_TRANSFORM = "matrix(0.98, 0, 0, 0.98, 0, 0)"
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_when_pressed(
+    tmp_path: Path, page: Page
+) -> None:
+    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral and caption-sized
+    text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
+    keeps its size."""
+    with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
+        _open_long_idle_chat(page, server)
+        pills = _show_start_pills(page, server)
+        frame = _chat_frame(page)
+        tokens = frame.evaluate(_SUGGESTION_PILL_TOKENS_JS)
+        assert tokens["fill"] != tokens["pressedFill"]
+
+        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed"}
+        caption = {"fontSize": tokens["fontSize"], "lineHeight": tokens["lineHeight"]}
+        assert pills.evaluate_all(_SUGGESTION_PILL_LOOKS_JS) == [resting | caption] * len(_START_LABELS)
+
+        pill = pills.first
+        pill_box = _box(pill)
+        area_box = _box(_chat(page).locator(".chat-transcript-area"))
+
+        def press_the_pill() -> None:
+            page.mouse.move((pill_box["left"] + pill_box["right"]) / 2, (pill_box["top"] + pill_box["bottom"]) / 2)
+            page.mouse.down()
+
+        def let_go_beside_it() -> None:
+            # Off the pill, so letting go clicks nothing and sends nothing.
+            page.mouse.move(area_box["left"] + 20, area_box["top"] + 20)
+            page.mouse.up()
+
+        press_the_pill()
+        expect(pill).to_have_css("transform", _PRESSED_PILL_TRANSFORM)
+        expect(pill).to_have_css("background-color", tokens["pressedFill"])
+        let_go_beside_it()
+        expect(pill).to_have_css("transform", "none")
+
+        page.emulate_media(reduced_motion="reduce")
+        press_the_pill()
+        expect(pill).to_have_css("background-color", tokens["pressedFill"])
+        assert pill.evaluate("(pill) => getComputedStyle(pill).transform") == "none"
+        let_go_beside_it()
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -986,6 +1082,530 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         assert _box(footer) == footer_box
         assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
+
+
+def _open_first_run_chat_past_the_provider_page(page: Page, server: RunningWorkspace) -> str:
+    """Open a new workspace's first chat, its provider step already ended, in a window of its own. Returns the
+    chat's id."""
+    manager = server.chat_state.agent_manager
+    main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    finish_provider_step(manager.chat_files_root)
+    _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(main_chat_id)}"}))
+    return main_chat_id
+
+
+# Run in a chat page that holds its welcome's messages: records whether the welcome is staged, now or at any later
+# moment. A welcome that plays keeps its character in the document, and a message it has not reached unseen, for
+# seconds, so one that started before this ran is recorded too.
+_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS = """
+() => {
+  const isStaged = () => document.querySelector('[data-welcome-character], .message-assistant.invisible') !== null;
+  window.__welcomeStaged = isStaged();
+  new MutationObserver(() => {
+    if (isStaged()) window.__welcomeStaged = true;
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+}
+"""
+
+_WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")
+
+# The welcome character's body as drawn, and the primary colour the chat page resolves, which is the workspace
+# colour's.
+_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS = """
+() => {
+  const body = document.querySelector('[data-welcome-character] [data-character-path]');
+  const probe = document.createElement('div');
+  probe.style.color = 'var(--color-surface-primary-bold)';
+  document.body.append(probe);
+  const primary = getComputedStyle(probe).color;
+  probe.remove();
+  return { body: getComputedStyle(body).fill, primary };
+}
+"""
+
+
+def _wait_for_the_welcomes_messages(page: Page, chat_id: str) -> Frame:
+    """Wait until the first-run chat's page holds its welcome's messages. Returns the page's frame."""
+    expect(_chat(page, chat_id).locator(".message-assistant")).to_have_count(
+        len(_WELCOME_MESSAGE_STARTS), timeout=45000
+    )
+    return _chat_frame(page, chat_id)
+
+
+def _record_whether_the_welcome_is_staged(page: Page, chat_id: str) -> Frame:
+    """Once the first-run chat's page holds its welcome's messages, start recording whether it ever stages them
+    (``window.__welcomeStaged``). Returns the page's frame."""
+    frame = _wait_for_the_welcomes_messages(page, chat_id)
+    frame.evaluate(_RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS)
+    return frame
+
+
+def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
+    """The welcome as it ends: the start suggestions open over the transcript, every message, the agent's name and
+    its face beside the first message shown, and no character."""
+    pills = chat.locator(".suggestion-layer .suggestion-pill")
+    expect(pills).to_have_text(_START_LABELS, timeout=20000)
+    messages = chat.locator(".message-assistant")
+    expect(messages).to_have_count(len(_WELCOME_MESSAGE_STARTS))
+    for index, text in enumerate(_WELCOME_MESSAGE_STARTS):
+        expect(messages.nth(index)).to_contain_text(text)
+        expect(messages.nth(index)).to_be_visible()
+        expect(messages.nth(index)).to_have_css("opacity", "1")
+    expect(chat.locator("[data-machine-header]")).to_have_css("opacity", "1")
+    face = chat.locator(".machine-face")
+    expect(face).to_be_visible()
+    expect(face).to_have_css("opacity", "1")
+    # Both read in one go: the transcript scrolls as the suggestions rise in under it.
+    face_offset = messages.first.evaluate(
+        "(message) => document.querySelector('.machine-face').getBoundingClientRect().top"
+        " - message.getBoundingClientRect().top"
+    )
+    assert abs(face_offset) <= 1, "the face is not beside the first message"
+    expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_suggestions(
+    tmp_path: Path, page: Page
+) -> None:
+    """With motion allowed the first-run chat's welcome is carried in. While it plays the character, in the
+    workspace's colour, stands over the transcript, a message it has not reached keeps its place unseen, and the
+    start suggestions wait, neither open over the transcript nor on the line above the composer. Once it is done the
+    welcome is drawn whole, the character is gone, the suggestions rise, and the welcome is marked played."""
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+
+        expect(chat.locator("[data-welcome-character]")).to_have_count(1, timeout=15000)
+        fills = frame.evaluate(_WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS)
+        assert fills["body"] == fills["primary"], "the character is not drawn in the workspace's colour"
+        expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
+        expect(chat.locator(".suggestion-pill")).to_have_count(0)
+        expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
+
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is True, "the recorder never saw the welcome play"
+        assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
+        page.screenshot(path=str(tmp_path / "2-welcome-played.png"))
+
+
+# Run in a chat page whose welcome is to play: from the frame its last message shows to 600ms after its character
+# has gone, records on every frame the top of the first message and of the character's box, against the page, and
+# the height of the layer the suggestions float in, into ``window.__welcomeEnd``.
+_RECORD_THE_WELCOMES_END_JS = """
+() => {
+  window.__welcomeEnd = null;
+  const frames = [];
+  let characterGoneAt = null;
+  const step = (now) => {
+    const messages = document.querySelectorAll('.message-assistant');
+    const last = messages[messages.length - 1];
+    if (frames.length > 0 || (last !== undefined && last.classList.contains('welcome-message--arriving'))) {
+      const character = document.querySelector('[data-welcome-character]');
+      frames.push({
+        first: messages[0].getBoundingClientRect().top,
+        character: character === null ? null : character.getBoundingClientRect().top,
+        layer: document.querySelector('.suggestion-layer').getBoundingClientRect().height,
+      });
+      if (character === null && characterGoneAt === null) characterGoneAt = now;
+      if (characterGoneAt !== null && now - characterGoneAt > 600) {
+        window.__welcomeEnd = frames;
+        return;
+      }
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcomes_character_goes_straight_back_and_is_gone_before_the_suggestions_come_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """With no avatar floating over the desktop to fly into, after the welcome's last message the character goes back
+    to the face beside the first message without rising past it, and the transcript holds still under it. The start
+    suggestions come in only once it has gone; the transcript, kept at its end, then makes room for them in one move
+    up, never coming back down."""
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        frame = _wait_for_the_welcomes_messages(page, main_chat_id)
+        frame.evaluate(_RECORD_THE_WELCOMES_END_JS)
+
+        frame.wait_for_function("() => window.__welcomeEnd !== null", timeout=30000)
+        frames = frame.evaluate("() => window.__welcomeEnd")
+        with_character = [recorded for recorded in frames if recorded["character"] is not None]
+        firsts = [recorded["first"] for recorded in with_character]
+        assert max(firsts) - min(firsts) <= 0.5, (
+            f"the transcript moved under the character: {min(firsts)}..{max(firsts)}"
+        )
+        assert all(recorded["layer"] == 0 for recorded in with_character), (
+            "the suggestions came in under the character"
+        )
+        assert any(recorded["layer"] > 0 for recorded in frames), (
+            "the suggestions never came in after the character had gone"
+        )
+        assert all(later["first"] <= earlier["first"] + 0.5 for earlier, later in itertools.pairwise(frames)), (
+            "the transcript came back down after making room for the suggestions"
+        )
+        # Against the first message, so that the character's own path is measured whatever the transcript does.
+        heights = [recorded["character"] - recorded["first"] for recorded in with_character]
+        assert heights[0] - heights[-1] > 100, "the recording did not start with the character beside the last message"
+        assert min(heights) >= heights[-1] - 0.5, "the character rose past the face it went back to"
+        _assert_the_welcome_is_drawn_whole(_chat(page, main_chat_id))
+
+
+# Run in the shell's document while a first-run chat's welcome plays: records on every frame, in epoch milliseconds,
+# the box of the character flying into the floating avatar (null while none is), whether the floating avatar is out
+# of sight, and the avatar's box, into ``window.__avatarFlight``: until 600ms after a flight has landed, or for 15
+# seconds, well past the welcome's end, when no flight has set off by then.
+_RECORD_THE_AVATARS_FLIGHT_JS = """
+() => {
+  window.__avatarFlight = null;
+  const frames = [];
+  const startedAt = performance.now();
+  let hasFlown = false;
+  let landedAt = null;
+  const boxOf = (element) => {
+    if (element === null) return null;
+    const box = element.getBoundingClientRect();
+    return { x: box.x, y: box.y, width: box.width, height: box.height };
+  };
+  const step = (now) => {
+    const flier = document.querySelector('[data-avatar-flight]');
+    const entry = document.querySelector('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]');
+    frames.push({
+      at: Date.now(),
+      flier: boxOf(flier),
+      isAvatarHidden: entry !== null && getComputedStyle(entry).visibility === 'hidden',
+      avatar: boxOf(entry === null ? null : entry.querySelector('[data-avatar-kind="character"]')),
+    });
+    if (flier !== null) hasFlown = true;
+    else if (hasFlown && landedAt === null) landedAt = now;
+    const isLandingSeen = landedAt !== null && now - landedAt > 600;
+    const isNoFlightComing = !hasFlown && now - startedAt > 15000;
+    if (isLandingSeen || isNoFlightComing) {
+      window.__avatarFlight = frames;
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+# Run in a chat page whose welcome's character is on screen: records, on every frame it is still seen, when that was
+# (epoch milliseconds) and its box in the page, into ``window.__welcomeCharacterLastSeen``.
+_RECORD_WHERE_THE_WELCOMES_CHARACTER_WAS_LAST_SEEN_JS = """
+() => {
+  window.__welcomeCharacterLastSeen = null;
+  const step = () => {
+    const character = document.querySelector('[data-welcome-character]');
+    if (character === null) return;
+    if (getComputedStyle(character).visibility !== 'hidden') {
+      const box = character.getBoundingClientRect();
+      window.__welcomeCharacterLastSeen = {
+        at: Date.now(),
+        box: { x: box.x, y: box.y, width: box.width, height: box.height },
+      };
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+"""
+
+
+def _assert_boxes_match(
+    actual: Mapping[str, float], expected: Mapping[str, float], tolerance: float, what: str
+) -> None:
+    for key in ("x", "y", "width", "height"):
+        assert abs(actual[key] - expected[key]) <= tolerance, f"{what}: {actual} is not {expected}"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcomes_character_flies_out_of_the_chat_into_the_floating_avatar(
+    tmp_path: Path, page: Page
+) -> None:
+    """On a desktop whose avatar floats over the windows as the agent's character, the avatar stays out of sight
+    while the first-run chat's welcome plays. After the last message the chat stops drawing its character as the
+    desktop draws one in the same spot, which flies into the avatar; the avatar shows again once it has landed, and
+    the welcome is left drawn whole, the chat's picture beside its first message."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+        frame = _wait_for_the_welcomes_messages(page, main_chat_id)
+        expect(chat.locator("[data-welcome-character]")).to_have_css("visibility", "visible", timeout=15000)
+        page.evaluate(_RECORD_THE_AVATARS_FLIGHT_JS)
+        frame.evaluate(_RECORD_WHERE_THE_WELCOMES_CHARACTER_WAS_LAST_SEEN_JS)
+
+        page.wait_for_function("() => window.__avatarFlight !== null", timeout=30000)
+        frames = page.evaluate("() => window.__avatarFlight")
+        flown = [index for index, recorded in enumerate(frames) if recorded["flier"] is not None]
+        assert flown, "the desktop never flew the character"
+        assert all(recorded["isAvatarHidden"] for recorded in frames[: flown[-1] + 1]), (
+            "the avatar showed while the welcome's character was still in the chat or on its way"
+        )
+        assert not frames[-1]["isAvatarHidden"], "the avatar did not show once the character landed"
+        landed = frames[-1]["avatar"]
+        _assert_boxes_match(frames[flown[-1]]["flier"], landed, 2, "the flight did not end on the avatar")
+
+        # The chat's character was last seen where the flight set off from, in the shell's viewport.
+        last_seen = frame.evaluate("() => window.__welcomeCharacterLastSeen")
+        inner_frame = _box(_chat_root(page).locator(f'iframe.chat-root-frame[data-chat-id="{main_chat_id}"]'))
+        set_off_from = {
+            "x": inner_frame["left"] + last_seen["box"]["x"],
+            "y": inner_frame["top"] + last_seen["box"]["y"],
+            "width": last_seen["box"]["width"],
+            "height": last_seen["box"]["height"],
+        }
+        _assert_boxes_match(frames[flown[0]]["flier"], set_off_from, 3, "the flight did not set off from the chat")
+        assert abs(last_seen["at"] - frames[flown[0]]["at"]) <= 150, (
+            "the chat's character was not let go of as the desktop's took off"
+        )
+        _assert_the_welcome_is_drawn_whole(chat)
+
+
+# Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
+# of the welcome, the agent's name, its face or a line of suggestions under a message was shown at any moment before
+# that, into ``window.__welcomeShownBeforeItsCharacter``.
+_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT = """
+(() => {
+  const isShown = (element) => {
+    const style = getComputedStyle(element);
+    return style.visibility !== 'hidden' && style.opacity !== '0';
+  };
+  let wasShown = false;
+  const observer = new MutationObserver(() => {
+    const character = document.querySelector('[data-welcome-character]');
+    if (character !== null && isShown(character)) {
+      window.__welcomeShownBeforeItsCharacter = wasShown;
+      observer.disconnect();
+      return;
+    }
+    const parts = document.querySelectorAll(
+      '.message-assistant, [data-machine-header], .machine-face, .answered-reply-suggestions',
+    );
+    if ([...parts].some(isShown)) wasShown = true;
+  });
+  observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] });
+})();
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_held_on_a_page_the_chat_list_has_not_reached(tmp_path: Path, page: Page) -> None:
+    """The chat list reaches a page over its socket, and can come after the transcript the page fetches. Here it
+    never comes: the page's socket opens on nothing. The first-run chat's page still plays its welcome, knowing from
+    its own document which chat it shows, and draws nothing of the welcome before the character appears. It draws no
+    line of suggestions under the welcome either, though it cannot tell that the chat's turn is done."""
+    page.add_init_script(_RECORD_WHETHER_THE_WELCOME_SHOWS_BEFORE_ITS_CHARACTER_SCRIPT)
+    page.route_web_socket("**/api/ws", lambda _socket: None)
+    with running_workspace(tmp_path) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        finish_provider_step(manager.chat_files_root)
+
+        page.goto(f"{server.chat_url}/{main_chat_id}")
+
+        expect(page.locator(".message-assistant")).to_have_count(len(_WELCOME_MESSAGE_STARTS), timeout=45000)
+        expect(page.locator("[data-welcome-character]")).to_have_css("visibility", "visible", timeout=15000)
+        assert page.evaluate("() => window.__welcomeShownBeforeItsCharacter") is False
+        expect(page.locator(".answered-reply-suggestions")).to_have_count(0)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_is_never_staged_under_reduced_motion_or_on_a_page_that_finds_it_played(
+    tmp_path: Path, page: Page
+) -> None:
+    """Under reduced motion the first-run chat's welcome does not play: the page never stages it, drawing its three
+    messages, the agent's name and its face whole, with the start suggestions open. The welcome is then over for
+    good, so a page opened again with motion allowed never stages it either."""
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        chat = _chat(page, main_chat_id)
+
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played under reduced motion"
+        assert frame.evaluate(f"() => localStorage.getItem('first-run-welcome-played:{main_chat_id}')") is not None
+        page.screenshot(path=str(tmp_path / "1-welcome-reduced-motion.png"))
+
+        page.emulate_media(reduced_motion="no-preference")
+        page.reload()
+        frame = _record_whether_the_welcome_is_staged(page, main_chat_id)
+        _assert_the_welcome_is_drawn_whole(chat)
+        assert frame.evaluate("() => window.__welcomeStaged") is False, "the welcome played again after a reload"
+        page.screenshot(path=str(tmp_path / "2-welcome-revisited.png"))
+
+
+# Run in the shell's document while the first run's cover is up: records when the cover leaves it.
+_RECORD_WHEN_THE_COVER_LEAVES_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (document.getElementById('first-run-cover') !== null) return;
+    window.__coverLeftAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# Run in a chat page before its welcome plays: records when the welcome's character is first drawn, and when a
+# suggestion pill first is.
+_RECORD_WHEN_THE_WELCOME_AND_A_PILL_ARE_DRAWN_JS = """
+() => {
+  new MutationObserver((_records, observer) => {
+    if (window.__welcomeDrawnAt === undefined && document.querySelector('[data-welcome-character]') !== null) {
+      window.__welcomeDrawnAt = Date.now();
+    }
+    if (document.querySelector('.suggestion-pill') === null) return;
+    window.__pillDrawnAt = Date.now();
+    observer.disconnect();
+  }).observe(document, { childList: true, subtree: true });
+}
+"""
+
+# A stand-in for the Imbue Studio chrome: it frames the shell named in its query, answers the shell's readiness by
+# saying it washes the provider page's exit, and records when the shell says the step ended.
+_WASHING_CHROME_PAGE = """<!doctype html>
+<body style="margin: 0">
+<iframe id="workspace" style="border: 0; width: 100vw; height: 100vh"></iframe>
+<script>
+  const frame = document.getElementById("workspace");
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.data.type === "minds:workspace-ready") {
+      frame.contentWindow.postMessage(
+        { type: "minds:embedder-capabilities", canPopOut: false, washesFirstRunExit: true },
+        "*",
+      );
+    }
+    if (event.data.type === "minds:first-run-provider-step" && event.data.isPending === false) {
+      window.__providerStepEndedAt = Date.now();
+    }
+  });
+  frame.src = new URLSearchParams(window.location.search).get("workspace");
+</script>
+</body>
+"""
+
+# The shell and a chat page each hear of the provider step's end by themselves, a moment apart: far less than the
+# time a washing chrome has the shell keep the provider page up.
+_HEARD_APART_MS = 250
+
+
+def _washing_chrome_app() -> Flask:
+    app = Flask("washing-chrome")
+    app.add_url_rule("/", view_func=lambda: _WASHING_CHROME_PAGE)
+    return app
+
+
+def _leave_the_provider_page_over_the_first_run_chat(
+    page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
+) -> float:
+    """With the first-run chat on screen under the provider page, which holds its welcome and with it the start
+    suggestions, press Next, and see the welcome play no sooner than the page leaves the shell's document and the
+    suggestions rise after it. Returns when the page left, in epoch milliseconds."""
+    client_id = shell.evaluate("() => localStorage.getItem('si-client-id')")
+    _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+    cover = shell.locator("#first-run-cover")
+    next_button = cover.content_frame.locator("#first-run-next")
+    expect(next_button).to_be_visible(timeout=30000)
+    chat = _chat_frame(page, main_chat_id)
+    expect(chat.locator(".message-assistant").last).to_contain_text("How do you want to start?", timeout=45000)
+    expect(chat.locator("[data-welcome-character]")).to_have_count(0)
+    expect(chat.locator(".suggestion-pill")).to_have_count(0)
+    shell.evaluate(_RECORD_WHEN_THE_COVER_LEAVES_JS)
+    chat.evaluate(_RECORD_WHEN_THE_WELCOME_AND_A_PILL_ARE_DRAWN_JS)
+
+    next_button.click()
+
+    expect(cover).to_have_count(0, timeout=15000)
+    _assert_the_welcome_is_drawn_whole(chat)
+    cover_left_at = shell.evaluate("() => window.__coverLeftAt")
+    welcome_drawn_at = chat.evaluate("() => window.__welcomeDrawnAt")
+    pill_drawn_at = chat.evaluate("() => window.__pillDrawnAt")
+    assert welcome_drawn_at is not None, "the welcome never played"
+    assert welcome_drawn_at >= cover_left_at - _HEARD_APART_MS, "the welcome played under the provider page"
+    assert pill_drawn_at > welcome_drawn_at, "a suggestion was drawn ahead of the welcome"
+    return cover_left_at
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_waits_out_a_chrome_washing_the_provider_pages_exit(tmp_path: Path, page: Page) -> None:
+    """Under a chrome that washes the provider page's exit, the shell keeps the page up after the owner leaves it,
+    for the chrome's colour to cover the window, and the first-run chat under it plays its welcome only once the
+    page is down."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
+        shell = page.frame_locator("#workspace")
+        expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
+        shell_frame = next(frame for frame in page.frames if frame.url.startswith(f"{server.shell_url}/"))
+
+        cover_left_at = _leave_the_provider_page_over_the_first_run_chat(page, server, shell_frame, main_chat_id)
+
+        step_ended_at = page.evaluate("() => window.__providerStepEndedAt")
+        assert cover_left_at - step_ended_at > _HEARD_APART_MS, "the wash did not keep the page up"
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_plays_as_the_provider_page_is_left_and_its_suggestions_stay_past_the_agents_create(
+    tmp_path: Path, page: Page
+) -> None:
+    """The first-run chat is on screen under the first run's provider page: it plays no welcome and shows no start
+    suggestions while the page is up, and plays the welcome as the owner leaves the page and the shell takes it
+    down, the suggestions rising once it is done. Leaving the page also creates the chat's agent; once the create is
+    done and the chat lists the agent, idle with no turn taken, the suggestions are still open."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+        chat = _chat_frame(page, main_chat_id)
+
+        # The composer offers the source view once the chat lists its agent.
+        expect(chat.get_by_role("switch", name="Source view")).to_be_visible(timeout=15000)
+
+        expect(chat.locator(".suggestion-layer .suggestion-pill")).to_have_text(_START_LABELS)
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat_pages_read_of_the_accounts_is_slow(
+    tmp_path: Path, page: Page
+) -> None:
+    """The shell takes the provider page down on the word of the frame the owner left it in, and the first-run chat
+    under it hears that same word, so its welcome plays as the page comes down however long the chat page's own read
+    of the accounts takes to say the step ended. Waiting for that read would leave the welcome on screen whole from
+    the page's going until the read came back, then take it away to play it."""
+    with running_workspace(tmp_path, is_chat_pinned=True) as server:
+        manager = server.chat_state.agent_manager
+        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        _land(page, server)
+        held_reads: list[Route] = []
+        is_step_left = False
+
+        def hold_the_reads_after_the_step(route: Route) -> None:
+            nonlocal is_step_left
+            if route.request.method == "POST":
+                is_step_left = True
+            if is_step_left and route.request.method == "GET":
+                held_reads.append(route)
+            else:
+                route.continue_()
+
+        page.route(re.compile(r".*/api/(accounts|first-run/provider-step/done)$"), hold_the_reads_after_the_step)
+
+        _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
+
+        assert held_reads, "no page read the accounts again after the owner left the provider page"
+        for route in held_reads:
+            route.continue_()
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -3328,6 +3948,54 @@ def test_add_another_on_the_first_run_provider_page_explains_itself_on_hover_and
             expect(chooser.locator(f'[data-e2e="lane-{lane_id}"]')).to_be_visible()
 
 
+_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT = """
+(dialog) => {
+  const lanes = [...dialog.querySelectorAll('[data-e2e^="lane-"]')];
+  const body = lanes[0].closest('.overflow-y-auto');
+  const box = body.getBoundingClientRect();
+  return {
+    count: lanes.length,
+    scrolls: body.scrollHeight > body.clientHeight,
+    blank_below: Math.round(box.bottom - Math.max(...lanes.map((lane) => lane.getBoundingClientRect().bottom))),
+    outside: lanes
+      .filter((lane) => lane.getBoundingClientRect().bottom > box.bottom || lane.getBoundingClientRect().top < box.top)
+      .map((lane) => lane.dataset.e2e),
+  };
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_starts_its_sign_in(
+    tmp_path: Path, page: Page
+) -> None:
+    """Add another AI lays its lanes out as the page's tiles, so on a short laptop window every lane, the last
+    (API key) included, is in view as the dialog opens, with nothing to scroll, and on a tall one the dialog ends
+    under its tiles; a tile drills into its sign-in."""
+    page.set_viewport_size({"width": 1280, "height": 640})
+    with _running_e2e_server(tmp_path) as server:
+        _open_first_run_provider_page(page, server)
+        page.locator("[data-first-run-add-another]").click()
+        chooser = page.locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_contain_text("Add another AI", timeout=15000)
+        api_key = chooser.locator('[data-e2e="lane-api-key"]')
+        expect(api_key).to_be_visible()
+
+        fit = chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)
+        assert fit["count"] == len(LANES)
+        assert (fit["scrolls"], fit["outside"]) == (False, [])
+
+        page.set_viewport_size({"width": 1440, "height": 900})
+
+        # Only the body's own bottom padding (12px) is left under the last row of tiles.
+        assert chooser.evaluate(_HOW_THE_LANES_FIT_THE_SCROLL_BOX_SCRIPT)["blank_below"] <= 12
+
+        api_key.click()
+
+        expect(chooser.get_by_role("button", name="Back")).to_be_visible()
+        expect(chooser.locator('[data-e2e^="lane-"]')).to_have_count(0)
+
+
 # Flaky: in CI the chat page's socket has twice taken about twenty seconds to connect while the create failed at
 # once, so the notice arrived after a twenty-second wait had given up; the wait below outlasts that stall.
 @pytest.mark.flaky
@@ -3756,13 +4424,13 @@ def _backdate_sign_ins(server: RunningWorkspace) -> None:
         (account_dir(account_id) / SIGNED_IN_AT_FILENAME).write_text("2000-01-01T00:00:00+00:00")
 
 
-def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
-    """Follow "Switch provider" under the failed turn and pick ``account_id`` in the chooser.
+def _pick_from_auth_error_card(chat: FrameLocator, server: RunningWorkspace, account_id: str) -> None:
+    """Follow "Switch to another provider" on the failed turn and pick ``account_id`` in the chooser.
 
     The chat's own account is listed as not working and cannot be picked.
     """
     expect(chat.locator(".message-list")).to_contain_text("Login expired", timeout=15000)
-    chat.get_by_role("button", name="Switch provider").click()
+    chat.get_by_role("button", name="Switch to another provider").click()
     own = chat.locator(f'[data-e2e="pick-account-{server.account_ids[0]}"]')
     expect(own).to_be_disabled()
     expect(own.locator("xpath=..")).to_contain_text("Not working")
@@ -3770,8 +4438,8 @@ def _pick_from_auth_error_note(chat: FrameLocator, server: RunningWorkspace, acc
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another harness's account from the auth-error note moves this chat there through the handoff,
+def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another harness's account from the auth-error card moves this chat there through the handoff,
     rather than opening a new chat."""
     with _switched_workspace(
         tmp_path, messenger=SummaryWritingMngrMessenger(), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -3779,7 +4447,7 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Codex?")
@@ -3798,8 +4466,8 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_note(tmp
 
 
 @pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_path: Path, page: Page) -> None:
-    """Picking another account on the chat's own harness and lane from the auth-error note arms a rebind of
+def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_path: Path, page: Page) -> None:
+    """Picking another account on the chat's own harness and lane from the auth-error card arms a rebind of
     this chat, with no dialog."""
     with _switched_workspace(
         tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
@@ -3807,7 +4475,7 @@ def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_note(tmp_p
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
-        _pick_from_auth_error_note(chat, server, server.account_ids[1])
+        _pick_from_auth_error_card(chat, server, server.account_ids[1])
 
         expect(chat.locator(".message-input-switch-strip")).to_contain_text(
             "Your next message switches this chat to Anthropic 2 (Claude Code)"
@@ -3841,6 +4509,58 @@ def test_a_chat_whose_turn_failed_on_its_login_offers_the_message_again_once_sig
         expect(chat.get_by_role("button", name="Sign in again")).to_have_count(0)
         recovered.get_by_role("button", name="Send your message again").click()
         wait_for(lambda: (FIXTURE_AGENT_ID, "Hello agent!") in messenger.sent, timeout=15.0)
+
+
+def _usage_limit_session_events(resets_at: datetime) -> list[dict[str, Any]]:
+    """A turn Claude Code refused for the account's spent plan, its record saying when the limit resets."""
+    return [
+        {
+            "type": "user",
+            "uuid": "uuid-1",
+            "timestamp": "2026-01-01T00:00:00Z",
+            "message": {"role": "user", "content": "Hello agent!"},
+        },
+        {
+            "type": "assistant",
+            "uuid": "uuid-2",
+            "timestamp": "2026-01-01T00:00:01Z",
+            "isApiErrorMessage": True,
+            "error": "rate_limit",
+            "apiError": "usage_limit_reached",
+            "apiErrorParams": {"rate_limit_info": {"resetsAt": int(resets_at.timestamp())}},
+            "message": {
+                "role": "assistant",
+                "model": "<synthetic>",
+                "content": [{"type": "text", "text": "You've hit your 5-hour limit"}],
+                "stop_reason": "stop_sequence",
+                "usage": {},
+            },
+        },
+    ]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_chat_whose_plan_ran_out_arms_a_retry_from_the_card_and_calls_it_off(tmp_path: Path, page: Page) -> None:
+    """ "Retry when the limit resets" has the chat app keep a retry of the refused message, which the card reports
+    with the time it will be sent, until "Don't retry" calls it off."""
+    resets_at = datetime.now(UTC) + timedelta(hours=1)
+    with _switched_workspace(tmp_path, session_events=_usage_limit_session_events(resets_at)) as server:
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        card = chat.locator(".message-list .provider-error")
+        expect(card).to_contain_text("usage limit reached", timeout=15000)
+
+        card.get_by_role("button", name="Retry when the limit resets").click()
+        expect(card).to_contain_text("Your message will be sent again when it resets ", timeout=15000)
+        snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
+        assert snapshot is not None and snapshot.active_agent.limit_retry is not None
+        assert snapshot.active_agent.limit_retry.resets_at == resets_at.replace(microsecond=0)
+
+        card.get_by_role("button", name="Don't retry").click()
+        expect(card.get_by_role("button", name="Retry when the limit resets")).to_be_visible(timeout=15000)
+        expect(card).to_contain_text("It resets ")
+        snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
+        assert snapshot is not None and snapshot.active_agent.limit_retry is None
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -4668,27 +5388,26 @@ def test_the_phone_keyboard_keeps_what_sat_just_above_the_composer_there(tmp_pat
         _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
 
 
-# the onboarding checklist, opened by the shell's tour and asking the shell and the chat for its pointers
+# the onboarding checklist, opened by the shell as the agent first works and as the tour ends, and asking the shell
+# and the chat for its pointers and the tour
 
 _CHECKLIST_APP_NAME = "onboarding-checklist"
 _CHECKLIST_LABELS = [
-    "Work in parallel by starting a new chat",
-    "Access Studio from your phone",
+    "Take a quick tour",
     "Build an app",
-    "Connect some data",
+    "Connect your data",
+    "Access Studio on mobile",
+    "Work in parallel",
 ]
 _TOUR_CARD_IDS_BEFORE_THE_LAST = [
-    "intro",
     "agent",
     "workspace",
-    "chat-window",
-    "apps",
+    "providers",
     "connect",
     "security",
     "share",
     "devices",
     "feedback",
-    "providers",
     "durable",
 ]
 _TOUR_LAST_CARD_PARAGRAPHS = [
@@ -4703,24 +5422,15 @@ _NEW_CHAT_COACH_TEXT = (
     "Start a new chat here any time. Each chat has its own agent, so several can work for you at once."
 )
 _DESKTOP_VIEWPORT: ViewportSize = {"width": 1440, "height": 900}
-# Where the tour's end puts the checklist's window, and where the tour's chat card snaps the avatar's, in fractions
-# of the backdrop.
-_CHECKLIST_FRAME = {"x": 0.0, "y": 0.0, "width": 0.3, "height": 0.85}
-_SNAPPED_RIGHT_FRAME = {"x": 0.5, "y": 0.0, "width": 0.5, "height": 1.0}
 
-# Whether the window is drawn at the frame, given in fractions of the backdrop, to within two pixels.
-_WINDOW_IS_AT_FRAME_JS = """
-([windowId, frame]) => {
+# Whether the window is drawn where the shell opens the checklist's, to within two pixels.
+_WINDOW_IS_AT_THE_BOTTOM_LEFT_JS = """
+(windowId) => {
   const backdrop = document.querySelector('[data-backdrop-area]')?.getBoundingClientRect();
   const box = document.querySelector(`[data-window-id="${windowId}"]`)?.getBoundingClientRect();
   if (backdrop === undefined || box === undefined) return false;
   const near = (actual, expected) => Math.abs(actual - expected) <= 2;
-  return (
-    near(box.x, backdrop.x + frame.x * backdrop.width) &&
-    near(box.y, backdrop.y + frame.y * backdrop.height) &&
-    near(box.width, frame.width * backdrop.width) &&
-    near(box.height, frame.height * backdrop.height)
-  );
+  return near(box.x, backdrop.x + 16) && near(box.width, 260) && near(box.bottom, backdrop.bottom - 16);
 }
 """
 
@@ -4773,10 +5483,14 @@ def _running_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace,
             display_name=str(checklist_manifest.display_name),
             seeds_shortcuts=checklist_manifest.seeds_shortcuts,
             default_shortcuts=[("open", "focus")],
+            window=checklist_manifest.window,
             shown_message_handlers=[
                 (str(handler.type), str(handler.show), [str(page) for page in handler.showing])
                 for handler in checklist_manifest.message_handlers
                 if handler.show is not None
+            ],
+            reloaded_when_raised_types=[
+                str(handler.type) for handler in checklist_manifest.message_handlers if handler.reload_when_raised
             ],
         )
         with running_workspace(
@@ -4790,6 +5504,20 @@ def _running_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace,
             ],
         ) as server:
             yield server
+
+
+@contextmanager
+def _new_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace, None, None]:
+    """The onboarding workspace as the bootstrap leaves a new one, with the owner past the provider page. In a
+    workspace that is not new, the tour reads as seen, so the owner's page records it finished and the checklist's
+    tour item is checked from the start."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        server.state_dir.mkdir(parents=True, exist_ok=True)
+        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself.
+        (server.state_dir / OFFER_TOUR_FILENAME).touch()
+        # The owner has left the provider page, which holds the checklist and the tour for a reason of its own.
+        finish_provider_step(server.chat_state.agent_manager.chat_files_root)
+        yield server
 
 
 def _size_the_page_for_the_tour(page: Page) -> None:
@@ -4809,18 +5537,41 @@ def _start_the_tour(page: Page) -> Locator:
     page.locator("[data-launcher-field] textarea").click()
     page.locator("[data-launcher-overlay] [data-tour-row]").click()
     card = page.locator("[data-tour-card]")
-    expect(card).to_have_attribute("data-tour-card", "intro", timeout=10000)
+    expect(card).to_have_attribute("data-tour-card", "agent", timeout=10000)
     return card
 
 
+# For each tour card about a control of the chat's, the control it points at.
+_TOUR_CARD_CHAT_CONTROLS = {"providers": "model-picker", "connect": "composer-plus"}
+
+
+def _wait_for_the_tour_card_at_what_it_is_about(page: Page, card_id: str) -> None:
+    """A card about a control of the chat's stands by the chat's window until the chat's page says where the control
+    is, and slides to it then. Its Next is pressed once it is there, as a person would: a press sent as the card
+    leaves lands in the page that was under it, and no card follows."""
+    control = _TOUR_CARD_CHAT_CONTROLS.get(card_id)
+    if control is not None:
+        expect(page.locator(f'[data-tour-ring="{control}"]')).to_be_visible(timeout=10000)
+    _wait_for_the_tour_box_in_place(page)
+
+
 def _press_next_through_the_tour(page: Page, card: Locator, until_card_id: str) -> None:
-    """Press Next on each card in turn until the card with ``until_card_id`` is the one shown."""
-    for card_id in [*_TOUR_CARD_IDS_BEFORE_THE_LAST, "done"]:
+    """Press Next on each card in turn, from the one shown, until the card with ``until_card_id`` is the one shown."""
+    card_ids = [*_TOUR_CARD_IDS_BEFORE_THE_LAST, "done"]
+    shown_card_id = card.get_attribute("data-tour-card")
+    assert shown_card_id is not None and shown_card_id in card_ids, f"the tour shows no card it has: {shown_card_id}"
+    for card_id in card_ids[card_ids.index(shown_card_id) :]:
         expect(card).to_have_attribute("data-tour-card", card_id)
         if card_id == until_card_id:
             return
+        _wait_for_the_tour_card_at_what_it_is_about(page, card_id)
         card.locator("[data-tour-next]").click()
     raise AssertionError(f"the tour has no card {until_card_id}")
+
+
+def _avatar_entry(page: Page) -> Locator:
+    """The agent's avatar, floating over the desktop."""
+    return page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
 
 
 def _pinned_chat_window_id(server: RunningWorkspace) -> str:
@@ -4828,23 +5579,108 @@ def _pinned_chat_window_id(server: RunningWorkspace) -> str:
     return str(window["id"])
 
 
-def _checklist_window_id(server: RunningWorkspace) -> str:
+def _checklist_window_id(server: RunningWorkspace, timeout_seconds: float = 15.0) -> str:
     wait_until_true(
-        lambda: len(_app_windows(server, _CHECKLIST_APP_NAME)) == 1, 15.0, "the checklist's one window opening"
+        lambda: len(_app_windows(server, _CHECKLIST_APP_NAME)) == 1,
+        timeout_seconds,
+        "the checklist's one window opening",
     )
     return str(_app_windows(server, _CHECKLIST_APP_NAME)[0]["id"])
+
+
+def _open_the_checklist_from_the_launcher(page: Page, server: RunningWorkspace) -> str:
+    """Run the checklist's launcher row; the id of the window it opens."""
+    page.locator("[data-launcher-field] textarea").click()
+    page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
+    return _checklist_window_id(server)
 
 
 def _page_of_window(page: Page, window_id: str) -> FrameLocator:
     return page.frame_locator(f'iframe[data-live-page="{window_id}"]')
 
 
-def _wait_for_window_at_frame(page: Page, window_id: str, frame: Mapping[str, float]) -> None:
-    page.wait_for_function(_WINDOW_IS_AT_FRAME_JS, arg=[window_id, dict(frame)], timeout=15000)
+def _wait_for_window_at_the_bottom_left(page: Page, window_id: str) -> None:
+    page.wait_for_function(_WINDOW_IS_AT_THE_BOTTOM_LEFT_JS, arg=window_id, timeout=15000)
+
+
+def _wait_for_checklist_fitted_to_its_list(page: Page, window_id: str) -> None:
+    """Wait until the checklist's window shows its whole list and nothing below it: the window's content area is
+    as tall as the page's list."""
+
+    def is_fitted() -> bool:
+        content_area = page.locator(f'[data-window-id="{window_id}"] [data-window-content]').bounding_box()
+        listed = _page_of_window(page, window_id).locator("[data-checklist-content]").bounding_box()
+        return content_area is not None and listed is not None and abs(content_area["height"] - listed["height"]) <= 2
+
+    wait_until_true(is_fitted, 15.0, "the checklist's window fitting its list")
 
 
 def _wait_for_window_in_front(page: Page, window_id: str) -> None:
     page.wait_for_function(_WINDOW_IS_IN_FRONT_JS, arg=window_id, timeout=15000)
+
+
+def _bring_window_in_front(page: Page, window_id: str) -> None:
+    """Click the taskbar entry of a window that stands behind another, and wait for the window in front."""
+    _taskbar_entry(page, window_id).click()
+    _wait_for_window_in_front(page, window_id)
+
+
+def _wait_for_the_checklist_at_the_bottom_left(page: Page, checklist_id: str) -> None:
+    """Wait until the checklist's window lists its items, fitted to them, at the desktop's bottom-left, in front."""
+    expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
+        _CHECKLIST_LABELS, timeout=15000
+    )
+    _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+    _wait_for_window_at_the_bottom_left(page, checklist_id)
+    _wait_for_window_in_front(page, checklist_id)
+
+
+def _open_the_checklist_with_its_tour_item_not_done(page: Page, server: RunningWorkspace) -> tuple[str, Locator]:
+    """Open the checklist from the launcher and wait until its tour item shows not done, the window fitted to its
+    list; the window's id and its tour item."""
+    checklist_id = _open_the_checklist_from_the_launcher(page, server)
+    tour_item = _page_of_window(page, checklist_id).locator('button[data-checklist-item="tour"]')
+    expect(tour_item).to_have_attribute("data-done", "false", timeout=15000)
+    _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+    return checklist_id, tour_item
+
+
+def _run_the_tour_from_the_checklist_to_its_end(page: Page, checklist_id: str, tour_item: Locator) -> Locator:
+    """Click the checklist's tour item and press Next to the tour's last card, then wait until the checklist is in
+    front with its page loaded again and the tour item done; the tour's card."""
+    checklist = _page_of_window(page, checklist_id)
+    checklist.locator("html").evaluate("(root) => root.setAttribute('data-loaded-before-the-tour', '')")
+    tour_item.click()
+    card = page.locator("[data-tour-card]")
+    expect(card).to_have_attribute("data-tour-card", "agent", timeout=10000)
+    _press_next_through_the_tour(page, card, "done")
+    _wait_for_window_in_front(page, checklist_id)
+    # Each wait is shorter than the 10 s between the page's own reads, which would show the item done too.
+    expect(checklist.locator("html[data-loaded-before-the-tour]")).to_have_count(0, timeout=5000)
+    expect(tour_item).to_have_attribute("data-done", "true", timeout=5000)
+    return card
+
+
+# Whether the tour's box (a card, the exit badge, the pause notice or a coach card) is drawn and has stopped sliding
+# to where it belongs.
+_TOUR_BOX_IS_IN_PLACE_JS = """
+() => {
+  const box = document.querySelector('[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]');
+  return box !== null && box.getAnimations().length === 0;
+}
+"""
+
+
+def _wait_for_the_tour_box_in_place(page: Page) -> None:
+    page.wait_for_function(_TOUR_BOX_IS_IN_PLACE_JS, timeout=5000)
+
+
+def _assert_points_at_the_launcher_field(page: Page, box: Locator) -> None:
+    """The tour's box stands above the launcher's field, its arrow on its bottom edge and over the field."""
+    field = _box(page.locator("[data-launcher-field]"))
+    arrow = _box(box.locator('[data-tour-arrow="above"]'))
+    assert field["left"] < (arrow["left"] + arrow["right"]) / 2 < field["right"]
+    assert _box(box)["bottom"] < field["top"]
 
 
 def _gap_between(first: Locator, second: Locator) -> float:
@@ -4855,28 +5691,43 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
-# Flaky: in CI the pinned chat window once had not reached its snapped frame 15 s after the chat card's Next, with
-# the cause not yet found (MIND-948); the same code passed the run before.
-@pytest.mark.flaky
+# Flaky: in CI the tour's ring around the model picker has once not appeared within ten seconds, cause not found.
 @_needs_the_checklist_frontend
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
-def test_the_tours_last_card_opens_the_onboarding_checklist_down_the_left_in_front_of_the_other_windows(
+def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_with_the_tour_checked(
     tmp_path: Path, page: Page
 ) -> None:
     """Next on the tour's last-but-one card shows the card that says to click the checklist's entries, and the
-    checklist's window opens with it: a column down the left of the desktop, in front, with every other window
-    where and as large as it was, and nothing said about it in a notice."""
-    with _running_onboarding_workspace(tmp_path) as server:
+    checklist's window opens with it: at the desktop's bottom-left, fitted to its list, in front, the card above the
+    launcher's field and pointing at it, clear of the taskbar, the tour item checked and crossed off, with every other
+    window where and as large as it was, and nothing said about it in a notice. The cards about the agent's chat put
+    its window on screen, in front, with the control they are about ringed, and no card moved a window. The
+    workspace is a new one, where the tour reads finished only once its last card shows."""
+    with _new_onboarding_workspace(tmp_path) as server:
         _size_the_page_for_the_tour(page)
-        # A chat window of the user's own beside the pinned one, so two windows stand where the checklist opens.
+        # A chat window of the user's own, so a window stands on the desktop as the checklist opens.
         _open_fixture_chat(page, server)
         card = _start_the_tour(page)
+        boxes_at_the_start = page.evaluate(_WINDOW_BOXES_JS)
+        assert len(boxes_at_the_start) == 1
+        _press_next_through_the_tour(page, card, "providers")
+        chat_id = _pinned_chat_window_id(server)
+        _wait_for_window_in_front(page, chat_id)
+        expect(page.locator('[data-tour-ring="model-picker"]')).to_be_visible(timeout=10000)
+        _wait_for_the_tour_box_in_place(page)
+        page.screenshot(path=str(tmp_path / "tour-card-about-the-chat.png"))
+        _press_next_through_the_tour(page, card, "connect")
+        expect(page.locator('[data-tour-ring="composer-plus"]')).to_be_visible(timeout=10000)
         _press_next_through_the_tour(page, card, "durable")
-        # The chat card's Next snapped the avatar's window aside; it has arrived before the boxes are read.
-        _wait_for_window_at_frame(page, _pinned_chat_window_id(server), _SNAPPED_RIGHT_FRAME)
+        expect(page.locator("[data-tour-ring]")).to_have_count(0)
         boxes_before = page.evaluate(_WINDOW_BOXES_JS)
-        assert len(boxes_before) == 2
+        assert set(boxes_before) == {*boxes_at_the_start, chat_id}
+        for window_id, box in boxes_at_the_start.items():
+            assert boxes_before[window_id] == pytest.approx(box, abs=0.5), f"{window_id} moved or changed size"
         assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+        assert get_json(f"{server.shell_url}/api/tour")["is_finished"] is False
+        _wait_for_the_tour_box_in_place(page)
         page.screenshot(path=str(tmp_path / "tour-last-but-one-card.png"))
 
         card.locator("[data-tour-next]").click()
@@ -4885,9 +5736,15 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_down_the_left_in_fro
         expect(card.locator("p")).to_have_text(_TOUR_LAST_CARD_PARAGRAPHS)
         expect(card.locator("[data-tour-next]")).to_have_text("Done")
         checklist_id = _checklist_window_id(server)
-        _wait_for_window_at_frame(page, checklist_id, _CHECKLIST_FRAME)
-        _wait_for_window_in_front(page, checklist_id)
-        expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS)
+        checklist = _page_of_window(page, checklist_id)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        _wait_for_the_tour_box_in_place(page)
+        _assert_points_at_the_launcher_field(page, card)
+        assert _gap_between(card, page.locator("[data-taskbar]")) > 0
+        tour_item = checklist.locator('[data-checklist-item="tour"]')
+        expect(tour_item).to_have_attribute("data-done", "true")
+        expect(tour_item.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
+        expect(checklist.locator('[data-checklist-item][data-done="true"]')).to_have_count(1)
         boxes_after = page.evaluate(_WINDOW_BOXES_JS)
         assert set(boxes_after) == {*boxes_before, checklist_id}
         for window_id, box in boxes_before.items():
@@ -4896,42 +5753,53 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_down_the_left_in_fro
         page.screenshot(path=str(tmp_path / "tour-last-card.png"))
 
 
+# Keeps, on each document's own window, the name of every CSS animation that started in it, in order.
+_RECORD_STARTED_ANIMATIONS_JS = """
+window.addEventListener('animationstart', (event) => {
+  (window.startedAnimations ??= []).push(event.animationName);
+});
+"""
+_STARTED_ANIMATIONS_JS = "() => window.startedAnimations ?? []"
+
+
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is_done(
+def test_the_onboarding_checklist_lists_the_five_items_and_checks_and_crosses_off_one_once_it_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """The checklist is an app in the launcher with no shortcut on the desktop. Its page lists the four onboarding
-    items in order under its heading, none checked in a workspace where none is done; the one whose pointer needs the
-    Imbue Studio chrome is a plain row here, where no chrome frames the workspace. An item that becomes done is
-    checked the next time the page reads."""
-    with _running_onboarding_workspace(tmp_path) as server:
+    """The checklist is an app with a shortcut on the desktop, which opens it in a window with the compact title bar
+    fitted to its list. Its page lists the five onboarding items in order under no heading, none checked in a
+    workspace where none is done; the one whose pointer needs the Imbue Studio chrome is a plain row here, where no
+    chrome frames the workspace. An item that becomes done is checked and crossed off the next time the page
+    reads, its check popping in unless the user asked for reduced motion."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        page.add_init_script(_RECORD_STARTED_ANIMATIONS_JS)
         _land_on_the_desktop(page, server)
-        expect(page.locator(f'[data-shortcut^="{_CHECKLIST_APP_NAME}:"]')).to_have_count(0)
-        page.locator("[data-launcher-field] textarea").click()
-        page.locator(f'[data-launcher-overlay] [data-launch="{_CHECKLIST_APP_NAME}:open"]').click()
+        shortcut = page.locator(f'[data-shortcut="{_CHECKLIST_APP_NAME}:open"]')
+        # A shortcut runs only once the page has the app list; until then it draws as connecting.
+        expect(shortcut).not_to_have_attribute("data-connecting", "true", timeout=15000)
+        shortcut.dblclick()
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
 
-        expect(checklist.locator("[data-checklist-title]")).to_have_text("Click to learn more", timeout=15000)
+        items = checklist.locator("[data-checklist-item]")
+        expect(items).to_have_text(_CHECKLIST_LABELS, timeout=15000)
+        expect(checklist.locator("h1, h2, h3")).to_have_count(0)
         # The page reports its title once the shell has greeted it.
         wait_until_true(
             lambda: _app_windows(server, _CHECKLIST_APP_NAME)[0]["title"] == "Onboarding checklist",
             15.0,
             "the checklist's page reporting its title to the shell",
         )
-        items = checklist.locator("[data-checklist-item]")
-        expect(items).to_have_text(_CHECKLIST_LABELS)
-        for item_id in ("new_chat", "phone_access", "build_app", "connect_data"):
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        for item_id in ("tour", "build_app", "connect_data", "phone_access", "new_chat"):
             expect(checklist.locator(f'[data-checklist-item="{item_id}"]')).to_have_attribute("data-done", "false")
         expect(checklist.locator("[data-checklist-check] svg")).to_have_count(0)
+        assert checklist.locator("html").evaluate(_STARTED_ANIMATIONS_JS) == []
         expect(checklist.locator("button[data-checklist-item]")).to_have_text(
-            [_CHECKLIST_LABELS[0], _CHECKLIST_LABELS[2], _CHECKLIST_LABELS[3]]
+            [_CHECKLIST_LABELS[0], _CHECKLIST_LABELS[1], _CHECKLIST_LABELS[2], _CHECKLIST_LABELS[4]]
         )
-        expect(checklist.locator("div[data-checklist-item]")).to_have_text([_CHECKLIST_LABELS[1]])
-        # A row that can be clicked ends in an arrow; a plain one has none.
-        expect(checklist.locator("button[data-checklist-item] [data-checklist-arrow] svg")).to_have_count(3)
-        expect(checklist.locator("div[data-checklist-item] [data-checklist-arrow]")).to_have_count(0)
+        expect(checklist.locator("div[data-checklist-item]")).to_have_text([_CHECKLIST_LABELS[3]])
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-none-done.png"))
 
         mark(Marker.SECOND_CHAT_STARTED)
@@ -4943,57 +5811,124 @@ def test_the_onboarding_checklist_lists_the_four_items_and_checks_one_once_it_is
         new_chat = checklist.locator('[data-checklist-item="new_chat"]')
         expect(new_chat).to_have_attribute("data-done", "true", timeout=20000)
         expect(new_chat.locator("[data-checklist-check] svg")).to_have_count(1)
+        pop = new_chat.locator(".checklist-check-pop")
+        expect(pop).to_have_css("animation-name", "checklist-check-pop")
+        wait_until_true(
+            lambda: checklist.locator("html").evaluate(_STARTED_ANIMATIONS_JS) == ["checklist-check-pop"],
+            5.0,
+            "the check's pop playing, and nothing else moving",
+        )
+        expect(new_chat.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
+        expect(checklist.locator('[data-checklist-item="build_app"] [data-checklist-label]')).to_have_css(
+            "text-decoration-line", "none"
+        )
         expect(checklist.locator('[data-checklist-item][data-done="true"]')).to_have_count(1)
         expect(items).to_have_text(_CHECKLIST_LABELS)
         page.locator(f'[data-window-id="{checklist_id}"]').screenshot(path=str(tmp_path / "checklist-one-done.png"))
 
+        page.emulate_media(reduced_motion="reduce")
+        expect(pop).to_have_css("animation-name", "none")
 
-# Flaky: in CI the chat window is sometimes not back in front 15 s after a checklist entry's click, with the cause
-# not yet found (MIND-950).
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_launcher_opens_the_onboarding_checklist_at_the_bottom_left(tmp_path: Path, page: Page) -> None:
+    """The checklist's launcher row opens its window where its manifest says its windows first open: at the
+    desktop's bottom-left, 260 pixels wide just above the taskbar, fitted to its list and in front, rather than at
+    the cascade frame, with nothing said about it in a notice."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        expect(page.locator("[data-toast]")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "checklist-from-the-launcher.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list_as_the_drag_ends(
+    tmp_path: Path, page: Page
+) -> None:
+    """A window under a drag is drawn as the drag has it. A height the checklist's page says while the window's
+    right edge is dragged in, as a label wraps onto a second line, is drawn once the drag ends, so the window still
+    shows the whole list."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        listed = _page_of_window(page, checklist_id).locator("[data-checklist-content]")
+        expect(_page_of_window(page, checklist_id).locator("[data-checklist-item]")).to_have_text(
+            _CHECKLIST_LABELS, timeout=15000
+        )
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        list_before = _box(listed)
+
+        edge = _box(page.locator(f'[data-window-id="{checklist_id}"] [data-resize-edge="e"]'))
+        across, down = (edge["left"] + edge["right"]) / 2, (edge["top"] + edge["bottom"]) / 2
+        page.mouse.move(across, down)
+        page.mouse.down()
+        for step in range(1, 13):
+            page.mouse.move(across - step * 10, down)
+        wait_until_true(
+            lambda: (_box(listed)["bottom"] - _box(listed)["top"]) > (list_before["bottom"] - list_before["top"]) + 1,
+            10.0,
+            "a label wrapping as the window narrows",
+        )
+        page.mouse.up()
+
+        _wait_for_checklist_fitted_to_its_list(page, checklist_id)
+        page.screenshot(path=str(tmp_path / "checklist-narrowed.png"))
+
+
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_last_card(
+def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """A click on "Build an app" while the tour's last card is up closes that card as Done would and pops a card
-    out of the avatar with the avatar's window in front; Got it removes it, and a second click shows it again. A
-    click on "Work in parallel by starting a new chat" then has the chat list point at its New chat button, with
-    the chat's window in front again although the click raised the checklist's, and does so again once that mark
-    is dismissed."""
+    """Once the tour's last card is done, a click on "Build an app" has the avatar say a card, with the avatar's
+    window in front; Got it removes it, and a second click shows it again. A click on "Work in parallel" then has
+    the chat list point at its New chat button, with the chat's window in front again although the click raised the
+    checklist's, and does so again once that mark is dismissed. The last card stands over the checklist, so its
+    entries take a click once Done has put it away."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         chat_id = _pinned_chat_window_id(server)
         card = _start_the_tour(page)
         _press_next_through_the_tour(page, card, "done")
         checklist_id = _checklist_window_id(server)
-        _wait_for_window_at_frame(page, checklist_id, _CHECKLIST_FRAME)
+        _wait_for_window_at_the_bottom_left(page, checklist_id)
         _wait_for_window_in_front(page, checklist_id)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_finished"] is True, 10.0, "the tour being finished"
+        )
         checklist = _page_of_window(page, checklist_id)
         build_app = checklist.locator('button[data-checklist-item="build_app"]')
         coach = page.locator('[data-tour-coach="avatar"]')
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
+        card.locator("[data-tour-next]").click()
+        expect(card).to_have_count(0)
 
         build_app.click()
 
-        expect(page.locator("[data-tour-card]")).to_have_count(0)
         expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
         expect(coach.get_by_role("button")).to_have_text(["Got it"])
         _wait_for_window_in_front(page, chat_id)
         expect(coach).to_be_visible()
-        assert _gap_between(coach, avatar) < 24
-        wait_until_true(
-            lambda: get_json(f"{server.shell_url}/api/tour")["is_finished"] is True, 10.0, "the tour being finished"
-        )
+        _wait_for_the_tour_box_in_place(page)
+        assert _gap_between(coach, _avatar_entry(page)) < 24
         page.screenshot(path=str(tmp_path / "build-app-card.png"))
 
         coach.get_by_role("button", name="Got it").click()
         expect(coach).to_have_count(0)
 
+        # The chat's window may stand over the checklist's: its bar entry brings the checklist back in front.
+        _bring_window_in_front(page, checklist_id)
         build_app.click()
         expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
         _wait_for_window_in_front(page, chat_id)
 
+        _bring_window_in_front(page, checklist_id)
         checklist.locator('button[data-checklist-item="new_chat"]').click()
 
         chat_root = _page_of_window(page, chat_id)
@@ -5006,6 +5941,7 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_l
 
         chat_root.locator(".coach-mark .coach-mark-dismiss").click()
         expect(mark_text).to_have_count(0)
+        _bring_window_in_front(page, checklist_id)
         checklist.locator('button[data-checklist-item="new_chat"]').click()
         expect(mark_text).to_have_text(_NEW_CHAT_COACH_TEXT, timeout=15000)
         _wait_for_window_in_front(page, chat_id)
@@ -5013,10 +5949,10 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_from_the_tours_l
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_checklists_connect_some_data_entry_asks_the_main_chat_for_help_and_brings_it_to_the_front(
+def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_brings_it_to_the_front(
     tmp_path: Path, page: Page
 ) -> None:
-    """A click on "Connect some data" sends the main chat's agent "Can you help me connect my data?" as the user's
+    """A click on "Connect your data" sends the main chat's agent "Can you help me connect my data?" as the user's
     message, and the chat's window comes to the front showing the main chat, although the click raised the
     checklist's, with nothing said in a notice."""
     with _running_onboarding_workspace(tmp_path) as server:
@@ -5031,7 +5967,7 @@ def test_the_checklists_connect_some_data_entry_asks_the_main_chat_for_help_and_
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
         connect_data = checklist.locator('button[data-checklist-item="connect_data"]')
-        expect(connect_data).to_have_text(_CHECKLIST_LABELS[3], timeout=15000)
+        expect(connect_data).to_have_text(_CHECKLIST_LABELS[2], timeout=15000)
         _wait_for_window_in_front(page, checklist_id)
 
         connect_data.click()
@@ -5048,12 +5984,14 @@ def test_the_checklists_connect_some_data_entry_asks_the_main_chat_for_help_and_
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_down_the_left(
+def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_the_bottom_left(
     tmp_path: Path, page: Page
 ) -> None:
-    """ "Exit walkthrough" on the tour's first card leaves the badge at the launcher and opens the checklist's
-    window down the left of the desktop, in front. Its new-chat entry brings up the chat list, which nothing had
-    shown yet, pointing at its New chat button, and its build-an-app entry takes the badge's place."""
+    """Exit on the tour's first card leaves the badge pointing at the launcher's field and opens the checklist's
+    window at the desktop's bottom-left, in front, the badge over it and clear of the taskbar. Once Got it puts the
+    badge away, the checklist's new-chat entry brings up the chat list, which nothing had shown yet, pointing at its
+    New chat button; the checklist's taskbar entry brings it back, and its build-an-app entry has the avatar say a
+    card."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         card = _start_the_tour(page)
@@ -5064,12 +6002,15 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_down_
         badge = page.locator("[data-tour-badge]")
         expect(badge).to_be_visible()
         checklist_id = _checklist_window_id(server)
-        _wait_for_window_at_frame(page, checklist_id, _CHECKLIST_FRAME)
-        _wait_for_window_in_front(page, checklist_id)
         checklist = _page_of_window(page, checklist_id)
-        expect(checklist.locator("[data-checklist-item]")).to_have_text(_CHECKLIST_LABELS)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        _wait_for_the_tour_box_in_place(page)
+        _assert_points_at_the_launcher_field(page, badge)
+        assert _gap_between(badge, page.locator("[data-taskbar]")) > 0
         expect(page.locator("[data-toast]")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "tour-left-early.png"))
+        badge.locator("[data-tour-next]").click()
+        expect(badge).to_have_count(0)
 
         chat_id = _pinned_chat_window_id(server)
         expect(page.locator(f'[data-window-id="{chat_id}"]')).to_have_count(0)
@@ -5078,16 +6019,12 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_down_
         chat_root = _page_of_window(page, chat_id)
         expect(chat_root.locator(".coach-mark .coach-mark-text")).to_have_text(_NEW_CHAT_COACH_TEXT, timeout=15000)
         _wait_for_window_in_front(page, chat_id)
-        expect(badge).to_be_visible()
         page.screenshot(path=str(tmp_path / "new-chat-pointer-from-a-hidden-chat.png"))
 
-        # The chat's window, never snapped aside by the tour, came up over the checklist: its bar entry brings the
-        # checklist back.
-        _taskbar_entry(page, checklist_id).click()
-        _wait_for_window_in_front(page, checklist_id)
+        # The chat's window came up over the checklist: its bar entry brings the checklist back.
+        _bring_window_in_front(page, checklist_id)
         checklist.locator('button[data-checklist-item="build_app"]').click()
 
-        expect(badge).to_have_count(0)
         expect(page.locator('[data-tour-coach="avatar"] p')).to_have_text([_BUILD_APP_COACH_TEXT])
         _wait_for_window_in_front(page, chat_id)
         expect(page.locator("[data-toast]")).to_have_count(0)
@@ -5102,6 +6039,21 @@ window.addEventListener('message', (event) => {
 """
 _LAST_FIRST_CONVERSATION_STEP_JS = "() => (window.firstConversationSteps ?? []).slice(-1)[0]"
 _FIRST_CONVERSATION_IS_PENDING_JS = "() => (window.firstConversationSteps ?? []).slice(-1)[0] === true"
+
+
+def _land_mid_first_conversation(page: Page, server: RunningWorkspace, said: Sequence[str] = ()) -> ChatId:
+    """Land on the desktop of a workspace whose first-run chat has taken each message of ``said``, and open the
+    avatar's window: the first conversation is had there, and its page is the one that tells the shell where the
+    conversation stands. Returns the chat's id once that page has said the conversation is under way."""
+    manager = server.chat_state.agent_manager
+    first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+    for message in said:
+        manager.advance_first_run_tree(first_run_chat_id, message)
+    page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
+    _land_on_the_desktop(page, server)
+    _avatar_entry(page).click()
+    page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+    return first_run_chat_id
 
 
 def _put_an_agent_to_work(server: RunningWorkspace) -> None:
@@ -5119,52 +6071,203 @@ def _put_an_agent_to_work(server: RunningWorkspace) -> None:
         stream.writelines(json.dumps(line) + "\n" for line in lines)
 
 
-# Flaky: in CI the tour's first card once never appeared within 10 s of the first-run tree ending, with the cause not
-# yet found (MIND-835); the same code passed every local run.
-@pytest.mark.flaky
+@_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_tour_waits_for_the_first_conversation_to_leave_its_tree_and_starts_as_it_does(
+def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left_and_no_tour(
     tmp_path: Path, page: Page
 ) -> None:
-    """In a new workspace whose first-run chat is still following its tree, an agent going to work starts no tour:
-    the chat root told the shell the conversation is under way. The message that ends the tree reaches the shell
-    through the chat list's push, and the tour's first card pops out while that same stretch of work goes on."""
-    with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        server.state_dir.mkdir(parents=True, exist_ok=True)
-        # A new workspace: the bootstrap marked it on its first boot, so the tour may start by itself.
-        (server.state_dir / OFFER_TOUR_FILENAME).touch()
-        manager = server.chat_state.agent_manager
-        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-        # The owner has left the provider page, which holds the tour for a reason of its own.
-        finish_provider_step(manager.chat_files_root)
-        manager.advance_first_run_tree(first_run_chat_id, START_IDEAS_LABEL)
-        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
+    """In a new workspace, the first time an agent goes to work the checklist's window opens at the desktop's
+    bottom-left, fitted to its list and in front, and no tour card shows. The workspace's record says the checklist
+    was offered and no tour seen."""
+    with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
-        avatar = page.locator('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]')
-        tour_card = page.locator("[data-tour-card]")
-        # The first conversation is had in the avatar's window, whose page is the one that tells the shell.
-        avatar.click()
+        assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is False
+
+        _put_an_agent_to_work(server)
+
+        expect(_avatar_entry(page)).to_have_attribute("data-mood", "working", timeout=15000)
+        # No chat window is on screen, so no page speaks of a first conversation and the shell waits out the time
+        # it gives one to.
+        checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert get_json(f"{server.shell_url}/api/tour") == {
+            "is_seen": False,
+            "resume_card_id": None,
+            "is_finished": False,
+            "is_checklist_offered": True,
+        }
+        page.screenshot(path=str(tmp_path / "checklist-on-the-agents-first-work.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.flaky
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour_ends(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on "Take a quick tour" starts the tour from its first card. As its last card shows, the checklist,
+    still open where it was, is brought in front and its page loaded again, with the tour item crossed off and its
+    check popping in; a click on it then runs the tour again."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        checklist_id, tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        checklist_box = page.locator(f'[data-window-id="{checklist_id}"]').bounding_box()
+
+        card = _run_the_tour_from_the_checklist_to_its_end(page, checklist_id, tour_item)
+
+        expect(tour_item.locator(".checklist-check-pop")).to_have_css("animation-name", "checklist-check-pop")
+        expect(tour_item.locator("[data-checklist-label]")).to_have_css("text-decoration-line", "line-through")
+        assert page.locator(f'[data-window-id="{checklist_id}"]').bounding_box() == pytest.approx(checklist_box, abs=1)
+        assert len(_app_windows(server, _CHECKLIST_APP_NAME)) == 1
+        page.screenshot(path=str(tmp_path / "tour-item-checked.png"))
+
+        card.locator("[data-tour-next]").click()
+        expect(card).to_have_count(0)
+        tour_item.click()
+        expect(card).to_have_attribute("data-tour-card", "agent", timeout=10000)
+
+
+# How long the checklist is watched, once its page has loaded again, for a change of height that must not come: the
+# page says its size in the frame its list is laid out in, and the desktop draws a size on its next redraw.
+_REFIT_WATCH_MS = 1000
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_keeps_a_height_dragged_to_as_the_tours_end_loads_its_page_again(
+    tmp_path: Path, page: Page
+) -> None:
+    """A height the person drags the checklist to is theirs once the drag ends, and stays as the tour's end brings the
+    checklist in front and loads its page again: the page says the same height at the same width, which is no change
+    to its list."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        checklist_id, tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        window = page.locator(f'[data-window-id="{checklist_id}"]')
+        fitted = _box(window)
+
+        edge = _box(window.locator('[data-resize-edge="n"]'))
+        across, top = (edge["left"] + edge["right"]) / 2, edge["top"] + 1
+        page.mouse.move(across, top)
+        page.mouse.down()
+        for step in range(1, 9):
+            page.mouse.move(across, top - step * 10)
+        page.mouse.up()
+        dragged = _box(window)
+        assert dragged["bottom"] - dragged["top"] == pytest.approx(fitted["bottom"] - fitted["top"] + 80, abs=2)
+
+        _run_the_tour_from_the_checklist_to_its_end(page, checklist_id, tour_item)
+        page.wait_for_timeout(_REFIT_WATCH_MS)
+
+        assert _box(window) == pytest.approx(dragged, abs=1)
+
+
+# How long the shell is watched to bring nothing up by itself: what it held back would be on the workspace's record
+# one request after the agent went to work, and on screen a second request later.
+_HOLD_WATCH_MS = 1500
+
+_NEW_WORKSPACE_TOUR_RECORD = {
+    "is_seen": False,
+    "resume_card_id": None,
+    "is_finished": False,
+    "is_checklist_offered": False,
+}
+
+
+# Flaky: in CI the shell has brought nothing up by itself as the first-run tree ended, cause not found (MIND-835).
+@pytest.mark.flaky
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_opens_as_it_does(
+    tmp_path: Path, page: Page
+) -> None:
+    """In a new workspace whose first-run chat is still following its tree, an agent going to work opens nothing:
+    the chat root told the shell the conversation is under way. The message that ends the tree reaches the shell
+    through the chat list's push, and the checklist's window opens while that same stretch of work goes on, with no
+    tour card."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        first_run_chat_id = _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        avatar = _avatar_entry(page)
         expect(_page_of_window(page, _pinned_chat_window_id(server)).locator(".chat-rail-new").first).to_be_visible(
             timeout=15000
         )
-        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
 
         _put_an_agent_to_work(server)
 
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
-        # The start the shell scheduled as the agent went to work has run by the time a later timer of the page has.
-        page.evaluate("() => new Promise((resolve) => setTimeout(resolve, 0))")
-        expect(tour_card).to_have_count(0)
-        assert get_json(f"{server.shell_url}/api/tour")["is_seen"] is False
-        page.screenshot(path=str(tmp_path / "tour-held-by-the-first-conversation.png"))
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert get_json(f"{server.shell_url}/api/tour") == _NEW_WORKSPACE_TOUR_RECORD
+        page.screenshot(path=str(tmp_path / "checklist-held-by-the-first-conversation.png"))
 
         for message in ("Sales", "Slack", SOMETHING_ELSE_LABEL):
-            manager.advance_first_run_tree(first_run_chat_id, message)
+            server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, message)
 
-        expect(tour_card).to_have_attribute("data-tour-card", "intro", timeout=10000)
+        checklist_id = _checklist_window_id(server)
+        _wait_for_window_at_the_bottom_left(page, checklist_id)
         expect(avatar).to_have_attribute("data-mood", "working")
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
         assert page.evaluate(_LAST_FIRST_CONVERSATION_STEP_JS) is False
-        page.screenshot(path=str(tmp_path / "tour-started-as-the-first-conversation-ended.png"))
+        page.screenshot(path=str(tmp_path / "checklist-opened-as-the-first-conversation-ended.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_checklist(
+    tmp_path: Path, page: Page
+) -> None:
+    """A shell that loads while an agent works hears of that work before its chat page has said anything of the
+    first conversation. It brings nothing up until the page has spoken, so loading the shell again in the middle of
+    that conversation opens no checklist and leaves the workspace's one offer of it unspent."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        avatar = _avatar_entry(page)
+        _put_an_agent_to_work(server)
+        expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
+
+        page.reload()
+
+        expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
+        page.wait_for_function(_FIRST_CONVERSATION_IS_PENDING_JS, timeout=15000)
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+        expect(page.locator("[data-tour-card]")).to_have_count(0)
+        assert get_json(f"{server.shell_url}/api/tour") == _NEW_WORKSPACE_TOUR_RECORD
+        page.screenshot(path=str(tmp_path / "checklist-held-across-a-reload.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tour_instead_of_the_checklist(
+    tmp_path: Path, page: Page
+) -> None:
+    """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
+    tour's first card and opens no checklist, which opens as the tour ends."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        first_run_chat_id = _land_mid_first_conversation(page, server)
+
+        server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, START_FEATURES_LABEL)
+        _put_an_agent_to_work(server)
+
+        card = page.locator("[data-tour-card]")
+        expect(card).to_have_attribute("data-tour-card", "agent", timeout=15000)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_seen"] is True,
+            10.0,
+            "the tour being recorded as seen",
+        )
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert get_json(f"{server.shell_url}/api/tour") == {**_NEW_WORKSPACE_TOUR_RECORD, "is_seen": True}
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+        page.screenshot(path=str(tmp_path / "tour-started-by-the-first-conversation.png"))
+
+        card.locator("[data-tour-exit]").click()
+
+        checklist_id = _checklist_window_id(server)
+        _wait_for_window_at_the_bottom_left(page, checklist_id)
+        assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is True
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -5189,3 +6292,43 @@ def test_a_chat_whose_session_file_claude_deleted_says_so_instead_of_opening_bla
         expect(notice).to_have_count(1, timeout=15000)
         expect(notice).to_contain_text("no longer available")
         expect(notice).to_contain_text("Ask an agent in another chat to restore them.")
+
+
+def _start_digest_recurrence(server: RunningWorkspace) -> RecurrenceStarted:
+    """One call of the morning digest's routine for its recurring chat, under a request id of its own."""
+    answer = server.chat_state.agent_manager.new_recurrence(
+        RecurringChatKey("routine:morning-digest"),
+        RecurrenceCall(
+            recipe=RecurrenceRecipe(
+                title="Morning digest", template=CreateTemplate.AUTOMATION, labels={"routine": "morning-digest"}
+            ),
+            opening_message="Write today's digest",
+            request_id=uuid4().hex,
+            interrupt=False,
+            account=None,
+        ),
+    )
+    assert isinstance(answer, RecurrenceStarted), answer
+    return answer
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_recurrence_that_lands_while_its_chat_is_open_draws_its_divider_at_once_and_after_a_reload(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page of a key's first chat draws no divider; when the key's second call lands, the divider numbered 2
+    appears without a reload, and a reload draws it again from the read. Each agent takes its opening message into a
+    Claude session, as a recurrence needs."""
+    monkeypatch.setenv(FAKE_MNGR_CLAUDE_CONFIG_DIR_ENV, str(tmp_path / "created_claude_config"))
+    with _running_e2e_server(tmp_path, messenger=SessionWritingMngrMessenger()) as server:
+        chat_id = _start_digest_recurrence(server).chat_id
+        _land(page, server, "?" + urllib.parse.urlencode({"open": f"{CHAT_APP_NAME}:{chat_root_path(chat_id)}"}))
+        chat = _chat(page, chat_id)
+        expect(chat.locator(".message-input-textbox")).to_be_visible(timeout=15000)
+        expect(chat.locator(".recurrence-divider")).to_have_count(0)
+
+        assert _start_digest_recurrence(server).answer.recurrence == 2
+        expect(chat.locator(".recurrence-divider__title")).to_have_text("Recurrence 2", timeout=15000)
+
+        page.reload()
+        expect(_chat(page, chat_id).locator(".recurrence-divider__title")).to_have_text("Recurrence 2", timeout=15000)

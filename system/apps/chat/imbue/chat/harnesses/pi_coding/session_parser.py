@@ -27,9 +27,12 @@ pi's ``toolu_...`` id (assistant ``toolCall.id`` == toolResult ``toolCallId``).
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+from typing import Final
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import failed_turn_text_fields
 from imbue.chat.harnesses.error_patterns import is_provider_fault
@@ -43,6 +46,10 @@ from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
 from imbue.chat.harnesses.tool_output import tk_stamp
+
+# pi's own message for the ChatGPT backend's `usage_limit_reached` (pi-ai 0.87.1), thrown in place of the
+# provider's body.
+_CHATGPT_USAGE_LIMIT_RE: Final[re.Pattern[str]] = re.compile(r"hit your chatgpt usage limit", re.IGNORECASE)
 
 # "common" here means the normalized/common event *form*, not the on-disk common-transcript
 # file (which we do NOT read). Nothing in the pipeline branches on this string.
@@ -149,8 +156,12 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
     failed = message.get("stopReason") == "error"
     error_text = str(message.get("errorMessage") or "") if failed else ""
     text = _text_from_content(message.get("content")) or error_text
-    api_error_kind = classify_api_error(error_text)
     is_auth_error = is_auth_error_text(error_text)
+    api_error_kind = (
+        USAGE_LIMIT_KIND
+        if not is_auth_error and _CHATGPT_USAGE_LIMIT_RE.search(error_text)
+        else classify_api_error(error_text)
+    )
     event: dict[str, Any] = {
         "timestamp": timestamp,
         "type": "assistant_message",
@@ -171,8 +182,9 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
         "is_auth_error": is_auth_error,
         # pi passes the provider's own body through, so the shared classifier reads it the same
         # way it reads claude's -- the status and the structured type are the parts that do not
-        # change when a provider rewords its prose. `classify_api_error` yields to the auth
-        # vocabulary, so these three are all off whenever `is_auth_error` is on.
+        # change when a provider rewords its prose. The exception is a spent ChatGPT plan, whose
+        # message pi writes itself and `_CHATGPT_USAGE_LIMIT_RE` reads. Both readings yield to
+        # the auth vocabulary, so these three are all off whenever `is_auth_error` is on.
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),

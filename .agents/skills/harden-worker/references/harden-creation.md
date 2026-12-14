@@ -62,9 +62,9 @@ for someone who has not seen the work:
 
 ```
 - User will notice: <nothing | look and wording only | each change to what it does or stores, one per line, marked "asked for" or "not asked for">
-- Decisions made: <none, or each choice you made on the user's behalf, with the alternative>
+- Decisions made: <none, or each choice the user could see or would want reversed, with the alternative>
 - Retention: <none, or each new limit on a store: which store, and the bound>
-- Removes existing records: <none, or what applying this deletes or rewrites of the records the user already has, apart from a limit named above>
+- Removes existing records: <none, or what the user loses, apart from a limit named above>
 - References registered: <none, or one path per line>
 - Outside footprint: <none, or one path per line with why it changed>
 - Undeclared couplings: <none, or each built-in suite select-tests missed, and the path it observes>
@@ -75,13 +75,19 @@ for someone who has not seen the work:
   restructuring and sturdier failure handling are `nothing`. A behaviour or
   storage change is "not asked for" unless the user's own request called for
   it.
-- `Decisions made:` lists the choices the reporting rule for a `question` had
-  you make yourself.
+- `Decisions made:` lists the choices the reporting rule for a `question` has
+  you name there.
 - `Retention:` names every limit you added on how much or how long a store
   keeps. The lead checks it against what the store holds now.
-- `Removes existing records:` names anything else that takes away records the
-  user already has once your work is applied: a cleanup, a dedup, a migration
-  that drops a field, a filter applied to what is stored.
+- `Removes existing records:` names what the user loses once your work is
+  applied or the next time it runs: content they have now that would be gone
+  or replaced and could not be made again from what is kept. A cleanup, a
+  dedup, a migration that drops a field's values, a filter applied to what is
+  stored, a run that overwrites what the user wrote or edited by hand. Two
+  things lose nothing and are not named: a rewrite that keeps every value (a
+  renamed field, a new format), and output the creation makes again from
+  records it keeps (a summary, a preview, a report each run regenerates).
+  Write the loss alone, or `none`, never what is not lost.
 
   The lead asks the user before any merge from your branch that would remove
   their records either way, so a milestone whose commit carries a limit or a

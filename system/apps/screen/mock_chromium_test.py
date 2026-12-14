@@ -1,4 +1,5 @@
 import threading
+from typing import Final
 
 from pydantic import Field
 from pydantic import PrivateAttr
@@ -11,6 +12,9 @@ from screen.chrome_launcher import ChromiumLaunchRequest
 from screen.chrome_launcher import ChromiumLauncherInterface
 from screen.errors import CdpError
 from screen.errors import ChromiumStartError
+
+# The pid of the first Chromium a fake launcher starts; each later one's is one higher.
+FIRST_FAKE_CHROMIUM_PID: Final[int] = 4000
 
 
 class FakeChromiumHandle(ChromiumHandleInterface):
@@ -50,7 +54,8 @@ class FakeChromiumLauncher(ChromiumLauncherInterface):
             if self.failure is not None:
                 raise ChromiumStartError(self.failure)
             handle = FakeChromiumHandle(
-                http_endpoint=f"http://127.0.0.1:{9000 + len(self.handles)}", pid=4000 + len(self.handles)
+                http_endpoint=f"http://127.0.0.1:{9000 + len(self.handles)}",
+                pid=FIRST_FAKE_CHROMIUM_PID + len(self.handles),
             )
             self.handles.append(handle)
             return handle

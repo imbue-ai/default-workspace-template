@@ -16,6 +16,7 @@ from app_manifest.records import AppRecord
 from app_manifest.records import write_record
 from routines.data_types import LastRun
 from routines.data_types import LoadedRoutine
+from routines.data_types import RecurrenceStarted
 from routines.data_types import RoutineDefinition
 from routines.definitions import FileDefinitionStore
 from routines.interfaces import ChatAppInterface
@@ -47,6 +48,22 @@ def legacy_runner_line(job_id: str, every: str, *command: str) -> str:
     return (
         f"* * * * * root {LEGACY_ENV_WRAPPER_PATH} {LEGACY_RUN_JOB_PATH} {job_id} --every {every} "
         f"{' '.join(command)} >> /var/log/supervisor/{job_id}.log 2>&1\n"
+    )
+
+
+def started_answer(chat_id: str, is_chat_created: bool, is_busy_replaced: bool = False) -> RecurrenceStarted:
+    """``started`` for the chat: its first recurrence when the call created it, read from the transcript's start,
+    else its second, read after the event that opens it."""
+    return RecurrenceStarted(
+        chat_id=chat_id,
+        agent_id=f"{chat_id}-next",
+        recurrence=1 if is_chat_created else 2,
+        recurrence_id=f"recurrence-{chat_id}",
+        is_chat_created=is_chat_created,
+        is_busy_replaced=is_busy_replaced,
+        opening_event_id=None if is_chat_created else f"{chat_id}:switch:1",
+        name="digest",
+        display_name="Digest",
     )
 
 

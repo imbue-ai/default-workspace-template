@@ -101,11 +101,11 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay?, opensHelp? }: whether it takes OPEN_EXTERNAL, custom-scheme links there,
-// OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
-// OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of it,
-// and (opensHelp, from contract v21) whether it takes OPEN_HELP with its bug report, so a failure's "Report a bug"
-// can work; absent, the workspace offers no such button.
+// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors?, opensHelp? }: whether it takes OPEN_EXTERNAL,
+// custom-scheme links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach
+// mark an OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of
+// it, whether it answers LOCATE_CHROME_ANCHOR (contract v21), and (opensHelp, from contract v22) whether it takes
+// OPEN_HELP with its bug report, so a failure's "Report a bug" can work; absent, the workspace offers no such button.
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -143,6 +143,19 @@ export const OPEN_EXTERNAL: "minds:open-external" =
 // not know the type ignores it, and the tour's words never depend on the ring.
 export const HIGHLIGHT_CHROME: "minds:highlight-chrome" =
   "HIGHLIGHT_CHROME" in embedContract ? embedContract.HIGHLIGHT_CHROME : "minds:highlight-chrome";
+// Workspace -> embedder (contract v21): ask where one of the chrome's own controls is drawn, so that a tour card about
+// it can stand under it. Payload: { anchor }. Sent only to an embedder that said ``locatesChromeAnchors`` with
+// EMBEDDER_CAPABILITIES.
+export const LOCATE_CHROME_ANCHOR: "minds:locate-chrome-anchor" =
+  "LOCATE_CHROME_ANCHOR" in embedContract ? embedContract.LOCATE_CHROME_ANCHOR : "minds:locate-chrome-anchor";
+// Embedder -> workspace (contract v21): where the control a LOCATE_CHROME_ANCHOR asked about is drawn. Payload:
+// { anchor, box }, the box in CSS px of this page's viewport (the chrome's bar is above it, so its top is negative),
+// or null when the chrome does not show the control.
+export const CHROME_ANCHOR_BOX: "minds:chrome-anchor-box" =
+  "CHROME_ANCHOR_BOX" in embedContract ? embedContract.CHROME_ANCHOR_BOX : "minds:chrome-anchor-box";
+// Whether the vendored contract lets CHROME_ANCHOR_BOX through: an older one drops it before any handler sees it, so
+// the shell asks nothing it could not hear the answer to.
+export const IS_CHROME_ANCHOR_BOX_DELIVERED: boolean = "CHROME_ANCHOR_BOX" in embedContract;
 
 // Workspace -> embedder (contract v11): open the chrome's settings for the files shared from the user's computer
 // (its Permissions pane, at Local files). Payload: {}. Sent only to an embedder that said ``opensLocalFiles`` with
@@ -166,7 +179,7 @@ export const IMMERSIVE_REQUEST: "minds:immersive-request" =
 export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
   "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
 
-// The longest ``errorDetails`` (the failure a "Report a bug" is about) OPEN_HELP takes from contract v21; an
+// The longest ``errorDetails`` (the failure a "Report a bug" is about) OPEN_HELP takes from contract v22; an
 // embedder drops a message whose details run longer.
 export const MAX_HELP_ERROR_DETAILS_LENGTH: number =
   "MAX_HELP_ERROR_DETAILS_LENGTH" in embedContract ? embedContract.MAX_HELP_ERROR_DETAILS_LENGTH : 16384;
@@ -191,6 +204,7 @@ const EMBEDDER_TO_WORKSPACE_TYPES: readonly string[] = [
   OPEN_LINK,
   IMMERSIVE_CHANGED,
   WORKSPACE_COLOR,
+  CHROME_ANCHOR_BOX,
 ];
 
 // One replaceable handler per embedder->workspace type, registered by the

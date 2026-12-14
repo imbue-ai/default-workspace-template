@@ -3,24 +3,32 @@
  * Used by both ChatPanel and SubagentView.
  */
 
-import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { LINK_CLASS, LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
-import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
-import { failureButtonVariant } from "@imbue/workspace-ui/src/app_contract";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
-import { getEventDetailState, getEventDetailVersion, getEventsForChat, requestEventDetail } from "../models/Response";
-import { getChatById } from "../models/Chats";
-import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
-import { openSubagentView } from "../shell";
-import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
-import { beginSwitchToAccountId } from "./SwitchDialog";
 import {
+  USAGE_LIMIT_KIND,
+  getEventDetailState,
+  getEventDetailVersion,
+  getEventsForChat,
+  requestEventDetail,
+} from "../models/Response";
+import { getChatById } from "../models/Chats";
+import { isLimitRetryRequestInFlight, limitRetryRequestError } from "../models/LimitRetry";
+import { openSubagentView } from "../shell";
+import { accountOfChat, hasLimitLifted, isRetryArmed, renderProviderErrorCard } from "./provider-error-card";
+import {
+  type FailureFamily,
+  hasRepliedSince,
+  isAuthFailure,
   isResendingAfterSignIn,
   isSignedInSince,
+  isUsageLimitFailure,
   messagesToSendAgain,
   resendStateOf,
   sendAgain,
@@ -41,7 +49,6 @@ import { STRETCH_PIECES_CLASS, STRETCH_TEXT_EDGE_CLASS, renderAgentProse } from 
 import { railNodeAttrs } from "./agent-rail";
 import { runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
-import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import { BADGE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 /** A permission-request tool call's own verdict: its own request id's entry in
@@ -171,18 +178,36 @@ function resolvedResultSignature(
     .join("|");
 }
 
-/** The input outside the event that the auth-error note renders from: whether the chat is known
- *  yet, which account it is bound to, and, once that account signed in again, the message offered
- *  again and how its send went. The memo below has to carry it -- the chat list and the account
- *  list can land after the transcript. */
-function reauthNoteSignature(event: AssistantMessageEvent, chatId: string): string {
-  if (!event.is_auth_error) return "";
+/** The input outside the event that a failed turn renders from: whether the chat is known yet, which
+ *  account it is bound to and that account's lane and name, whether the agent has replied since, for a
+ *  usage limit whether a retry is armed and how the page's request about it went, and, once the failure
+ *  is over (the account signed in again, or a usage limit reset), the message offered again and how its
+ *  send went. The memo below has to carry it -- the chat list and the account list
+ *  can land after the transcript, an account can be renamed, and a limit's reset can pass. */
+function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
+  if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
   if (chat === undefined) return "unknown";
-  const bound = `bound:${chat.active_agent.account_id ?? ""}`;
-  if (!isSignedInSince(event, chatId)) return bound;
-  const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
-  const resending = isResendingAfterSignIn(chatId) ? "resending" : "-";
+  const account = accountOfChat(chatId);
+  const bound = `bound:${chat.active_agent.account_id ?? ""}:${account?.lane ?? ""}:${account?.provider ?? ""}`;
+  const recovery = recoveryOf(event, chatId);
+  if (recovery === null) {
+    if (event.is_auth_error) return bound;
+    const events = getEventsForChat(chatId);
+    const replied = hasRepliedSince(events, event) ? "replied" : "-";
+    if (event.api_error_kind !== USAGE_LIMIT_KIND) return `${bound}|${replied}`;
+    const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
+    return [
+      bound,
+      replied,
+      offered?.map((prompt) => prompt.event_id).join(",") ?? "-",
+      isRetryArmed(event, chatId) ? "armed" : "-",
+      isLimitRetryRequestInFlight(event.event_id) ? "requesting" : "-",
+      limitRetryRequestError(event.event_id) ?? "-",
+    ].join("|");
+  }
+  const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
+  const resending = recovery.isResendingBySystem(event, chatId) ? "resending" : "-";
   return `${bound}|recovered|${prompts?.map((prompt) => prompt.event_id).join(",") ?? "-"}|${resendStateOf(event.event_id, prompts) ?? "-"}|${resending}`;
 }
 
@@ -212,7 +237,7 @@ export function StableAssistantMessage(): m.Component<{
   let renderedToolResultCount = 0;
   let renderedSubagentCardCount = 0;
   let renderedResultSignature = "";
-  let renderedReauthSignature = "";
+  let renderedErrorCardSignature = "";
   let renderedRunningChipSignature = "";
   let renderedPickerSignature = "";
   let renderedIsStretchHead = false;
@@ -238,7 +263,7 @@ export function StableAssistantMessage(): m.Component<{
         currentToolResultCount !== renderedToolResultCount ||
         currentSubagentCardCount !== renderedSubagentCardCount ||
         currentResultSignature !== renderedResultSignature ||
-        reauthNoteSignature(event, chatId) !== renderedReauthSignature ||
+        errorCardSignature(event, chatId) !== renderedErrorCardSignature ||
         runningChipSignature(event, chatId) !== renderedRunningChipSignature ||
         pickerSignature(event, chatId) !== renderedPickerSignature ||
         isStretchHead !== renderedIsStretchHead ||
@@ -257,7 +282,7 @@ export function StableAssistantMessage(): m.Component<{
       renderedToolResultCount = countResolvedToolResults(event.tool_calls, toolResults);
       renderedSubagentCardCount = countSubagentCards(event.tool_calls);
       renderedResultSignature = resolvedResultSignature(event.tool_calls, toolResults);
-      renderedReauthSignature = reauthNoteSignature(event, chatId);
+      renderedErrorCardSignature = errorCardSignature(event, chatId);
       renderedRunningChipSignature = runningChipSignature(event, chatId);
       renderedPickerSignature = pickerSignature(event, chatId);
       renderedIsStretchHead = isStretchHead;
@@ -273,16 +298,22 @@ export function StableAssistantMessage(): m.Component<{
   };
 }
 
-/** One message of a stretch of the agent's output, as a part of the stretch. */
+/** One message of a stretch of the agent's output, as a part of the stretch; ``stagedClass`` is what a staging of the
+ *  stretch adds to it (``StretchStaging``). */
 export function renderAssistantMessage(
   event: AssistantMessageEvent,
   toolResults: Map<string, ToolResultEvent>,
   chatId: string,
   isStretchHead = false,
+  stagedClass = "",
 ): m.Vnode {
   return m(
     "div",
-    { id: event.event_id, class: "message message-assistant", key: event.event_id },
+    {
+      id: event.event_id,
+      class: `message message-assistant${stagedClass === "" ? "" : ` ${stagedClass}`}`,
+      key: event.event_id,
+    },
     m(StableAssistantMessage, { event, toolResults, chatId, isStretchHead }),
   );
 }
@@ -452,80 +483,43 @@ export function renderSubagentCard(
   );
 }
 
-/** A note under an API error: why, and what to do about it. */
-const API_ERROR_NOTE_CLASS = "message-api-error-note mt-1.5 type-caption text-content-subtle";
-
-/** The row of a failed turn's buttons, the first primary and the rest secondary. */
-const FAILED_TURN_ACTIONS_CLASS = "message-api-error-actions mt-2 flex flex-wrap gap-2";
-
-/** The two ways out under an auth failure, as the turn's buttons: "Sign in again", the first and so the primary, and
- *  "Switch provider" beside it.
- *
- * "Sign in again" resolves the chat's own account from its `account` label, so the chooser opens
- * ON that account and re-authenticates it in place -- every chat bound to it recovers. When the
- * label names no signed-in account (a chat from before accounts, or one whose account was signed
- * out and signed in again as a new one), there is nothing to re-authenticate: the account signed
- * in, or picked, is what this chat moves to.
- */
-function renderReauthAction(chatId: string): m.Children {
-  const chat = getChatById(chatId);
-  const accountId = chat?.active_agent.account_id ?? "";
-  prepareReauthTab();
-  return [
-    m("div", { class: API_ERROR_NOTE_CLASS }, "This provider is no longer working."),
-    m("div", { class: FAILED_TURN_ACTIONS_CLASS }, [
-      m(
-        Button,
-        {
-          variant: failureButtonVariant(true, false),
-          sm: true,
-          extra: "message-api-error-action",
-          onclick: () => {
-            // Before the account list has loaded no account reads as signed in, which says nothing
-            // about whether this chat's is gone.
-            const isOwnAccountSignedIn =
-              accountId !== "" && (!areAccountsLoaded() || accountForAgent(accountId) !== null);
-            openProviderChooser(
-              isOwnAccountSignedIn
-                ? { accountId, signInTab: openReauthTab(accountId) }
-                : chat === undefined
-                  ? {}
-                  : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
-            );
-          },
-        },
-        "Sign in again",
-      ),
-      // Two ways out, because the right one depends on whether the credential is fixable, which
-      // the user knows and we do not: an expired login is, a spent quota mostly is not. The second
-      // moves this chat to the account picked: a rebind for another account on the same harness and
-      // lane, a handoff otherwise. It waits for the chat list, which can land after the transcript:
-      // the move needs the chat, and the chooser fixes which account it refuses when it opens.
-      chat === undefined
-        ? null
-        : m(
-            Button,
-            {
-              variant: failureButtonVariant(false, false),
-              sm: true,
-              extra: "message-api-error-action",
-              onclick: () =>
-                openProviderChooser({
-                  onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
-                  ...(accountId ? { unpickable: { accountId, reason: "failing" as const } } : {}),
-                }),
-            },
-            "Switch provider",
-          ),
-    ]),
-  ];
+/** A failure that is over: what the neutral line in place of its card says, the marker classes it carries, the
+ *  family whose refused messages it offers again, and whether the chat app is already sending them itself (after
+ *  the sign-in, or as the retry the user armed on the limit). */
+interface Recovery {
+  lead: string;
+  marker: string;
+  isFailure: FailureFamily;
+  isResendingBySystem: (event: AssistantMessageEvent, chatId: string) => boolean;
 }
 
-/** A failed sign-in turn whose account has since been signed in again, wherever that happened: one
- *  neutral line in place of the red failure, and the message it failed on to send again while the
- *  turn is still the chat's newest. The provider's own text stays one click away. */
-function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text: string): m.Vnode {
-  const prompts = messagesToSendAgain(getEventsForChat(chatId), event);
+const SIGNED_IN_AGAIN: Recovery = {
+  lead: "Signed in again.",
+  marker: "message-auth-recovered",
+  isFailure: isAuthFailure,
+  isResendingBySystem: (_event, chatId) => isResendingAfterSignIn(chatId),
+};
+
+const LIMIT_RESET: Recovery = {
+  lead: "Usage limit reset.",
+  marker: "message-limit-reset",
+  isFailure: isUsageLimitFailure,
+  isResendingBySystem: isRetryArmed,
+};
+
+/** The recovery a failed turn shows instead of its card, or null while the failure still stands: a sign-in
+ *  failure whose account has signed in again since, or a usage limit whose reset time has passed. */
+function recoveryOf(event: AssistantMessageEvent, chatId: string): Recovery | null {
+  if (event.is_auth_error) return isSignedInSince(event, chatId) ? SIGNED_IN_AGAIN : null;
+  if (event.api_error_kind === USAGE_LIMIT_KIND && hasLimitLifted(event, new Date())) return LIMIT_RESET;
+  return null;
+}
+
+/** A failed turn whose failure is over: one neutral line in place of the failure card, and the message it
+ *  failed on to send again while the turn is still the chat's newest. The provider's own text stays one click
+ *  away. */
+function renderRecovered(event: AssistantMessageEvent, chatId: string, text: string, recovery: Recovery): m.Vnode {
+  const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
   const state = resendStateOf(event.event_id, prompts);
   // An unconfirmed send may already be with the agent, so it gets the composer's unconfirmed
   // wording: check before sending, and a button that says it sends again.
@@ -538,66 +532,31 @@ function renderSignedInAgain(event: AssistantMessageEvent, chatId: string, text:
       : state === "failed"
         ? { lead: " That didn't send. ", label: "Try again" }
         : { lead: " ", label: "Send your message again" };
-  // The messages a press sends again, while there are any to send.
-  const resend = state === "sent" ? null : prompts;
-  const isResending = resend !== null && isResendingAfterSignIn(chatId);
-  return m("div", { class: bannerClass("message-auth-recovered", "neutral", { block: true }) }, [
-    m("p", { class: "message-auth-recovered-lead" }, [
-      "Signed in again.",
-      isResending ? " Sending your message again\u2026" : resend !== null ? offer.lead.trimEnd() : null,
-    ]),
-    resend !== null && !isResending
-      ? m(
-          "div",
-          { class: FAILED_TURN_ACTIONS_CLASS },
-          m(
-            Button,
-            {
-              variant: failureButtonVariant(true, false),
-              sm: true,
-              extra: "message-auth-recovered-action",
-              disabled: state === "sending",
-              onclick: () => void sendAgain(chatId, event.event_id, resend),
-            },
-            offer.label,
-          ),
-        )
-      : null,
-    m("details", { class: "message-auth-recovered-details mt-1.5 type-caption text-content-subtle" }, [
+  const action =
+    prompts === null || state === "sent"
+      ? null
+      : recovery.isResendingBySystem(event, chatId)
+        ? " Sending your message again\u2026"
+        : [
+            offer.lead,
+            m(
+              "button",
+              {
+                type: "button",
+                class: `${recovery.marker}-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`,
+                disabled: state === "sending",
+                onclick: () => void sendAgain(chatId, event.event_id, prompts),
+              },
+              offer.label,
+            ),
+          ];
+  return m("div", { class: bannerClass(recovery.marker, "neutral", { block: true }) }, [
+    m("p", { class: `${recovery.marker}-lead` }, [recovery.lead, action]),
+    m("details", { class: `${recovery.marker}-details mt-1.5 type-caption text-content-subtle` }, [
       m("summary", { class: "cursor-pointer" }, "See details"),
       m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
     ]),
   ]);
-}
-
-/** What a failed turn says when the provider's servers failed or nothing named the cause, in place of text that is
- *  not a sentence for people, and under a provider's own sentence about its servers failing. No blame either way:
- *  the turn may have gone through Imbue's own model proxy. */
-const PROVIDER_TROUBLE_REMEDY = "Try again in a moment.";
-const PROVIDER_TROUBLE_LINE = `The model provider is having trouble. ${PROVIDER_TROUBLE_REMEDY}`;
-const CONTEXT_TOO_LONG_REMEDY = "Start a new chat, or send /compact to shorten it.";
-const CONTEXT_TOO_LONG_LINE = `This conversation is too long for the model to take in. ${CONTEXT_TOO_LONG_REMEDY}`;
-/** A request the provider refused for a reason of ours rather than its servers', with the provider's own message
- *  for it when the failure carried one: that message is the one part of the refusal a person can act on. */
-function requestRefusedLine(providerMessage: string | null): string {
-  if (providerMessage === null) return "The model provider refused this request.";
-  return `The model provider refused this request: ${/[.!?]$/.test(providerMessage) ? providerMessage : `${providerMessage}.`}`;
-}
-// The line for each kind (``api_error_kind``) of request the provider refused; a refused kind not named here gets
-// ``requestRefusedLine``.
-const REFUSED_REQUEST_LINES: Readonly<Record<string, string>> = {
-  context_too_long: CONTEXT_TOO_LONG_LINE,
-  permission: "The model provider says this account isn't allowed to make this request.",
-  not_found: "The model provider couldn't find the model this chat uses.",
-  request_too_large: "This message is too large for the model provider to take. Try sending less at once.",
-  rate_limit: "This account has reached the model provider's rate limit. Wait a little, then try again.",
-};
-
-/** The plain line a failed turn leads with when its text is not a sentence for people: "having trouble" only for a
- *  provider fault or a failure nothing named, since trying again does not help a refused request. */
-function failedTurnLine(event: AssistantMessageEvent): string {
-  if (event.is_provider_fault || event.api_error_kind === null) return PROVIDER_TROUBLE_LINE;
-  return REFUSED_REQUEST_LINES[event.api_error_kind] ?? requestRefusedLine(event.api_error_message);
 }
 
 /** The tiny muted "thinking" toggle atop an assistant message whose harness recorded
@@ -795,43 +754,11 @@ function appendEventParts(
   }
   if (textContent) {
     flushChips();
-    if (event.is_auth_error && isSignedInSince(event, chatId)) {
-      children.push(onLineAsBox(renderSignedInAgain(event, chatId, textContent), placement));
+    const recovery = recoveryOf(event, chatId);
+    if (recovery !== null) {
+      children.push(onLineAsBox(renderRecovered(event, chatId, textContent, recovery), placement));
     } else if (event.is_api_error || event.is_auth_error) {
-      // A model API error, in light red. The provider's own sentence is shown as written; a response body or a
-      // status line (``is_error_text_raw``) gives way to a plain line of ours and goes behind "See details".
-      //
-      // An auth error gets a button as well. It is the one failure the user can actually
-      // fix, and the fix is not obvious from the provider's wording -- which is usually a
-      // raw 401 body. Inline rather than a modal, so it waits to be clicked instead of
-      // throwing a sign-in screen over whatever the user was doing.
-      const isRaw = event.is_error_text_raw;
-      children.push(
-        onLineAsBox(
-          m("div", { class: bannerClass("message-api-error", "danger", { block: true }) }, [
-            isRaw
-              ? event.is_auth_error
-                ? null
-                : m("p", { class: "message-api-error-lead" }, failedTurnLine(event))
-              : m(MarkdownContent, {
-                  content: textContent,
-                  requestedAt: event.timestamp,
-                  expansionKeyPrefix: event.event_id,
-                }),
-            // A provider's own sentence says what went wrong but not, for these, what to do about it.
-            !isRaw && (event.is_provider_fault || event.api_error_kind === "context_too_long")
-              ? m(
-                  "div",
-                  { class: API_ERROR_NOTE_CLASS },
-                  event.is_provider_fault ? PROVIDER_TROUBLE_REMEDY : CONTEXT_TOO_LONG_REMEDY,
-                )
-              : null,
-            event.is_auth_error ? renderReauthAction(chatId) : null,
-            isRaw ? m("div", { class: "mt-1.5 type-caption" }, m(SeeDetails, { details: textContent })) : null,
-          ]),
-          placement,
-        ),
-      );
+      children.push(onLineAsBox(renderProviderErrorCard(event, chatId, textContent), placement));
     } else {
       const prose = renderAgentProse({
         text: textContent,

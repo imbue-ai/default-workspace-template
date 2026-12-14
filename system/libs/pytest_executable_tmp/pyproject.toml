@@ -14,11 +14,8 @@ dependencies = [
 executable_tmp = "pytest_executable_tmp.plugin"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/pytest_executable_tmp"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [dependency-groups]
 dev = [

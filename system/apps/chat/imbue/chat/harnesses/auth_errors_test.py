@@ -69,7 +69,6 @@ def test_an_error_signing_in_cannot_fix_is_not_flagged(text: str) -> None:
         pytest.param("Budget has been exceeded for this key", id="litellm-budget"),
         pytest.param("ExceededBudget", id="litellm-budget-code"),
         pytest.param("Authentication Error, Invalid proxy server token passed", id="litellm-proxy-token"),
-        pytest.param("usage_limit_exceeded", id="codex-quota"),
         pytest.param(
             '400 {"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified '
             'API usage limits. You will regain access on 2026-11-01 at 00:00 UTC."}}',
