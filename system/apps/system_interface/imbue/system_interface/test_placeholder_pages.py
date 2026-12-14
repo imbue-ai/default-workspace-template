@@ -140,7 +140,7 @@ def test_the_not_built_page_asks_an_agent_and_frames_the_main_chat_and_a_termina
         expect(page.locator("#ask-agent-failure-details")).not_to_be_visible()
         see_details.click()
         expect(page.locator("#ask-agent-failure-reason")).to_contain_text("Why the agent couldn't be asked:")
-        expect(page.locator("#ask-agent-failure-sentence")).to_have_text("Couldn't ask an agent. Try again.")
+        expect(page.locator("#ask-agent-failure-sentence")).to_have_text("Couldn't ask an agent.")
         expect(page.locator("#ask-agent-failure-details")).to_contain_text("HTTP 502")
         expect(page.locator("#ask-agent-failure-details")).to_contain_text("boom")
         expect(page.locator("#repair-intro")).to_be_hidden()
@@ -179,7 +179,7 @@ def test_the_not_built_pages_terminal_says_why_it_did_not_open_and_opens_on_try_
         page.locator("#repair-details > summary").click()
         page.get_by_text("Open this workspace's terminal", exact=True).click()
         expect(page.locator("#terminal-failure-sentence")).to_have_text(
-            "The workspace's terminal couldn't be opened here. Try again."
+            "The workspace's terminal couldn't be opened here."
         )
         expect(page.locator("#terminal-failure-details")).to_be_hidden()
         expect(page.locator("#terminal-failure-details")).to_have_text("HTTP 502\nthe terminal app answered 500")
