@@ -84,6 +84,23 @@ def _start_browser_with_main_window(client: FlaskClient, service: ScreenService)
     return name
 
 
+def _show_relaunched_main_window(tools: FakeWindowTools) -> None:
+    """The display once the Chromium that ran is gone and the next one has come up: the first one's windows went with
+    it, and the new one's main window is there."""
+    tools.windows = []
+    _show_main_window(tools, _RELAUNCHED_WINDOW_ID, FIRST_FAKE_CHROMIUM_PID + 1)
+
+
+def _stop_and_start_browser_again(client: FlaskClient, service: ScreenService, name: str) -> None:
+    """Stop the browser and start it again with the new Chromium's main window on the display, and wait out what the
+    launch does to it."""
+    assert client.post(f"/browsers/{name}/stop").get_json() == {"stopped": True}
+    _show_relaunched_main_window(_tools(service))
+    assert client.post(f"/browsers/{name}/start").get_json() == {"started": True}
+    assert wait_until(lambda: service.fleet.get(BrowserName(name)).is_running)
+    wait_for_browser_threads()
+
+
 def test_a_launched_browsers_main_window_is_maximized(client: FlaskClient, service: ScreenService) -> None:
     _start_browser_with_main_window(client, service)
     tools = _tools(service)
@@ -141,14 +158,13 @@ def test_a_browser_relaunched_after_a_crash_is_maximized_again(
     name = _start_browser_with_main_window(client, service)
     tools = _tools(service)
     browser = service.fleet.get(BrowserName(name))
-    # Chromium dies (its window closed, or killed) and takes its window with it.
+    # Chromium dies (its window closed, or killed).
     fake_chromium_launcher.handles[0].alive = False
-    tools.windows = []
     for _ in range(2 * KEEPALIVE_SECONDS):
         service.fleet.tick()
     assert browser.lifecycle == BrowserLifecycle.CRASHED
     # The launch path starts it again, and the new Chromium opens at the bounds its profile saved.
-    _show_main_window(tools, _RELAUNCHED_WINDOW_ID, FIRST_FAKE_CHROMIUM_PID + 1)
+    _show_relaunched_main_window(tools)
     assert client.post("/launch/browser", json={"client_id": "c1"}).status_code == 200
     assert wait_until(lambda: browser.is_running)
     wait_for_browser_threads()
@@ -157,22 +173,15 @@ def test_a_browser_relaunched_after_a_crash_is_maximized_again(
 
 def test_a_browser_started_again_after_a_stop_is_maximized_again(client: FlaskClient, service: ScreenService) -> None:
     name = _start_browser_with_main_window(client, service)
-    tools = _tools(service)
-    assert client.post(f"/browsers/{name}/stop").get_json() == {"stopped": True}
-    tools.windows = []
-    _show_main_window(tools, _RELAUNCHED_WINDOW_ID, FIRST_FAKE_CHROMIUM_PID + 1)
-    assert client.post(f"/browsers/{name}/start").get_json() == {"started": True}
-    assert wait_until(lambda: service.fleet.get(BrowserName(name)).is_running)
-    wait_for_browser_threads()
-    assert tools.maximized == [_MAIN_WINDOW_ID, _RELAUNCHED_WINDOW_ID]
+    _stop_and_start_browser_again(client, service, name)
+    assert _tools(service).maximized == [_MAIN_WINDOW_ID, _RELAUNCHED_WINDOW_ID]
 
 
 def test_a_browser_restored_with_the_stack_is_maximized_again(client: FlaskClient, service: ScreenService) -> None:
     name = _start_browser_with_main_window(client, service)
     tools = _tools(service)
     service.stack.stop("quit")
-    tools.windows = []
-    _show_main_window(tools, _RELAUNCHED_WINDOW_ID, FIRST_FAKE_CHROMIUM_PID + 1)
+    _show_relaunched_main_window(tools)
     start_service_stack(service)
     assert wait_until(lambda: service.fleet.get(BrowserName(name)).is_running)
     wait_for_browser_threads()
@@ -218,12 +227,7 @@ def test_a_window_unmaximized_by_hand_is_left_alone_until_the_next_resize_or_lau
     assert tools.maximized == [_MAIN_WINDOW_ID, _MAIN_WINDOW_ID]
     # And so is the next launch.
     tools.hints[_MAIN_WINDOW_ID] = _MAIN_WINDOW_HINTS
-    assert client.post(f"/browsers/{name}/stop").get_json() == {"stopped": True}
-    tools.windows = []
-    _show_main_window(tools, _RELAUNCHED_WINDOW_ID, FIRST_FAKE_CHROMIUM_PID + 1)
-    assert client.post(f"/browsers/{name}/start").get_json() == {"started": True}
-    assert wait_until(lambda: service.fleet.get(BrowserName(name)).is_running)
-    wait_for_browser_threads()
+    _stop_and_start_browser_again(client, service, name)
     assert tools.maximized == [_MAIN_WINDOW_ID, _MAIN_WINDOW_ID, _RELAUNCHED_WINDOW_ID]
 
 
