@@ -24,12 +24,19 @@ const state = vi.hoisted(() => {
     // load that fails (or none at all).
     loadLands: null as unknown[] | null,
     restored: [] as unknown[],
+    // Every launch of a chat awaiting its first send, and why the next one is refused (null for none).
+    launches: [] as unknown[][],
+    launchRefusal: null as string | null,
   };
 });
 vi.mock("../models/Chats", () => ({
   getChatById: () => state.chat ?? undefined,
   addChatsUpdatedListener: () => undefined,
   addActiveAgentChangedListener: () => undefined,
+  launchChat: (...args: unknown[]) => {
+    state.launches.push(args);
+    return state.launchRefusal === null ? Promise.resolve({}) : Promise.reject(new Error(state.launchRefusal));
+  },
 }));
 vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
@@ -85,6 +92,7 @@ vi.mock("../models/AccountModelOptions", () => ({
 }));
 
 import m from "mithril";
+import { DROPDOWN_OPTION_ATTR, DROPDOWN_PART_ATTR } from "@imbue/workspace-ui/src/components/dropdown";
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
@@ -94,6 +102,7 @@ import {
   beginSwitchTo,
   beginSwitchToAccountId,
   closeSwitchDialog,
+  launchAwaitingChatAsRoom,
   openSwitchDialog,
   takeBackSwitch,
 } from "./SwitchDialog";
@@ -106,9 +115,8 @@ const OTHER_CLAUDE = {
   lane: "anthropic",
   label: "Anthropic 2 (Claude Code)",
 };
-// agy's model bar is read-only: its model is changed from the agent's terminal, not from the chat.
-const GOOGLE = { id: "acct-google", harness: "antigravity", lane: "google", label: "Google (Antigravity CLI)" };
-const OTHER_GOOGLE = { ...GOOGLE, id: "acct-google-2", label: "Google 2 (Antigravity CLI)" };
+const GOOGLE = { id: "acct-google", harness: "antigravity", lane: "google", label: "Gemini (Antigravity CLI)" };
+const OTHER_GOOGLE = { ...GOOGLE, id: "acct-google-2", label: "Gemini 2 (Antigravity CLI)" };
 const ASTRA = {
   id: "gpt-6-astra",
   label: "GPT-6 Astra",
@@ -142,13 +150,35 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
-/** Choose an option of one of the dialog's selects, as a user would. */
-function choose(selectClass: string, value: string): void {
-  const select = ROOT().querySelector<HTMLSelectElement>(`select.${selectClass}`);
-  if (select === null) throw new Error(`no ${selectClass} picker`);
-  select.value = value;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+function click(element: Element | null): void {
+  if (element === null) throw new Error("nothing to click");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   render();
+}
+
+function pickerTrigger(pickerClass: string): HTMLElement {
+  const trigger = ROOT().querySelector<HTMLElement>(`.${pickerClass}[${DROPDOWN_PART_ATTR}="trigger"]`);
+  if (trigger === null) throw new Error(`no ${pickerClass} picker`);
+  return trigger;
+}
+
+/** What one of the dialog's pickers shows as picked. */
+function pickedLabel(pickerClass: string): string | undefined {
+  return ROOT().querySelector(`.${pickerClass}[${DROPDOWN_PART_ATTR}="trigger"]`)?.textContent ?? undefined;
+}
+
+/** The labels one of the dialog's pickers offers, read from its open list. */
+function offeredLabels(pickerClass: string): (string | null)[] {
+  click(pickerTrigger(pickerClass));
+  const labels = [...document.querySelectorAll(`[${DROPDOWN_OPTION_ATTR}]`)].map((option) => option.textContent);
+  click(pickerTrigger(pickerClass));
+  return labels;
+}
+
+/** Choose an option of one of the dialog's pickers, as a user would. */
+function choose(pickerClass: string, value: string): void {
+  click(pickerTrigger(pickerClass));
+  click(document.querySelector(`[${DROPDOWN_OPTION_ATTR}="${value}"]`));
 }
 
 /** Leave the transcript unloaded, with a load in flight that lands ``events``. */
@@ -181,9 +211,23 @@ describe("the switch dialog", () => {
     state.isStartAccepted = true;
     state.isTranscriptLoaded = true;
     state.loadLands = null;
+    state.launches.length = 0;
+    state.launchRefusal = null;
     setPendingAccount("agent-1", null);
     // The dialog is module state: a test that leaves it up would render into the next one's root.
     closeSwitchDialog();
+  });
+
+  it("launches a chat awaiting its first send as a room, on no account and with nothing said", async () => {
+    await launchAwaitingChatAsRoom("agent-first");
+    expect(state.launches).toEqual([["agent-first", "", "", "room"]]);
+    expect(state.notices).toEqual([]);
+  });
+
+  it("raises the composer's failure notice when the room's launch is refused", async () => {
+    state.launchRefusal = "no room for you";
+    await launchAwaitingChatAsRoom("agent-first");
+    expect(state.notices).toEqual([{ title: "Couldn't make a room", detail: "no room for you" }]);
   });
 
   it("switches a chat with no user turn at once, with no dialog and nothing to say", async () => {
@@ -294,17 +338,9 @@ describe("the switch dialog", () => {
     expect(ROOT().textContent).toContain("Loading models…");
     await flush();
     render();
-    const model = ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-model");
-    if (model === null) throw new Error("no model picker");
-    expect([...model.options].map((option) => option.textContent)).toEqual(["Default model", "GPT-6 Astra"]);
-    model.value = "gpt-6-astra";
-    model.dispatchEvent(new Event("change", { bubbles: true }));
-    render();
-    const effort = ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-effort");
-    if (effort === null) throw new Error("no effort picker");
-    effort.value = "high";
-    effort.dispatchEvent(new Event("change", { bubbles: true }));
-    render();
+    expect(offeredLabels("switch-dialog-model")).toEqual(["Default model", "GPT-6 Astra"]);
+    choose("switch-dialog-model", "gpt-6-astra");
+    choose("switch-dialog-effort", "high");
     // The primary action arms the switch; nothing is sent until the next message.
     const primary = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Switch this chat");
     expect(primary?.className).toContain("btn--primary");
@@ -338,7 +374,7 @@ describe("the switch dialog", () => {
     await flush();
     render();
     choose("switch-dialog-model", "gpt-6-sol");
-    expect(ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-effort")?.value).toBe("medium");
+    expect(pickedLabel("switch-dialog-effort")).toBe("Medium");
   });
 
   it("does not say an idle agent wraps up what it is doing", async () => {
@@ -387,11 +423,7 @@ describe("the switch dialog", () => {
     render();
     await flush();
     render();
-    const model = ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-model");
-    if (model === null) throw new Error("no model picker");
-    model.value = "gpt-6-astra";
-    model.dispatchEvent(new Event("change", { bubbles: true }));
-    render();
+    choose("switch-dialog-model", "gpt-6-astra");
     const secondary = [...document.querySelectorAll("button")].find(
       (b) => b.textContent?.trim() === "Start a new chat",
     );
@@ -460,11 +492,7 @@ describe("the switch dialog", () => {
     );
     await flush();
     render();
-    const model = ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-model");
-    expect([...(model?.options ?? [])].map((option) => option.textContent)).toEqual([
-      "Keep the current model",
-      "GPT-6 Astra",
-    ]);
+    expect(offeredLabels("switch-dialog-model")).toEqual(["Keep the current model", "GPT-6 Astra"]);
     pressButton("Switch this chat");
     expect(getPendingAccountId("agent-1")).toBe("acct-anthropic-2");
     expect(getPendingPick("agent-1")).toBeNull();
@@ -487,8 +515,8 @@ describe("the switch dialog", () => {
     render();
     await flush();
     render();
-    expect(ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-model")?.value).toBe("gpt-6-astra");
-    expect(ROOT().querySelector<HTMLSelectElement>("select.switch-dialog-effort")?.value).toBe("high");
+    expect(pickedLabel("switch-dialog-model")).toBe("GPT-6 Astra");
+    expect(pickedLabel("switch-dialog-effort")).toBe("High");
     pressButton("Switch this chat");
     expect(getPendingPick("agent-1")?.identity).toEqual({ model_id: "gpt-6-astra", effort: "high", fast: false });
     expect(state.switches).toEqual([]);
@@ -503,7 +531,7 @@ describe("the switch dialog", () => {
     pressButton("Switch this chat");
     expect(getPendingPick("agent-1")?.identity.model_id).toBe("gpt-6-astra");
 
-    // The auth-error note's chooser hands back the same account.
+    // The auth-error card's chooser hands back the same account.
     beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id);
     expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
     expect(getPendingPick("agent-1")?.identity.model_id).toBe("gpt-6-astra");
@@ -559,9 +587,7 @@ describe("the switch dialog", () => {
     ]);
   });
 
-  it("starts a rebind's new chat with no pick on a harness whose model the chat app cannot switch", async () => {
-    // agy's model is changed from the agent's terminal: carrying the chat's model over would be a pick the
-    // new chat could never apply.
+  it("starts a rebind's new chat on the antigravity model the chat runs on", async () => {
     state.accounts = [GOOGLE, OTHER_GOOGLE];
     state.options = [];
     state.chat = chatSnapshotFixture("agent-1", {
@@ -569,8 +595,19 @@ describe("the switch dialog", () => {
         harness: "antigravity",
         account_id: GOOGLE.id,
         model_choice: {
-          identity: { model_id: "gemini-3-pro", effort: null, fast: false },
-          matched: { ...ASTRA, id: "gemini-3-pro", label: "Gemini 3 Pro", efforts: [], supports_fast: false },
+          identity: { model_id: "Gemini 3.8 Flash", effort: "medium", fast: false },
+          matched: {
+            ...ASTRA,
+            id: "gemini-3.8-flash",
+            label: "Gemini 3.8 Flash",
+            efforts: [
+              { level: "low", in_picker: true },
+              { level: "medium", in_picker: true },
+              { level: "high", in_picker: true },
+            ],
+            supports_fast: false,
+            default_effort: "high",
+          },
         },
       },
     });
@@ -579,26 +616,12 @@ describe("the switch dialog", () => {
     render();
     await flush();
     render();
-    expect(ROOT().textContent).toContain("Switch to Google 2 (Antigravity CLI)?");
+    expect(ROOT().textContent).toContain("Switch to Gemini 2 (Antigravity CLI)?");
     pressButton("Start a new chat");
     await flush();
-    expect(state.started).toEqual([["acct-google-2", "a fresh start", null]]);
-  });
-
-  it("points a harness the chat app cannot switch at its terminal rather than at the model bar", async () => {
-    state.accounts = [GOOGLE, OTHER_GOOGLE];
-    state.options = [];
-    state.chat = chatSnapshotFixture("agent-1", {
-      active_agent: { harness: "antigravity", account_id: GOOGLE.id },
-    });
-    openSwitchDialog("agent-1", OTHER_GOOGLE as ProviderAccount);
-    render();
-    await flush();
-    render();
-    expect(ROOT().querySelector("select")).toBeNull();
-    expect(ROOT().textContent).toContain(
-      "Antigravity CLI keeps its current model, which is changed from the agent's terminal, not from the chat.",
-    );
+    expect(state.started).toEqual([
+      ["acct-google-2", "a fresh start", { model_id: "gemini-3.8-flash", effort: "medium", fast: false }],
+    ]);
   });
 
   it("says a rebind keeps its model when the account has none to offer", async () => {
@@ -607,7 +630,7 @@ describe("the switch dialog", () => {
     render();
     await flush();
     render();
-    expect(ROOT().querySelector("select")).toBeNull();
+    expect(ROOT().querySelector(`[${DROPDOWN_PART_ATTR}]`)).toBeNull();
     expect(ROOT().textContent).toContain("Claude Code keeps its current model; you can change it once it is running.");
   });
 
@@ -617,7 +640,7 @@ describe("the switch dialog", () => {
     render();
     await flush();
     render();
-    expect(ROOT().querySelector("select")).toBeNull();
+    expect(ROOT().querySelector(`[${DROPDOWN_PART_ATTR}]`)).toBeNull();
     expect(ROOT().textContent).toContain("Codex starts on its default model");
     pressButton("Switch this chat");
     expect(getPendingPick("agent-1")).toBeNull();

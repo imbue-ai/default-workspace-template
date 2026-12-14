@@ -1,7 +1,7 @@
 /**
  * The switch dialog (spec 5.1): "Switch to Codex?" with the model the chat should run on after the
  * switch, "Switch this chat" as the thing it is for, and "Start a new chat" for leaving this chat
- * alone. One dialog per page, opened by the provider menu, by the auth-error note's switch link,
+ * alone. One dialog per page, opened by the provider menu, by a failed turn's switch button,
  * by the composer's "Change" link, and by the model bar's armed Model row, so they all open the
  * same one.
  *
@@ -15,14 +15,15 @@
  */
 
 import m from "mithril";
+import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
-import { inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
-import { getChatById } from "../models/Chats";
+import { getChatById, launchChat } from "../models/Chats";
 import type { ChatSnapshot, TransitionKind } from "../models/Chats";
 import { switchChat } from "../models/Handoffs";
-import { effortInEffect, getHarnessCatalog, startingEffort } from "../models/HarnessCatalog";
+import { effortInEffect, startingEffort } from "../models/HarnessCatalog";
 import type { CatalogModelOption } from "../models/HarnessCatalog";
 import type { ModelIdentity } from "../models/ModelSettings";
 import {
@@ -130,6 +131,29 @@ export function beginSwitchToAccountId(chatId: string, accountId: string): void 
   if (account !== null) beginSwitchTo(chatId, account);
 }
 
+/** Make the chat a room (the multiplayer spec, section 7.6): a switch with nothing to hand over, since the room
+ *  takes no prompt; the conversation so far stays as the chat's earlier segments. Nothing to pick, so no dialog. */
+export async function switchToRoom(chatId: string): Promise<void> {
+  setPendingAccount(chatId, null);
+  try {
+    await switchChat(chatId, "", "", mintMessageId(), null, "room");
+  } catch (error) {
+    raiseFailureNotice(chatId, { title: "Couldn't make this chat a room", detail: describeRequestError(error) });
+  }
+  m.redraw();
+}
+
+/** Launch a chat awaiting its first send as a room, with nothing said yet (section 7.3): what the provider
+ *  chooser's room row comes to when the awaiting chat's provider chip or its no-provider notice opened it. */
+export async function launchAwaitingChatAsRoom(chatId: string): Promise<void> {
+  try {
+    await launchChat(chatId, "", "", "room");
+  } catch (error) {
+    raiseFailureNotice(chatId, { title: "Couldn't make a room", detail: describeRequestError(error) });
+  }
+  m.redraw();
+}
+
 async function switchFreshChat(chatId: string, target: ProviderAccount): Promise<void> {
   setPendingAccount(chatId, null);
   try {
@@ -183,10 +207,9 @@ export function closeSwitchDialog(): void {
   m.redraw();
 }
 
-/** The model the chat runs on now, as a pick for a new agent of the same harness and lane; null when it is unknown,
- *  and for a harness whose model the chat app cannot switch, where no pick could be applied. */
+/** The model the chat runs on now, as a pick for a new agent of the same harness and lane; null when it is unknown. */
 function currentModelIdentity(chat: ChatSnapshot | undefined): ModelIdentity | null {
-  if (chat === undefined || getHarnessCatalog(chat.active_agent.harness)?.switch_mode === "read_only") return null;
+  if (chat === undefined) return null;
   const choice = chat.active_agent.model_choice;
   if (choice === null || choice.matched === null) return null;
   return {
@@ -220,83 +243,57 @@ function renderPicker(dialog: OpenDialog): m.Children {
   const whenNothingIsPicked =
     dialog.kind === "rebind" ? `${harness} keeps its current model` : `${harness} starts on its default model`;
   if (dialog.options === null) {
-    return m(
-      "p",
-      { class: "switch-dialog-loading text-(length:--font-size-helper) text-secondary" },
-      "Loading models…",
-    );
+    return m("p", { class: "switch-dialog-loading type-caption text-content-subtle" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
     return m(
       "p",
-      { class: "switch-dialog-models-failed text-(length:--font-size-helper) text-secondary" },
+      { class: "switch-dialog-models-failed type-caption text-content-subtle" },
       `Could not load ${harness}'s models (${dialog.optionsError}). ` +
         `${whenNothingIsPicked}; you can change it once it is running.`,
     );
   }
   if (dialog.options.length === 0) {
-    // A harness whose model the chat app cannot switch lands here by having no options at all, so
-    // the usual "change it afterwards" is the one thing it must not say: the bar will refuse too.
-    const isModelReadOnly = getHarnessCatalog(dialog.target.harness)?.switch_mode === "read_only";
     return m(
       "p",
-      { class: "switch-dialog-no-models text-(length:--font-size-helper) text-secondary" },
-      isModelReadOnly
-        ? `${whenNothingIsPicked}, which is changed from the agent's terminal, not from the chat.`
-        : `${whenNothingIsPicked}; you can change it once it is running.`,
+      { class: "switch-dialog-no-models type-caption text-content-subtle" },
+      `${whenNothingIsPicked}; you can change it once it is running.`,
     );
   }
   const option = chosenOption(dialog);
   const shownEfforts = option === null ? [] : option.efforts.filter((effort) => effort.in_picker);
   return m("div", { class: "switch-dialog-picker mb-4 flex flex-wrap items-center gap-2" }, [
-    m(
-      "select",
-      {
-        class: inputClass({ extra: "switch-dialog-model" }),
-        "aria-label": "Model",
-        value: dialog.modelId,
-        onchange: (event: Event) => {
-          dialog.modelId = (event.target as HTMLSelectElement).value;
-          const chosen = chosenOption(dialog);
-          dialog.effort = chosen === null ? null : startingEffort(chosen);
-          dialog.fast = false;
-        },
-      },
-      [
-        m(
-          "option",
-          { value: DEFAULT_MODEL_VALUE, selected: dialog.modelId === DEFAULT_MODEL_VALUE },
-          dialog.kind === "rebind" ? "Keep the current model" : "Default model",
-        ),
-        ...dialog.options.map((candidate) =>
-          m("option", { value: candidate.id, selected: candidate.id === dialog.modelId }, candidate.label),
-        ),
+    m(Dropdown<string>, {
+      "aria-label": "Model",
+      placeholder: "Model",
+      extra: "switch-dialog-model",
+      value: dialog.modelId,
+      options: [
+        { value: DEFAULT_MODEL_VALUE, label: dialog.kind === "rebind" ? "Keep the current model" : "Default model" },
+        ...dialog.options.map((candidate) => ({ value: candidate.id, label: candidate.label })),
       ],
-    ),
+      onSelect: (modelId) => {
+        dialog.modelId = modelId;
+        const chosen = chosenOption(dialog);
+        dialog.effort = chosen === null ? null : startingEffort(chosen);
+        dialog.fast = false;
+      },
+    }),
     shownEfforts.length > 1
-      ? m(
-          "select",
-          {
-            class: inputClass({ extra: "switch-dialog-effort" }),
-            "aria-label": "Reasoning effort",
-            value: dialog.effort ?? "",
-            onchange: (event: Event) => {
-              dialog.effort = (event.target as HTMLSelectElement).value;
-            },
+      ? m(Dropdown<string>, {
+          "aria-label": "Reasoning effort",
+          placeholder: "Reasoning effort",
+          extra: "switch-dialog-effort",
+          value: dialog.effort,
+          options: shownEfforts.map((effort) => ({ value: effort.level, label: capitalizeEffort(effort.level) })),
+          onSelect: (level) => {
+            dialog.effort = level;
           },
-          shownEfforts.map((effort) =>
-            m(
-              "option",
-              { value: effort.level, selected: effort.level === dialog.effort },
-              capitalizeEffort(effort.level),
-            ),
-          ),
-        )
+        })
       : null,
     option !== null && option.supports_fast
-      ? m("label", { class: "switch-dialog-fast flex items-center gap-1.5 text-(length:--font-size-helper)" }, [
-          m("input", {
-            type: "checkbox",
+      ? m("label", { class: "switch-dialog-fast flex items-center gap-2 type-body" }, [
+          m(Checkbox, {
             checked: dialog.fast,
             onchange: (event: Event) => {
               dialog.fast = (event.target as HTMLInputElement).checked;

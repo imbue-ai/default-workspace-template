@@ -26,6 +26,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from typing import ClassVar
 from typing import Final
 from uuid import uuid4
 
@@ -76,6 +77,10 @@ class AntigravityQueueTracker:
     failing the user's send.
     """
 
+    # The harness whose messages are held, as log lines name it and as queued ids are prefixed.
+    harness_label: ClassVar[str] = "antigravity"
+    queued_id_prefix: ClassVar[str] = "agy"
+
     _queued: QueuedSet
     _outbox_path: Path
     _session_token: str
@@ -95,8 +100,17 @@ class AntigravityQueueTracker:
     # true -- a turn opened first, or an attempt failed.
     _pending_send: set[str]
     _attempts: dict[str, int]
+    # When each entry of the latest flush first went out, in epoch seconds.
+    _first_flushed_at: dict[str, float]
     _publish: PublishCallback | None
     _wake: Callable[[], None] | None
+    # The model switch waiting for agy to be idle: the slash command the worker types ahead of
+    # the held block. One slot, because only the newest pick matters. Not journalled and not
+    # cleared by a session change: a pick the user made still applies to the agy that comes up.
+    _model_command: str | None
+    _model_command_attempts: int
+    # ``is_sending``'s answer, read without the lock, since another tracker's publish reads it while holding its own.
+    _is_sending_now: bool
 
     @classmethod
     def build(cls, outbox_path: Path, session_token: str) -> "AntigravityQueueTracker":
@@ -109,12 +123,16 @@ class AntigravityQueueTracker:
         self._generation = 0
         self._pending_send = set()
         self._attempts = {}
+        self._first_flushed_at = {}
         self._publish = None
         self._wake = None
+        self._model_command = None
+        self._model_command_attempts = 0
+        self._is_sending_now = False
         self._replay()
         return self
 
-    # --- wiring ----------------------------------------------------------------------
+    # Wiring
 
     def attach(self, *, publish: PublishCallback, wake: Callable[[], None]) -> None:
         """Bind the watcher's snapshot publisher and flush wake. Idempotent."""
@@ -128,7 +146,7 @@ class AntigravityQueueTracker:
             self._publish = None
             self._wake = None
 
-    # --- journal ---------------------------------------------------------------------
+    # Journal
 
     def _replay(self) -> None:
         """Restore entries written by THIS session; discard a dead session's.
@@ -149,7 +167,7 @@ class AntigravityQueueTracker:
                 # A torn last line is expected after a crash mid-append; anything else is
                 # corruption worth seeing. Either way the remaining lines still replay.
                 logger.opt(exception=error).warning(
-                    "antigravity: skipping unparsable outbox line in {}", self._outbox_path
+                    "{}: skipping unparsable outbox line in {}", self.harness_label, self._outbox_path
                 )
                 continue
             if not isinstance(entry, dict) or entry.get("session") != self._session_token:
@@ -177,10 +195,13 @@ class AntigravityQueueTracker:
             tmp_path.write_text(payload)
             tmp_path.replace(self._outbox_path)
         except OSError as error:
-            logger.opt(exception=error).warning("antigravity: could not journal the queue to {}", self._outbox_path)
+            logger.opt(exception=error).warning(
+                "{}: could not journal the queue to {}", self.harness_label, self._outbox_path
+            )
 
     def _settled(self) -> None:
         """Journal and publish, under the lock, so the announcement cannot lag the change."""
+        self._is_sending_now = bool(self._sending_ids or self._pending_send)
         self._write_journal()
         if self._publish is not None:
             self._publish(self._snapshot_locked())
@@ -194,22 +215,28 @@ class AntigravityQueueTracker:
             for entry in self._queued.snapshot()
         ]
 
-    # --- session identity ------------------------------------------------------------
+    # Session identity
 
     def set_session(self, token: str) -> bool:
-        """Adopt ``token``; on a CHANGE, discard everything. Returns True if it changed.
+        """Adopt ``token``; on a CHANGE, discard every held message. Returns True if it changed.
 
         Discard rather than carry over: keeping the entries and only swapping the token would
         deliver a dead session's queue into a fresh agy, which Part B forbids in as many words
         ("NEVER revived, NEVER auto-sent on resume"). Bumping the generation additionally
-        voids any flush the old session had claimed.
+        voids any flush the old session had claimed. A held model switch is kept: the pick
+        still applies to the agy that comes up.
         """
         with self._lock:
             if token == self._session_token:
                 return False
             dropped = [str(entry["queued_id"]) for entry in self._queued.snapshot()]
             if dropped:
-                logger.info("antigravity: discarding {} queued message(s) -- the agy session changed", len(dropped))
+                logger.info(
+                    "{}: discarding {} queued message(s) -- the {} session changed",
+                    self.harness_label,
+                    len(dropped),
+                    self.queued_id_prefix,
+                )
             self._queued.clear()
             self._sending_ids.clear()
             self._pending_send.clear()
@@ -220,7 +247,7 @@ class AntigravityQueueTracker:
             self._settled()
             return True
 
-    # --- mutations -------------------------------------------------------------------
+    # Mutations
 
     def enqueue(self, content: str, timestamp: str, *, is_turn_open: bool = True) -> str:
         """Hold ``content`` for the next flush; returns its queued id.
@@ -233,7 +260,7 @@ class AntigravityQueueTracker:
         is Sending -- the contract's "submitted, in flight, not yet confirmed". True means it
         really is parked behind a live turn, which is Queued.
         """
-        queued_id = f"agy-{uuid4().hex}"
+        queued_id = f"{self.queued_id_prefix}-{uuid4().hex}"
         with self._lock:
             self._queued.add(queued_id, content, timestamp, False)
             if not is_turn_open:
@@ -243,6 +270,49 @@ class AntigravityQueueTracker:
         if wake is not None:
             wake()
         return queued_id
+
+    def request_model_command(self, command: str) -> None:
+        """Hold ``command`` for the worker to type once agy is idle, replacing any older one."""
+        with self._lock:
+            self._model_command = command
+            self._model_command_attempts = 0
+            wake = self._wake
+        if wake is not None:
+            wake()
+
+    def model_command(self) -> str | None:
+        with self._lock:
+            return self._model_command
+
+    def settle_model_command(self, command: str, *, is_delivered: bool) -> None:
+        """Record the outcome of typing ``command``. A newer pick that arrived meanwhile is kept.
+
+        An undelivered command stays held for the next attempt until it has used
+        :data:`MAX_DELIVERY_ATTEMPTS`, then is dropped: the chip's optimistic pick then times out
+        back to the model agy actually reports.
+        """
+        with self._lock:
+            if self._model_command != command:
+                return
+            if is_delivered:
+                self._model_command = None
+                self._model_command_attempts = 0
+                return
+            self._model_command_attempts += 1
+            if self._model_command_attempts >= MAX_DELIVERY_ATTEMPTS:
+                logger.warning("antigravity: giving up on {!r} after {} attempts", command, MAX_DELIVERY_ATTEMPTS)
+                self._model_command = None
+                self._model_command_attempts = 0
+
+    def note_flush_began(self, claimed: tuple[str, ...], began_at: float) -> float | None:
+        """Record a flush of these entries, and return when an earlier one first tried any of them, or None.
+
+        A block an earlier flush tried may have landed unseen, and that copy is stamped from then.
+        """
+        with self._lock:
+            earlier = [self._first_flushed_at[entry_id] for entry_id in claimed if entry_id in self._first_flushed_at]
+            self._first_flushed_at = {entry_id: self._first_flushed_at.get(entry_id, began_at) for entry_id in claimed}
+            return min(earlier, default=None)
 
     def begin_flush(self) -> tuple[str, tuple[str, ...], int]:
         """Claim the current queue for a flush: returns (block, claimed ids, generation).
@@ -302,7 +372,7 @@ class AntigravityQueueTracker:
         """
         with self._lock:
             if generation != self._generation:
-                logger.info("antigravity: dropping a stale flush settle for {} message(s)", len(claimed))
+                logger.info("{}: dropping a stale flush settle for {} message(s)", self.harness_label, len(claimed))
                 return
             settled = set(delivered or ())
             for queued_id in claimed:
@@ -364,8 +434,9 @@ class AntigravityQueueTracker:
     def demote_pending(self) -> bool:
         """Stop presenting the not-yet-claimed entries as Sending; they are parked after all.
 
-        Called when a turn turns out to be open, so the worker declined to take them. Returns
-        True when anything changed, so the caller can skip a pointless publish.
+        Called when the worker declines to take them after all: a turn turned out to be open,
+        or a failed model switch holds them back until its retry. Returns True when anything
+        changed, so the caller can skip a pointless publish.
         """
         with self._lock:
             pending = self._pending_send - self._sending_ids
@@ -396,7 +467,7 @@ class AntigravityQueueTracker:
         with self._lock:
             self._settled()
 
-    # --- reads -----------------------------------------------------------------------
+    # Reads
 
     def snapshot(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -420,8 +491,7 @@ class AntigravityQueueTracker:
         nothing useful to do -- and offering the button in that window made it flash on every
         ordinary send while the worker got to the message.
         """
-        with self._lock:
-            return bool(self._sending_ids or self._pending_send)
+        return self._is_sending_now
 
     def is_exhausted(self, queued_id: str) -> bool:
         with self._lock:
@@ -468,6 +538,11 @@ def get_tracker(agent_id: str, outbox_path: Path, session_token: str) -> Antigra
         tracker = AntigravityQueueTracker.build(outbox_path, session_token)
         _TRACKERS[agent_id] = tracker
         return tracker
+
+
+def get_agent_tracker(agent_id: str, state_dir: Path) -> AntigravityQueueTracker:
+    """The tracker of the agent whose state dir is ``state_dir``, journalling beside its other agy files."""
+    return get_tracker(agent_id, state_dir / OUTBOX_FILENAME, session_token(state_dir))
 
 
 def drop_tracker(agent_id: str) -> None:

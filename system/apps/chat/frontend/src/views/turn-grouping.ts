@@ -31,17 +31,39 @@
  *
  * A step still open when the next user message arrives carries over: it
  * re-renders at the top of the new turn, while the prior turn's node freezes at
- * its last-known state. A turn the agent did nothing in (two boundaries back to
- * back) keeps no copy, so the step shows once, under the later boundary.
+ * its last-known state. It belongs to the earlier request, so the new turn's
+ * prose does not join it until the agent works while it is open or moves a
+ * step (re-starting that same step is no move). The agent's first prose in a
+ * turn the user started, before it moves a step, is its answer: it stays a
+ * reply even if the agent worked first and works on after it. After a message
+ * the agent took into the turn it was running (sent while it worked), all of
+ * its prose to that turn's end is a reply: its answer can follow a line about
+ * the earlier work or a step move, so its work still groups under the steps but
+ * its prose does not. A turn that never works in the carried-over step or closes
+ * it does not draw it at all; the same holds for a step carried over a switch to
+ * another agent, whose successor starts on the message the user switched with.
+ * A turn the agent did nothing in (two boundaries back to back) keeps no copy
+ * either, so the step is drawn again at most once, under the later boundary.
+ *
+ * A switch into another recurrence of a recurring chat (one that carries
+ * `recurrence_start`) is where both step rules stop: it carries no step over, and
+ * the pending roster at the tail lists only the steps created after the last such
+ * switch. The section it opens holds its divider.
  *
  * A system chip or notice (Stop-hook feedback, a browser-fleet nudge, a finished
  * background task, a bash-mode command and its output) breaks the timeline the
  * same way, though it is not a turn the user took: it lands between two of the
  * agent's requests, so whatever the agent does next happens after it. The
- * section closes there, any open step carries over, and the chip heads the next
- * section. The reply the agent gave before it stays above it, and the work it
- * does after renders below it. The one exception is a chip landing inside an
+ * section closes there, any open step carries over (a step the turn before it
+ * never took up stays out of it and off its timeline), and the chip heads the
+ * next section. The reply the agent gave before it stays above it, and the work
+ * it does after renders below it. The one exception is a chip landing inside an
  * open handoff node, which stays in the handoff's turn.
+ *
+ * Images a call generated are never folded away either: they are lifted out of any
+ * open step into a `generated_images` timeline item right after the message that
+ * made the call, so they show with no click. The call itself stays where it is
+ * (its chip in the step or its chip row).
  *
  * One message is never grouped under a step: an agent permission request, or a
  * secret request (the same shape, answered on the card itself). It
@@ -52,8 +74,9 @@
  * notification user message. The walk reads its verdict onto the request's card
  * and treats the notification as a turn boundary (the agent blocked on the
  * request and is now resuming), so any open step carries over and continues in
- * the new turn rather than the same node resuming beneath the card. The raw text
- * isn't shown (its verdict is on the card). The notification carries the
+ * the new turn rather than the same node resuming beneath the card (as after a
+ * chip, a step the turn before it never took up stays off its timeline). The
+ * raw text isn't shown (its verdict is on the card). The notification carries the
  * resolved request's own id (see message-classification's resolutionRequestIdOf),
  * so a card looks up its verdict by that id rather than by arrival order: two
  * requests resolved out of the order they were created never swap their
@@ -67,6 +90,8 @@
  * tool calls beside it, or follows the wrap-up reply when it landed after one
  * (`trailing_status`). While the agent compacts, the compaction running now is
  * placed the same way, at the end of the transcript, until its event lands.
+ * The `/compact` the idle sweep sends a Claude agent breaks nothing either: it
+ * shows on its compaction's start chip, not as a bubble.
  *
  * This module reads no timestamps. Pending placeholders are ordered by
  * transcript position; grouping and the positioning of any transitioned step
@@ -81,16 +106,18 @@ import type {
   ToolResultEvent,
   ToolCall,
   CompactionCause,
+  RecurrenceStart,
 } from "../models/Response";
 import type { HandoffState } from "../models/Chats";
 import { landedCompaction, runningCompaction, type CompactionPart } from "./compaction-chips";
 import type { RunPart } from "./message-renderers";
 import { COMPACTING_STATE } from "../models/activityState";
-import { SEED_HARNESS } from "../models/Response";
+import { SEED_HARNESS, isRefusedResult } from "../models/Response";
 import { isHandoffPromptChip } from "../models/handoffPrompt";
 import type { RequestResolution } from "./message-classification";
 import { isFiledPermissionRequest } from "./permission-card";
 import { isFiledSecretRequest, parseSecretRequest } from "./secret-card";
+import { hasGeneratedImages } from "./tool-result-images";
 import {
   isHandoffSummaryRequest,
   isNonBoundaryUserMessage,
@@ -103,6 +130,8 @@ import {
   secretResolutionNoteOf,
   secretResolutionOf,
   secretResolutionRequestIdOf,
+  sweepCompactCommandIds,
+  sweepCompactCommands,
 } from "./message-classification";
 
 export type StepStatus = "pending" | "active" | "done";
@@ -164,7 +193,7 @@ export type TimelineItem =
    *  exactly like a no-steps turn. */
   | { kind: "ungrouped"; key: string; events: RunPart[] }
   /** An agent permission request, lifted out of any open step so it always
-   *  renders inline as a thread-breaking block. The user must be able to see and
+   *  renders inline, on the stretch's line between the steps. The user must be able to see and
    *  act on it without expanding a step. `event` may carry more than one
    *  permission-request tool call (a batched request); each card resolves its
    *  own verdict by looking up its own request id in `resolutionsByRequestId`
@@ -177,12 +206,22 @@ export type TimelineItem =
       /** The user's note on a declined secret request, by request id (shared like the verdicts). */
       secretNotesByRequestId: ReadonlyMap<string, string>;
     }
+  /** The images `event`'s calls generated (one result per call that carries some), right after it in
+   *  transcript order and outside any step, so they show without opening the step or the call's chip. */
+  | { kind: "generated_images"; event: AssistantMessageEvent; results: ToolResultEvent[] }
   /** A system chip or notice that landed inside an open handoff node, shown inline after it.
    *  Anywhere else a chip heads a section of its own (SectionView.user_event). */
   | { kind: "chip"; event: UserMessageEvent }
   /** The chat's handoff to another agent, at the point its summary was asked for (or, with no
    *  request in the window, at the switch itself, when its prompt reached it). */
   | { kind: "handoff"; node: HandoffNode };
+
+/** Where a recurrence begins: the divider drawn above the section the switch into it opens. */
+export interface RecurrenceDivider {
+  /** The switch that carries it. */
+  switch_event_id: string;
+  start: RecurrenceStart;
+}
 
 /** A turn: the user message, its timeline, and the wrap-up reply below it. */
 export interface SectionView {
@@ -192,12 +231,19 @@ export interface SectionView {
    *  switch that carries no message. */
   user_event: UserMessageEvent | null;
   key: string;
+  /** Whether the section opens on an agent switch: what follows is another agent's. */
+  is_after_switch: boolean;
+  /** The divider of the recurrence the section begins, when it opens on the switch into one. */
+  recurrence_divider: RecurrenceDivider | null;
   items: TimelineItem[];
   /** The final run of ungrouped prose: the user-facing reply, rendered below
    *  the timeline. */
   trailing_reply: AssistantMessageEvent[];
   /** Compactions that landed after the trailing reply, rendered below the timeline and reply. */
   trailing_status: CompactionPart[];
+  /** The step the agent's next words join, where a reply it is still writing shows: the live
+   *  frontier step, while no handoff node is taking its words. Null on every other section. */
+  live_step_id: string | null;
 }
 
 /** A status transition line printed by tk on every state change:
@@ -242,6 +288,14 @@ function isTkLifecycleCall(tc: ToolCall): boolean {
   return tc.display === "hidden";
 }
 
+/** True when a tool call ran a tk lifecycle command that a step hook refused (a `cd` before a
+ *  `tk close`), so it did no work and moved no step. Counting it as work would turn a line the agent
+ *  said just before closing a step into mid-step narration. A chained command whose own work failed
+ *  (`pytest && tk close s1`) has a snippet and still renders. */
+function isRefusedTkCall(tc: ToolCall, toolResults: Map<string, ToolResultEvent>): boolean {
+  return tkCommand(tc) !== null && isRefusedResult(toolResults.get(tc.tool_call_id));
+}
+
 /** True when an assistant message FILED a permission request -- one the user can
  *  still answer. A call the harness refused never reached the gateway, so it
  *  neither breaks out of its step nor takes a place in the queue a later verdict
@@ -250,6 +304,17 @@ function hasPermissionRequest(e: AssistantMessageEvent, toolResults: Map<string,
   return e.tool_calls.some((tc) => {
     const toolResult = toolResults.get(tc.tool_call_id) ?? null;
     return isFiledPermissionRequest(tc, toolResult) || isFiledSecretRequest(tc, toolResult);
+  });
+}
+
+/** The results of a message's calls that carry generated images, in call order. */
+function generatedImageResults(
+  e: AssistantMessageEvent,
+  toolResults: Map<string, ToolResultEvent>,
+): ToolResultEvent[] {
+  return e.tool_calls.flatMap((tc) => {
+    const toolResult = toolResults.get(tc.tool_call_id);
+    return toolResult !== undefined && hasGeneratedImages(toolResult) ? [toolResult] : [];
   });
 }
 
@@ -291,7 +356,8 @@ interface DecorationResult {
   deco: Map<string, Decoration>;
   /** Ids known to be steps (seen in a create / tk-step line / create input). */
   knownSteps: Set<string>;
-  /** Step ids in first-created (transcript) order, for the pending roster. */
+  /** Step ids created since the last recurrence began, in first-created (transcript) order, for the pending
+   *  roster. */
   createdOrder: string[];
 }
 
@@ -318,6 +384,11 @@ function buildDecorationMap(events: TranscriptEvent[], toolResults: Map<string, 
   };
 
   for (const e of events) {
+    if (e.type === "agent_switch" && e.recurrence_start !== undefined) {
+      // A recurrence has steps of its own: the earlier ones are no longer pending.
+      createdOrder.splice(0);
+      continue;
+    }
     if (e.type !== "assistant_message") continue;
     for (const tc of e.tool_calls) {
       const command = tkCommand(tc);
@@ -408,10 +479,10 @@ function parseMessage(e: AssistantMessageEvent, toolResults: Map<string, ToolRes
     }
   }
 
-  // Only a recognised, pure tk lifecycle call is hidden from the rendered
-  // output. Anything else (including a command that merely mentions a tk verb)
-  // renders as normal work, so real work is never silently dropped.
-  const realCalls = e.tool_calls.filter((tc) => !isTkLifecycleCall(tc));
+  // Only a recognised, pure tk lifecycle call or a refused one is hidden from the
+  // rendered output. Anything else (including a command that merely mentions a tk
+  // verb) renders as normal work, so real work is never silently dropped.
+  const realCalls = e.tool_calls.filter((tc) => !isTkLifecycleCall(tc) && !isRefusedTkCall(tc, toolResults));
   if (realCalls.length === e.tool_calls.length) {
     return { transitions, render: e };
   }
@@ -446,6 +517,8 @@ type SectionEntry =
   /** A permission request, lifted out of any open step to render inline as a
    *  visible break (see hasPermissionRequest / the `permission` TimelineItem). */
   | { kind: "permission"; event: AssistantMessageEvent }
+  /** Generated images, lifted out of any open step (see the `generated_images` TimelineItem). */
+  | { kind: "generated_images"; event: AssistantMessageEvent; results: ToolResultEvent[] }
   /** A system chip or notice that landed inside an open handoff node. */
   | { kind: "chip"; event: UserMessageEvent }
   /** A compaction, landed or running. */
@@ -462,6 +535,8 @@ function isSubsequentTurnActivity(entry: SectionEntry): boolean {
 interface SectionBuilder {
   user_event: UserMessageEvent | null;
   key: string;
+  is_after_switch: boolean;
+  recurrence_divider: RecurrenceDivider | null;
   /** Step nodes in first-appearance (transcript) order. */
   steps: Map<string, StepNode>;
   step_order: string[];
@@ -469,19 +544,46 @@ interface SectionBuilder {
    *  SectionEntry), used to assemble timeline items in transcript order. */
   entries: SectionEntry[];
   current_step_id: string | null;
+  /** A step carried over into a turn the user started (a message, or a switch to another
+   *  agent), which the agent has not taken up again in it: nothing the agent says joins it until
+   *  the agent works while it is open or moves a step (re-starting this one is no move). */
+  dormant_step_id: string | null;
+  /** Carried-over steps left off this section's timeline unless the agent takes them up in it
+   *  (they still show, frozen, in the turn they came from): all of them in a turn the user started,
+   *  and after a chip those the turn before it never took up. */
+  untaken_carryover_ids: Set<string>;
+  /** In a turn the user started, true until the agent's first prose or its first step move: that
+   *  prose is its answer to them, so it stays a reply even when the agent looked something up
+   *  first and keeps working after it. */
+  awaiting_answer: boolean;
+  /** In a turn opened by a message the agent took into the turn it was running, true to the turn's
+   *  end: everything it says is shown as a reply. Its answer to a question asked mid-task can come
+   *  after a line about the earlier work or a step move, so no single line can be picked out. */
+  answering_mid_task: boolean;
   /** The handoff node open in this section: every assistant message from the summary request
    *  on belongs to it, until the switch closes it. */
   open_handoff: HandoffNode | null;
 }
 
-function newSection(user_event: UserMessageEvent | null, key: string): SectionBuilder {
+function newSection(
+  user_event: UserMessageEvent | null,
+  key: string,
+  is_after_switch: boolean,
+  recurrence_divider: RecurrenceDivider | null,
+): SectionBuilder {
   return {
     user_event,
     key,
+    is_after_switch,
+    recurrence_divider,
     steps: new Map(),
     step_order: [],
     entries: [],
     current_step_id: null,
+    dormant_step_id: null,
+    untaken_carryover_ids: new Set(),
+    awaiting_answer: false,
+    answering_mid_task: false,
     open_handoff: null,
   };
 }
@@ -535,6 +637,20 @@ export function hasOpenHandoffRequest(events: readonly TranscriptEvent[], handof
     const event = events[i];
     if (event.type === "agent_switch") return false;
     if (event.type === "user_message" && isHandoffSummaryRequest(event)) return isLiveHandoffRequest(event, handoff);
+  }
+  return false;
+}
+
+/** Whether the live switch has already landed on the transcript: its ``agent_switch`` marker is there while the
+ *  chat still delivers to the successor. The walk's node for that switch is then the one showing it, done. */
+export function hasLandedLiveSwitch(events: readonly TranscriptEvent[], handoff: HandoffState | null): boolean {
+  if (handoff === null) return false;
+  const startedAt = Date.parse(handoff.started_at);
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.type !== "agent_switch") continue;
+    const switchedAt = Date.parse(event.timestamp);
+    return !Number.isNaN(switchedAt) && !Number.isNaN(startedAt) && switchedAt >= startedAt;
   }
   return false;
 }
@@ -596,6 +712,8 @@ export function buildSections(
 ): SectionView[] {
   const { deco, knownSteps, createdOrder } = buildDecorationMap(events, toolResults);
   const noticeAnchorId = autocompactNoticeAnchorId(events);
+  const compactCommands = sweepCompactCommands(events, liveCompaction?.cause ?? null);
+  const compactCommandIds = sweepCompactCommandIds(compactCommands);
 
   const builders: SectionBuilder[] = [];
   let current: SectionBuilder | null = null;
@@ -611,8 +729,13 @@ export function buildSections(
   // for the same file can mark the earlier card superseded.
   const pendingSecretRequestByFile = new Map<string, string>();
   const secretNotesByRequestId = new Map<string, string>();
-  const ensureSection = (user_event: UserMessageEvent | null, key: string): SectionBuilder => {
-    const section = newSection(user_event, key);
+  const ensureSection = (
+    user_event: UserMessageEvent | null,
+    key: string,
+    is_after_switch = false,
+    recurrence_divider: RecurrenceDivider | null = null,
+  ): SectionBuilder => {
+    const section = newSection(user_event, key, is_after_switch, recurrence_divider);
     // Re-open carried-over steps at the top of the new section.
     for (const id of carryover) {
       openStep(section, id, /* is_carryover */ true);
@@ -621,6 +744,30 @@ export function buildSections(
     builders.push(section);
     return section;
   };
+  // Close the current section, carrying its open steps over, and open the next. A turn the user
+  // started is a new request, so the carried-over steps wait until the agent takes them up again;
+  // any other break continues the request the closed section was answering.
+  const breakSection = (
+    user_event: UserMessageEvent | null,
+    key: string,
+    isNewRequest: boolean,
+    isAfterSwitch = false,
+    recurrenceDivider: RecurrenceDivider | null = null,
+  ): void => {
+    const previous = current;
+    // A step does not cross into another recurrence.
+    carryover = previous === null || recurrenceDivider !== null ? [] : openStepsAtEnd(previous);
+    current = ensureSection(user_event, key, isAfterSwitch, recurrenceDivider);
+    if (isNewRequest) {
+      setCarryoverDormant(current);
+      current.awaiting_answer = true;
+      current.answering_mid_task = user_event?.delivered_mid_turn === true;
+    } else {
+      continueCarryover(previous, current);
+      current.awaiting_answer = previous?.awaiting_answer ?? false;
+      current.answering_mid_task = previous?.answering_mid_task ?? false;
+    }
+  };
 
   // The node a switch just closed, until the successor's first turn-making event: the handoff
   // prompt lands on it rather than in the successor's section. Hidden lines the successor's
@@ -628,10 +775,10 @@ export function buildSections(
   let lastSwitched: HandoffNode | null = null;
   for (const e of events) {
     if (e.type === "agent_switch" && e.from_harness === SEED_HARNESS) {
-      // The chat's first agent taking over from the seed segment the Imbue Studio app wrote: nothing
+      // The chat's first agent taking over from the seed segment, which no agent wrote: nothing
       // was handed off, so no node marks it; the agent's first turn simply opens a section.
       if (current !== null) carryover = openStepsAtEnd(current);
-      current = ensureSection(openingTurnOf(e), `section-switch-${e.event_id}`);
+      current = ensureSection(openingTurnOf(e), `section-switch-${e.event_id}`, true);
       continue;
     }
     if (e.type === "agent_switch") {
@@ -650,8 +797,15 @@ export function buildSections(
         lastSwitched = { key: e.event_id, request: null, events: [], switch: e, prompt: null };
         current.entries.push({ kind: "handoff", node: lastSwitched });
       }
-      carryover = openStepsAtEnd(current);
-      current = ensureSection(openingTurnOf(e), `section-switch-${e.event_id}`);
+      // The successor starts on the message the user switched with, so a step the retiring
+      // agent left open does not take its answer unless it takes the step up.
+      breakSection(
+        openingTurnOf(e),
+        `section-switch-${e.event_id}`,
+        /* isNewRequest */ true,
+        /* isAfterSwitch */ true,
+        e.recurrence_start === undefined ? null : { switch_event_id: e.event_id, start: e.recurrence_start },
+      );
       continue;
     }
     if (e.type === "user_message") {
@@ -692,8 +846,7 @@ export function buildSections(
         lastSwitched = null;
         const requestId = resolutionRequestIdOf(e);
         if (requestId !== null) resolutionsByRequestId.set(requestId, resolution);
-        carryover = current === null ? [] : openStepsAtEnd(current);
-        current = ensureSection(null, `section-after-${e.event_id}`);
+        breakSection(null, `section-after-${e.event_id}`, /* isNewRequest */ false);
         continue;
       }
       // The chat app's notice that a secret card was answered: the same break as a
@@ -706,8 +859,7 @@ export function buildSections(
         if (requestId !== null) resolutionsByRequestId.set(requestId, secretResolution);
         const note = secretResolutionNoteOf(e);
         if (requestId !== null && note !== null) secretNotesByRequestId.set(requestId, note);
-        carryover = current === null ? [] : openStepsAtEnd(current);
-        current = ensureSection(null, `section-after-${e.event_id}`);
+        breakSection(null, `section-after-${e.event_id}`, /* isNewRequest */ false);
         continue;
       }
       if (
@@ -722,12 +874,14 @@ export function buildSections(
       }
       if (isStatusUserMessage(e)) {
         if (current === null) current = ensureSection(null, "section-pre");
-        current.entries.push({ kind: "status", part: landedCompaction(e, e.event_id === noticeAnchorId) });
+        const command = compactCommands.byCompactionId.get(e.event_id) ?? null;
+        current.entries.push({ kind: "status", part: landedCompaction(e, e.event_id === noticeAnchorId, command) });
         continue;
       }
-      if (isNonBoundaryUserMessage(e)) {
+      if (isNonBoundaryUserMessage(e) || compactCommandIds.has(e.event_id)) {
         // Skill expansions and hidden framework injections (/welcome, image notes, resume
-        // markers) render nowhere on the user rail, so they are dropped here.
+        // markers) render nowhere on the user rail, so they are dropped here, as is the idle
+        // sweep's /compact, which its compaction's start chip shows.
         continue;
       }
 
@@ -735,8 +889,7 @@ export function buildSections(
       // module docstring): close the prior section (carrying open steps) and open a new one
       // headed by the message.
       lastSwitched = null;
-      carryover = current === null ? [] : openStepsAtEnd(current);
-      current = ensureSection(e, `section-${e.event_id}`);
+      breakSection(e, `section-${e.event_id}`, isGenuineUserTurn(e));
       continue;
     }
     if (e.type === "assistant_message") {
@@ -748,6 +901,28 @@ export function buildSections(
         continue;
       }
       const parsed = parseMessage(e, toolResults);
+      // Only step records render in the timeline. A `tk start`/`tk close` on a
+      // regular ticket the agent picked up prints the same
+      // `Updated <id> -> <status>` line as a step does; skip it (it is neither
+      // a `-step-` id nor a known step) rather than mint a phantom node titled
+      // with the raw ticket id. Any work batched with that command stays in
+      // the step that was already open (or renders inline if none was).
+      const knownTransitions = parsed.transitions.filter((t) => isStepId(t.id) || knownSteps.has(t.id));
+      const isWorkMessage = parsed.render !== null && isWork(parsed.render);
+      // Re-starting the dormant step itself, as the open-steps reminder asks the agent to do before
+      // it answers, only says the step is still open: the step stays out of the new turn, so the
+      // answer that follows stays a reply, until the agent does real work.
+      const dormantId = current.dormant_step_id;
+      const onlyRestartsDormant =
+        dormantId !== null &&
+        !isWorkMessage &&
+        knownTransitions.length > 0 &&
+        knownTransitions.every((t) => t.status === "in_progress" && t.id === dormantId);
+      const stepTransitions = onlyRestartsDormant ? [] : knownTransitions;
+      if (current.dormant_step_id !== null && (isWorkMessage || stepTransitions.length > 0)) {
+        current.current_step_id = current.dormant_step_id;
+        current.dormant_step_id = null;
+      }
       // Apply transitions in transcript order so each step node lands at its
       // real position -- a batched `tk close a && tk start b` must keep a's node
       // before b's. Then route this message's content to the step it belongs
@@ -756,18 +931,13 @@ export function buildSections(
       // message with a `tk close` -- it stays in the closing step).
       const stepBefore = current.current_step_id;
       let lastOpened: string | null = null;
-      for (const t of parsed.transitions) {
-        // Only step records render in the timeline. A `tk start`/`tk close` on a
-        // regular ticket the agent picked up prints the same
-        // `Updated <id> -> <status>` line as a step does; skip it (it is neither
-        // a `-step-` id nor a known step) rather than mint a phantom node titled
-        // with the raw ticket id. Any work batched with that command stays in
-        // the step that was already open (or renders inline if none was).
-        if (!isStepId(t.id) && !knownSteps.has(t.id)) continue;
+      for (const t of stepTransitions) {
         applyTransition(current, t);
         if (t.status === "in_progress") lastOpened = t.id;
       }
-      if (parsed.render !== null && (parsed.render.text || parsed.render.tool_calls.length > 0)) {
+      if (stepTransitions.length > 0) current.awaiting_answer = false;
+      // Whitespace-only text draws nothing, so it counts as no text.
+      if (parsed.render !== null && (parsed.render.text.trim() || parsed.render.tool_calls.length > 0)) {
         if (hasPermissionRequest(parsed.render, toolResults)) {
           // A permission or secret request breaks out of any open step: it must
           // always be directly visible, never collapsed inside a step node. The step
@@ -775,8 +945,16 @@ export function buildSections(
           // responds keeps grouping under it.
           supersedeOlderSecretRequests(parsed.render, toolResults, pendingSecretRequestByFile, resolutionsByRequestId);
           current.entries.push({ kind: "permission", event: parsed.render });
+        } else if ((current.awaiting_answer || current.answering_mid_task) && isProse(parsed.render)) {
+          routeMessage(current, parsed.render, null);
+          current.awaiting_answer = false;
         } else {
           routeMessage(current, parsed.render, lastOpened ?? stepBefore);
+        }
+        // The call stays where it was routed; only its images break out, right after it.
+        const imageResults = generatedImageResults(parsed.render, toolResults);
+        if (imageResults.length > 0) {
+          current.entries.push({ kind: "generated_images", event: parsed.render, results: imageResults });
         }
       }
       continue;
@@ -787,7 +965,7 @@ export function buildSections(
   // The compaction running now goes where its event will land: at the end of the transcript.
   if (liveCompaction !== null && !endsOnLandedCompaction(events)) {
     if (current === null) current = ensureSection(null, "section-pre");
-    current.entries.push({ kind: "status", part: runningCompaction(liveCompaction.cause) });
+    current.entries.push({ kind: "status", part: runningCompaction(liveCompaction.cause, compactCommands.running) });
   }
 
   // Pending roster: created steps that never transitioned anywhere, in
@@ -835,6 +1013,42 @@ function openStep(section: SectionBuilder, id: string, is_carryover: boolean): v
     existing.summary = null;
   }
   section.current_step_id = id;
+}
+
+/** Keep the step carried over into a new turn out of it until the agent takes it up again
+ *  (see SectionBuilder.dormant_step_id). */
+function setCarryoverDormant(section: SectionBuilder): void {
+  section.dormant_step_id = section.current_step_id;
+  section.current_step_id = null;
+  section.untaken_carryover_ids = new Set(section.step_order);
+}
+
+/** Open `next` on the same request `previous` was answering (after a chip, a notice, or a request's
+ *  verdict), which does not change what the agent is answering: a dormant step stays dormant, and
+ *  the carried-over steps `previous` never took up stay off `next`'s timeline. */
+function continueCarryover(previous: SectionBuilder | null, next: SectionBuilder): void {
+  if (previous === null) return;
+  if (previous.dormant_step_id !== null) {
+    setCarryoverDormant(next);
+    return;
+  }
+  next.untaken_carryover_ids = new Set(untakenCarryoverIds(previous));
+  if (next.current_step_id !== null && next.untaken_carryover_ids.has(next.current_step_id)) {
+    next.current_step_id = previous.current_step_id;
+  }
+}
+
+/** The steps in untaken_carryover_ids the agent has not taken up in the section so far. */
+function untakenCarryoverIds(section: SectionBuilder): string[] {
+  return section.step_order.filter((id) => {
+    const node = section.steps.get(id)!;
+    return (
+      section.untaken_carryover_ids.has(id) &&
+      node.status === "active" &&
+      node.events.length === 0 &&
+      id !== section.current_step_id
+    );
+  });
 }
 
 function applyTransition(section: SectionBuilder, t: { id: string; status: "in_progress" | "closed" }): void {
@@ -930,6 +1144,15 @@ function finalizeSection(
     section.step_order = [];
   }
 
+  // A step left open by an earlier request that the agent never took up in this turn is not part
+  // of it: showing it again here would read as the agent going back to it.
+  const untakenIds = new Set(untakenCarryoverIds(section));
+  if (untakenIds.size > 0) {
+    section.entries = section.entries.filter((entry) => entry.kind !== "step" || !untakenIds.has(entry.id));
+    section.step_order = section.step_order.filter((id) => !untakenIds.has(id));
+    for (const id of untakenIds) section.steps.delete(id);
+  }
+
   // 1. Ejection: prose spoken inside a step AFTER its last work (so it is NOT
   //    narration, which is prose *followed* by more work in the same step). It
   //    is the step's closing remark -- ejected from the step so it renders in
@@ -951,11 +1174,10 @@ function finalizeSection(
   let lastStepEntryIdx = -1;
   for (let i = 0; i < section.entries.length; i++) {
     const en = section.entries[i];
-    // A permission request is real (non-tk) activity, so it acts as a reply
-    // boundary just like a work event -- prose before a trailing permission
-    // request stays inline at its spot, not hoisted below the timeline as a
-    // reply.
-    if (en.kind === "permission") lastWorkEntryIdx = i;
+    // A permission request or generated images are real (non-tk) activity, so
+    // they act as a reply boundary just like a work event -- prose before them
+    // stays inline at its spot, not hoisted below the timeline as a reply.
+    if (en.kind === "permission" || en.kind === "generated_images") lastWorkEntryIdx = i;
     else if (en.kind === "event" && isWork(en.event)) lastWorkEntryIdx = i;
     // A handoff node bounds the reply too: what the agent said before the switch stays above it.
     else if (en.kind === "step" || en.kind === "handoff") lastStepEntryIdx = i;
@@ -1052,6 +1274,9 @@ function finalizeSection(
       // its own verdict in resolutionsByRequestId by its own request id.
       flushUngrouped();
       items.push({ kind: "permission", event: entry.event, resolutionsByRequestId, secretNotesByRequestId });
+    } else if (entry.kind === "generated_images") {
+      flushUngrouped();
+      items.push({ kind: "generated_images", event: entry.event, results: entry.results });
     } else if (entry.kind === "chip") {
       // Likewise a chip: it ends any in-flight ungrouped run and stands at its
       // own transcript position.
@@ -1093,5 +1318,15 @@ function finalizeSection(
     }
   }
 
-  return { user_event: section.user_event, key: section.key, items, trailing_reply, trailing_status };
+  return {
+    user_event: section.user_event,
+    key: section.key,
+    is_after_switch: section.is_after_switch,
+    recurrence_divider: section.recurrence_divider,
+    items,
+    trailing_reply,
+    trailing_status,
+    live_step_id:
+      section.open_handoff === null && !section.awaiting_answer && !section.answering_mid_task ? frontierId : null,
+  };
 }

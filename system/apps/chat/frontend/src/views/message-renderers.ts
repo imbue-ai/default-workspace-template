@@ -3,25 +3,53 @@
  * Used by both ChatPanel and SubagentView.
  */
 
+import { LINK_CLASS, LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
+import { readComposerDraft } from "../models/ComposerDraft";
+import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
-import { getEventDetailState, getEventDetailVersion, requestEventDetail } from "../models/Response";
+import {
+  USAGE_LIMIT_KIND,
+  getEventDetailState,
+  getEventDetailVersion,
+  getEventsForChat,
+  requestEventDetail,
+} from "../models/Response";
 import { getChatById } from "../models/Chats";
-import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
+import { isLimitRetryRequestInFlight, limitRetryRequestError } from "../models/LimitRetry";
 import { openSubagentView } from "../shell";
-import { beginSwitchToAccountId } from "./SwitchDialog";
+import { accountOfChat, hasLimitLifted, isRetryArmed, renderProviderErrorCard } from "./provider-error-card";
+import {
+  type FailureFamily,
+  hasRepliedSince,
+  isAuthFailure,
+  isResendingAfterSignIn,
+  isSignedInSince,
+  isUsageLimitFailure,
+  messagesToSendAgain,
+  resendStateOf,
+  sendAgain,
+} from "./auth-recovery";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
+import { disclosureChevron } from "@imbue/workspace-ui/src/components/disclosure";
 import { getExpansionVersion, isBlockExpanded, setBlockExpanded } from "./expansion-state";
 import type { PermissionResolution, RequestResolution, SecretResolution } from "./message-classification";
-import { isSkillExpansionUserMessage } from "./message-classification";
+import { asPermissionResolution, isSkillExpansionUserMessage } from "./message-classification";
 import { PermissionCard, isFiledPermissionRequest, parsePermissionRequest } from "./permission-card";
 import { SecretCard, isFiledSecretRequest, parseSecretRequest } from "./secret-card";
 import { ToolChipGroup, type ChipEntry } from "./ToolChipGroup";
 import { AutocompactNotice } from "./AutocompactNotice";
 import { compactionChips, type CompactionPart } from "./compaction-chips";
+import { isReplyAwaitingAnswer } from "./last-reply";
+import { STRETCH_PIECES_CLASS, STRETCH_TEXT_EDGE_CLASS, renderAgentProse } from "./machine-bubbles";
+import { railNodeAttrs } from "./agent-rail";
+import { runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { badgeClass } from "@imbue/workspace-ui/src/components/Badge";
+import { BADGE_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 /** A permission-request tool call's own verdict: its own request id's entry in
  *  `resolutionsByRequestId`, or null while the request awaits a decision (or
@@ -32,8 +60,7 @@ function resolutionForCall(
   resolutionsByRequestId: ReadonlyMap<string, RequestResolution>,
 ): PermissionResolution | null {
   const details = parsePermissionRequest(toolCall, toolResult);
-  const resolution = details ? resolutionsByRequestId.get(details.requestId) : undefined;
-  return resolution === "granted" || resolution === "denied" || resolution === "error" ? resolution : null;
+  return asPermissionResolution(details ? resolutionsByRequestId.get(details.requestId) : undefined);
 }
 
 /** A secret request's own verdict, by its request id, or null while it awaits an answer. */
@@ -107,49 +134,6 @@ export function buildToolResultsWithSkillExpansions(events: TranscriptEvent[]): 
   return toolResults;
 }
 
-/**
- * Hide auth-error turns from the pre-login prefix once login has recovered.
- *
- * A fresh chat with no Claude credentials produces a run of "Not logged in"
- * assistant messages before the user authenticates. Once login succeeds, the
- * first visible turn should be the first successful reply, not the prior
- * failed attempts.
- *
- * Restricted to the PREFIX of the transcript (turns that occurred before any
- * successful assistant message). A mid-session token expiration -- where the
- * user has already had successful exchanges before the auth error -- is left
- * intact, since the user may want to scroll back to see what they were doing.
- */
-export function computeAuthErrorHiddenEventIds(events: TranscriptEvent[]): Set<string> {
-  const hidden = new Set<string>();
-
-  let firstSuccessIdx = -1;
-  for (let i = 0; i < events.length; i++) {
-    const ev = events[i];
-    if (ev.type === "assistant_message" && ev.is_auth_error !== true) {
-      firstSuccessIdx = i;
-      break;
-    }
-  }
-  if (firstSuccessIdx === -1) return hidden;
-
-  for (let i = 0; i < firstSuccessIdx; i++) {
-    const ev = events[i];
-    if (ev.type !== "assistant_message" || ev.is_auth_error !== true) continue;
-    hidden.add(ev.event_id);
-    for (let j = i - 1; j >= 0; j--) {
-      const prev = events[j];
-      if (prev.type === "user_message") {
-        hidden.add(prev.event_id);
-        break;
-      }
-      if (prev.type === "assistant_message") break;
-    }
-  }
-
-  return hidden;
-}
-
 export function countResolvedToolResults(
   toolCalls: ToolCall[] | undefined,
   toolResults: Map<string, ToolResultEvent>,
@@ -194,30 +178,74 @@ function resolvedResultSignature(
     .join("|");
 }
 
-/** The Chats-store input the auth-error note renders from: whether the chat is known yet, and
- *  which account it is bound to. It sits outside the event, so the memo below has to carry it --
- *  the chat list can land after the transcript, and the switch link is only offered once it has. */
-function reauthNoteSignature(event: AssistantMessageEvent, chatId: string): string {
-  if (!event.is_auth_error) return "";
+/** The input outside the event that a failed turn renders from: whether the chat is known yet, which
+ *  account it is bound to and that account's lane and name, whether the agent has replied since, for a
+ *  usage limit whether a retry is armed and how the page's request about it went, and, once the failure
+ *  is over (the account signed in again, or a usage limit reset), the message offered again and how its
+ *  send went. The memo below has to carry it -- the chat list and the account list
+ *  can land after the transcript, an account can be renamed, and a limit's reset can pass. */
+function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
+  if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
-  return chat === undefined ? "unknown" : `bound:${chat.active_agent.account_id ?? ""}`;
+  if (chat === undefined) return "unknown";
+  const account = accountOfChat(chatId);
+  const bound = `bound:${chat.active_agent.account_id ?? ""}:${account?.lane ?? ""}:${account?.provider ?? ""}`;
+  const recovery = recoveryOf(event, chatId);
+  if (recovery === null) {
+    if (event.is_auth_error) return bound;
+    const events = getEventsForChat(chatId);
+    const replied = hasRepliedSince(events, event) ? "replied" : "-";
+    if (event.api_error_kind !== USAGE_LIMIT_KIND) return `${bound}|${replied}`;
+    const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
+    return [
+      bound,
+      replied,
+      offered?.map((prompt) => prompt.event_id).join(",") ?? "-",
+      isRetryArmed(event, chatId) ? "armed" : "-",
+      isLimitRetryRequestInFlight(event.event_id) ? "requesting" : "-",
+      limitRetryRequestError(event.event_id) ?? "-",
+    ].join("|");
+  }
+  const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
+  const resending = recovery.isResendingBySystem(event, chatId) ? "resending" : "-";
+  return `${bound}|recovered|${prompts?.map((prompt) => prompt.event_id).join(",") ?? "-"}|${resendStateOf(event.event_id, prompts) ?? "-"}|${resending}`;
+}
+
+/** What a picker in this event's text is drawn from outside the event: whether it takes clicks, and the draft its
+ *  pills read as pressed from. Empty for text that carries no picker. */
+function pickerSignature(event: AssistantMessageEvent, chatId: string): string {
+  if (!mayHoldStudioWidget(event.text || "")) return "";
+  return `${isReplyAwaitingAnswer(chatId, event.event_id)}|${readComposerDraft(chatId)}`;
+}
+
+/** What this event's chip row shows of the call the agent is running now: its id and how long the turn has run, or
+ *  nothing when the call is not this event's. The running chip's look and clock live outside the event, so the memo
+ *  below has to carry them. */
+function runningChipSignature(event: AssistantMessageEvent, chatId: string): string {
+  const running = runningToolCall(chatId);
+  if (running === null || !event.tool_calls.some((call) => call.tool_call_id === running.tool_call_id)) return "";
+  return `${running.tool_call_id}|${runningCallElapsed(chatId) ?? ""}`;
 }
 
 export function StableAssistantMessage(): m.Component<{
   event: AssistantMessageEvent;
   toolResults: Map<string, ToolResultEvent>;
   chatId: string;
+  isStretchHead: boolean;
 }> {
   let renderedEvent: AssistantMessageEvent | null = null;
   let renderedToolResultCount = 0;
   let renderedSubagentCardCount = 0;
   let renderedResultSignature = "";
-  let renderedReauthSignature = "";
+  let renderedErrorCardSignature = "";
+  let renderedRunningChipSignature = "";
+  let renderedPickerSignature = "";
+  let renderedIsStretchHead = false;
   let renderedDetailVersion = -1;
   let renderedExpansionVersion = -1;
   return {
     onbeforeupdate(vnode) {
-      const { event, toolResults, chatId } = vnode.attrs;
+      const { event, toolResults, chatId, isStretchHead } = vnode.attrs;
       const currentToolResultCount = countResolvedToolResults(event.tool_calls, toolResults);
       // A subagent card can appear after the message was first rendered: the
       // backend re-broadcasts the parent with subagent_metadata once a running
@@ -235,7 +263,10 @@ export function StableAssistantMessage(): m.Component<{
         currentToolResultCount !== renderedToolResultCount ||
         currentSubagentCardCount !== renderedSubagentCardCount ||
         currentResultSignature !== renderedResultSignature ||
-        reauthNoteSignature(event, chatId) !== renderedReauthSignature ||
+        errorCardSignature(event, chatId) !== renderedErrorCardSignature ||
+        runningChipSignature(event, chatId) !== renderedRunningChipSignature ||
+        pickerSignature(event, chatId) !== renderedPickerSignature ||
+        isStretchHead !== renderedIsStretchHead ||
         getEventDetailVersion(chatId) !== renderedDetailVersion ||
         // Opening a tool chip swaps WHICH detail panel exists, so it needs a
         // real re-render to build one.
@@ -246,49 +277,71 @@ export function StableAssistantMessage(): m.Component<{
       const event = vnode.attrs.event;
       const toolResults = vnode.attrs.toolResults;
       const chatId = vnode.attrs.chatId;
+      const isStretchHead = vnode.attrs.isStretchHead;
       renderedEvent = event;
       renderedToolResultCount = countResolvedToolResults(event.tool_calls, toolResults);
       renderedSubagentCardCount = countSubagentCards(event.tool_calls);
       renderedResultSignature = resolvedResultSignature(event.tool_calls, toolResults);
-      renderedReauthSignature = reauthNoteSignature(event, chatId);
+      renderedErrorCardSignature = errorCardSignature(event, chatId);
+      renderedRunningChipSignature = runningChipSignature(event, chatId);
+      renderedPickerSignature = pickerSignature(event, chatId);
+      renderedIsStretchHead = isStretchHead;
       renderedDetailVersion = getEventDetailVersion(chatId);
       renderedExpansionVersion = getExpansionVersion();
 
-      return m("div", renderAssistantMessageChildren(event, toolResults, chatId));
+      return m(
+        "div",
+        { class: STRETCH_PIECES_CLASS },
+        renderAssistantRun([event], toolResults, chatId, new Map(), new Map(), stretchRun(isStretchHead)),
+      );
     },
   };
 }
 
+/** One message of a stretch of the agent's output, as a part of the stretch; ``stagedClass`` is what a staging of the
+ *  stretch adds to it (``StretchStaging``). */
 export function renderAssistantMessage(
   event: AssistantMessageEvent,
   toolResults: Map<string, ToolResultEvent>,
   chatId: string,
+  isStretchHead = false,
+  stagedClass = "",
 ): m.Vnode {
   return m(
     "div",
     {
       id: event.event_id,
-      class: "message message-assistant mb-5",
+      class: `message message-assistant${stagedClass === "" ? "" : ` ${stagedClass}`}`,
       key: event.event_id,
     },
-    m(StableAssistantMessage, { event, toolResults, chatId }),
+    m(StableAssistantMessage, { event, toolResults, chatId, isStretchHead }),
   );
 }
 
 /** Whether this call renders as a sub-agent card. Gated on the description,
- *  which rides the tool input, so the card stands as soon as the Agent call is
- *  issued -- before its subagent session is linked -- showing a non-clickable
- *  "Running…" until `subagent_metadata.session_id` arrives. A sub-agent is a
- *  whole conversation, not an action, so it never joins the chips. */
+ *  which a harness's parser stamps on its delegating call alone, so the card
+ *  stands as soon as that call is issued -- before its subagent session is
+ *  linked -- showing a non-clickable "Running…" until
+ *  `subagent_metadata.session_id` arrives. A sub-agent is a whole conversation,
+ *  not an action, so it never joins the chips. */
 function isSubagentCardCall(toolCall: ToolCall): boolean {
-  return toolCall.tool_name === "Agent" && Boolean(toolCall.subagent_metadata || toolCall.description);
+  return Boolean(toolCall.subagent_metadata || toolCall.description);
 }
 
 /** Whether a call renders as a card of its own instead of joining the chip row.
  *  Naming the rule once keeps {@link isChipOnlyEvent} from drifting away from
  *  what appendEventParts actually does with a call. */
 function rendersAsCard(toolCall: ToolCall, result: ToolResultEvent | null): boolean {
-  return isSubagentCardCall(toolCall) || isFiledPermissionRequest(toolCall, result);
+  return (
+    isSubagentCardCall(toolCall) ||
+    isFiledPermissionRequest(toolCall, result) ||
+    isFiledSecretRequest(toolCall, result)
+  );
+}
+
+/** Whether a call joins a chip row rather than standing as a card. */
+export function rendersAsChip(toolCall: ToolCall, toolResults: Map<string, ToolResultEvent>): boolean {
+  return !rendersAsCard(toolCall, toolResults.get(toolCall.tool_call_id) ?? null);
 }
 
 /** One member of an assistant run: an assistant event, or a compaction, whose chips
@@ -309,7 +362,7 @@ export function isChipOnlyEvent(event: RunPart, toolResults: Map<string, ToolRes
 }
 
 /**
- * A run of assistant events as ONE top-level row.
+ * A run of assistant events as ONE part of the agent's turn.
  *
  * A harness emits an event per model response, so what a reader sees as one
  * message -- a line of intent, then the calls that carry it out -- arrives as
@@ -328,16 +381,22 @@ export function renderAssistantRunRow(
   events: RunPart[],
   toolResults: Map<string, ToolResultEvent>,
   chatId: string,
+  isStretchHead = false,
 ): m.Vnode {
   const key = events[0].event_id;
   return m(
     "div",
-    { id: key, class: "message message-assistant mb-5", key },
-    renderAssistantRun(events, toolResults, chatId),
+    { id: key, class: `message message-assistant ${STRETCH_PIECES_CLASS}`, key },
+    renderAssistantRun(events, toolResults, chatId, new Map(), new Map(), stretchRun(isStretchHead)),
   );
 }
 
-export function renderSubagentCard(toolCall: ToolCall, chatId: string, isRunning: boolean): m.Vnode {
+export function renderSubagentCard(
+  toolCall: ToolCall,
+  chatId: string,
+  isRunning: boolean,
+  layout: RunLayout = "nested",
+): m.Vnode {
   const metadata = toolCall.subagent_metadata;
   // Description and agent type come from the tool call itself, so the card renders fully
   // even before the subagent session is linked; fall back to metadata if the tool input
@@ -352,14 +411,14 @@ export function renderSubagentCard(toolCall: ToolCall, chatId: string, isRunning
   // whole card also drops its green accent for neutral grey, since green reads as "active".
   const statusIndicator = isRunning
     ? m("span", {
-        class: `subagent-card-status-dot subagent-card-status-dot--running ${activityDotClass("h-[7px] w-[7px]")}`,
+        class: `subagent-card-status-dot subagent-card-status-dot--running ${activityDotClass("size-2")}`,
         "aria-label": "Sub-agent is working",
         ...hoverTooltipAttrs("Working", "above"),
       })
     : m(
         "svg",
         {
-          class: "subagent-card-status-check shrink-0 text-secondary",
+          class: "subagent-card-status-check shrink-0 text-content-subtle",
           width: 16,
           height: 16,
           viewBox: "0 0 16 16",
@@ -375,24 +434,25 @@ export function renderSubagentCard(toolCall: ToolCall, chatId: string, isRunning
       );
 
   const cardTone = isRunning
-    ? "border-accent bg-accent-light"
-    : "subagent-card--done border-default bg-surface-secondary";
+    ? "border-border-selected bg-surface-selected"
+    : "subagent-card--done border-border bg-surface-sunken";
   const linkBase =
-    "shrink-0 whitespace-nowrap text-(length:--font-size-body) transition-[color] duration-(--dur-base)";
+    "shrink-0 whitespace-nowrap rounded-sm type-body transition-[color] duration-base ease-out focus-ring-gap";
   return m(
     "div",
     {
-      class: `subagent-card my-[0.75em] flex items-center justify-between gap-3 rounded-md border px-4 py-3 ${cardTone}`,
+      class:
+        `subagent-card ${layout === "stretch" ? "" : "my-3 "}flex items-center justify-between gap-3 ` +
+        `rounded-xl border px-4 py-3 ${cardTone}`,
+      ...(layout === "stretch" ? railNodeAttrs("box") : {}),
     },
     [
       m("div", { class: "subagent-card-header flex min-w-0 flex-1 items-center gap-2" }, [
         statusIndicator,
-        m(
-          "span",
-          { class: "subagent-card-description truncate text-(length:--font-size-body) font-medium text-primary" },
-          description,
-        ),
-        agentType ? m("span", { class: badgeClass("accent", { mono: true, extra: "shrink-0" }) }, agentType) : null,
+        m("span", { class: "subagent-card-description truncate type-title text-content" }, description),
+        agentType
+          ? m("span", { class: badgeClass("neutral", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
+          : null,
       ]),
       // The click-through needs the subagent session_id, which only arrives once the call is
       // linked. The label stays "View conversation" throughout so it doesn't flip-flop; before
@@ -402,7 +462,7 @@ export function renderSubagentCard(toolCall: ToolCall, chatId: string, isRunning
         ? m(
             "a",
             {
-              class: `subagent-card-link ${linkBase} text-accent no-underline hover:text-accent-hover hover:underline`,
+              class: `subagent-card-link ${linkBase} ${LINK_CLASS}`,
               href: "javascript:void(0)",
               onclick(e: Event) {
                 e.preventDefault();
@@ -415,7 +475,7 @@ export function renderSubagentCard(toolCall: ToolCall, chatId: string, isRunning
         : m(
             "span",
             {
-              class: `subagent-card-link subagent-card-link--pending ${linkBase} cursor-default text-faint hover:text-secondary`,
+              class: `subagent-card-link subagent-card-link--pending ${linkBase} cursor-default text-content-subtlest hover:text-content-subtle`,
             },
             "View conversation",
           ),
@@ -423,76 +483,80 @@ export function renderSubagentCard(toolCall: ToolCall, chatId: string, isRunning
   );
 }
 
-/** The two ways out under an auth failure: "Sign in again", and the switch link beside it.
- *
- * "Sign in again" resolves the chat's own account from its `account` label, so the chooser opens
- * ON that account and re-authenticates it in place -- every chat bound to it recovers. When the
- * label names no signed-in account (a chat from before accounts, or one whose account was signed
- * out and signed in again as a new one), there is nothing to re-authenticate: the account signed
- * in, or picked, is what this chat moves to.
- */
-const REAUTH_ACTION_CLASS = "message-api-error-action cursor-pointer text-accent underline hover:text-accent-hover";
-
-function renderReauthAction(chatId: string): m.Children {
-  const chat = getChatById(chatId);
-  const accountId = chat?.active_agent.account_id ?? "";
-  return m("div", { class: "message-api-error-note mt-[0.4em] text-[0.85em] text-faint" }, [
-    "This provider is no longer working. ",
-    m(
-      "button",
-      {
-        type: "button",
-        class: REAUTH_ACTION_CLASS,
-        onclick: () => {
-          // Before the account list has loaded no account reads as signed in, which says nothing
-          // about whether this chat's is gone.
-          const isOwnAccountSignedIn =
-            accountId !== "" && (!areAccountsLoaded() || accountForAgent(accountId) !== null);
-          openProviderChooser(
-            isOwnAccountSignedIn
-              ? { accountId }
-              : chat === undefined
-                ? {}
-                : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
-          );
-        },
-      },
-      "Sign in again",
-    ),
-    // Two ways out, because the right one depends on whether the credential is fixable, which
-    // the user knows and we do not: an expired login is, a spent quota mostly is not. The second
-    // moves this chat to the account picked: a rebind for another account on the same harness and
-    // lane, a handoff otherwise. It waits for the chat list, which can land after the transcript:
-    // the move needs the chat, and the chooser fixes which account it refuses when it opens.
-    chat === undefined
-      ? null
-      : [
-          " or ",
-          m(
-            "button",
-            {
-              type: "button",
-              class: REAUTH_ACTION_CLASS,
-              onclick: () =>
-                openProviderChooser({
-                  onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
-                  ...(accountId ? { unpickable: { accountId, reason: "failing" as const } } : {}),
-                }),
-            },
-            "switch to another provider",
-          ),
-        ],
-    ".",
-  ]);
+/** A failure that is over: what the neutral line in place of its card says, the marker classes it carries, the
+ *  family whose refused messages it offers again, and whether the chat app is already sending them itself (after
+ *  the sign-in, or as the retry the user armed on the limit). */
+interface Recovery {
+  lead: string;
+  marker: string;
+  isFailure: FailureFamily;
+  isResendingBySystem: (event: AssistantMessageEvent, chatId: string) => boolean;
 }
 
-/** The grey note shown under a provider-fault API error: the failure is the model
- *  provider's, not ours. Wording nudged by kind; every harness's provider faults
- *  land here since they stamp the same is_provider_fault flag. */
-function providerFaultNote(kind: string | null): string {
-  const cause =
-    kind === "api_error" ? "the model provider's servers hit an error" : "the model provider's servers are overloaded";
-  return `This isn't Imbue Studio's fault -- ${cause}. Try again in a moment.`;
+const SIGNED_IN_AGAIN: Recovery = {
+  lead: "Signed in again.",
+  marker: "message-auth-recovered",
+  isFailure: isAuthFailure,
+  isResendingBySystem: (_event, chatId) => isResendingAfterSignIn(chatId),
+};
+
+const LIMIT_RESET: Recovery = {
+  lead: "Usage limit reset.",
+  marker: "message-limit-reset",
+  isFailure: isUsageLimitFailure,
+  isResendingBySystem: isRetryArmed,
+};
+
+/** The recovery a failed turn shows instead of its card, or null while the failure still stands: a sign-in
+ *  failure whose account has signed in again since, or a usage limit whose reset time has passed. */
+function recoveryOf(event: AssistantMessageEvent, chatId: string): Recovery | null {
+  if (event.is_auth_error) return isSignedInSince(event, chatId) ? SIGNED_IN_AGAIN : null;
+  if (event.api_error_kind === USAGE_LIMIT_KIND && hasLimitLifted(event, new Date())) return LIMIT_RESET;
+  return null;
+}
+
+/** A failed turn whose failure is over: one neutral line in place of the failure card, and the message it
+ *  failed on to send again while the turn is still the chat's newest. The provider's own text stays one click
+ *  away. */
+function renderRecovered(event: AssistantMessageEvent, chatId: string, text: string, recovery: Recovery): m.Vnode {
+  const prompts = messagesToSendAgain(getEventsForChat(chatId), event, recovery.isFailure);
+  const state = resendStateOf(event.event_id, prompts);
+  // An unconfirmed send may already be with the agent, so it gets the composer's unconfirmed
+  // wording: check before sending, and a button that says it sends again.
+  const offer =
+    state === "unconfirmed"
+      ? {
+          lead: " Couldn't confirm your message arrived. The agent may already have it, so check its terminal before you send it again. ",
+          label: "Send again",
+        }
+      : state === "failed"
+        ? { lead: " That didn't send. ", label: "Try again" }
+        : { lead: " ", label: "Send your message again" };
+  const action =
+    prompts === null || state === "sent"
+      ? null
+      : recovery.isResendingBySystem(event, chatId)
+        ? " Sending your message again\u2026"
+        : [
+            offer.lead,
+            m(
+              "button",
+              {
+                type: "button",
+                class: `${recovery.marker}-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`,
+                disabled: state === "sending",
+                onclick: () => void sendAgain(chatId, event.event_id, prompts),
+              },
+              offer.label,
+            ),
+          ];
+  return m("div", { class: bannerClass(recovery.marker, "neutral", { block: true }) }, [
+    m("p", { class: `${recovery.marker}-lead` }, [recovery.lead, action]),
+    m("details", { class: `${recovery.marker}-details mt-1.5 type-caption text-content-subtle` }, [
+      m("summary", { class: "cursor-pointer" }, "See details"),
+      m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
+    ]),
+  ]);
 }
 
 /** The tiny muted "thinking" toggle atop an assistant message whose harness recorded
@@ -520,13 +584,16 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
       "button",
       {
         type: "button",
-        class: "thinking-toggle",
+        class: buttonClass("quiet", { extra: "thinking-toggle" }),
+        "aria-expanded": isExpanded ? "true" : "false",
         onclick(e: Event) {
-          const disclosure = (e.currentTarget as HTMLElement).parentElement;
+          const toggle = e.currentTarget as HTMLElement;
+          const disclosure = toggle.parentElement;
           if (disclosure) {
             // Toggle the DOM directly (memoized wrappers skip re-patching)
             // AND record it so a fresh mount renders in the same state.
             const nowExpanded = disclosure.classList.toggle("thinking-disclosure--expanded");
+            toggle.setAttribute("aria-expanded", nowExpanded ? "true" : "false");
             setBlockExpanded(expansionKey, nowExpanded);
             if (nowExpanded) {
               // Kick off the fetch; the redraw renders the loading note (or the
@@ -537,11 +604,32 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
           }
         },
       },
-      [m("span", { class: "tool-call-chevron" }, "\u25B8"), "thinking"],
+      [disclosureChevron("auto", { size: 12 }), "thinking"],
     ),
     body,
   ]);
 }
+
+/** Where a run's pieces stand: on a stretch's line, each one placed for it (prose as bubbles, chip rows on the text
+ *  edge), or nested inside a piece that holds them (a step's unfurled work, a handoff's summary turn), as plain text
+ *  and chip rows off the line. */
+export type RunLayout = "stretch" | "nested";
+
+export interface RunPlacement {
+  readonly layout: RunLayout;
+  /** The stretch's first piece: a bubble that opens the run squares its corner toward the face. */
+  readonly isStretchHead: boolean;
+}
+
+const NESTED_RUN: RunPlacement = { layout: "nested", isStretchHead: false };
+
+/** A run on a stretch's line; `isStretchHead` when it is the stretch's first part. */
+export function stretchRun(isStretchHead = false): RunPlacement {
+  return { layout: "stretch", isStretchHead };
+}
+
+/** A chip row on the stretch's text edge, wrapping where a bubble's text would. */
+const STRETCH_CHIPS_CLASS = "agent-chips max-w-[calc(80%+2rem)] px-4";
 
 /**
  * Render a run of assistant events as interleaved prose and tool-chip rows.
@@ -556,8 +644,7 @@ function renderThinkingDisclosure(event: AssistantMessageEvent, chatId: string):
  *
  * Callers that hold a whole list of events (a step's revealed work, an ungrouped
  * run, a handoff's body) pass them all so the merging can happen; a caller that
- * holds one event (a top-level virtualized row, which is measured and windowed
- * on its own) passes just that one and gets a row per event.
+ * holds one event (a lone message in a stretch) passes just that one.
  */
 export function renderAssistantRun(
   events: RunPart[],
@@ -565,6 +652,7 @@ export function renderAssistantRun(
   chatId: string,
   resolutionsByRequestId: ReadonlyMap<string, RequestResolution> = new Map(),
   secretNotesByRequestId: ReadonlyMap<string, string> = new Map(),
+  placement: RunPlacement = NESTED_RUN,
 ): m.Children[] {
   const children: m.Children[] = [];
   // One array for the whole run, emptied in place by `splice` rather than
@@ -572,14 +660,20 @@ export function renderAssistantRun(
   // fresh array here would leave it pushing into the flushed one.
   const pendingChips: ChipEntry[] = [];
   let isNoticeUnderRow = false;
+  const isOnLine = placement.layout === "stretch";
 
   // Anything that is not a tool chip ends the run in progress: the row has to
   // land above whatever interrupted it, in transcript order.
   const flushChips = (): void => {
     if (pendingChips.length === 0) return;
-    children.push(m(ToolChipGroup, { chips: pendingChips.splice(0), toolResults, chatId }));
+    const row = m(ToolChipGroup, { chips: pendingChips.splice(0), toolResults, chatId, isOnLine });
+    children.push(isOnLine ? m("div", { class: STRETCH_CHIPS_CLASS, ...railNodeAttrs("chips") }, row) : row);
     if (isNoticeUnderRow) {
-      children.push(m(AutocompactNotice));
+      children.push(
+        isOnLine
+          ? m("div", { class: STRETCH_TEXT_EDGE_CLASS, ...railNodeAttrs("box") }, m(AutocompactNotice))
+          : m(AutocompactNotice),
+      );
       isNoticeUnderRow = false;
     }
   };
@@ -596,6 +690,7 @@ export function renderAssistantRun(
       chatId,
       resolutionsByRequestId,
       secretNotesByRequestId,
+      { layout: placement.layout, isStretchHead: placement.isStretchHead && children.length === 0 },
       children,
       pendingChips,
       flushChips,
@@ -616,8 +711,14 @@ export function renderAssistantMessageChildren(
   chatId: string,
   resolutionsByRequestId: ReadonlyMap<string, RequestResolution> = new Map(),
   secretNotesByRequestId: ReadonlyMap<string, string> = new Map(),
+  placement: RunPlacement = NESTED_RUN,
 ): m.Children[] {
-  return renderAssistantRun([event], toolResults, chatId, resolutionsByRequestId, secretNotesByRequestId);
+  return renderAssistantRun([event], toolResults, chatId, resolutionsByRequestId, secretNotesByRequestId, placement);
+}
+
+/** A piece that is not a bubble or a chip row, met at its edge when it stands on a stretch's line. */
+function onLineAsBox(piece: m.Children, placement: RunPlacement): m.Children {
+  return placement.layout === "stretch" ? m("div", railNodeAttrs("box"), piece) : piece;
 }
 
 /** One event's contribution to a run: its thinking toggle, its prose and its
@@ -635,48 +736,40 @@ function appendEventParts(
   chatId: string,
   resolutionsByRequestId: ReadonlyMap<string, RequestResolution>,
   secretNotesByRequestId: ReadonlyMap<string, string>,
+  placement: RunPlacement,
   children: m.Children[],
   pendingChips: ChipEntry[],
   flushChips: () => void,
 ): void {
   const textContent = event.text || "";
   const toolCalls = event.tool_calls || [];
+  const isOnLine = placement.layout === "stretch";
 
   if (event.has_thinking) {
     flushChips();
-    children.push(renderThinkingDisclosure(event, chatId));
+    const disclosure = renderThinkingDisclosure(event, chatId);
+    children.push(
+      isOnLine ? m("div", { class: STRETCH_TEXT_EDGE_CLASS, ...railNodeAttrs("box") }, disclosure) : disclosure,
+    );
   }
   if (textContent) {
     flushChips();
-    if (event.is_api_error || event.is_auth_error) {
-      // A model API error: render the failure text in light red, and for a
-      // provider-side fault (5xx / overloaded) add a grey "not Imbue Studio's fault" note.
-      //
-      // An auth error gets a button as well. It is the one failure the user can actually
-      // fix, and the fix is not obvious from the provider's wording -- which is usually a
-      // raw 401 body. Inline rather than a modal, so it waits to be clicked instead of
-      // throwing a sign-in screen over whatever the user was doing.
-      children.push(
-        m("div", { class: "message-api-error rounded-md bg-danger/8 px-[0.75em] py-[0.5em] text-danger" }, [
-          m(MarkdownContent, {
-            content: textContent,
-            requestedAt: event.timestamp,
-            expansionKeyPrefix: event.event_id,
-          }),
-          event.is_provider_fault
-            ? m(
-                "div",
-                { class: "message-api-error-note mt-[0.4em] text-[0.85em] text-faint" },
-                providerFaultNote(event.api_error_kind),
-              )
-            : null,
-          event.is_auth_error ? renderReauthAction(chatId) : null,
-        ]),
-      );
+    const recovery = recoveryOf(event, chatId);
+    if (recovery !== null) {
+      children.push(onLineAsBox(renderRecovered(event, chatId, textContent, recovery), placement));
+    } else if (event.is_api_error || event.is_auth_error) {
+      children.push(onLineAsBox(renderProviderErrorCard(event, chatId, textContent), placement));
     } else {
-      children.push(
-        m(MarkdownContent, { content: textContent, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
-      );
+      const prose = renderAgentProse({
+        text: textContent,
+        timestamp: event.timestamp,
+        expansionKeyPrefix: event.event_id,
+        layout: isOnLine ? "bubble" : "plain",
+        isStretchHead: placement.isStretchHead && children.length === 0,
+        chatId,
+        isPickerLive: mayHoldStudioWidget(textContent) && isReplyAwaitingAnswer(chatId, event.event_id),
+      });
+      if (prose !== null) children.push(prose);
     }
   }
   for (const toolCall of toolCalls) {
@@ -686,7 +779,7 @@ function appendEventParts(
       // absence is our signal that the sub-agent is still actively working.
       const subagentRunning = !toolResults.has(toolCall.tool_call_id);
       flushChips();
-      children.push(renderSubagentCard(toolCall, chatId, subagentRunning));
+      children.push(renderSubagentCard(toolCall, chatId, subagentRunning, placement.layout));
       continue;
     }
     // A permission request renders as its own card (the request, a verdict or
@@ -701,7 +794,10 @@ function appendEventParts(
       const resolution = resolutionForCall(toolCall, result, resolutionsByRequestId);
       flushChips();
       children.push(
-        m(PermissionCard, { toolCall, toolResult: result, resolution, chatId, assistantEventId: event.event_id }),
+        onLineAsBox(
+          m(PermissionCard, { toolCall, toolResult: result, resolution, chatId, assistantEventId: event.event_id }),
+          placement,
+        ),
       );
       continue;
     }
@@ -712,7 +808,7 @@ function appendEventParts(
       const details = parseSecretRequest(toolCall, result);
       const note = details ? (secretNotesByRequestId.get(details.requestId) ?? null) : null;
       flushChips();
-      children.push(m(SecretCard, { toolCall, toolResult: result, resolution, note }));
+      children.push(onLineAsBox(m(SecretCard, { toolCall, toolResult: result, resolution, note }), placement));
       continue;
     }
     pendingChips.push({ kind: "tool", call: toolCall, eventId: event.event_id });
@@ -722,26 +818,28 @@ function appendEventParts(
 /**
  * Render a permission-break timeline item: the issuing assistant message (its
  * prose plus the permission card), with the user's granted/denied verdict
- * threaded into the card. Used by the timeline renderers for the `permission`
- * item; goes direct (not via the memoized StableAssistantMessage) so the
- * resolution reaches the card.
+ * threaded into the card, as a part of a stretch. Used by the timeline renderers
+ * for the `permission` item; goes direct (not via the memoized
+ * StableAssistantMessage) so the resolution reaches the card.
  */
 export function renderPermissionItem(
   event: AssistantMessageEvent,
   toolResults: Map<string, ToolResultEvent>,
   chatId: string,
   resolutionsByRequestId: ReadonlyMap<string, RequestResolution>,
-  domId: string = event.event_id,
   secretNotesByRequestId: ReadonlyMap<string, string> = new Map(),
+  isStretchHead = false,
 ): m.Vnode {
-  // ``domId`` defaults to the event id but a top-level permission row passes its
-  // row key (``perm-<event_id>``) so the rendered root's ``id`` matches the key
-  // the virtualization measures by -- otherwise the measured height is cached
-  // under the bare event id and never read, leaving the row stuck at its estimate
-  // and shifting content each time it crosses the window edge.
   return m(
     "div",
-    { id: domId, class: "message message-assistant mb-5", key: event.event_id },
-    renderAssistantMessageChildren(event, toolResults, chatId, resolutionsByRequestId, secretNotesByRequestId),
+    { id: event.event_id, class: `message message-assistant ${STRETCH_PIECES_CLASS}`, key: event.event_id },
+    renderAssistantMessageChildren(
+      event,
+      toolResults,
+      chatId,
+      resolutionsByRequestId,
+      secretNotesByRequestId,
+      stretchRun(isStretchHead),
+    ),
   );
 }

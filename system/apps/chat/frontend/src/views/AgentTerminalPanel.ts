@@ -4,14 +4,16 @@
  * Opening an agent terminal attaches to that agent's tmux session, which does
  * not exist while the agent is STOPPED -- the ttyd dispatch's `tmux attach`
  * fails immediately. So before mounting the terminal iframe this panel POSTs
- * to the agent's start endpoint and waits for it to resolve. The backend
- * no-ops for already-running agents, so this is cheap in the common case.
+ * to the agent's start endpoint and waits for it to resolve -- unless the chat
+ * already reports the agent alive, when the iframe mounts at once and no start
+ * is announced.
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatById } from "../models/Chats";
-import { isAgentProcessDead } from "./agentLiveness";
+import { isAgentProcessAlive, isAgentProcessDead } from "./agentLiveness";
 import { handoffPhaseText } from "./handoff-phase";
 import { TerminalFrame } from "./TerminalFrame";
 
@@ -53,16 +55,19 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
 
   return {
     oninit(vnode) {
-      ensureAgentStarted(vnode.attrs.chatId);
+      const chat = vnode.attrs.chatId === "" ? undefined : getChatById(vnode.attrs.chatId);
+      if (chat !== undefined && isAgentProcessAlive(chat.active_agent.state)) {
+        starting = false;
+        return;
+      }
+      void ensureAgentStarted(vnode.attrs.chatId);
     },
 
     view(vnode) {
       if (starting) {
-        return m(
-          "div",
-          { class: "agent-terminal-starting flex items-center justify-center h-full" },
-          m("p", { class: "text-secondary" }, "Starting agent..."),
-        );
+        // Drawn as the terminal's first line of output, in its colors and type, so the
+        // terminal that replaces it reads as the same surface.
+        return m("div", { class: "agent-terminal-starting terminal-placeholder" }, "Starting the agent...");
       }
 
       // A dead agent has no tmux session, so a mounted ttyd client reconnect-loops
@@ -84,44 +89,44 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
             {
               class:
                 "agent-terminal-stopped agent-terminal-switching flex h-full w-full flex-col items-center " +
-                "justify-center gap-3 bg-surface",
+                "justify-center gap-3 bg-surface-raised",
             },
             [
-              m("div", { class: "text-[15px] font-medium text-primary" }, chat.name),
-              m(
-                "div",
-                { class: "text-(length:--font-size-row) text-faint" },
-                handoffPhaseText(chat.handoff, agent.harness),
-              ),
+              m("div", { class: "type-title text-content" }, chat.name),
+              m("div", { class: "type-body text-content-subtlest" }, handoffPhaseText(chat.handoff, agent.harness)),
             ],
           );
         }
         return m(
           "div",
-          { class: "agent-terminal-stopped flex h-full w-full flex-col items-center justify-center gap-3 bg-surface" },
+          {
+            class:
+              "agent-terminal-stopped flex h-full w-full flex-col items-center justify-center gap-3 bg-surface-raised px-6",
+          },
           [
-            m("div", { class: "text-[15px] font-medium text-primary" }, chat.name),
+            m("div", { class: "type-title text-content" }, chat.name),
+            // The explanation sets the column's width and the error wraps inside it (a zero
+            // width that grows to the column's), so a long error stays under the line it follows.
+            m("div", { class: "flex w-fit max-w-full flex-col items-center gap-3 text-center" }, [
+              m(
+                "div",
+                { class: "type-body text-content-subtlest" },
+                "This agent is stopped, so its terminal has nothing to attach to.",
+              ),
+              // A failed start leaves the agent dead, which lands back on this face --
+              // without this line the Start button would appear to silently do nothing.
+              startError === null
+                ? null
+                : m(
+                    "div",
+                    { class: "agent-terminal-start-error w-0 min-w-full type-body text-content-danger" },
+                    `Could not start agent: ${startError}`,
+                  ),
+            ]),
             m(
-              "div",
-              { class: "text-(length:--font-size-row) text-faint" },
-              "This agent is stopped, so its terminal has nothing to attach to.",
-            ),
-            // A failed start leaves the agent dead, which lands back on this face --
-            // without this line the Start button would appear to silently do nothing.
-            startError === null
-              ? null
-              : m(
-                  "div",
-                  { class: "agent-terminal-start-error text-(length:--font-size-row) text-danger" },
-                  `Could not start agent: ${startError}`,
-                ),
-            m(
-              "button",
+              Button,
               {
-                type: "button",
-                class:
-                  "agent-terminal-start mt-1 flex h-8 cursor-pointer items-center rounded-md border " +
-                  "border-default px-4 text-(length:--font-size-row) font-medium text-primary hover:bg-fill-hover",
+                extra: "agent-terminal-start mt-1",
                 onclick: () => {
                   starting = true;
                   startError = null;
@@ -137,18 +142,15 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
       // Even if the start attempt errored, still mount the terminal iframe so
       // the user sees ttyd's own output; the error is surfaced just above it.
       if (startError !== null) {
-        return m("div", { style: "display: flex; flex-direction: column; height: 100%;" }, [
+        return m("div", { class: "flex h-full flex-col" }, [
           m(
             "div",
-            {
-              class: "agent-terminal-start-error text-danger",
-              style: "font-size: 0.85em; padding: 4px 8px; flex: 0 0 auto;",
-            },
+            { class: "agent-terminal-start-error flex-none px-2 py-1 type-caption text-content-danger" },
             `Could not start agent: ${startError}`,
           ),
           m(
             "div",
-            { style: "flex: 1 1 auto; min-height: 0;" },
+            { class: "min-h-0 flex-auto" },
             m(TerminalFrame, { url: vnode.attrs.url, title: vnode.attrs.title }),
           ),
         ]);

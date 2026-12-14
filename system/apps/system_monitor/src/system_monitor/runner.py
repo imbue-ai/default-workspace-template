@@ -1,9 +1,11 @@
-"""The Memory & disk app: how much memory and disk this workspace is using.
+"""The System Monitor app: how much CPU, memory and disk this workspace is using.
 
 Services run from /home/user/workspace (the repo root). The app writes
-nothing to disk. It keeps the memory graph's last 10 minutes in memory, and
-every open window shares one snapshot of the rest, taken at most every few
-seconds (see ``stats``).
+nothing to disk: the graphs and the busy stretches come from the files the
+resource sampler keeps (``oom_priority.resource_sampler``), and every open
+window shares one snapshot of the rest, taken at most every few seconds (see
+``stats``). The views are paths of one page (``/``, ``/cpu``, ``/memory``,
+``/disk``), so the shell reopens a window on the view it was on.
 
 - Listen address: bind ``HOST`` and ``PORT`` (defined below), which default
   to the loopback address and this app's assigned port but honor the
@@ -20,22 +22,41 @@ anything.
 """
 
 import os
+import re
+from collections.abc import Callable
 from pathlib import Path
 
+from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.registry import SHELL_MODULE_PATHS
-from app_schema.api_schema import (
+from flask import Flask, Response, abort, request, send_file, send_from_directory
+from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
+    AlternateResponse,
+    ErrorResponse,
     RouteModels,
     RouteTable,
     SchemalessRoute,
     register_api_schema_route,
 )
-from app_schema.routes import model_response
-from flask import Flask, Response, abort, send_file
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import model_response, parse_request_body
 from werkzeug.serving import run_simple
+from workspace_backups.runs import backup_events_directory
+from workspace_themes.flask_routes import (
+    THEME_STATIC_ROUTE_TABLE,
+    register_workspace_theme_route,
+)
 
-from system_monitor import memory, stats
-from system_monitor.data_types import HealthResponse, StatsResponse
+from system_monitor import actions, backups, cpu, disk, memory, stats
+from system_monitor.data_types import (
+    DiskResponse,
+    HealthResponse,
+    HistoryResponse,
+    ScanResponse,
+    StatsResponse,
+    StopRequest,
+    StopResponse,
+)
 
 # Listen address. Defaults to this app's assigned port (below 8080, the first
 # port the build-app scaffold hands a user app) but is overridable via the env
@@ -45,9 +66,10 @@ HOST = os.environ.get("SYSTEM_MONITOR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("SYSTEM_MONITOR_PORT", "8040"))
 
 # What the manifest says the app is, repeated here for the API document (the test checks they agree).
-APP_DISPLAY_NAME = "Memory & disk"
+APP_DISPLAY_NAME = "System Monitor"
 APP_DESCRIPTION = (
-    "How much memory and disk the workspace is using, what is holding the memory, and what the memory guard stopped."
+    "How much CPU, memory and disk the workspace is using, what is using them, what the memory guard stopped, "
+    "and the state of the backups."
 )
 
 # The browser-side modules the workspace shell builds and every app serves from
@@ -56,65 +78,201 @@ APP_DESCRIPTION = (
 # menu whose last rows hand the clicked element to a chat).
 SHELL_MODULES = {path.name: path for path in SHELL_MODULE_PATHS}
 
-# The script every page serves (keep it on every page): it connects the page to
-# the shell, reports where the page is on the handshake so the shell can reopen
-# this app's window at the same place, and installs the element context menu.
-# A page visited outside the shell runs it harmlessly: nothing arrives, and the
-# menu's Explain and Modify rows grey out.
-SHELL_PAGE_SCRIPT = """<script type="module">
-  import { connectToShell } from "/_static/app_contract.js";
-  import { installElementContextMenu } from "/_static/context_menu.js";
-  let handshake = null;
-  const connection = connectToShell({
-    onHandshake: (received) => {
-      handshake = received;
-      connection.location(location.pathname + location.search, document.title);
-    },
-  });
-  installElementContextMenu({ connection, handshake: () => handshake });
-</script>"""
-
+# The frontend's build (system/apps/system_monitor/frontend): the one document every view is a path of, which
+# connects itself to the shell, and its bundle under assets/.
 STATIC_DIR = Path(__file__).parent / "static"
+PAGE_DOCUMENT_FILENAME = "index.html"
+# The views of the one page: the overview at the root and one per resource.
+VIEW_PATHS = ("/", "/cpu", "/memory", "/disk")
+# A bundle file Vite named from its content, which may be cached for good; the rest is checked on every load.
+_HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8}\.(js|css)$")
+_A_YEAR_IN_SECONDS = 365 * 24 * 60 * 60
+
+# Served in place of the page while the frontend has not been built (``static/`` is build output).
+_NOT_BUILT_PAGE = (
+    '<!doctype html><html><head><meta charset="utf-8"><title>System Monitor</title></head>'
+    "<body><p>The System Monitor page has not been built yet (run <code>npm run build</code> in "
+    "<code>system/</code>).</p></body></html>"
+)
 
 # Every open window polls /api/stats; they all share one snapshot, taken at most once per few
 # seconds, so a second or third window adds almost no work.
 SNAPSHOT = stats.SharedSnapshot(stats.snapshot)
 
-# The memory graph's last 10 minutes, recorded by the app (see main) so the line stays whole
-# while a window is hidden or reloaded. Sent fresh with every response, outside the snapshot.
-HISTORY = memory.MemoryHistory()
+# The on-demand walk of the disk: one at a time, kept with its time until the app stops.
+DISK_SCANNER = disk.DiskScanner(
+    lambda: disk.scan(memory.disk(stats.WORKSPACE_DIR)["used"])
+)
+
+# What a Stop button's request runs (kind, id); tests put a stand-in here.
+STOP: Callable[[str, str], None] = actions.stop
 
 # What every route exchanges, which the app's API document publishes and every answer is checked against.
 ROUTE_TABLE: RouteTable = {
-    ("GET", "/"): SchemalessRoute(reason="the Memory & disk page"),
+    ("GET", "/"): SchemalessRoute(reason="the System Monitor page, on its overview"),
+    ("GET", "/cpu"): SchemalessRoute(reason="the System Monitor page, on its CPU view"),
+    ("GET", "/memory"): SchemalessRoute(
+        reason="the System Monitor page, on its memory view"
+    ),
+    ("GET", "/disk"): SchemalessRoute(
+        reason="the System Monitor page, on its disk view"
+    ),
+    ("GET", "/assets/{filename}"): SchemalessRoute(
+        reason="one file of the page's built bundle"
+    ),
     ("GET", "/api/stats"): RouteModels(response_model=StatsResponse),
-    ("GET", "/_static/{basename}"): SchemalessRoute(reason="a browser-side module the shell builds"),
+    ("GET", "/api/history"): RouteModels(response_model=HistoryResponse),
+    ("GET", "/api/disk"): RouteModels(response_model=DiskResponse),
+    ("POST", "/api/disk/scan"): RouteModels(
+        response_model=ScanResponse,
+        success_status=202,
+        alternate_responses=(
+            # 200: a walk was already running, so this request started none.
+            AlternateResponse(status=200, model=ScanResponse),
+        ),
+    ),
+    ("POST", "/api/stop"): RouteModels(
+        request_model=StopRequest, response_model=StopResponse
+    ),
+    ("GET", "/_static/{basename}"): SchemalessRoute(
+        reason="a browser-side module the shell builds"
+    ),
     ("GET", "/health"): RouteModels(response_model=HealthResponse),
+    **THEME_STATIC_ROUTE_TABLE,
 }
 
 app = Flask("system_monitor", static_folder=None)
+install_request_guard(app, exempt_rules=frozenset())
 # The app describes its own API: an OpenAPI document of every route below, at the manifest's api_schema_path.
 register_api_schema_route(
-    app, DEFAULT_API_SCHEMA_PATH, title=APP_DISPLAY_NAME, description=APP_DESCRIPTION, route_table=ROUTE_TABLE
+    app,
+    DEFAULT_API_SCHEMA_PATH,
+    title=APP_DISPLAY_NAME,
+    description=APP_DESCRIPTION,
+    route_table=ROUTE_TABLE,
 )
+# The workspace's themes and the workspace color's keys, from this app's own origin (/_static/themes/ and
+# /_static/workspace_color.css), which the page wears as the shell names them.
+register_workspace_theme_route(app)
+attach_document_policy(app, None)
+
+
+def _page() -> Response:
+    document = STATIC_DIR / PAGE_DOCUMENT_FILENAME
+    if not document.is_file():
+        return Response(
+            _NOT_BUILT_PAGE, mimetype="text/html", headers={"Cache-Control": "no-store"}
+        )
+    # Read rather than streamed, so the document policy can admit the page's inline theme boot by its hash.
+    return Response(
+        document.read_text(),
+        mimetype="text/html",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.route("/")
 def index() -> Response:
-    """The Memory & disk page."""
-    page = (STATIC_DIR / "index.html").read_text()
-    return Response(
-        page.replace("</body>", SHELL_PAGE_SCRIPT + "\n</body>"), mimetype="text/html"
+    """The System Monitor page, on its overview."""
+    return _page()
+
+
+@app.route("/cpu")
+def cpu_view() -> Response:
+    """The System Monitor page, on its CPU view."""
+    return _page()
+
+
+@app.route("/memory")
+def memory_view() -> Response:
+    """The System Monitor page, on its memory view."""
+    return _page()
+
+
+@app.route("/disk")
+def disk_view() -> Response:
+    """The System Monitor page, on its disk view."""
+    return _page()
+
+
+@app.route("/assets/<path:filename>")
+def asset(filename: str) -> Response:
+    """One file of the page's built bundle, by name; one named from its content is cached for good."""
+    is_hashed = _HASHED_ASSET.search(filename) is not None
+    response = send_from_directory(
+        (STATIC_DIR / "assets").absolute(),
+        filename,
+        max_age=_A_YEAR_IN_SECONDS if is_hashed else None,
     )
+    if not is_hashed:
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.route("/api/stats")
 def get_stats() -> Response:
-    """The latest reading: memory and disk in use, what is using the memory, the memory graph's last 10 minutes, and
-    what the memory guard stopped in the last 24 hours."""
-    response = model_response(StatsResponse.model_validate({**SNAPSHOT.get(), "history": HISTORY.samples()}))
+    """The latest reading: CPU, memory and disk in use, what is using them, the last 10 minutes of both graphs, and
+    the stops and busy stretches of the last 24 hours."""
+    response = model_response(StatsResponse.model_validate(SNAPSHOT.get()))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@app.route("/api/history")
+def get_history() -> Response:
+    """Both graphs over a longer span (``?span=1h`` or ``24h``), from the sampler's minute lines."""
+    span = request.args.get("span", "1h")
+    if span not in cpu.SPANS:
+        abort(400)
+    response = model_response(
+        HistoryResponse.model_validate(
+            {
+                "span": span,
+                "step_seconds": cpu.SPANS[span][1],
+                "samples": cpu.read_history(span),
+            }
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/disk")
+def get_disk() -> Response:
+    """The disk in use, the state of the backups, and what is on the disk when a walk has been asked for."""
+    response = model_response(
+        DiskResponse.model_validate(
+            {
+                "disk": memory.disk(stats.WORKSPACE_DIR),
+                "backups": backups.summarize(backup_events_directory(os.environ)),
+                "scan": DISK_SCANNER.snapshot(),
+            }
+        )
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/disk/scan", methods=["POST"])
+def start_disk_scan() -> Response:
+    """Walk the disk to see what is on it; 202 when this request started the walk, 200 when one was already running."""
+    started = DISK_SCANNER.start()
+    return model_response(
+        ScanResponse.model_validate({"scan": DISK_SCANNER.snapshot()}),
+        status=202 if started else 200,
+    )
+
+
+@app.route("/api/stop", methods=["POST"])
+def stop_item() -> Response:
+    """Stop what one of the breakdown's Stop buttons names: a chat's agent, a chat's code helpers, or one of the
+    user's apps; 400 for a body that names nothing, else the refusal's own status and reason."""
+    body = parse_request_body(StopRequest)
+    try:
+        STOP(body.kind, body.id)
+    except actions.StopRefusedError as refused:
+        return model_response(ErrorResponse(detail=refused.detail), refused.status)
+    return model_response(StopResponse(status="ok"))
 
 
 @app.route("/_static/<basename>")
@@ -136,7 +294,6 @@ def health() -> Response:
 
 
 def main() -> None:
-    memory.start_sampler(HISTORY)
     run_simple(HOST, PORT, app, threaded=True, use_reloader=False, use_debugger=False)
 
 

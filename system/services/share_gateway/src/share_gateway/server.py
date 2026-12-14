@@ -13,6 +13,11 @@ callback whose nonce or token no longer verifies (a reopened link, a slow
 redirect) heals itself: a visitor who already holds a session is sent on, and
 anyone else is sent through the broker once more; only a second failure shows
 the "Sign-in link expired" page.
+
+``GET /connect-info`` is the one route for the Screen service alone: it lives on the
+loopback port caddy never routes a visitor to (caddy reaches this app only for
+``/_auth/*``, ``/_agent/*`` and ``/_health``), and answers the media candidates and, with ``?relay=1``,
+the relay credential.
 """
 
 import base64
@@ -30,15 +35,17 @@ from urllib.parse import urlencode
 from flask import Flask
 from flask import Response
 from flask import request
+from share_grants.grants import Grants
+from share_grants.grants import GrantsError
+from share_grants.grants import load_grants
+from share_grants.grants import upgrade_invites_in_file
 from werkzeug.datastructures import Headers
 
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_grantable_service_names
+from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
-from share_gateway.grants import Grants
-from share_gateway.grants import GrantsError
-from share_gateway.grants import load_grants
-from share_gateway.grants import upgrade_invites_in_file
+from share_gateway.connect_info import RELAY_QUERY_PARAMETER
 from share_gateway.handoff import HandoffVerificationError
 from share_gateway.handoff import JwksCache
 from share_gateway.handoff import SingleUseJtiRegistry
@@ -53,10 +60,27 @@ from share_gateway.identity import render_identity_header
 from share_gateway.log import log
 from share_gateway.materials import ShareMaterials
 from share_gateway.origin_policy import is_request_origin_allowed
+from share_gateway.request_counts import DENIED_AGENT_ACCESS_UNCONFIGURED
+from share_gateway.request_counts import DENIED_AGENT_TOKEN
+from share_gateway.request_counts import DENIED_FOREIGN_HOST
+from share_gateway.request_counts import DENIED_GRANTS_MISCONFIGURED
+from share_gateway.request_counts import DENIED_NO_GRANT
+from share_gateway.request_counts import DENIED_NO_SESSION
+from share_gateway.request_counts import DENIED_ORIGIN
+from share_gateway.request_counts import OUTCOME_ALLOWED
+from share_gateway.request_counts import REQUESTER_KIND_AGENT
+from share_gateway.request_counts import REQUESTER_KIND_NONE
+from share_gateway.request_counts import REQUESTER_KIND_OWNER
+from share_gateway.request_counts import REQUESTER_KIND_USER
+from share_gateway.request_counts import RequestCounter
+from share_gateway.request_counts import classify_method
 from share_gateway.session_cookie import mint_session_cookie_value
 from share_gateway.session_cookie import set_session_cookie
 from share_gateway.session_cookie import strip_session_cookie
 from share_gateway.session_cookie import verify_session_from_cookies
+from share_gateway.web_client import MACHINE_ORIGIN_APP_NAME
+from share_gateway.web_client import is_web_client_route_request
+from share_gateway.web_client import split_expected_user_id
 
 _PENDING_LOGIN_TTL_SECONDS = 600.0
 
@@ -181,6 +205,15 @@ def _requested_url(host: str, forwarded_uri: str) -> str:
     return f"https://{host}{uri}"
 
 
+def _requester_of(identity: RequesterIdentity | None) -> tuple[str, str]:
+    """The requester kind and id a request holding ``identity``'s session is counted under."""
+    if identity is None:
+        return REQUESTER_KIND_NONE, ""
+    if identity.is_owner:
+        return REQUESTER_KIND_OWNER, ""
+    return REQUESTER_KIND_USER, identity.user_id
+
+
 def build_gateway_app(
     materials: ShareMaterials,
     grants_path: Path,
@@ -193,10 +226,16 @@ def build_gateway_app(
     # service registered while shared is recognized without rebuilding the app.
     # Grants are keyed by service name, not label.
     get_registered_apps: Callable[[], Sequence[RegisteredApp]],
+    # The media candidates for the Screen service (share_gateway.connect_info), read fresh on each call so an
+    # assignment re-poll shows at once, and the relay credential too when the argument (a relay request) is true.
+    get_connect_info: Callable[[bool], dict[str, object]],
     # Resolves a bearer admission token to the visiting agent's identity when
     # its scope admits the named service; None answers 403. Absent (older
     # callers, tests of the human path), every bearer request is refused.
     admit_agent: Callable[[str, str | None], AgentIdentity | None] | None = None,
+    # Counts every request the verify handler answers (request_counts.py); None counts nothing (tests of the
+    # routes alone).
+    request_counter: RequestCounter | None = None,
 ) -> Flask:
     app = Flask(__name__)
     workspace_domain = materials.workspace_domain
@@ -261,13 +300,28 @@ def build_gateway_app(
             "gateway": "ok",
             "backend": "ok" if is_backend_registered else "starting",
             "owner": identity.is_owner,
+            # Whose session this browser holds, which the web client compares with the account its page shows
+            # before it signs a frame in again as that account (web_client.py).
+            "user_id": identity.user_id,
         }
         if identity.is_owner:
             # The owner's chrome needs the service origins (unguessable labels)
-            # to reach individual services -- most importantly owner-exec. Only
-            # the owner gets the map; a visitor sees just liveness + backend.
+            # to reach individual services -- most importantly the shell, which
+            # serves the workspace routes. Only the owner gets the map; a
+            # visitor sees just liveness, backend and whose session it is.
             detail["services"] = {name: label for label, name in label_to_name.items()}
+            # The gateway's own agent routes answer only at its auth address, which the owner's
+            # page of another origin has no other way to learn.
+            detail["auth_label"] = auth_label
         return _apply_health_cors(Response(_json_body(detail), mimetype="application/json"))
+
+    @app.get("/connect-info")
+    def connect_info() -> Response:
+        is_relay = request.args.get(RELAY_QUERY_PARAMETER, "") == "1"
+        # A relay credential is a bearer token: nothing may cache it on the way to the Screen service.
+        return Response(
+            _json_body(get_connect_info(is_relay)), mimetype="application/json", headers={"Cache-Control": "no-store"}
+        )
 
     @app.get("/_auth/loading")
     def loading() -> Response:
@@ -281,13 +335,24 @@ def build_gateway_app(
         registered_apps = get_registered_apps()
         label_to_name = build_label_to_name(registered_apps)
         is_ours, service_name = service_for_host(host, workspace_domain, label_to_name, auth_label)
-        if not is_ours:
-            _log_denied("hostname is not one of this workspace's origins", host)
-            return _forbidden()
+        # The machine origin carries the owner's signed requests to the doorway that serves this workspace, and
+        # nothing else passes: not a visitor's session, a visiting agent's token or a permission check, whatever
+        # a grant says. Both ways in below (the bearer token and the session) ask this before they admit.
+        is_owner_only = service_name == MACHINE_ORIGIN_APP_NAME
 
         # Upgrade is hop-by-hop, so caddy passes it explicitly (see the
         # forward_auth block in the rendered Caddyfile).
         is_websocket_upgrade = request.headers.get("X-Forwarded-Upgrade", "").lower() == "websocket"
+        method_class = classify_method(method, is_websocket_upgrade)
+
+        def _counted(response: Response, requester_kind: str, requester_id: str, outcome: str) -> Response:
+            if request_counter is not None:
+                request_counter.record(service_name or "", requester_kind, requester_id, method_class, outcome)
+            return response
+
+        if not is_ours:
+            _log_denied("hostname is not one of this workspace's origins", host)
+            return _counted(_forbidden(), REQUESTER_KIND_NONE, "", DENIED_FOREIGN_HOST)
 
         origin_header = request.headers.get("Origin")
         bearer_token = bearer_token_from_headers(request.headers.get("Authorization"))
@@ -301,15 +366,15 @@ def build_gateway_app(
             chrome_origin,
         ):
             _log_denied("request Origin is not allowed", host)
-            return _forbidden()
+            return _counted(_forbidden(), REQUESTER_KIND_NONE, "", DENIED_ORIGIN)
 
         # A CORS preflight from the hosted chrome must reach the service so it
         # can answer with its CORS headers -- and preflights never carry
         # credentials, so the session check below would bounce them. Allowing
         # the preflight through exposes nothing: the actual request that
         # follows it is session-checked as usual.
-        if method.upper() == "OPTIONS" and chrome_origin and origin_header == chrome_origin:
-            return Response(status=200)
+        if method.upper() == "OPTIONS" and chrome_origin and origin_header == chrome_origin and not is_owner_only:
+            return _counted(Response(status=200), REQUESTER_KIND_NONE, "", OUTCOME_ALLOWED)
 
         cookie_header = request.headers.get("Cookie", "")
 
@@ -319,55 +384,125 @@ def build_gateway_app(
         # alone is checked, against the agent grants rather than the human
         # ones, and the agent's scope decides which origins it may reach.
         if bearer_token is not None:
+            if is_owner_only:
+                _log_denied(
+                    "bearer token presented to the machine origin, which admits the owner's session alone", host
+                )
+                return _counted(
+                    Response("forbidden", status=403, mimetype="text/plain"),
+                    REQUESTER_KIND_NONE,
+                    "",
+                    DENIED_AGENT_TOKEN,
+                )
             if admit_agent is None:
                 _log_denied("bearer token presented but agent access is not configured", host)
-                return Response("authentication required", status=401, mimetype="text/plain")
+                return _counted(
+                    Response("authentication required", status=401, mimetype="text/plain"),
+                    REQUESTER_KIND_NONE,
+                    "",
+                    DENIED_AGENT_ACCESS_UNCONFIGURED,
+                )
             agent_identity = admit_agent(bearer_token, service_name)
             if agent_identity is None:
                 _log_denied("bearer token is not a valid admission token for this origin", host)
-                return Response("forbidden", status=403, mimetype="text/plain")
-            return Response(
-                status=200,
-                headers={
-                    "X-Share-Filtered-Cookie": strip_session_cookie(cookie_header),
-                    IDENTITY_HEADER: render_agent_identity_header(agent_identity),
-                },
+                return _counted(
+                    Response("forbidden", status=403, mimetype="text/plain"),
+                    REQUESTER_KIND_NONE,
+                    "",
+                    DENIED_AGENT_TOKEN,
+                )
+            return _counted(
+                Response(
+                    status=200,
+                    headers={
+                        "X-Share-Filtered-Cookie": strip_session_cookie(cookie_header),
+                        IDENTITY_HEADER: render_agent_identity_header(agent_identity),
+                    },
+                ),
+                REQUESTER_KIND_AGENT,
+                agent_identity.agent_id,
+                OUTCOME_ALLOWED,
             )
 
         identity = verify_session_from_cookies(signing_secret, request.cookies, workspace_domain)
+        accept_header = request.headers.get("Accept", "")
+        is_html_navigation = _is_html_navigation(method, accept_header, is_websocket_upgrade)
+        requester_kind, requester_id = _requester_of(identity)
+
+        # A page load the web client named its account on is signed in again as that account when the session is
+        # anyone else's (web_client.py says why), and is otherwise sent on without the name.
+        expected_user_id, uri_without_expected_user_id = split_expected_user_id(forwarded_uri)
+        if expected_user_id is not None and is_html_navigation:
+            requested_url = _requested_url(host, uri_without_expected_user_id)
+            if identity is not None and identity.user_id == expected_user_id:
+                return _counted(
+                    Response(status=302, headers={"Location": requested_url}),
+                    requester_kind,
+                    requester_id,
+                    OUTCOME_ALLOWED,
+                )
+            return _counted(
+                _redirect_to_broker(
+                    requested_url, is_confirmed=False, is_retry=False, expected_user_id=expected_user_id
+                ),
+                requester_kind,
+                requester_id,
+                DENIED_NO_SESSION,
+            )
+
         if identity is None:
-            accept_header = request.headers.get("Accept", "")
-            if _is_html_navigation(method, accept_header, is_websocket_upgrade):
-                return _redirect_to_broker(_requested_url(host, forwarded_uri), is_confirmed=False, is_retry=False)
+            if is_html_navigation:
+                return _counted(
+                    _redirect_to_broker(
+                        _requested_url(host, forwarded_uri), is_confirmed=False, is_retry=False, expected_user_id=None
+                    ),
+                    REQUESTER_KIND_NONE,
+                    "",
+                    DENIED_NO_SESSION,
+                )
             _log_denied("no session on a non-HTML request", host)
-            return Response("authentication required", status=401, mimetype="text/plain")
+            return _counted(
+                Response("authentication required", status=401, mimetype="text/plain"),
+                REQUESTER_KIND_NONE,
+                "",
+                DENIED_NO_SESSION,
+            )
 
         # The owner reaches every origin of their own workspace regardless of
         # the grants file (the broker vouched for ownership by user id). A
         # non-owner is re-checked against the grants file on every request so
         # revocation is instant; a malformed or missing grants file fails closed.
         if not identity.is_owner:
+            if is_owner_only:
+                _log_denied("session is not the owner's, and the machine origin admits the owner alone", host)
+                return _counted(_forbidden(), requester_kind, requester_id, DENIED_NO_GRANT)
             try:
                 grants = load_grants(grants_path)
             except GrantsError as exc:
                 _log_denied(f"grants file is missing or malformed (failing closed): {exc}", host)
-                return _misconfigured()
+                return _counted(_misconfigured(), requester_kind, requester_id, DENIED_GRANTS_MISCONFIGURED)
             if not grants.allows(
                 identity.user_id, identity.email, service_name, build_grantable_service_names(registered_apps)
             ):
                 _log_denied("session identity has no grant admitting it to this service", host)
-                return _forbidden()
+                return _counted(_forbidden(), requester_kind, requester_id, DENIED_NO_GRANT)
             _upgrade_invite(grants, identity)
 
         # Expose the caller's identity so caddy can copy it to the backend. It is
         # authoritative because the gateway sets it after verifying the signed
         # session, and caddy strips any inbound copy before the forward_auth
         # subrequest.
+        is_from_web_client = is_web_client_route_request(
+            chrome_origin,
+            origin_header,
+            forwarded_uri,
+            is_app_internal=service_name in build_internal_app_names(registered_apps),
+        )
         response_headers = {
             "X-Share-Filtered-Cookie": strip_session_cookie(cookie_header),
-            IDENTITY_HEADER: render_identity_header(identity),
+            IDENTITY_HEADER: render_identity_header(identity, is_from_web_client),
         }
-        return Response(status=200, headers=response_headers)
+        return _counted(Response(status=200, headers=response_headers), requester_kind, requester_id, OUTCOME_ALLOWED)
 
     @app.get("/_auth/callback")
     def callback() -> Response:
@@ -426,7 +561,9 @@ def build_gateway_app(
             return Response(status=302, headers={"Location": _post_login_redirect_target(next_url)})
         if is_retry:
             return _expired_login()
-        return _redirect_to_broker(next_url if _is_workspace_url(next_url) else "", is_confirmed=True, is_retry=True)
+        return _redirect_to_broker(
+            next_url if _is_workspace_url(next_url) else "", is_confirmed=True, is_retry=True, expected_user_id=None
+        )
 
     def _post_login_redirect_target(next_url: str) -> str:
         # Bounce onward to the origin the visitor was reaching, but only if it
@@ -440,7 +577,14 @@ def build_gateway_app(
         shell_label = next((label for label, name in label_to_name.items() if name == _SHELL_SERVICE_NAME), None)
         return f"https://{shell_label}.{workspace_domain}/" if shell_label else auth_origin
 
-    def _redirect_to_broker(next_url: str, is_confirmed: bool, is_retry: bool) -> Response:
+    def _redirect_to_broker(
+        next_url: str,
+        is_confirmed: bool,
+        is_retry: bool,
+        # The account the web client's page shows, which the broker signs in without asking which account to go on
+        # as when it is the one its session holds.
+        expected_user_id: str | None,
+    ) -> Response:
         nonce = pending_logins.mint(is_retry=is_retry)
         # The broker delivers its post-login callback to the dedicated auth
         # origin (the only label serving /_auth/callback), then bounces to
@@ -453,6 +597,8 @@ def build_gateway_app(
         }
         if is_confirmed:
             query["confirmed"] = "1"
+        if expected_user_id is not None:
+            query["expected_user_id"] = expected_user_id
         return Response(status=302, headers={"Location": f"{materials.broker_url}/share/authorize?{urlencode(query)}"})
 
     def _is_workspace_url(url: str) -> bool:

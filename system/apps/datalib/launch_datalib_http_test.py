@@ -1,17 +1,27 @@
-"""Unit tests for the Datalib launcher's token handling and the manifest copy it registers."""
+"""Unit tests for the Datalib launcher: its token handling and the manifest copy it registers."""
 
 import tomllib
 from pathlib import Path
 
+import launch_datalib_http as launcher
 import pytest
-from datalib_launcher_testing import launcher
 
 _MANIFEST_PATH = Path(__file__).parent / "app.toml"
 _TOKEN = "0123abcd-._~XYZ"
 
 
+def test_the_manifest_declares_the_port_datalib_http_listens_on() -> None:
+    declared = tomllib.loads(_MANIFEST_PATH.read_text(encoding="utf-8"))["ports"]
+
+    assert declared == [{"name": "http", "number": launcher.DEFAULT_PORT}]
+
+
 def test_the_token_file_is_where_datalib_http_publishes_it() -> None:
     assert launcher.token_file_path(Path("store")) == Path("store/system/api-token")
+
+
+def test_the_default_data_root_is_the_mirrored_data_folder() -> None:
+    assert launcher.DATA_ROOT == Path("data/.mirrored-data")
 
 
 def test_a_minted_token_is_64_hex_characters_and_unique() -> None:
@@ -89,8 +99,26 @@ def test_datalib_http_is_told_the_data_root_and_not_to_open_a_browser() -> None:
     ]
 
 
-def test_datalib_http_binds_loopback_and_requires_the_token() -> None:
+def test_datalib_http_binds_loopback_requires_the_token_and_may_be_framed_by_studio() -> (
+    None
+):
     assert launcher.child_environment(8731, _TOKEN) == {
         "DATALIB_BIND": "127.0.0.1:8731",
         "DATALIB_TOKEN": _TOKEN,
+        "DATALIB_FRAME_ANCESTORS": launcher.FRAME_ANCESTORS,
     }
+
+
+def test_frame_ancestors_cover_studio_desktop_and_every_share_tier() -> None:
+    sources = launcher.FRAME_ANCESTORS.split()
+    for expected in (
+        "http://localhost:*",
+        "https://*.localhost:*",
+        "https://*.imbue.space",
+        "https://*.personal-imbue.com",
+        "https://studio.imbue.com",
+    ):
+        assert expected in sources
+    # datalib-http refuses to start on anything but CSP sources; a ';' would end the directive.
+    assert all(";" not in s and "," not in s and "'" not in s for s in sources)
+    assert len(sources) == len(set(sources))

@@ -13,6 +13,7 @@ vi.mock("mithril", () => ({
 import {
   addMessageSentListener,
   appendEvents,
+  countSentTurnsSince,
   appendForwardEvents,
   prependEvents,
   evictEvents,
@@ -30,14 +31,18 @@ import {
   getFirstOffset,
   getRenderVersion,
   getTotalEventCount,
+  hasUserTurnLandedSince,
   getEventDetailState,
   getEventDetailVersion,
   requestEventDetail,
   hasMoreBefore,
   hasMoreAfter,
   isConversationNotFound,
+  isHistoryMissing,
   isMessageCarriedBySwitch,
   noteLoadedArrivals,
+  sentUserTurnIds,
+  userTurnIdsLandedSince,
   whenTranscriptLoadSettles,
   type AssistantMessageEvent,
   type ToolCall,
@@ -223,6 +228,72 @@ describe("appendEvents and the optimistic bubbles", () => {
   });
 });
 
+describe("hasUserTurnLandedSince", () => {
+  function userTurn(id: string, content: string, source = "test"): TranscriptEvent {
+    return {
+      timestamp: "2026-01-01T00:00:00Z",
+      type: "user_message",
+      event_id: id,
+      source,
+      message_uuid: id,
+      role: "user",
+      content,
+    };
+  }
+
+  it("finds a turn holding the sent text that was not there before the send", () => {
+    const chat = freshChat();
+    appendEvents(chat, [userTurn("before", "earlier")]);
+    const prior = sentUserTurnIds(chat);
+    expect(hasUserTurnLandedSince(chat, "did you get this?", prior)).toBe(false);
+
+    appendEvents(chat, [userTurn("queued", "something else"), userTurn("landed", "did you get this?\n")]);
+    expect(hasUserTurnLandedSince(chat, "did you get this?", prior)).toBe(true);
+  });
+
+  it("does not count a turn with the same text that was already there before the send", () => {
+    const chat = freshChat();
+    appendEvents(chat, [userTurn("old", "yes"), userTurn("after-old", "no")]);
+    const prior = sentUserTurnIds(chat);
+    expect(prior).toEqual(new Set(["old", "after-old"]));
+    appendEvents(chat, [userTurn("new", "maybe")]);
+    expect(hasUserTurnLandedSince(chat, "yes", prior)).toBe(false);
+  });
+
+  it("does not count a seeded turn, which no page sent", () => {
+    const chat = freshChat();
+    const prior = sentUserTurnIds(chat);
+    appendEvents(chat, [userTurn("seed-0", "hello", "seed")]);
+    expect(hasUserTurnLandedSince(chat, "hello", prior)).toBe(false);
+  });
+
+  it("lists every copy that landed since, oldest first, and none from before", () => {
+    const chat = freshChat();
+    appendEvents(chat, [userTurn("old-copy", "hello"), userTurn("before", "earlier")]);
+    const prior = sentUserTurnIds(chat);
+    appendEvents(chat, [userTurn("first", "hello"), userTurn("other", "something else"), userTurn("second", "hello")]);
+    expect(userTurnIdsLandedSince(getEventsForChat(chat), "hello", prior)).toEqual(["first", "second"]);
+  });
+});
+
+describe("countSentTurnsSince", () => {
+  function turn(id: string, timestamp: string, agentId: string, source = "test"): TranscriptEvent {
+    return { timestamp, type: "user_message", event_id: id, source, role: "user", content: id, agent_id: agentId };
+  }
+
+  it("counts the agent's turns from users' messages since the moment given, and nothing else", () => {
+    const chat = freshChat();
+    appendEvents(chat, [
+      turn("before", "2026-01-01T00:00:00Z", "agent-a"),
+      turn("other-agent", "2026-01-01T00:01:00Z", "agent-b"),
+      turn("seeded", "2026-01-01T00:01:00Z", "agent-a", "seed"),
+      turn("at", "2026-01-01T00:01:00Z", "agent-a"),
+      turn("after", "2026-01-01T00:02:00Z", "agent-a"),
+    ]);
+    expect(countSentTurnsSince(chat, "agent-a", "2026-01-01T00:01:00Z")).toBe(2);
+  });
+});
+
 describe("appendEvents subagent_metadata merge", () => {
   it("merges late subagent_metadata onto an already-stored assistant message", () => {
     const chatId = freshChat();
@@ -305,6 +376,61 @@ describe("dedup", () => {
   });
 });
 
+/** Stand this page in a frame of the chat root, whose ``takeTranscriptSnapshot`` answers ``take``. */
+function framedByRoot(take: (chatId: string) => Promise<unknown> | null): void {
+  const page: { parent?: unknown } = {};
+  page.parent = { chatRootEmbed: { takeTranscriptSnapshot: take } };
+  vi.stubGlobal("window", page);
+}
+
+// The chat root starts a page's first transcript read as it creates the page's frame (root/transcriptPrefetch.ts).
+describe("a first load inside the chat root", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("places the read the root started, without asking again, and redraws this page", async () => {
+    const agent = freshChat();
+    const take = vi.fn(() => Promise.resolve({ events: [makeEvent("x")], offset: 4, total: 5 }));
+    framedByRoot(take);
+    mockRequest.mockClear();
+    mockRedraw.mockClear();
+
+    await fetchEvents(agent);
+
+    expect(take).toHaveBeenCalledWith(agent);
+    expect(mockRequest).not.toHaveBeenCalled();
+    expect(ids(agent)).toEqual(["x"]);
+    expect(getFirstOffset(agent)).toBe(4);
+    expect(getTotalEventCount(agent)).toBe(5);
+    expect(mockRedraw).toHaveBeenCalled();
+  });
+
+  it("asks for itself when the root's read failed, so the outcome is its own", async () => {
+    const agent = freshChat();
+    framedByRoot(() => Promise.reject(new Error("offline")));
+    mockRequest.mockClear();
+    mockRequest.mockRejectedValueOnce({ code: 404, response: { detail: "Chat not found" } });
+
+    await expect(fetchEvents(agent)).rejects.toMatchObject({ code: 404 });
+
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(isConversationNotFound(agent)).toBe(true);
+  });
+
+  it("asks for itself when the root has no read for it", async () => {
+    const agent = freshChat();
+    framedByRoot(() => null);
+    mockRequest.mockClear();
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("y")], offset: 0, total: 1 });
+
+    await fetchEvents(agent);
+
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(ids(agent)).toEqual(["y"]);
+  });
+});
+
 // The loaded window's position in the full transcript is tracked by offset (the
 // global index of its first event) + total. "More above" is offset > 0, "more
 // below" is offset + held < total -- the client derives both, replacing has_more.
@@ -346,6 +472,23 @@ describe("window position (offset / total)", () => {
     mockRequest.mockClear();
     await fetchBackfillEvents(agent, 50);
     expect(mockRequest).not.toHaveBeenCalled();
+  });
+
+  it("a page that reaches an earlier agent's deleted history reports it, as a snapshot would", async () => {
+    // The tail read only loads the live agent's segment, so only the page reaching the earlier one can know.
+    const agent = freshChat();
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("b")], offset: 1, total: 2, history_missing: false });
+    await fetchEvents(agent);
+    expect(isHistoryMissing(agent)).toBe(false);
+
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("a")], offset: 0, total: 2, history_missing: true });
+    await fetchBackfillEvents(agent, 50);
+    expect(isHistoryMissing(agent)).toBe(true);
+
+    // Restored: the next read says so and the notice goes.
+    mockRequest.mockResolvedValueOnce({ events: [makeEvent("a"), makeEvent("b")], offset: 0, total: 2 });
+    await fetchEvents(agent);
+    expect(isHistoryMissing(agent)).toBe(false);
   });
 
   it("backfill pages before the first held event", async () => {
@@ -850,6 +993,56 @@ describe("message-sent listeners", () => {
       mockRequest.mockResolvedValueOnce({});
       await sendMessage(agent, "again");
       expect(seen).toEqual([agent]);
+      expect(mockRequest).toHaveBeenLastCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ is_single_send: false }) }),
+      );
+
+      mockRequest.mockResolvedValueOnce({});
+      await sendMessage(agent, "once", undefined, true);
+      expect(mockRequest).toHaveBeenLastCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ is_single_send: true }) }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("a send that got no answer", () => {
+  function sentIds(): unknown[] {
+    return mockRequest.mock.calls.map((call) => (call[0] as { body: { message_id: string } }).body.message_id);
+  }
+
+  it("is sent again under the same id until the chat app answers", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    try {
+      mockRequest.mockClear();
+      mockRequest
+        .mockRejectedValueOnce({ code: 0, response: null })
+        .mockRejectedValueOnce({ code: 504, response: null })
+        .mockResolvedValueOnce({ status: "ok" });
+      const sent = sendMessage(freshChat(), "hello", "m-1");
+      await vi.runAllTimersAsync();
+      expect(await sent).toBe("ok");
+      expect(sentIds()).toEqual(["m-1", "m-1", "m-1"]);
+      const repeatFlags = mockRequest.mock.calls.map(
+        (call) => (call[0] as { body: { is_repeat: boolean } }).body.is_repeat,
+      );
+      expect(repeatFlags).toEqual([false, true, true]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("is not sent again when the chat app answered with a refusal", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    try {
+      mockRequest.mockClear();
+      mockRequest.mockRejectedValueOnce({ code: 500, response: { detail: "the agent is in shell mode" } });
+      await expect(sendMessage(freshChat(), "hello", "m-1")).rejects.toMatchObject({ code: 500 });
+      expect(sentIds()).toEqual(["m-1"]);
     } finally {
       vi.unstubAllGlobals();
     }

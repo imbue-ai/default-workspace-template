@@ -8,8 +8,9 @@ on:
 
 jobs:
   # Changelog gate. Diffs the PR branch against its real base branch and fails
-  # if any touched project is missing its per-PR changelog entry. Pure stdlib,
-  # so no `uv sync`; just enough git history to compute the diff.
+  # if any touched project is missing its per-PR changelog entry. The gate is a
+  # workspace script, so it runs from a frozen sync of the scripts package, the
+  # way agents run it (`uv run --no-sync`), plus enough git history for the diff.
   #
   # Opt-in: this job only runs when the repository variable ENFORCE_CHANGELOG is
   # set to 'true' (Settings -> Secrets and variables -> Actions -> Variables).
@@ -46,13 +47,17 @@ jobs:
           git update-ref "refs/remotes/origin/${CHANGELOG_BASE_REF}" FETCH_HEAD
           git rev-parse --verify "refs/remotes/origin/${CHANGELOG_BASE_REF}" >/dev/null
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - name: Install uv
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
         with:
-          python-version: '3.12'
+          # UV_VERSION in system/scripts/setup_system.sh: another uv writes uv.lock differently.
+          version: "0.13.4"
+
+      - name: Sync the scripts package
+        run: uv sync --frozen --package workspace-scripts
 
       - name: Check changelog entries
-        run: python system/scripts/check_changelog_entries.py
+        run: uv run --no-sync system/scripts/workspace_scripts/check_changelog_entries.py
 
   # The mngr pin must name the public mirror before a branch merges: a private
   # pin builds only with a credential, which no user's machine and no CI here
@@ -101,9 +106,10 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
         with:
-          version: "latest"
+          # UV_VERSION in system/scripts/setup_system.sh: another uv writes uv.lock differently.
+          version: "0.13.4"
 
       # A branch iterating on a paired mngr change may pin mngr from the private
       # mngr-internal repo (see docs/system/workspace-internals.md). This repo's CI
@@ -115,9 +121,8 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
-          # 22+, not 20: the frontend tests exercise code that reads the global
-          # `navigator` (added to Node in 21), and Node 20 is past end-of-life.
-          node-version: '22'
+          # NODE_VERSION in system/scripts/setup_system.sh, the Node workspaces run.
+          node-version: '24.22.1'
           cache: 'npm'
           cache-dependency-path: system/package-lock.json
 
@@ -131,6 +136,18 @@ jobs:
 
       - name: Install Python dependencies
         run: uv sync --all-packages
+
+      # Opt-in through the ENFORCE_RUFF repository variable, like check-changelog:
+      # workspace repos made from the template inherit this workflow, and their
+      # own apps were never held to the template's lint. The root config excludes
+      # the chat app and the shell, so each is checked from its own directory
+      # under its own config.
+      - name: Lint Python (ruff check)
+        if: vars.ENFORCE_RUFF == 'true'
+        run: |
+          uv run --no-sync ruff check .
+          (cd system/apps/chat && uv run --no-sync ruff check .)
+          (cd system/apps/system_interface && uv run --no-sync ruff check .)
 
       - name: Install Playwright browsers
         if: steps.python_suites.outputs.on_runner == 'true'
@@ -148,6 +165,28 @@ jobs:
           npm run typecheck --workspace=libs/workspace_ui
           npm test
 
+      # The design system's strict rule for the template's own apps (docs/system/design-system.md): no raw look,
+      # and no class the shared stylesheet generates nothing for. Its own step, never a test, so a workspace's test
+      # gate never holds a user's app or edit to it.
+      - name: Check the design system
+        run: |
+          uv run --no-sync system/scripts/workspace_scripts/check_design_system.py --stale
+          cd system
+          for stylesheet in apps/*/frontend/src/style.css; do
+            node libs/workspace_ui/scripts/unknown_classes.mjs "$stylesheet"
+          done
+
+      # The latchkey CLI setup_system.sh pins, which the auth sandbox suite below runs against;
+      # installed before /tmp loses exec.
+      - name: Install the pinned latchkey CLI
+        run: |
+          version="$(sed -n 's/^: "${LATCHKEY_VERSION:=\([0-9.]*\)}"$/\1/p' system/scripts/setup_system.sh)"
+          if [ -z "$version" ]; then
+            echo "no LATCHKEY_VERSION pin found in system/scripts/setup_system.sh" >&2
+            exit 1
+          fi
+          npm install -g "latchkey@$version"
+
       # A workspace container mounts /tmp noexec, where a test's stub
       # executable is skipped and the real tool runs. This runner's /tmp is exec, so
       # without this a pytest root that fails to load pytest-executable-tmp would pass
@@ -164,12 +203,25 @@ jobs:
           fi
           rm /tmp/exec-probe
 
+      # An agent runs the suites with its own identity in the environment, which
+      # pytest-workspace-env clears before any test code runs. Fake values here
+      # mean a pytest root that fails to load the plugin fails here, not in an agent.
+      - name: Set an agent's environment, as an agent's test run has it
+        if: steps.python_suites.outputs.on_runner == 'true'
+        run: |
+          {
+            echo "MNGR_AGENT_ID=agent-c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+            echo "MNGR_AGENT_NAME=ci-not-an-agent"
+            echo "MINDS_CHAT_ID=agent-c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2"
+          } >> "$GITHUB_ENV"
+
       - name: Run root tests
         if: steps.python_suites.outputs.on_runner == 'true'
         run: uv run pytest
 
-      # -m '' replaces the pyproject's default `-m "not browser and not real_claude"`, so
-      # CI also runs the browser and real-claude tests a plain `uv run pytest` skips.
+      # -m '' replaces the pyproject's default `-m "not browser and not real_claude"` (and the chat
+      # app's `not real_codex`), so CI also runs the browser and real-agent tests a plain
+      # `uv run pytest` skips.
       - name: Run system/apps/system_interface tests
         if: steps.python_suites.outputs.on_runner == 'true'
         working-directory: system/apps/system_interface
@@ -179,6 +231,15 @@ jobs:
         if: steps.python_suites.outputs.on_runner == 'true'
         working-directory: system/apps/chat
         run: uv run pytest -m ''
+
+      # The auth sandbox library is its own uv project, which the root workspace excludes, so
+      # neither the root suite nor the offload job collects it. Its suite runs here, from its
+      # own lock and venv (a stale lock fails the sync), against the latchkey CLI installed above.
+      - name: Run system/libs/auth_sandbox tests
+        working-directory: system/libs/auth_sandbox
+        run: |
+          uv sync --locked
+          uv run --no-sync pytest
 
   # The three pytest roots inside the workspace image on Modal, through offload
   # (offload-modal*.toml at the repo root). The bare runner above has none of
@@ -204,10 +265,10 @@ jobs:
       # The runner's offload and the one built into the image (OFFLOAD_VERSION in
       # system/scripts/offload_sandbox_init.sh) talk to each other, so they stay
       # in lockstep; system/test_offload_configs.py checks that.
-      OFFLOAD_VERSION: "0.9.14"
+      OFFLOAD_VERSION: "0.10.0"
     steps:
       - name: Fetch the Modal token from Vault
-        uses: imbue-ai/use-vault-secrets@main
+        uses: imbue-ai/use-vault-secrets@b9522dcb19272d8e428e945a7e66d2e35c791bec # main, 2026-10-21
         with:
           role: dwt_ci_gh
           secrets: |
@@ -230,9 +291,10 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@18d369b23da25a81e9458561248e1aafff6a70fa # v10.3.1
         with:
-          version: "latest"
+          # UV_VERSION in system/scripts/setup_system.sh: another uv writes uv.lock differently.
+          version: "0.13.4"
 
       - name: Refuse a private mngr pin (this CI has no credential for it, by design)
         run: python3 system/scripts/set_mngr_pin.py --require-public
@@ -251,7 +313,7 @@ jobs:
         run: uv run python -m compileall -q -j 4 system catalog
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-10-16
 
       - name: Cache the offload binary
         uses: actions/cache@v5

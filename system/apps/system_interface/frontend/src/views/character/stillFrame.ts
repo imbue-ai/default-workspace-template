@@ -2,10 +2,10 @@
  * The character as a passive drawing: one settled frame of the rig, emitted as
  * a design the shell can serve like any other.
  *
- * The avatar chooser previews every design through the image route, and the
- * route serves passive SVG. The character cannot be drawn that way -- it is a
- * rig -- so it ships a still of its resting pose for the places that need a
- * picture, and the live component for the place that shows it off.
+ * The image route serves every design as passive SVG. The character cannot be
+ * drawn that way -- it is a rig -- so it ships a still of its resting pose for
+ * the places that need a picture, and the live component for the places in
+ * this page that show it (the taskbar, the avatar chooser).
  *
  * Generated rather than drawn by hand, so the still is always the pose the rig
  * actually rests in. Regenerate it with:
@@ -15,24 +15,16 @@
  *     && node /tmp/emit.mjs > \
  *     ../imbue/system_interface/avatar/assets/imbue-character.svg
  */
-import { REST_TILT } from "./poses";
-import { createBlobRig } from "./rig";
-
-/** The character's fill: imbue red. */
-export const CHARACTER_COLOR = "#F50D00";
+import { CHARACTER_COLOR, STILL_BODY_SPAN } from "@imbue/workspace-ui/src/character/appearance";
+import { REST_TILT } from "@imbue/workspace-ui/src/character/poses";
+import { createBlobRig } from "@imbue/workspace-ui/src/character/rig";
 
 /** The grid every avatar design is drawn on. */
 const DESIGN_SIZE = 100;
 /** The rig's rest radius, in its own units. */
 const R = 100;
-/**
- * How much of the 100-unit grid the resting body fills.
- *
- * The bundled designs leave room for their motion and so does this: at 0.4 a
- * body of radius 100 lands 40 units from centre inside a half-grid of 50,
- * which is the same headroom the drawn designs keep for a hop.
- */
-const FIT = 0.4;
+/** The scale that makes the resting body span `STILL_BODY_SPAN` of the grid. */
+const FIT = (STILL_BODY_SPAN * DESIGN_SIZE) / (2 * R);
 
 /**
  * Simulated seconds the rig is run for before the frame is taken, and the step

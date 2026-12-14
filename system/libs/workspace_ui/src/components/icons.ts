@@ -9,13 +9,17 @@
 // The stroke-outline icons share one Feather/Lucide-style frame (24x24 grid,
 // no fill, round-capped `currentColor` strokes); only their inner path markup
 // differs, so it lives in STROKE_PATHS and `icon()` wraps it. Filled or
-// otherwise non-standard glyphs (stop, warning, the Claude logo, the progress
-// status badges, the login spinner) have their own builders below.
+// otherwise non-standard glyphs (stop, warning, share, the Claude logo, the
+// progress status badges, the login spinner) have their own builders below.
 //
 // The glyphs named for Lucide below are that project's path data, copied rather
 // than imported; its notice is in THIRD_PARTY_NOTICES.md at the repo root.
 
 const XMLNS = "http://www.w3.org/2000/svg";
+
+/** The capsule of the Lucide "mic" glyph, which the chat's dictation button also draws filled to the input
+ *  level; the glyph is the capsule, its cradle, and its stand. */
+export const MIC_CAPSULE_PATH = "M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z";
 
 // Inner markup for stroke-outline icons, all drawn on a 24x24 grid.
 const STROKE_PATHS = {
@@ -27,12 +31,15 @@ const STROKE_PATHS = {
   pointer:
     '<path d="M9 9l5 12 1.8-5.2L21 14z"/><path d="M7.2 2.2l.6 2.4"/><path d="M2.2 7.2l2.4.6"/><path d="M3.6 3.6l1.7 1.7"/>',
   send: '<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>',
+  // Lucide "mic": the composer's dictation button.
+  mic: `<path d="${MIC_CAPSULE_PATH}"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/>`,
   trash:
     '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
-  // Lucide "user-plus": sharing grants people access by email, so the glyph
-  // shows a person being added.
+  // Lucide "user-plus": a person being added.
   "user-plus":
     '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/>',
+  // Lucide "user": a neutral silhouette for a person who has no name or picture to show.
+  user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',
   refresh:
     '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
@@ -77,6 +84,8 @@ const STROKE_PATHS = {
     '<path d="M12 22v-9"/><path d="M15.17 2.21a1.67 1.67 0 0 1 1.63 0L21 4.57a1.93 1.93 0 0 1 0 3.36L8.82 14.79a1.655 1.655 0 0 1-1.64 0L3 12.43a1.93 1.93 0 0 1 0-3.36z"/><path d="M20 13v3.87a2.06 2.06 0 0 1-1.11 1.83l-6 3.08a1.93 1.93 0 0 1-1.78 0l-6-3.08A2.06 2.06 0 0 1 4 16.87V13"/><path d="M21 12.43a1.93 1.93 0 0 0 0-3.36L8.83 2.2a1.64 1.64 0 0 0-1.63 0L3 4.57a1.93 1.93 0 0 0 0 3.36l12.18 6.86a1.636 1.636 0 0 0 1.63 0z"/>',
   package:
     '<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/>',
+  // Lucide "arrow-up-right": a row that leads somewhere else when clicked.
+  "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
   "external-link":
     '<path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/>',
   edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/>',
@@ -88,10 +97,9 @@ const STROKE_PATHS = {
   list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
   columns: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  minus: '<path d="M5 12h14"/>',
   upload:
     '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/>',
-  // A laptop struck through: a computer that is not answering.
-  "laptop-off": '<rect x="4" y="5" width="16" height="10.5" rx="1.5"/><path d="M2 19h20"/><path d="m2 2 20 20"/>',
   "panel-left": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   ellipsis: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -103,6 +111,7 @@ const STROKE_PATHS = {
     '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   inbox:
     '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+  mail: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
   "file-plus":
     '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M9 15h6"/><path d="M12 18v-6"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
@@ -112,14 +121,27 @@ const STROKE_PATHS = {
 
 export type IconName = keyof typeof STROKE_PATHS;
 
+/** Every stroke-outline icon's name, in the order above. */
+export const ICON_NAMES = Object.keys(STROKE_PATHS) as readonly IconName[];
+
+/** The icon scale (docs/system/design-system.md): 12 a checkbox's tick, 14 chevrons and title-bar controls, 16 menu
+ *  rows and icon buttons, 20 the launcher's plus and the lightbox. App artwork sits outside it. */
+export type IconSize = 12 | 14 | 16 | 20;
+
 export interface IconOptions {
-  // Pixel size. Omit to let CSS size the svg.
-  size?: number;
+  // Pixel size, on the icon scale. Omit to let CSS size the svg.
+  size?: IconSize;
   strokeWidth?: number;
   className?: string;
   // Draw the glyph solid instead of as an outline. Only sensible for shapes that read as a
   // silhouette -- the composer chip's "fast mode" bolt, which has to say "on" at 12px.
   filled?: boolean;
+}
+
+/** The paths of a stroke-outline icon alone, for a drawing that frames them itself (the dictation button draws
+ *  the mic over its own filled capsule) on the same 24x24 grid. */
+export function iconPaths(name: IconName): string {
+  return STROKE_PATHS[name];
 }
 
 /** Full <svg> string for a stroke-outline icon. */
@@ -136,10 +158,19 @@ export function icon(name: IconName, opts: IconOptions = {}): string {
 }
 
 /** Solid square "stop / interrupt" glyph (filled, not stroked). */
-export function stopIcon(size = 14): string {
+export function stopIcon(size: IconSize = 14): string {
   return (
     `<svg xmlns="${XMLNS}" width="${size}" height="${size}" viewBox="0 0 24 24" ` +
     `fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`
+  );
+}
+
+/** Share: an outlined arrow curving forward, filled on a 16x16 grid. Imbue Studio's own Share wears the same
+ *  drawing, so an app's Share and the Studio window's read as one control. */
+export function shareIcon(size: IconSize = 16): string {
+  return (
+    `<svg xmlns="${XMLNS}" width="${size}" height="${size}" viewBox="0 0 16 16" fill="currentColor" ` +
+    `aria-hidden="true"><g transform="translate(1 2.5)"><path d="M13.854 4.92276L8.85388 0.140265C8.78399 0.0733402 8.69492 0.027743 8.59793 0.00923944C8.50095 -0.00926413 8.4004 0.000157124 8.30902 0.0363116C8.21763 0.0724661 8.1395 0.13373 8.08452 0.212355C8.02953 0.290981 8.00016 0.383436 8.00012 0.478028V2.8902C6.37883 3.02291 4.58817 3.78214 3.11502 4.97716C1.34124 6.4167 0.236842 8.27171 0.0049621 10.2002C-0.0131584 10.3502 0.0186258 10.5018 0.0957913 10.6334C0.172957 10.7651 0.291572 10.8701 0.434756 10.9335C0.57794 10.997 0.738397 11.0156 0.893293 10.9868C1.04819 10.958 1.18963 10.8831 1.29749 10.773C1.985 10.0729 4.4313 7.85922 8.00012 7.66433V10.043C8.00016 10.1376 8.02953 10.2301 8.08452 10.3087C8.1395 10.3873 8.21763 10.4486 8.30902 10.4847C8.4004 10.5209 8.50095 10.5303 8.59793 10.5118C8.69492 10.4933 8.78399 10.4477 8.85388 10.3808L13.854 5.59829C13.9475 5.50863 14 5.38717 14 5.26053C14 5.13389 13.9475 5.01242 13.854 4.92276ZM9.00013 8.88865V7.17353C9.00013 7.04669 8.94746 6.92504 8.85369 6.83535C8.75992 6.74566 8.63274 6.69528 8.50012 6.69528C6.74509 6.69528 5.03568 7.13347 3.4194 7.99851C2.59623 8.44102 1.82925 8.97302 1.13373 9.5839C1.49624 8.15872 2.41001 6.80348 3.76191 5.70649C5.21319 4.5294 6.98447 3.82578 8.50012 3.82578C8.63274 3.82578 8.75992 3.77539 8.85369 3.6857C8.94746 3.59601 9.00013 3.47437 9.00013 3.34753V1.633L12.7933 5.26053L9.00013 8.88865Z"/></g></svg>`
   );
 }
 
@@ -153,14 +184,14 @@ export function warningIcon(size = 26): string {
   );
 }
 
-/** A filled disc with a white exclamation, in the current colour: something needs a look. */
-export function alertDotIcon(size = 12, className = ""): string {
+/** A filled disc in the current colour with an exclamation cut out of it, so the mark is whatever surface the disc
+ *  sits on: something needs a look. */
+export function alertDotIcon(size: IconSize = 12, className = ""): string {
   const cls = className === "" ? "" : ` class="${className}"`;
   return (
     `<svg xmlns="${XMLNS}"${cls} width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">` +
-    `<circle cx="12" cy="12" r="11" fill="currentColor"/>` +
-    `<path d="M12 6.8v6" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/>` +
-    `<circle cx="12" cy="17" r="1.6" fill="#fff"/></svg>`
+    `<path fill="currentColor" fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22a11 11 0 1 0 0-22Z` +
+    `M10.6 6.8a1.4 1.4 0 0 1 2.8 0v6a1.4 1.4 0 0 1-2.8 0Z M12 15.4a1.6 1.6 0 1 1 0 3.2a1.6 1.6 0 1 1 0-3.2Z"/></svg>`
   );
 }
 
@@ -192,7 +223,7 @@ export function statusDoneIcon(): string {
 /** Active-but-settled step: a static partial ring. */
 export function statusRingIcon(): string {
   return (
-    `<svg xmlns="${XMLNS}" class="pv-icon pv-icon--in-flight ${PV_ICON_BASE} h-4 w-4 text-accent" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">` +
+    `<svg xmlns="${XMLNS}" class="pv-icon pv-icon--in-flight ${PV_ICON_BASE} size-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">` +
     `<circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5" opacity="0.35"/>` +
     `<path d="M8 2 A6 6 0 0 1 14 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`
   );

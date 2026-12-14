@@ -21,6 +21,7 @@ vi.hoisted(() => {
 });
 
 import type { Lane, ProviderAccount } from "../models/Providers";
+import type { RelayAnswer } from "../models/providerRelay";
 
 const state: {
   lanes: Lane[];
@@ -29,10 +30,14 @@ const state: {
   flow: unknown;
 } = { lanes: [], accounts: [], loaded: true, flow: null };
 
-const startFlow = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => undefined));
-const requestProviderRelay = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+const startFlow = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+const requestProviderRelay = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<RelayAnswer> => "relaying"));
+const isProviderRelayDeclined = vi.hoisted(() => vi.fn(() => false));
+const loadLanesAndAccountsWithRetry = vi.hoisted(() => vi.fn(async () => undefined));
+const abortFlow = vi.hoisted(() => vi.fn());
+const requestLanes = vi.hoisted(() => vi.fn());
 
-vi.mock("../models/providerRelay", () => ({ requestProviderRelay }));
+vi.mock("../models/providerRelay", () => ({ requestProviderRelay, isProviderRelayDeclined }));
 
 // The real module under the view's data sources, so the chooser's open/pick/close state is the
 // production code rather than a stand-in for it.
@@ -42,22 +47,37 @@ vi.mock("../models/Providers", async (importOriginal) => ({
   getAccounts: () => state.accounts,
   areLanesLoaded: () => state.loaded,
   getFlow: () => state.flow,
-  loadLanes: async () => undefined,
-  loadAccounts: async () => undefined,
+  loadLanesAndAccountsWithRetry,
+  requestLanes,
   deleteAccount: async () => undefined,
   startFlow,
   submitCode: async () => undefined,
   submitKey: async () => undefined,
-  abortFlow: () => undefined,
+  abortFlow,
   clearFlow: () => undefined,
 }));
 
 import m from "mithril";
 
 import { closeProviderChooser, isProviderChooserOpen, openProviderChooser } from "../models/Providers";
-import type { UnpickableReason } from "../models/Providers";
-import { PASTE_STEP_LABEL, ProviderChooserModal } from "./ProviderChooserModal";
-import { ACCOUNT_FAILING_NOTE, ACCOUNT_NEUTRAL_NOTE } from "./providerSignInStyles";
+import type { ProviderChooserIntent, UnpickableReason } from "../models/Providers";
+import {
+  ADD_ANOTHER_AI_TITLE,
+  MAX_SIGN_IN_PORT_DRAWS,
+  MULTIPLE_SUBSCRIPTIONS_LINE,
+  PASTE_STEP_LABEL,
+  ProviderChooserModal,
+  openReauthTab,
+  openSignInTab,
+  prepareReauthTab,
+} from "./ProviderChooserModal";
+import {
+  ACCOUNT_FAILING_NOTE,
+  ACCOUNT_NEUTRAL_NOTE,
+  FIRST_RUN_DIALOG,
+  LANE_TILE_GRID,
+  ROW_STACK,
+} from "./providerSignInStyles";
 
 /** Render into a real element, not just call `view()`.
  *
@@ -82,6 +102,7 @@ function lane(overrides: Partial<Lane> = {}): Lane {
         label: "Claude subscription",
         description: "Sign in with your Claude account.",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "url_then_code",
         is_primary: true,
@@ -102,6 +123,7 @@ const PI_KEY_LANE = lane({
       label: "Paste a key",
       description: "Pick the provider, then paste its key.",
       signup_url: "",
+      key_hint: "",
       note: "",
       shape: "paste",
       is_primary: true,
@@ -124,14 +146,38 @@ function account(id: string, laneId: string, label: string): ProviderAccount {
     name: "",
     label,
     reauth_method: "subscription",
+    signed_in_at: null,
   };
+}
+
+/** Let the chooser's pending promises and the timers they schedule run. */
+async function settled(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Render the chooser, click the row of ``laneId``, and return the element it is drawn into once it has settled. */
+async function clickLane(laneId: string): Promise<HTMLElement> {
+  const root = document.createElement("div");
+  const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+  draw();
+  (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
+  await settled();
+  draw();
+  return root;
 }
 
 beforeEach(() => {
   closeProviderChooser();
   startFlow.mockClear();
+  abortFlow.mockClear();
+  requestLanes.mockClear();
   requestProviderRelay.mockReset();
-  requestProviderRelay.mockResolvedValue(true);
+  requestProviderRelay.mockResolvedValue("relaying");
+  isProviderRelayDeclined.mockReset();
+  isProviderRelayDeclined.mockReturnValue(false);
+  vi.restoreAllMocks();
+  loadLanesAndAccountsWithRetry.mockReset();
+  loadLanesAndAccountsWithRetry.mockResolvedValue(undefined);
   state.lanes = [lane()];
   state.accounts = [];
   state.loaded = true;
@@ -141,6 +187,61 @@ beforeEach(() => {
 describe("the provider chooser", () => {
   it("renders the lane list", () => {
     expect(render()).toContain("Anthropic");
+  });
+
+  it("marks its card, header, and title as the dialog parts a theme styles", () => {
+    const root = document.createElement("div");
+    m.render(root, m(ProviderChooserModal as never, { onClose: () => undefined }));
+    const card = root.querySelector('[data-part="dialog"]');
+    expect(card?.getAttribute("role")).toBe("dialog");
+    expect(card?.querySelector('[data-part="dialog-header"] [data-part="dialog-title"]')?.textContent).not.toBe("");
+  });
+
+  it("wears the first run's cream only when the first run's provider page opened it", () => {
+    const fromPage = document.createElement("div");
+    m.render(fromPage, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+    const fromElsewhere = document.createElement("div");
+    m.render(fromElsewhere, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+
+    // On the root, which is the backdrop, so the card and a removal's confirmation inside it take it too.
+    const root = fromPage.firstElementChild;
+    expect(root?.classList.contains(FIRST_RUN_DIALOG)).toBe(true);
+    expect(root?.classList.contains("modal-overlay")).toBe(true);
+    expect(root?.querySelector('[data-part="dialog"]')).not.toBeNull();
+    expect(fromElsewhere.querySelector(`.${FIRST_RUN_DIALOG}`)).toBeNull();
+    expect(fromElsewhere.firstElementChild?.classList.contains("modal-overlay")).toBe(true);
+  });
+
+  it("is the first run's Add another AI once an account is connected there: the lanes alone, as the page's tiles, under a word on using several", () => {
+    state.lanes = [lane({ subtitle: "Use your Claude Pro or Max subscription, or pay per token." })];
+    state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+    const root = document.createElement("div");
+    m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+
+    expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe(ADD_ANOTHER_AI_TITLE);
+    expect(root.textContent).toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
+    // The tile's short line, not the row's long one, so every lane fits the dialog without a scroll.
+    const tile = root.querySelector('[data-e2e="lane-anthropic"]');
+    expect(tile?.textContent).toBe("AnthropicPro, Max or Ultra");
+    expect(tile?.parentElement?.className).toBe(LANE_TILE_GRID);
+    // The page lists the accounts, so the dialog does not list them again.
+    expect(root.textContent).not.toContain("Signed in");
+    expect(root.textContent).not.toContain("Anthropic (Claude Code)");
+  });
+
+  it("keeps its own lane list and title with nothing connected on the first run's page, and anywhere else", () => {
+    const firstRunEmpty = document.createElement("div");
+    m.render(firstRunEmpty, m(ProviderChooserModal as never, { onDismiss: () => undefined, isFirstRun: true }));
+    state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+    const elsewhere = document.createElement("div");
+    m.render(elsewhere, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+
+    for (const root of [firstRunEmpty, elsewhere]) {
+      expect(root.querySelector('[data-part="dialog-title"]')?.textContent).toBe("Pick your AI provider");
+      expect(root.textContent).not.toContain(MULTIPLE_SUBSCRIPTIONS_LINE);
+      expect(root.querySelector('[data-e2e="lane-anthropic"]')?.parentElement?.className).toBe(ROW_STACK);
+    }
+    expect(elsewhere.textContent).toContain("Signed in");
   });
 
   it("renders a spinner before the lanes arrive", () => {
@@ -160,6 +261,7 @@ describe("the provider chooser", () => {
         name: "",
         label: "Anthropic (Claude Code)",
         reauth_method: "subscription",
+        signed_in_at: null,
       },
       {
         id: "a2",
@@ -173,6 +275,7 @@ describe("the provider chooser", () => {
         name: "",
         label: "Anthropic 2 (Claude Code)",
         reauth_method: "subscription",
+        signed_in_at: null,
       },
     ];
     const text = render();
@@ -203,6 +306,7 @@ describe("the provider chooser", () => {
         name: "",
         label: "Anthropic (Claude Code)",
         reauth_method: "subscription",
+        signed_in_at: null,
       },
     ];
     const root = document.createElement("div");
@@ -228,10 +332,10 @@ describe("the provider chooser", () => {
   });
 
   it("renders every lane in one list without throwing", () => {
-    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Google", harness: "antigravity" })];
+    state.lanes = [lane(), PI_KEY_LANE, lane({ id: "google", provider_name: "Gemini", harness: "antigravity" })];
     const text = render();
     expect(text).toContain("Anthropic");
-    expect(text).toContain("Google");
+    expect(text).toContain("Gemini");
     expect(text).toContain("API key");
   });
 
@@ -260,6 +364,31 @@ describe("the provider chooser", () => {
       status: { state: "ok", detail: null, account_id: "a1" },
     };
     expect(() => render()).not.toThrow();
+  });
+});
+
+describe("a provider list that cannot be loaded", () => {
+  it("offers Try again under the hook the e2e runner presses, and loads the list again", async () => {
+    state.loaded = false;
+    loadLanesAndAccountsWithRetry.mockRejectedValueOnce(new Error("Service Unavailable"));
+    const root = document.createElement("div");
+    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+    draw();
+    await settled();
+    draw();
+
+    const retry = root.querySelector("[data-e2e=retry-providers]");
+    expect(root.textContent).toContain("Could not load providers");
+    expect(retry?.textContent).toBe("Try again");
+
+    state.loaded = true;
+    (retry as HTMLButtonElement).click();
+    await settled();
+    draw();
+
+    expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
+    expect(root.querySelector("[data-e2e=retry-providers]")).toBeNull();
+    expect(root.querySelector("[data-e2e=lane-anthropic]")).not.toBeNull();
   });
 });
 
@@ -311,9 +440,9 @@ describe("picking a signed-in account", () => {
     expect(root.textContent).toContain("Remove account");
   });
 
-  it("reads the note as an error only for an account the caller is leaving because it failed", () => {
-    // An account is refused for two unrelated reasons -- it just failed, or the chat already runs
-    // on it -- and only the first is bad news, so the two must not look alike.
+  it("reads the note as an error only for an account the caller is leaving because it failed or ran out", () => {
+    // An account is refused for unrelated reasons -- it just failed, its plan ran out, or the chat
+    // already runs on it -- and only the first two are bad news, so they must not look alike.
     function noteClassFor(reason: UnpickableReason, note: string): string {
       openProviderChooser({ onSignedIn: vi.fn(), unpickable: { accountId: OPENAI.id, reason } });
       const { root } = mount();
@@ -324,6 +453,7 @@ describe("picking a signed-in account", () => {
     }
 
     expect(noteClassFor("failing", "Not working")).toBe(ACCOUNT_FAILING_NOTE);
+    expect(noteClassFor("limited", "Limit reached")).toBe(ACCOUNT_FAILING_NOTE);
     expect(noteClassFor("current", "Current")).toBe(ACCOUNT_NEUTRAL_NOTE);
   });
 
@@ -347,6 +477,31 @@ describe("picking a signed-in account", () => {
     expect(root.textContent).toContain("Anthropic (Claude Code)");
     expect(root.querySelector('[data-e2e^="pick-account-"]')).toBeNull();
   });
+
+  it("offers a room under the providers when opened for a chat awaiting its first send, and hands it over", () => {
+    const onRoomChosen = vi.fn();
+    const onDismissed = vi.fn();
+    openProviderChooser({ onRoomChosen, onDismissed });
+    const { root } = mount();
+
+    const text = root.textContent ?? "";
+    expect(text.indexOf("Chat room (no provider)")).toBeGreaterThan(text.indexOf("Anthropic (Claude Code)"));
+    root.querySelector<HTMLButtonElement>('[data-e2e="pick-room"]')!.click();
+
+    expect(onRoomChosen).toHaveBeenCalledOnce();
+    expect(onDismissed).not.toHaveBeenCalled();
+    expect(isProviderChooserOpen()).toBe(false);
+    expect(startFlow).not.toHaveBeenCalled();
+  });
+
+  it("offers no room when opened to pick or add a provider", () => {
+    openProviderChooser({ onSignedIn: vi.fn() });
+    expect(mount().root.querySelector('[data-e2e="pick-room"]')).toBeNull();
+    closeProviderChooser();
+
+    openProviderChooser();
+    expect(mount().root.querySelector('[data-e2e="pick-room"]')).toBeNull();
+  });
 });
 
 describe("a sign-in finished in the browser", () => {
@@ -361,6 +516,7 @@ describe("a sign-in finished in the browser", () => {
         label: "Use your ChatGPT plan (runs on Codex)",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "browser",
         is_primary: true,
@@ -370,6 +526,7 @@ describe("a sign-in finished in the browser", () => {
         label: "ChatGPT with a code",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "code_then_wait",
         is_primary: false,
@@ -387,26 +544,13 @@ describe("a sign-in finished in the browser", () => {
           label: "Use an API key",
           description: "",
           signup_url: "",
+          key_hint: "",
           note: "",
           shape: "paste",
           is_primary: false,
         },
       ],
     });
-  }
-
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  async function clickLane(laneId: string): Promise<HTMLElement> {
-    const root = document.createElement("div");
-    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
-    draw();
-    (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
-    await settled();
-    draw();
-    return root;
   }
 
   function startedFlow(shape: string, relayUrl: string | null): unknown {
@@ -445,7 +589,7 @@ describe("a sign-in finished in the browser", () => {
   });
 
   it("shows Claude's paste-the-code steps when nothing relays", async () => {
-    requestProviderRelay.mockResolvedValue(false);
+    requestProviderRelay.mockResolvedValue("unavailable");
     state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
 
     const root = await clickLane("anthropic");
@@ -455,7 +599,7 @@ describe("a sign-in finished in the browser", () => {
   });
 
   it("falls back to ChatGPT's one-time code when nothing relays", async () => {
-    requestProviderRelay.mockResolvedValue(false);
+    requestProviderRelay.mockResolvedValue("unavailable");
     state.lanes = [CHATGPT];
     state.flow = startedFlow("browser", "https://auth.openai.com/oauth/authorize?state=s");
 
@@ -466,7 +610,7 @@ describe("a sign-in finished in the browser", () => {
   });
 
   it("goes straight to ChatGPT's one-time code once nothing relays, rather than starting the browser login again", async () => {
-    requestProviderRelay.mockResolvedValue(false);
+    requestProviderRelay.mockResolvedValue("unavailable");
     state.lanes = [CHATGPT];
     state.flow = startedFlow("browser", "https://auth.openai.com/oauth/authorize?state=s");
     const root = await clickLane("openai");
@@ -477,6 +621,408 @@ describe("a sign-in finished in the browser", () => {
     await settled();
 
     expect(startFlow.mock.calls.map((call) => call[1])).toEqual(["chatgpt", "device", "device"]);
+  });
+
+  function claudeRelayUrl(port: number): string {
+    return `https://claude.ai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A${port}%2Fcallback`;
+  }
+
+  /** The next sign-ins started draw these callback ports, one each, as Claude's CLI does. */
+  function drawClaudePorts(...ports: number[]): void {
+    for (const port of ports) {
+      startFlow.mockImplementationOnce(async () => {
+        state.flow = startedFlow("url_then_code", claudeRelayUrl(port));
+        return true;
+      });
+    }
+  }
+
+  it("starts the sign-in again when its callback port is taken, and waits on the browser once a port is free", async () => {
+    requestProviderRelay.mockResolvedValueOnce("port_taken");
+    drawClaudePorts(41907, 52318);
+
+    const root = await clickLane("anthropic");
+
+    expect(startFlow.mock.calls).toEqual([
+      ["anthropic", "subscription", undefined],
+      ["anthropic", "subscription", undefined],
+    ]);
+    expect(requestProviderRelay).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Finish signing in to Anthropic in your browser.");
+  });
+
+  it("says it is preparing the sign-in, not opening the browser, while it draws a fresh port", async () => {
+    requestProviderRelay.mockResolvedValueOnce("port_taken");
+    state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+    startFlow.mockResolvedValueOnce(true).mockImplementationOnce(() => new Promise(() => undefined));
+
+    const root = document.createElement("div");
+    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+    draw();
+    // Let the chooser's own load settle first, since its end clears the busy flag.
+    await settled();
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    expect(startFlow).toHaveBeenCalledTimes(2);
+    expect(root.textContent).toContain("Preparing your sign-in.");
+  });
+
+  it("draws no fresh port once the user has gone back while the desktop app answered", async () => {
+    state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+    let answer: (relayAnswer: RelayAnswer) => void = () => undefined;
+    requestProviderRelay.mockImplementationOnce(() => new Promise<RelayAnswer>((resolve) => (answer = resolve)));
+    const root = await clickLane("anthropic");
+
+    (root.querySelector('[aria-label="Back"]') as HTMLElement).click();
+    answer("port_taken");
+    await settled();
+
+    expect(startFlow).toHaveBeenCalledOnce();
+    expect(requestProviderRelay).toHaveBeenCalledOnce();
+  });
+
+  it("hands the desktop app no fresh draw once the user has gone back while it started", async () => {
+    requestProviderRelay.mockResolvedValueOnce("port_taken");
+    state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+    let started: () => void = () => undefined;
+    startFlow
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => (started = () => resolve(true))));
+    const root = await clickLane("anthropic");
+
+    (root.querySelector('[aria-label="Back"]') as HTMLElement).click();
+    abortFlow.mockClear();
+    started();
+    await settled();
+
+    expect(startFlow).toHaveBeenCalledTimes(2);
+    expect(requestProviderRelay).toHaveBeenCalledOnce();
+    // The sign-in that started after Back belongs to nobody, so the chooser ends it.
+    expect(abortFlow).toHaveBeenCalledOnce();
+  });
+
+  it("ends no sign-in after going back when a newer start, perhaps another chooser's, overtook its own", async () => {
+    requestProviderRelay.mockResolvedValueOnce("port_taken");
+    state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+    let overtaken: () => void = () => undefined;
+    startFlow
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(() => new Promise<boolean>((resolve) => (overtaken = () => resolve(false))));
+    const root = await clickLane("anthropic");
+
+    (root.querySelector('[aria-label="Back"]') as HTMLElement).click();
+    abortFlow.mockClear();
+    overtaken();
+    await settled();
+
+    expect(startFlow).toHaveBeenCalledTimes(2);
+    expect(requestProviderRelay).toHaveBeenCalledOnce();
+    expect(abortFlow).not.toHaveBeenCalled();
+  });
+
+  it("falls back to Claude's paste-the-code steps once every port it draws is taken", async () => {
+    requestProviderRelay.mockResolvedValue("port_taken");
+    drawClaudePorts(41907, 52318, 60733);
+
+    const root = await clickLane("anthropic");
+
+    expect(startFlow).toHaveBeenCalledTimes(MAX_SIGN_IN_PORT_DRAWS);
+    expect(requestProviderRelay).toHaveBeenCalledTimes(MAX_SIGN_IN_PORT_DRAWS);
+    expect(root.textContent).toContain(PASTE_STEP_LABEL);
+  });
+
+  it("falls back to ChatGPT's one-time code once a fresh sign-in lands on the port found taken", async () => {
+    requestProviderRelay.mockResolvedValue("port_taken");
+    state.lanes = [CHATGPT];
+    state.flow = startedFlow(
+      "browser",
+      "https://auth.openai.com/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback&state=s",
+    );
+
+    await clickLane("openai");
+
+    expect(startFlow.mock.calls.map((call) => call[1])).toEqual(["chatgpt", "chatgpt", "device"]);
+    expect(requestProviderRelay).toHaveBeenCalledOnce();
+  });
+
+  describe("under a chrome that said it relays no sign-in", () => {
+    /** A tab as the browser hands one back for `window.open`. */
+    function blankTab() {
+      return { opener: window as unknown, location: { replace: vi.fn() }, close: vi.fn() };
+    }
+
+    /** A tab the browser hands back for `window.open`, and what was done with it. */
+    function browserOpensTabs() {
+      const tab = blankTab();
+      const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+      return { tab, open };
+    }
+
+    beforeEach(() => {
+      isProviderRelayDeclined.mockReturnValue(true);
+    });
+
+    it("asks for no relay, opens the sign-in's page in a tab of its own at the click, and is on the code step", async () => {
+      const { tab, open } = browserOpensTabs();
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+
+      const root = await clickLane("anthropic");
+
+      expect(requestProviderRelay).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledExactlyOnceWith("", "_blank");
+      expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith("https://claude.ai/manual");
+      // The provider's page is another site's, and is handed no way back to this one.
+      expect(tab.opener).toBeNull();
+      expect(tab.close).not.toHaveBeenCalled();
+      expect(root.textContent).toContain(PASTE_STEP_LABEL);
+      expect(root.textContent).not.toContain("Finish signing in to Anthropic in your browser.");
+    });
+
+    it("goes straight to ChatGPT's one-time code, and shows that sign-in's page in the tab", async () => {
+      const { tab } = browserOpensTabs();
+      state.lanes = [CHATGPT];
+      state.flow = { ...(startedFlow("code_then_wait", null) as object), url: "https://auth.openai.com/device" };
+
+      await clickLane("openai");
+
+      expect(startFlow).toHaveBeenCalledExactlyOnceWith("openai", "device", undefined);
+      expect(requestProviderRelay).not.toHaveBeenCalled();
+      expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith("https://auth.openai.com/device");
+    });
+
+    it("closes the tab it opened when the sign-in does not start", async () => {
+      const { tab } = browserOpensTabs();
+      startFlow.mockRejectedValueOnce(new Error("the sign-in could not be started"));
+
+      const root = await clickLane("anthropic");
+
+      expect(tab.close).toHaveBeenCalledOnce();
+      expect(tab.location.replace).not.toHaveBeenCalled();
+      expect(root.textContent).toContain("the sign-in could not be started");
+    });
+
+    it("closes the tab of a click a newer click overtook, and shows the newer sign-in's page only in its own", async () => {
+      const older = blankTab();
+      const newer = blankTab();
+      vi.spyOn(window, "open")
+        .mockReturnValueOnce(older as unknown as Window)
+        .mockReturnValueOnce(newer as unknown as Window);
+      state.lanes = [lane(), CHATGPT];
+      let overtaken: () => void = () => undefined;
+      startFlow.mockImplementationOnce(() => new Promise<boolean>((resolve) => (overtaken = () => resolve(false))));
+      const root = await clickLane("anthropic");
+
+      (root.querySelector('[aria-label="Back"]') as HTMLElement).click();
+      m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+      state.flow = { ...(startedFlow("code_then_wait", null) as object), url: "https://auth.openai.com/device" };
+      (root.querySelector('[data-e2e="lane-openai"]') as HTMLElement).click();
+      await settled();
+      abortFlow.mockClear();
+      overtaken();
+      await settled();
+
+      expect(older.close).toHaveBeenCalledOnce();
+      expect(older.location.replace).not.toHaveBeenCalled();
+      expect(newer.location.replace).toHaveBeenCalledExactlyOnceWith("https://auth.openai.com/device");
+      expect(newer.close).not.toHaveBeenCalled();
+      // The older start has no sign-in of its own left, and the newer one's is not ended for it.
+      expect(abortFlow).not.toHaveBeenCalled();
+    });
+
+    it("closes the tab and ends the sign-in when the chooser is taken down while the sign-in is still starting", async () => {
+      const { tab } = browserOpensTabs();
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+      let started: () => void = () => undefined;
+      startFlow.mockImplementationOnce(() => new Promise<boolean>((resolve) => (started = () => resolve(true))));
+      const root = await clickLane("anthropic");
+
+      m.render(root, null);
+      abortFlow.mockClear();
+      started();
+      await settled();
+
+      expect(tab.location.replace).not.toHaveBeenCalled();
+      expect(tab.close).toHaveBeenCalledOnce();
+      // The sign-in that started after the chooser went belongs to nobody, so it is ended.
+      expect(abortFlow).toHaveBeenCalledOnce();
+    });
+
+    it("leaves the link to the sign-in's page as the first step when the browser opens no tab", async () => {
+      const open = vi.spyOn(window, "open").mockReturnValue(null);
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+
+      const root = await clickLane("anthropic");
+
+      expect(open).toHaveBeenCalledOnce();
+      expect(root.querySelector('a[href="https://claude.ai/manual"]')?.textContent).toContain(
+        "Open Anthropic sign-in page",
+      );
+      expect(root.textContent).toContain(PASTE_STEP_LABEL);
+    });
+
+    it("opens no tab for a sign-in that is a pasted key", async () => {
+      const { open } = browserOpensTabs();
+      state.lanes = [PI_KEY_LANE];
+
+      await clickLane(PI_KEY_LANE.id);
+
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("opens the page in a tab for an account signed in again from its row", async () => {
+      const { tab, open } = browserOpensTabs();
+      state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+      const root = document.createElement("div");
+      m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+
+      [...root.querySelectorAll("button")].find((b) => b.textContent === "Sign in again")!.click();
+      await settled();
+
+      expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "subscription", "a1");
+      expect(open).toHaveBeenCalledExactlyOnceWith("", "_blank");
+      expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith("https://claude.ai/manual");
+    });
+
+    it("opens no tab when the chooser opens on an account by itself, which is no click", async () => {
+      const { open } = browserOpensTabs();
+      state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+      openProviderChooser({ accountId: "a1" });
+      const root = document.createElement("div");
+      m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+      await settled();
+
+      expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "subscription", "a1");
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    /** The chooser as a click outside it opens it, drawn until its sign-in has started. */
+    async function openedBy(intent: ProviderChooserIntent): Promise<HTMLElement> {
+      openProviderChooser(intent);
+      const root = document.createElement("div");
+      const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+      draw();
+      await settled();
+      draw();
+      return root;
+    }
+
+    it("shows a lane's sign-in page in the tab opened by the click that opened the chooser on that lane", async () => {
+      const { tab, open } = browserOpensTabs();
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+
+      const root = await openedBy({ laneId: "anthropic", signInTab: openSignInTab(lane()) });
+
+      expect(open).toHaveBeenCalledExactlyOnceWith("", "_blank");
+      expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "subscription", undefined);
+      expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith("https://claude.ai/manual");
+      expect(tab.close).not.toHaveBeenCalled();
+      expect(root.textContent).toContain(PASTE_STEP_LABEL);
+    });
+
+    it("shows an account's sign-in page in the tab opened by the click that opened the chooser on that account", async () => {
+      const { tab, open } = browserOpensTabs();
+      state.accounts = [account("a1", "anthropic", "Anthropic (Claude Code)")];
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+
+      await openedBy({ accountId: "a1", signInTab: openReauthTab("a1") });
+
+      expect(open).toHaveBeenCalledExactlyOnceWith("", "_blank");
+      expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "subscription", "a1");
+      expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith("https://claude.ai/manual");
+    });
+
+    it("opens the tab for the way in that a browser-only sign-in gives way to", async () => {
+      const { tab } = browserOpensTabs();
+      state.lanes = [CHATGPT];
+      state.flow = { ...(startedFlow("code_then_wait", null) as object), url: "https://auth.openai.com/device" };
+
+      await openedBy({ laneId: "openai", signInTab: openSignInTab(CHATGPT) });
+
+      expect(startFlow).toHaveBeenCalledExactlyOnceWith("openai", "device", undefined);
+      expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith("https://auth.openai.com/device");
+    });
+
+    it("opens no tab ahead of the chooser for a pasted key, an account not loaded, or a chrome that relays", () => {
+      const { open } = browserOpensTabs();
+
+      expect(openSignInTab(PI_KEY_LANE)).toBeNull();
+      expect(openReauthTab("not-loaded")).toBeNull();
+      isProviderRelayDeclined.mockReturnValue(false);
+      expect(openSignInTab(lane())).toBeNull();
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it("asks for the lanes ahead of the click that signs an account in again, and only under a chrome that relays none", () => {
+      isProviderRelayDeclined.mockReturnValue(false);
+      prepareReauthTab();
+      expect(requestLanes).not.toHaveBeenCalled();
+
+      isProviderRelayDeclined.mockReturnValue(true);
+      prepareReauthTab();
+      expect(requestLanes).toHaveBeenCalledOnce();
+    });
+
+    it("closes the tab when the lane it was opened for is gone once the lanes have loaded", async () => {
+      const { tab } = browserOpensTabs();
+      const signInTab = openSignInTab(lane());
+      state.lanes = [CHATGPT];
+
+      await openedBy({ laneId: "anthropic", signInTab });
+
+      expect(startFlow).not.toHaveBeenCalled();
+      expect(tab.close).toHaveBeenCalledOnce();
+    });
+
+    it("closes the tab of a click that finds the chooser open already, and of a chooser closed before it is drawn", () => {
+      const first = blankTab();
+      const second = blankTab();
+      vi.spyOn(window, "open")
+        .mockReturnValueOnce(first as unknown as Window)
+        .mockReturnValueOnce(second as unknown as Window);
+
+      openProviderChooser({ laneId: "anthropic", signInTab: openSignInTab(lane()) });
+      openProviderChooser({ laneId: "anthropic", signInTab: openSignInTab(lane()) });
+      expect(second.close).toHaveBeenCalledOnce();
+      expect(first.close).not.toHaveBeenCalled();
+
+      closeProviderChooser();
+      expect(first.close).toHaveBeenCalledOnce();
+    });
+
+    it("opens the page in a tab for another way in asked for after a sign-in fails", async () => {
+      const { tab, open } = browserOpensTabs();
+      state.lanes = [anthropicWithApiKey()];
+      state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+      const root = await clickLane("anthropic");
+      state.flow = { ...(state.flow as object), status: { state: "failed", detail: "Denied.", account_id: null } };
+      m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+      startFlow.mockImplementationOnce(async () => {
+        state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+        return true;
+      });
+
+      (root.querySelector('[data-e2e="sign-in-another-way"]') as HTMLElement).click();
+      await settled();
+
+      expect(startFlow).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(tab.location.replace).toHaveBeenCalledTimes(2);
+      expect(tab.close).not.toHaveBeenCalled();
+    });
+  });
+
+  it("opens no tab of its own under a chrome that relays, which opens the page itself", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+
+    await clickLane("anthropic");
+
+    expect(open).not.toHaveBeenCalled();
+    expect(requestProviderRelay).toHaveBeenCalledOnce();
   });
 
   it("starts no sign-in until a row is clicked, so opening the chooser never displaces one", async () => {
@@ -524,8 +1070,41 @@ describe("a sign-in finished in the browser", () => {
     expect(note?.querySelector("a")?.getAttribute("href")).toBe("https://example.com/settings");
   });
 
-  it("shows no note on the one-time code, which does not need the setting", async () => {
-    requestProviderRelay.mockResolvedValue(false);
+  it("shows Grok's page and waits for it to be approved, with nothing to type back", async () => {
+    const page = "https://cursor.com/loginDeepControl?challenge=CHALLENGE&uuid=0&mode=login";
+    state.lanes = [
+      lane({
+        id: "grok",
+        provider_name: "Grok",
+        harness: "grok",
+        methods: [
+          {
+            id: "cursor",
+            label: "Continue with Cursor",
+            description: "",
+            signup_url: "",
+            key_hint: "",
+            note: "",
+            shape: "url_then_wait",
+            is_primary: true,
+          },
+        ],
+      }),
+    ];
+    state.flow = { ...(startedFlow("url_then_wait", null) as object), url: page };
+
+    const root = await clickLane("grok");
+
+    expect(startFlow).toHaveBeenCalledExactlyOnceWith("grok", "cursor", undefined);
+    expect(requestProviderRelay).not.toHaveBeenCalled();
+    expect(root.querySelector(`a[href="${page}"]`)).not.toBeNull();
+    expect(root.textContent).toContain("Approve the sign-in on that page");
+    expect(root.textContent).not.toContain(PASTE_STEP_LABEL);
+    expect(root.querySelector("input")).toBeNull();
+  });
+
+  it("shows no note on the one-time code, which carries none of its own", async () => {
+    requestProviderRelay.mockResolvedValue("unavailable");
     state.lanes = [CHATGPT_WITH_NOTE];
     state.flow = { ...(startedFlow("code_then_wait", null) as object), code: "ABCD-1234" };
 
@@ -549,7 +1128,7 @@ describe("a sign-in finished in the browser", () => {
   it("moves to another way in when the desktop app can no longer open the page", async () => {
     state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
     const root = await clickLane("anthropic");
-    requestProviderRelay.mockResolvedValue(false);
+    requestProviderRelay.mockResolvedValue("unavailable");
 
     (root.querySelector('[data-e2e="open-sign-in-again"]') as HTMLElement).click();
     await settled();
@@ -562,14 +1141,14 @@ describe("a sign-in finished in the browser", () => {
   it("starts nothing when the desktop app's late answer to Try again comes after the user went back", async () => {
     state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
     const root = await clickLane("anthropic");
-    let answer: (isRelaying: boolean) => void = () => undefined;
-    requestProviderRelay.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    let answer: (relayAnswer: RelayAnswer) => void = () => undefined;
+    requestProviderRelay.mockImplementationOnce(() => new Promise<RelayAnswer>((resolve) => (answer = resolve)));
 
     (root.querySelector('[data-e2e="open-sign-in-again"]') as HTMLElement).click();
     (root.querySelector('[aria-label="Back"]') as HTMLElement).click();
     // What the real abortFlow does to the live flow.
     state.flow = null;
-    answer(false);
+    answer("unavailable");
     await settled();
 
     expect(startFlow).toHaveBeenCalledOnce();
@@ -579,14 +1158,14 @@ describe("a sign-in finished in the browser", () => {
     state.lanes = [CHATGPT];
     state.flow = startedFlow("browser", "https://auth.openai.com/oauth/authorize?state=s");
     const root = await clickLane("openai");
-    let cutShort: (isRelaying: boolean) => void = () => undefined;
-    requestProviderRelay.mockImplementationOnce(() => new Promise<boolean>((resolve) => (cutShort = resolve)));
+    let cutShort: (relayAnswer: RelayAnswer) => void = () => undefined;
+    requestProviderRelay.mockImplementationOnce(() => new Promise<RelayAnswer>((resolve) => (cutShort = resolve)));
 
     const tryAgain = root.querySelector('[data-e2e="open-sign-in-again"]') as HTMLElement;
     tryAgain.click();
     tryAgain.click();
     // What the real requestProviderRelay does to an ask a newer one replaced.
-    cutShort(false);
+    cutShort("unavailable");
     await settled();
     m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
 
@@ -594,19 +1173,22 @@ describe("a sign-in finished in the browser", () => {
     expect(root.textContent).toContain("Finish signing in to OpenAI in your browser.");
   });
 
-  it("stops offering ChatGPT's browser sign-in once the desktop app can no longer open the page", async () => {
-    state.lanes = [CHATGPT];
-    state.flow = startedFlow("browser", "https://auth.openai.com/oauth/authorize?state=s");
-    const root = await clickLane("openai");
-    requestProviderRelay.mockResolvedValue(false);
+  it.each<RelayAnswer>(["unavailable", "port_taken"])(
+    "stops offering ChatGPT's browser sign-in once the desktop app answers Try again with %s",
+    async (refusal) => {
+      state.lanes = [CHATGPT];
+      state.flow = startedFlow("browser", "https://auth.openai.com/oauth/authorize?state=s");
+      const root = await clickLane("openai");
+      requestProviderRelay.mockResolvedValue(refusal);
 
-    (root.querySelector('[data-e2e="open-sign-in-again"]') as HTMLElement).click();
-    await settled();
-    m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+      (root.querySelector('[data-e2e="open-sign-in-again"]') as HTMLElement).click();
+      await settled();
+      m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
 
-    expect(startFlow).toHaveBeenLastCalledWith("openai", "device", undefined);
-    expect(root.textContent).not.toContain("Use your ChatGPT plan (runs on Codex)");
-  });
+      expect(startFlow).toHaveBeenLastCalledWith("openai", "device", undefined);
+      expect(root.textContent).not.toContain("Use your ChatGPT plan (runs on Codex)");
+    },
+  );
 
   it("offers another way in after a sign-in fails", async () => {
     state.lanes = [CHATGPT];
@@ -630,6 +1212,7 @@ describe("a sign-in finished in the browser", () => {
     requestProviderRelay.mockClear();
     startFlow.mockImplementationOnce(async () => {
       state.flow = startedFlow("url_then_code", CLAUDE_RELAY_URL);
+      return true;
     });
 
     (root.querySelector('[data-e2e="sign-in-another-way"]') as HTMLElement).click();
@@ -650,5 +1233,51 @@ describe("a sign-in finished in the browser", () => {
     [...root.querySelectorAll("button")].find((b) => b.textContent === "Sign in again")!.click();
 
     expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "api_key", "a1");
+  });
+});
+
+describe("the key field", () => {
+  /** A lane signed in to by pasting a key alone, whose method describes the key with ``keyHint``. */
+  function keyLane(keyHint: string): Lane {
+    return lane({
+      id: "google",
+      provider_name: "Gemini",
+      harness: "antigravity",
+      methods: [
+        {
+          id: "api_key",
+          label: "Use an API key",
+          description: "",
+          signup_url: "",
+          key_hint: keyHint,
+          note: "",
+          shape: "paste",
+          is_primary: true,
+        },
+      ],
+    });
+  }
+
+  async function keyFieldPlaceholder(chosen: Lane): Promise<string | null> {
+    state.lanes = [chosen];
+    const root = await clickLane(chosen.id);
+    return (root.querySelector('[data-e2e="api-key-input"]') as HTMLInputElement).getAttribute("placeholder");
+  }
+
+  it("shows what the method says a key looks like", async () => {
+    expect(await keyFieldPlaceholder(keyLane("AIza..."))).toBe("AIza...");
+  });
+
+  it("asks for a key in words when the method says nothing about its shape", async () => {
+    expect(await keyFieldPlaceholder(keyLane(""))).toBe("Paste your key");
+  });
+
+  it("shows the hint of the key provider a lane names over its method's", async () => {
+    const onlyGroq = { ...PI_KEY_LANE, key_providers: [PI_KEY_LANE.key_providers[0]] };
+    expect(await keyFieldPlaceholder(onlyGroq)).toBe("gsk-...");
+  });
+
+  it("asks for a key in words until a provider is picked on a lane with several", async () => {
+    expect(await keyFieldPlaceholder(PI_KEY_LANE)).toBe("Paste your key");
   });
 });

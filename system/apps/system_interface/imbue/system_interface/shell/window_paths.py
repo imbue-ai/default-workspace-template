@@ -132,6 +132,15 @@ class WindowPathStore(MutableModel):
             )
         return True
 
+    def move_client_paths(self, previous_id: ClientId, current_id: ClientId) -> bool:
+        """Give the file of ``previous_id`` to ``current_id``, which must have none; answers whether there was one."""
+        with STATE_FILES_LOCK:
+            path = self._path(previous_id)
+            if not path.is_file():
+                return False
+            path.rename(self._path(current_id))
+        return True
+
     def delete_client_paths(self, client_id: ClientId) -> bool:
         """Remove the client's file; answers whether there was one."""
         with STATE_FILES_LOCK:

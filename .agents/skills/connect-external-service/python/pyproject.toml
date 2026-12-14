@@ -1,0 +1,15 @@
+[project]
+name = "connect-external-service-skill"
+version = "0.1.0"
+description = "Files a secret request through the chat's secret card"
+requires-python = ">=3.12"
+dependencies = [
+    "workspace-scripts",
+]
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""

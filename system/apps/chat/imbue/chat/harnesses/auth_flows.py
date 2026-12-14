@@ -41,11 +41,19 @@ from typing import Any
 from typing import Final
 from typing import assert_never
 
+import httpx
 import pexpect
+from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
+from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat import accounts
+from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
+from imbue.chat.harnesses.antigravity.account_binding import gemini_base_url_path
+from imbue.chat.harnesses.antigravity.account_binding import remove_gemini_api_key
+from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
+from imbue.chat.harnesses.antigravity.model_list import agy_model_list_path
 from imbue.chat.harnesses.claude.auth import ANTHROPIC_API_KEY_ENV_VAR
 from imbue.chat.harnesses.claude.auth import CLAUDE_CODE_OAUTH_TOKEN_ENV_VAR
 from imbue.chat.harnesses.claude.auth import MANAGED_AUTH_ENV_KEYS
@@ -95,6 +103,7 @@ from imbue.chat.harnesses.sign_in_relay import read_sign_in_url
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.harnesses.signed_in import is_signed_in
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr.utils.env_utils import parse_env_file
 from imbue.mngr_codex.app_server_client import CodexAppServerError
 from imbue.mngr_codex.app_server_client import LoginCompleted
 
@@ -115,9 +124,8 @@ _VERDICT_DEADLINE_SECONDS: Final = 120.0
 # desktop app shows can say how the sign-in ended. A flow still pending after this is reported as
 # finishing, and the chooser shows how it ends.
 _RELAYED_VERDICT_WAIT_SECONDS: Final = 20.0
-_DEVICE_LOGIN_REFUSED_DETAIL: Final = (
-    "ChatGPT couldn't start a sign-in with a code. Turn on device code sign-in for Codex in "
-    "ChatGPT's security settings, or use an OpenAI API key instead."
+_DEVICE_LOGIN_START_FAILED_DETAIL: Final = (
+    "ChatGPT couldn't start a sign-in with a code. Try again, or use an OpenAI API key instead."
 )
 # How still a screen has to be before we call it drawn, when the method names no anchor to
 # expect. Short enough that a fast CLI is not held up; `settle_s` is the overall budget.
@@ -141,6 +149,8 @@ class FlowShape(StrEnum):
     URL_THEN_CODE = "url_then_code"
     # Here is a link and a one-time code; type it there and we will wait.
     CODE_THEN_WAIT = "code_then_wait"
+    # Here is a link; approve there and we will wait. The CLI learns of the approval itself.
+    URL_THEN_WAIT = "url_then_wait"
     # Paste a key.
     PASTE = "paste"
     # Here is a page to finish in a browser; the sign-in completes by itself. Only a relay from
@@ -152,7 +162,9 @@ class FlowStart(FrozenModel):
     """What starting a sign-in answers: the flow's id and what it asks the user for next."""
 
     flow_id: str = Field(description="The flow, for the polls and the submit that follow")
-    shape: FlowShape = Field(description="What the dialog renders: a link and a code, a code to type, or a paste")
+    shape: FlowShape = Field(
+        description="What the dialog renders: a link and a code, a link to approve, a code to type, or a paste"
+    )
     url: str | None = Field(default=None, description="The sign-in page to open, when the shape has one")
     code: str | None = Field(
         default=None, description="The one-time code the user types on that page, when there is one"
@@ -177,7 +189,7 @@ def flow_shape(method: SignInMethod) -> FlowShape:
         return FlowShape.PASTE
     if isinstance(method, AppServerMethod):
         return FlowShape.BROWSER if method.login is CodexLogin.BROWSER else FlowShape.CODE_THEN_WAIT
-    return FlowShape.URL_THEN_CODE
+    return FlowShape.URL_THEN_CODE if method.is_code_pasted_back else FlowShape.URL_THEN_WAIT
 
 
 def _never_done(_buffer: str) -> bool:
@@ -286,6 +298,12 @@ class AuthFlowService:
     # Returns nothing: the restart runs on its own thread, because it is serial subprocesses
     # with a 60s timeout each and this service holds one lock across every route.
     _restart_bound_agents: Callable[[str], None]
+    # Told of every account a flow signs in, new or signed in again, once its row is committed.
+    # Injected for the same reasons, and must return at once: it is called under this service's lock.
+    _on_signed_in: Callable[[accounts.Account], None]
+    # Whether the first run's provider page is still owed: a sign-in made while it is pins its
+    # account as the default when nothing is pinned. Injected for the same reason as the restart.
+    _is_first_run_provider_step_pending: Callable[[], bool]
     _lock: threading.Lock
     _session: _Session | None
     _spawner: Callable[..., Any]
@@ -302,6 +320,8 @@ class AuthFlowService:
         spawner: Callable[..., Any] | None = None,
         probe: Callable[[HarnessType, Path], SignedIn] | None = None,
         restart_bound_agents: Callable[[str], None] | None = None,
+        on_signed_in: Callable[[accounts.Account], None] | None = None,
+        is_first_run_provider_step_pending: Callable[[], bool] | None = None,
         fetch_callback: CallbackFetcher | None = None,
         clock: Callable[[], float] | None = None,
         login_client_connector: Callable[[Path], CodexLoginClient] | None = None,
@@ -321,6 +341,8 @@ class AuthFlowService:
         service._spawner = spawner or spawn_pty
         service._probe = probe or is_signed_in
         service._restart_bound_agents = restart_bound_agents or (lambda _account_id: None)
+        service._on_signed_in = on_signed_in or (lambda _account: None)
+        service._is_first_run_provider_step_pending = is_first_run_provider_step_pending or (lambda: False)
         service._fetch_callback = fetch_callback or fetch_loopback_callback
         service._clock = clock or time.monotonic
         service._connect_login_client = login_client_connector or connect_login_client
@@ -409,8 +431,7 @@ class AuthFlowService:
         session.scratch_dir = Path(tempfile.mkdtemp(prefix="minds-sign-in-"))
         socket_path = session.scratch_dir / APP_SERVER_SOCKET_FILENAME
         env = {
-            **os.environ,
-            **build_account_binding(session.lane.harness).account_env(account_path),
+            **build_account_binding(session.lane.harness).process_env(account_path),
             BROWSER_ENV_VAR: str(self._work_dir / BROWSER_SHIM_RELATIVE_PATH),
             SIGN_IN_URL_FILE_ENV_VAR: str(session.scratch_dir / SIGN_IN_URL_FILENAME),
             SIGN_IN_FLOW_ENV_VAR: "1",
@@ -443,11 +464,9 @@ class AuthFlowService:
                 login_id, url, code = device_login.login_id, device_login.verification_url, device_login.user_code
         except (CodexAppServerError, OSError) as e:
             logger.warning("Codex sign-in could not begin: {}", e)
-            # A code sign-in is refused when the ChatGPT account has device codes turned off, a
-            # setting the user can change.
             self._fail_locked(
                 session,
-                _DEVICE_LOGIN_REFUSED_DETAIL
+                _DEVICE_LOGIN_START_FAILED_DETAIL
                 if method.login is CodexLogin.DEVICE
                 else "Codex could not begin the sign-in.",
             )
@@ -473,7 +492,7 @@ class AuthFlowService:
 
     def _drive_locked(self, session: _Session, method: PtyMethod, account_path: Path) -> tuple[str | None, str | None]:
         """Spawn the CLI, get it to the point of showing something, and scrape it."""
-        env = {**os.environ, **build_account_binding(session.lane.harness).account_env(account_path)}
+        env = build_account_binding(session.lane.harness).process_env(account_path)
         url_file: Path | None = None
         if method.relays_browser_sign_in:
             session.scratch_dir = Path(tempfile.mkdtemp(prefix="minds-sign-in-"))
@@ -577,7 +596,7 @@ class AuthFlowService:
         with self._lock:
             session = self._require_locked(flow_id, must_be_pending=True)
             method = session.method
-            if not isinstance(method, PtyMethod):
+            if not isinstance(method, PtyMethod) or not method.is_code_pasted_back:
                 raise FlowError("this sign-in does not take a code")
             # Two writes: the code, then Enter separately, or the paste heuristic swallows it.
             session.process.send(code)
@@ -606,6 +625,10 @@ class AuthFlowService:
                 known = {k.provider_id for k in session.lane.key_providers}
                 if key_provider not in known:
                     raise FlowError(f"{session.lane.provider_name} has no key provider {key_provider!r}")
+            # Checked before the write: a paste refused for its shape never touches a live
+            # account's credential files.
+            if method.sink is PasteSink.AGY_GEMINI_KEY_FILE:
+                gemini_credential_from_paste(api_key)
             path = accounts.account_dir(session.account_id, self._home)
             # Write, ask, and put the old credential back if the answer is no. The probe needs
             # the file in place to answer at all, so the write has to happen first -- but on a
@@ -650,7 +673,13 @@ class AuthFlowService:
             account_id, path = accounts.mint_account_dir(self._home)
             build_account_binding(lane.harness).seed_account(path, self._work_dir)
             write_claude_env(path, managed_env)
-            return accounts.commit_account(account_id, lane.id, ADOPTED_DISPLAY, self._home)
+            return accounts.commit_account(
+                account_id,
+                lane.id,
+                ADOPTED_DISPLAY,
+                self._home,
+                is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
+            )
 
     def poll(self, flow_id: str) -> FlowStatus:
         with self._lock:
@@ -842,7 +871,21 @@ class AuthFlowService:
         method = session.method
         if isinstance(method, PtyMethod) and method.result_sink is None and session.lane.harness is HarnessType.CLAUDE:
             _drop_claude_env_credential(accounts.account_dir(session.account_id, self._home))
-        account = accounts.commit_account(session.account_id, session.lane.id, display, self._home)
+        if isinstance(method, PtyMethod) and session.lane.harness is HarnessType.ANTIGRAVITY:
+            # The sign-in outranks a Gemini API key the account held, which nothing reads any more.
+            remove_gemini_api_key(accounts.account_dir(session.account_id, self._home))
+        if session.lane.harness is HarnessType.ANTIGRAVITY:
+            # The kept model list belongs to the credential it was fetched on: a Google sign-in's
+            # list depends on its plan, a key's is the Gemini API's. The next picker fetches anew.
+            agy_model_list_path(accounts.account_dir(session.account_id, self._home)).unlink(missing_ok=True)
+        account = accounts.commit_account(
+            session.account_id,
+            session.lane.id,
+            display,
+            self._home,
+            is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
+        )
+        self._on_signed_in(account)
         # A re-auth is only worth doing if the chats on that account come back. They do not on
         # their own: claude reads its settings env at process start, and nothing shows codex's
         # daemon re-reading a swapped credential either. One rule for every harness rather than
@@ -1014,6 +1057,12 @@ def _binary_for(lane: Lane) -> str:
 _OAUTH_TOKEN_PREFIX: Final = "sk-ant-oat01-"
 
 
+# What a pasted Gemini API key may hold: printable ASCII with no whitespace.
+_GEMINI_API_KEY_PATTERN: Final = re.compile(r"[\x21-\x7e]+")
+# The lines a pasted Gemini credential may hold when it is not a bare key.
+_GEMINI_PASTE_NAMES: Final = frozenset((GEMINI_API_KEY_ENV_VAR, GEMINI_BASE_URL_ENV_VAR))
+_GEMINI_BASE_URL_PATTERN: Final = re.compile(r"https?://[\x21-\x7e]+")
+
 # What an adopted account is called. Distinct from the lane's own provider name on purpose:
 # it is how re-keying finds the row it already owns, and it is the only thing that tells the
 # user which of their anthropic accounts came from the keys page rather than a browser sign-in.
@@ -1092,6 +1141,9 @@ def _credential_paths(sink: PasteSink, account_path: Path) -> tuple[Path, ...]:
             return (account_path / "auth.json",)
         case PasteSink.CLAUDE_ENV:
             return (account_path / "settings.json",)
+        case PasteSink.AGY_GEMINI_KEY_FILE:
+            # The key and the endpoint it writes, and the Google sign-in it removes.
+            return (*AntigravityAccountBinding().credential_paths(account_path), gemini_base_url_path(account_path))
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -1150,6 +1202,43 @@ def _credentials_restored_on_error(paths: Sequence[Path]) -> Generator[Mapping[P
         raise
 
 
+def gemini_credential_from_paste(pasted: str) -> tuple[str, str | None]:
+    """The Gemini API key a paste means, and the endpoint it names for that key if it names one.
+
+    A bare key is the common case. The same field takes env-file lines, which is how a key behind
+    a proxy arrives: `GEMINI_API_KEY`, and `GOOGLE_GEMINI_BASE_URL` naming the host root the proxy
+    serves the Gemini API from. The field is a single-line input, which turns a paste's line breaks
+    into spaces, so any whitespace separates the lines. A paste agy could not send is refused: the
+    key becomes the value of an environment variable and of an HTTP header, and neither can carry
+    whitespace or a character outside printable ASCII.
+    """
+    api_key, base_url = pasted, None
+    if "=" in pasted:
+        lines = {name: value.strip() for name, value in parse_env_file("\n".join(pasted.split())).items()}
+        if not lines.get(GEMINI_API_KEY_ENV_VAR) or set(lines) - _GEMINI_PASTE_NAMES:
+            raise FlowError(
+                f"Paste a Gemini API key, or the lines {GEMINI_API_KEY_ENV_VAR}=... and, "
+                f"for a key behind a proxy, {GEMINI_BASE_URL_ENV_VAR}=..."
+            )
+        api_key = lines[GEMINI_API_KEY_ENV_VAR]
+        base_url = lines.get(GEMINI_BASE_URL_ENV_VAR, "").rstrip("/") or None
+    if not _GEMINI_API_KEY_PATTERN.fullmatch(api_key):
+        raise FlowError("That is not a Gemini API key: a key is one run of letters, digits and symbols.")
+    if base_url is not None and not _is_http_address(base_url):
+        raise FlowError(f"{GEMINI_BASE_URL_ENV_VAR} is not an http or https address.")
+    return api_key, base_url
+
+
+def _is_http_address(address: str) -> bool:
+    """Whether ``address`` is an http or https URL with a host that httpx, and so the key check, can request."""
+    if not _GEMINI_BASE_URL_PATTERN.fullmatch(address):
+        return False
+    try:
+        return bool(httpx.URL(address).host)
+    except httpx.InvalidURL:
+        return False
+
+
 def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider: str | None, lane: Lane) -> str:
     """Write a pasted credential and return the provider noun the account is named after."""
     match sink:
@@ -1173,6 +1262,10 @@ def _write_paste(sink: PasteSink, account_path: Path, api_key: str, key_provider
             return lane.provider_name
         case PasteSink.CLAUDE_ENV:
             write_claude_env(account_path, claude_env_from_paste(api_key))
+            return lane.provider_name
+        case PasteSink.AGY_GEMINI_KEY_FILE:
+            gemini_api_key, gemini_base_url = gemini_credential_from_paste(api_key)
+            write_gemini_api_key(account_path, gemini_api_key, gemini_base_url)
             return lane.provider_name
         case _ as unreachable:
             assert_never(unreachable)

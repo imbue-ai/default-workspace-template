@@ -1,14 +1,25 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import subprocess
+from collections.abc import Generator
+from collections.abc import Mapping
 from collections.abc import Sequence
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Final
 
+from loguru import logger
 from werkzeug.test import TestResponse
 
+from app_manifest.primitives import AppName
+from app_manifest.records import AppOrigin
+from app_manifest.records import AppRecord
+from app_manifest.records import RecordReference
+from app_manifest.records import write_record
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import SHELL_MODULE_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
@@ -16,6 +27,9 @@ from app_manifest.selection import ALWAYS_RUN_GUARDS
 APP_ICON_MARKUP: Final[str] = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>'
 )
+
+# The port a test's app record carries; nothing in these tests listens on it.
+_RECORD_PORT: Final[int] = 8080
 
 # A git command against a freshly made temp repository is instant; anything near this is a hang.
 _GIT_TIMEOUT_SECONDS: Final[float] = 30.0
@@ -38,6 +52,17 @@ exclude = ["docs/generated/**", "data/**"]
 """
 
 
+@contextmanager
+def captured_warnings() -> Generator[list[str]]:
+    """The messages logged at warning level or above while the block runs."""
+    captured: list[str] = []
+    sink_id = logger.add(lambda message: captured.append(str(message)), level="WARNING")
+    try:
+        yield captured
+    finally:
+        logger.remove(sink_id)
+
+
 def write_app_manifest(repo_root: Path, package: str, body: str, is_icon_written: bool) -> Path:
     """Create ``<repo_root>/system/apps/<package>/app.toml`` (and its icon) with ``body``."""
     app_directory = repo_root / "system" / "apps" / package
@@ -49,6 +74,29 @@ def write_app_manifest(repo_root: Path, package: str, body: str, is_icon_written
     return manifest_path
 
 
+def write_app_record(repo_root: Path, name: str, package: str, references: Mapping[str, str]) -> Path:
+    """Create the record that makes ``system/apps/<package>`` a user app the workspace built, listing
+    each of ``references`` (a repo-relative path and its note) as something that uses the app."""
+    record = AppRecord(
+        name=AppName(name),
+        package=package,
+        port=_RECORD_PORT,
+        origin=AppOrigin.LOCAL,
+        references=tuple(RecordReference(path=path, note=note) for path, note in references.items()),
+    )
+    return write_record(repo_root, record)
+
+
+def write_app_skill(repo_root: Path, package: str, skill: str) -> Path:
+    """Create a skill the app in ``system/apps/<package>`` carries, and the link ``app-install``
+    generates for it in the skills directory; returns the link."""
+    write_repo_file(repo_root, f"system/apps/{package}/skills/{skill}/SKILL.md", f"# {skill}\n")
+    link = repo_root / ".agents" / "skills" / skill
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(f"../../system/apps/{package}/skills/{skill}")
+    return link
+
+
 def write_supervisord_conf(repo_root: Path, section_names: Sequence[str]) -> Path:
     """Create a ``system/supervisord.conf`` holding one empty block per named section."""
     conf_path = repo_root / "system" / "supervisord.conf"
@@ -58,9 +106,7 @@ def write_supervisord_conf(repo_root: Path, section_names: Sequence[str]) -> Pat
     return conf_path
 
 
-def write_supervisord_dropin(
-    repo_root: Path, file_stem: str, section_names: Sequence[str]
-) -> Path:
+def write_supervisord_dropin(repo_root: Path, file_stem: str, section_names: Sequence[str]) -> Path:
     """Create a ``system/supervisord.conf.d/<stem>.conf`` holding one empty block per section."""
     conf_path = repo_root / "system" / "supervisord.conf.d" / f"{file_stem}.conf"
     conf_path.parent.mkdir(parents=True, exist_ok=True)
@@ -101,6 +147,38 @@ def commit_everything(repo_root: Path, message: str) -> str:
     """Stage and commit the whole tree, returning the new commit's full sha."""
     run_git(repo_root, ("add", "-A"))
     run_git(repo_root, ("commit", "-q", "-m", message))
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
+
+
+def commit_everything_at(repo_root: Path, message: str, committed_at: datetime) -> str:
+    """Stage and commit the whole tree as if at ``committed_at``, returning the new commit's full sha."""
+    run_git(repo_root, ("add", "-A"))
+    stamp = committed_at.isoformat()
+    subprocess.run(
+        ["git", "-C", str(repo_root), "commit", "-q", "-m", message],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_SECONDS,
+        env={**os.environ, "GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp},
+    )
+    return run_git(repo_root, ("rev-parse", "HEAD")).strip()
+
+
+def commit_changes(repo_root: Path, changes: Mapping[str, str], message: str) -> str:
+    """Write each repo-relative file with its content and commit them, returning the new sha."""
+    for relative_path, content in changes.items():
+        write_repo_file(repo_root, relative_path, content)
+    return commit_everything(repo_root, message)
+
+
+def merge_branch(repo_root: Path, branch: str, changes: Mapping[str, str], merge_message: str) -> str:
+    """Commit ``changes`` on a new ``branch`` and merge it into ``main`` with ``merge_message``, as a lead merges a
+    worker's branch; returns the merge's full sha."""
+    run_git(repo_root, ("checkout", "-q", "-b", branch))
+    commit_changes(repo_root, changes, f"Work on {branch}")
+    run_git(repo_root, ("checkout", "-q", "main"))
+    run_git(repo_root, ("merge", "-q", "--no-ff", "-m", merge_message, branch))
     return run_git(repo_root, ("rev-parse", "HEAD")).strip()
 
 
@@ -191,7 +269,9 @@ def build_selection_workspace(repo_root: Path) -> None:
         "system/apps/chat/imbue/chat/test_e2e.py",
         "import pytest\n\npytestmark = pytest.mark.browser\n\n\ndef test_page() -> None:\n    pass\n",
     )
-    write_repo_file(repo_root, "system/apps/chat/imbue/chat/test_ratchets.py", "def test_no_type_errors() -> None:\n    pass\n")
+    write_repo_file(
+        repo_root, "system/apps/chat/imbue/chat/test_ratchets.py", "def test_no_type_errors() -> None:\n    pass\n"
+    )
 
     # The npm workspace
     write_repo_file(
@@ -205,7 +285,12 @@ def build_selection_workspace(repo_root: Path) -> None:
         json.dumps(
             {
                 "name": "@workspace/ui",
-                "scripts": {"test": "vitest run", "lint": "eslint src/", "format:check": "prettier --check src", "typecheck": "tsc --noEmit"},
+                "scripts": {
+                    "test": "vitest run",
+                    "lint": "eslint src/",
+                    "format:check": "prettier --check src",
+                    "typecheck": "tsc --noEmit",
+                },
             }
         ),
     )
@@ -217,7 +302,13 @@ def build_selection_workspace(repo_root: Path) -> None:
             {
                 "name": "chat-frontend",
                 "dependencies": {"@workspace/ui": "0.1.0"},
-                "scripts": {"build": "tsc --noEmit && vite build", "test": "vitest run", "lint": "eslint src/", "format:check": "prettier --check src", "typecheck": "tsc --noEmit"},
+                "scripts": {
+                    "build": "tsc --noEmit && vite build",
+                    "test": "vitest run",
+                    "lint": "eslint src/",
+                    "format:check": "prettier --check src",
+                    "typecheck": "tsc --noEmit",
+                },
             }
         ),
     )
@@ -236,8 +327,18 @@ def build_selection_workspace(repo_root: Path) -> None:
     )
     write_repo_file(repo_root, ".agents/skills/refresh/SKILL.md", "# refresh\n")
     write_repo_file(repo_root, ".agents/skills/refresh/scripts/refresh.py", "VALUE = 1\n")
-    write_repo_file(repo_root, ".agents/skills/refresh/scripts/refresh_test.py", "def test_refresh() -> None:\n    pass\n")
+    write_repo_file(
+        repo_root, ".agents/skills/refresh/scripts/refresh_test.py", "def test_refresh() -> None:\n    pass\n"
+    )
     commit_everything(repo_root, "workspace")
+
+
+def declare_root_dependency(repo_root: Path, name: str) -> None:
+    """Make the selection workspace's root project depend on the member ``name``."""
+    root_pyproject = repo_root / "pyproject.toml"
+    root_pyproject.write_text(
+        root_pyproject.read_text().replace('version = "0.1.0"\n', f'version = "0.1.0"\ndependencies = ["{name}"]\n', 1)
+    )
 
 
 def remove_shell_modules(repo_root: Path) -> None:

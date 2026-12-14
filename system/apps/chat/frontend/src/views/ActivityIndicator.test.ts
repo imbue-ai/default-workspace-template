@@ -1,32 +1,52 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
-import type { BackgroundTask, QueuedMessage } from "../models/Chats";
+import type { BackgroundTask, QueuedMessage, RunningToolCall } from "../models/Chats";
 import type { CompactionCause, TranscriptEvent } from "../models/Response";
-import { ActivityIndicator, labelForActivityState, wakeUpSpinnerDeadline } from "./ActivityIndicator";
+import {
+  ActivityIndicator,
+  ELAPSED_SHOWN_AFTER_MS,
+  labelForActivityState,
+  resetSettledTurnsForTesting,
+  SENDING_LABEL_AFTER_MS,
+  turnStatusPlacement,
+  wakeUpSpinnerDeadline,
+} from "./ActivityIndicator";
+import { addOutgoing, clearOutgoing, getOutgoingMessages, noteBackendArrivals } from "../models/OutgoingMessages";
 import { BackgroundTasksLine } from "./BackgroundTasksLine";
 import { notePermissionResolutions, resetShellPermissionResolutionsForTesting } from "./permission-card";
-import { handoffStateFixture } from "../models/chatSnapshotFixture";
+import { handoffStateFixture, rebindStateFixture } from "../models/chatSnapshotFixture";
 
 // The component reads the agent's server-derived state through the chats model; the
 // mock factory is hoisted, so the state it serves lives in a mutable holder.
 const agentState: {
+  state: string;
   activity_state: string | null;
   compaction_cause: CompactionCause | null;
+  running_tool_call: RunningToolCall | null;
   harness: string;
   queued_messages: QueuedMessage[];
   background_tasks: BackgroundTask[];
 } = {
+  state: "RUNNING",
   activity_state: null,
   compaction_cause: null,
+  running_tool_call: null,
   harness: "claude",
   queued_messages: [],
   background_tasks: [],
 };
 const handoffState: { handoff: unknown } = { handoff: null };
+// The chat's status, as the snapshot reports it (``working`` while a turn is in flight or closing).
+const chatState: { status: string } = { status: "idle" };
 vi.mock("../models/Chats", () => ({
-  getChatById: () => ({ active_agent: agentState, handoff: handoffState.handoff }),
+  getChatById: () => ({ active_agent: agentState, handoff: handoffState.handoff, status: chatState.status }),
   getQueuedMessagesForChat: () => agentState.queued_messages,
+}));
+// How many of the switching chat's delivered held sends already show in their real form.
+const landedHeldSends = vi.hoisted(() => ({ count: 0 }));
+vi.mock("./HeldSendView", () => ({
+  heldSendsShownElsewhere: () => landedHeldSends.count,
 }));
 vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
@@ -101,29 +121,29 @@ function resolutionNotice(ts: string, requestId: string): TranscriptEvent {
 
 describe("labelForActivityState — fixed-label states", () => {
   it("hides the indicator for null state (server has no activity tracking for this agent)", () => {
-    expect(labelForActivityState(null, [])).toBe(null);
+    expect(labelForActivityState(null, null)).toBe(null);
   });
 
   it("hides the indicator for undefined state (pre-WS-connect)", () => {
-    expect(labelForActivityState(undefined, [])).toBe(null);
+    expect(labelForActivityState(undefined, null)).toBe(null);
   });
 
   it("hides the indicator for IDLE", () => {
-    expect(labelForActivityState("IDLE", [userMsg("2026-04-28T01:00:00Z")])).toBe(null);
+    expect(labelForActivityState("IDLE", null)).toBe(null);
   });
 
   it("hides the indicator for an unknown / future state value", () => {
-    expect(labelForActivityState("SOMETHING_NEW", [])).toBe(null);
+    expect(labelForActivityState("SOMETHING_NEW", null)).toBe(null);
   });
 
   it("returns 'Thinking…' for THINKING", () => {
-    expect(labelForActivityState("THINKING", [userMsg("2026-04-28T01:00:00Z")])).toBe("Thinking…");
+    expect(labelForActivityState("THINKING", null)).toBe("Thinking…");
   });
 
   it("names a compaction, and the reply a queued message waits on behind it", () => {
-    expect(labelForActivityState("COMPACTING", [])).toBe("Compacting…");
-    expect(labelForActivityState("COMPACTING", [], false)).toBe("Compacting…");
-    expect(labelForActivityState("COMPACTING", [], true)).toBe("Compacting, then replying…");
+    expect(labelForActivityState("COMPACTING", null)).toBe("Compacting…");
+    expect(labelForActivityState("COMPACTING", null, false)).toBe("Compacting…");
+    expect(labelForActivityState("COMPACTING", null, true)).toBe("Compacting, then replying…");
   });
 });
 
@@ -134,56 +154,32 @@ describe("labelForActivityState — COMPACTING by cause", () => {
     ["native", "Compacting to free up context…", "Compacting to free up context, then replying…"],
     [null, "Compacting…", "Compacting, then replying…"],
   ] as const)("names cause %s, with and without a queued message", (cause, alone, queued) => {
-    expect(labelForActivityState("COMPACTING", [], false, cause)).toBe(alone);
-    expect(labelForActivityState("COMPACTING", [], true, cause)).toBe(queued);
+    expect(labelForActivityState("COMPACTING", null, false, cause)).toBe(alone);
+    expect(labelForActivityState("COMPACTING", null, true, cause)).toBe(queued);
   });
 
   it("ignores a cause outside COMPACTING", () => {
-    expect(labelForActivityState("THINKING", [], true, "idle")).toBe("Thinking…");
-    expect(labelForActivityState("IDLE", [], false, "manual")).toBe(null);
+    expect(labelForActivityState("THINKING", null, true, "idle")).toBe("Thinking…");
+    expect(labelForActivityState("IDLE", null, false, "manual")).toBe(null);
   });
 });
 
 describe("labelForActivityState — TOOL_RUNNING caption", () => {
-  // The caption is whatever the harness's parser put on the call, so this view
-  // renders the same way for every harness -- these two cases differ only in the
-  // label the backend supplied.
-  it("renders the caption the parser attached to a claude tool call", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "Read", "tc1", '{"file_path":"src/midnight.ts"}', "Reading midnight.ts"),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Reading midnight.ts");
+  // The caption is whatever the harness's parser put on the call the backend reports running,
+  // so this view renders the same way for every harness.
+  const running = (caption: string | null): RunningToolCall => ({ tool_call_id: "tc1", caption_label: caption });
+
+  it("renders the caption of the call the backend reports running", () => {
+    expect(labelForActivityState("TOOL_RUNNING", running("Reading midnight.ts"))).toBe("Reading midnight.ts");
+    expect(labelForActivityState("TOOL_RUNNING", running("Running ls -la"))).toBe("Running ls -la");
   });
 
-  it("renders the caption the parser attached to a codex code-mode exec", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "exec", "tc1", 'await tools.exec_command({"cmd":"ls -la"})', "Running ls -la"),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Running ls -la");
+  it("falls back to 'Running tool…' for a call with no caption", () => {
+    expect(labelForActivityState("TOOL_RUNNING", running(null))).toBe("Running tool…");
   });
 
-  it("picks the most recent unmatched tool call, skipping resolved ones", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "Read", "tc1", '{"file_path":"old.ts"}', "Reading old.ts"),
-      toolResult("2026-04-28T01:00:02Z", "tc1"),
-      toolUse("2026-04-28T01:00:03Z", "Read", "tc2", '{"file_path":"new.ts"}', "Reading new.ts"),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Reading new.ts");
-  });
-
-  it("falls back to 'Running tool…' for a call parsed before labels existed", () => {
-    const events = [
-      userMsg("2026-04-28T01:00:00Z"),
-      toolUse("2026-04-28T01:00:01Z", "Read", "tc1", '{"file_path":"old.ts"}'),
-    ];
-    expect(labelForActivityState("TOOL_RUNNING", events)).toBe("Running tool…");
-  });
-
-  it("falls back to 'Running tool…' when no pending tool call is visible yet (timing race)", () => {
-    expect(labelForActivityState("TOOL_RUNNING", [userMsg("2026-04-28T01:00:00Z")])).toBe("Running tool…");
+  it("falls back to 'Running tool…' when the backend names no running call", () => {
+    expect(labelForActivityState("TOOL_RUNNING", null)).toBe("Running tool…");
   });
 });
 
@@ -283,6 +279,7 @@ describe("ActivityIndicator — what the strip actually renders", () => {
   beforeEach(() => {
     resetShellPermissionResolutionsForTesting();
     agentState.activity_state = null;
+    agentState.running_tool_call = null;
     agentState.background_tasks = [];
     agentState.compaction_cause = null;
     agentState.queued_messages = [];
@@ -317,16 +314,32 @@ describe("ActivityIndicator — what the strip actually renders", () => {
     });
   };
 
-  it("reports the switch, not the old agent's turn, while the chat moves to another harness", () => {
+  it("leaves a running switch to its line in the conversation, showing neither it nor the old agent's turn", () => {
     agentState.activity_state = "THINKING";
-    handoffState.handoff = handoffStateFixture({ phase: "summarizing" });
-    const strip = render();
-    expect(labelTextOf(strip)).toBe("Claude Code is writing a summary…");
-    expect((strip?.attrs as Record<string, unknown>)["data-state"]).toBe("HANDOFF_summarizing");
+    for (const phase of ["draining", "summarizing", "switching"] as const) {
+      handoffState.handoff = handoffStateFixture({ phase });
+      expect(render()).toBeNull();
+    }
+    handoffState.handoff = rebindStateFixture();
+    expect(render()).toBeNull();
     // The failed phase has its own notice over the composer; the strip goes back to the agent.
     handoffState.handoff = handoffStateFixture({ phase: "failed" });
     agentState.activity_state = "IDLE";
     expect(render()).toBeNull();
+    handoffState.handoff = null;
+  });
+
+  it("reports the successor's own activity once a handoff has landed, though the chat still delivers to it", () => {
+    agentState.activity_state = "THINKING";
+    handoffState.handoff = null;
+    const ordinary = render();
+    handoffState.handoff = handoffStateFixture({ phase: "switching", has_landed: true });
+    const landed = render();
+    expect(labelTextOf(landed)).toBe(labelTextOf(ordinary));
+    expect((landed?.attrs as Record<string, unknown>)["data-state"]).toBe(
+      (ordinary?.attrs as Record<string, unknown>)["data-state"],
+    );
+    expect(String((landed?.attrs as Record<string, unknown>)["data-state"])).not.toMatch(/^HANDOFF_/);
     handoffState.handoff = null;
   });
 
@@ -397,5 +410,232 @@ describe("ActivityIndicator — what the strip actually renders", () => {
     resolveReq1();
     const strip = render();
     expect((strip?.attrs as Record<string, unknown>)["data-state"]).toBe("THINKING");
+  });
+});
+
+describe("ActivityIndicator — the row before, during and after a turn", () => {
+  const NOW = 1_800_000_000_000;
+  const CHAT_ID = "agent-1";
+  let now = NOW;
+
+  beforeEach(() => {
+    resetShellPermissionResolutionsForTesting();
+    agentState.activity_state = "IDLE";
+    agentState.running_tool_call = null;
+    agentState.background_tasks = [];
+    agentState.queued_messages = [];
+    handoffState.handoff = null;
+    landedHeldSends.count = 0;
+    chatState.status = "idle";
+    now = NOW;
+    resetSettledTurnsForTesting();
+    vi.spyOn(m, "redraw").mockImplementation(() => undefined);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+  });
+
+  afterEach(() => {
+    clearOutgoing(
+      CHAT_ID,
+      getOutgoingMessages(CHAT_ID).map((message) => message.id),
+    );
+    resetShellPermissionResolutionsForTesting();
+    chatState.status = "idle";
+    vi.restoreAllMocks();
+  });
+
+  const render = (events: TranscriptEvent[]): m.Vnode | null => {
+    const component = ActivityIndicator();
+    return component.view({ attrs: { chatId: CHAT_ID, events } } as unknown as Parameters<
+      typeof component.view
+    >[0]) as m.Vnode | null;
+  };
+
+  /** The text of the row's caption or its elapsed count, or null when the row has none. The row is
+   *  dot, caption, elapsed count, with a hole where a part is absent. */
+  const partOf = (strip: m.Vnode | null, part: "label" | "elapsed"): string | null => {
+    const children = (strip?.children ?? []) as (m.Vnode | null)[];
+    const span = children[part === "label" ? 1 : 2];
+    const content = ((span?.children ?? []) as m.Vnode[])[0]?.children;
+    return typeof content === "string" ? content : null;
+  };
+  const stateOf = (strip: m.Vnode | null): unknown =>
+    (strip?.attrs as Record<string, unknown> | undefined)?.["data-state"];
+  const isoAt = (epochMs: number): string => new Date(epochMs).toISOString();
+
+  it("shows a send on its way as the dot at once, names it if it is still going, then counts it", () => {
+    addOutgoing(CHAT_ID, "hello");
+
+    const atOnce = render([]);
+    expect(stateOf(atOnce)).toBe("SENDING");
+    expect(partOf(atOnce, "label")).toBeNull();
+    expect(partOf(atOnce, "elapsed")).toBeNull();
+
+    now = NOW + SENDING_LABEL_AFTER_MS;
+    expect(partOf(render([]), "label")).toBe("Sending to Claude Code…");
+    expect(partOf(render([]), "elapsed")).toBeNull();
+
+    now = NOW + 7_400;
+    expect(partOf(render([]), "elapsed")).toBe("7s");
+  });
+
+  it("gives the send's row to the turn as soon as the agent works on it", () => {
+    addOutgoing(CHAT_ID, "hello");
+    agentState.activity_state = "THINKING";
+
+    const strip = render([userMsg(isoAt(NOW))]);
+
+    expect(stateOf(strip)).toBe("THINKING");
+    expect(partOf(strip, "label")).toBe("Thinking…");
+  });
+
+  it("leaves a running call its stretch shows as a chip to the chip, and holds no caption once the call ends", () => {
+    const events = [userMsg(isoAt(NOW - 1_000)), toolUse(isoAt(NOW - 500), "Read", "c1", "{}", "Reading app.py")];
+    const viewOf = (component: ReturnType<typeof ActivityIndicator>, isRunningCallInline: boolean): m.Vnode | null =>
+      component.view({
+        attrs: { chatId: CHAT_ID, events, isInStretch: true, isRunningCallInline },
+      } as unknown as Parameters<typeof component.view>[0]) as m.Vnode | null;
+
+    const shownInline = ActivityIndicator();
+    agentState.activity_state = "TOOL_RUNNING";
+    expect(viewOf(shownInline, true)).toBeNull();
+    agentState.activity_state = "THINKING";
+    expect(partOf(viewOf(shownInline, true), "label")).toBe("Thinking…");
+
+    // With no chip to show it, a call that ends at once keeps its caption up for a beat rather than flashing past.
+    const shownOnRow = ActivityIndicator();
+    agentState.activity_state = "TOOL_RUNNING";
+    agentState.running_tool_call = { tool_call_id: "c1", caption_label: "Reading app.py" };
+    expect(partOf(viewOf(shownOnRow, false), "label")).toBe("Reading app.py");
+    agentState.activity_state = "THINKING";
+    agentState.running_tool_call = null;
+    expect(partOf(viewOf(shownOnRow, false), "label")).toBe("Reading app.py");
+  });
+
+  it("counts a turn's running time from the message that opened it, once it has run a while", () => {
+    agentState.activity_state = "THINKING";
+
+    expect(partOf(render([userMsg(isoAt(NOW - ELAPSED_SHOWN_AFTER_MS + 500))]), "elapsed")).toBeNull();
+    expect(partOf(render([userMsg(isoAt(NOW - 12_000))]), "elapsed")).toBe("12s");
+
+    agentState.activity_state = "TOOL_RUNNING";
+    agentState.running_tool_call = { tool_call_id: "c1", caption_label: "Reading app.py" };
+    const tool = render([
+      userMsg(isoAt(NOW - 125_000)),
+      toolUse(isoAt(NOW - 1_000), "Read", "c1", "{}", "Reading app.py"),
+    ]);
+    expect(partOf(tool, "label")).toBe("Reading app.py");
+    expect(partOf(tool, "elapsed")).toBe("2m 05s");
+  });
+
+  it("does not count from a finished turn while the next turn's own message is still on its way", () => {
+    const finished = [userMsg(isoAt(NOW - 3_600_000)), toolResult(isoAt(NOW - 3_590_000), "c0")];
+    render(finished);
+
+    // The backend reports the next turn a beat before its message reaches the transcript.
+    agentState.activity_state = "THINKING";
+    expect(partOf(render(finished), "label")).toBe("Thinking…");
+    expect(partOf(render(finished), "elapsed")).toBeNull();
+
+    // Once it lands, the count runs from it.
+    expect(partOf(render([...finished, userMsg(isoAt(NOW - 5_000))]), "elapsed")).toBe("5s");
+  });
+
+  it("shows nothing while the harness closes a turn whose reply is in", () => {
+    chatState.status = "working";
+    const events = [userMsg(isoAt(NOW - 10_000)), toolResult(isoAt(NOW - 200), "c1")];
+
+    expect(render(events)).toBeNull();
+    now = NOW + 10_000;
+    expect(render(events)).toBeNull();
+  });
+
+  it("keeps the dot, counting from the send, for a turn whose message landed before the agent works on it", () => {
+    addOutgoing(CHAT_ID, "hello");
+    const opening = userMsg(isoAt(NOW + 2_000));
+    noteBackendArrivals(CHAT_ID, [opening.event_id]);
+    chatState.status = "working";
+
+    const starting = render([opening]);
+    expect(stateOf(starting)).toBe("STARTING");
+    expect(partOf(starting, "label")).toBeNull();
+
+    now = NOW + 5_400;
+    expect(partOf(render([opening]), "elapsed")).toBe("5s");
+  });
+
+  it("counts a turn this page sent from the send, so the count runs on unbroken", () => {
+    addOutgoing(CHAT_ID, "hello");
+    now = NOW + 8_000;
+    const opening = userMsg(isoAt(NOW + 6_500));
+    noteBackendArrivals(CHAT_ID, [opening.event_id]);
+    agentState.activity_state = "THINKING";
+
+    expect(partOf(render([opening]), "elapsed")).toBe("8s");
+  });
+
+  it("keeps the row under a send that opened the turn until the send reaches the transcript", () => {
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
+
+    addOutgoing(CHAT_ID, "hello");
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-sends");
+
+    // The agent reports the turn before its message has reached the transcript.
+    agentState.activity_state = "THINKING";
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-sends");
+
+    noteBackendArrivals(CHAT_ID, ["u-hello"]);
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
+  });
+
+  it("keeps the row under every send until the one that opened the turn lands, then above the send behind it", () => {
+    addOutgoing(CHAT_ID, "hello");
+    addOutgoing(CHAT_ID, "and another thing");
+    agentState.activity_state = "THINKING";
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-sends");
+
+    noteBackendArrivals(CHAT_ID, ["u-hello-ahead"]);
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
+  });
+
+  it("puts a send made while the agent works on an earlier turn below that turn's row", () => {
+    agentState.activity_state = "THINKING";
+    addOutgoing(CHAT_ID, "and another thing");
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
+  });
+
+  it("puts the row of a switch that hands its held sends over as the next turn under them", () => {
+    handoffState.handoff = handoffStateFixture({
+      phase: "switching",
+      is_fresh_start: true,
+      held_sends: [{ message_id: "m-1", text: "Find what's using disk space" }],
+    });
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-sends");
+
+    // Once the first held send has landed and opened the turn, the others wait behind it.
+    handoffState.handoff = handoffStateFixture({
+      phase: "switching",
+      is_fresh_start: true,
+      held_sends: [
+        { message_id: "m-1", text: "Find what's using disk space" },
+        { message_id: "m-2", text: "and this" },
+      ],
+    });
+    landedHeldSends.count = 1;
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
+
+    // A rebind hands its confirming message to the same agent as the next turn's own message.
+    handoffState.handoff = rebindStateFixture();
+    landedHeldSends.count = 0;
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-sends");
+    landedHeldSends.count = 1;
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
+
+    // A handoff that carries the conversation over opens the successor's turn with its prompt, which the
+    // held sends wait behind.
+    handoffState.handoff = handoffStateFixture({
+      phase: "switching",
+      held_sends: [{ message_id: "m-2", text: "and this" }],
+    });
+    expect(turnStatusPlacement(CHAT_ID)).toBe("after-turn");
   });
 });

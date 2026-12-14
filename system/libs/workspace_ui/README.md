@@ -3,20 +3,28 @@
 The workspace frontends' shared JavaScript library: what the shell
 (`system/apps/system_interface/frontend`), the chat page
 (`system/apps/chat/frontend`), the Getting Started page
-(`system/apps/getting_started/frontend`), and Files
-(`system/apps/files/frontend`) have in common. Source only: there is
+(`system/apps/getting_started/frontend`), the Onboarding checklist
+(`system/apps/onboarding_checklist/frontend`), Files
+(`system/apps/files/frontend`), and Routines
+(`system/apps/routines/frontend`) have in common. Source only: there is
 no build here, each app's vite build compiles the modules it imports
-(`@imbue/workspace-ui/src/<module>`), and the five packages are one npm
+(`@imbue/workspace-ui/src/<module>`), and the packages are one npm
 workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
 
-- `src/base.css`: the design system's token layer (colour and type tokens, the
-  typography roles, the base layer, the component keyframes). Each app's
-  stylesheet imports it after `@import "tailwindcss"` and adds its own rules;
-  `system/apps/system_interface/frontend/style_guide.md` is the rule for all of
-  them.
-- `src/components/`: the shared Mithril recipes (Button, Modal, NoticeDialog,
-  the Menu, the Dropdown that picks a value, the SegmentedControl, icons,
-  badges, tooltips, toasts, the modal backdrop); beside it at `src/`, `DestroyConfirmDialog.ts`, `portal.ts`, and
+- `src/tokens.css`: the design system's tokens (colour, type, size, radius,
+  shadow, motion). `src/base.css` exposes them as Tailwind utilities and holds
+  the typography roles, the base layer and the component keyframes. Each app's
+  stylesheet imports `base.css` after `@import "tailwindcss"` and adds its own
+  rules. `docs/system/design-system.md` says what the system is, and
+  `system/apps/system_interface/frontend/style_guide.md` how the CSS is written.
+- `src/components/`: the shared Mithril recipes (Button, Checkbox, Switch,
+  Modal, NoticeDialog, the Menu, the Dropdown that picks a value, the
+  SegmentedControl, fields, cards and tiles, badges, banners and toasts, the
+  breadcrumb, avatars, status dots, the meter, the disclosure, the resize
+  handle, popover cards, tooltips, icons, the page patterns, the modal
+  backdrop, and the coach mark, a bubble with an arrow and a "Got it" button
+  that points at one control of the page that draws it;
+  `docs/system/design-system.md` lists each with its options); beside it at `src/`, `DestroyConfirmDialog.ts`, `portal.ts`, and
   `menu-position.ts` (the pure geometry the Menu and the Dropdown place
   themselves with).
 - `src/base-path.ts`, `src/origin.ts`, and
@@ -41,23 +49,64 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   `src/embed-contract.d.ts`: the Imbue Studio embed contract (the vendored source is
   aliased by each app's vite config); `src/terminalFocus.ts`: the focus grant
   the shell sends a framed page.
+- `src/themes/`: a page's side of workspace themes
+  (`docs/system/blueprint/workspace-themes/`): `parts.ts`, the contract's part
+  names and the attributes that mark an element as one; `themeClient.ts`, which
+  wears the theme the shell names (`shell:theme`) and remembers it unless it is
+  a preview; and
+  `themeBoot.ts`, the Vite plugin whose inline script wears the remembered theme
+  before a page's first paint. The themes themselves are folders under
+  `system/themes/`, not part of this library.
+- `src/page/`: the page kit, built by the shell's frontend into
+  `/_static/workspace_theme.css` and `/_static/workspace_theme.js`, which a page
+  built as plain HTML loads to wear the workspace's theme.
 - `src/links.ts`: what a link means in the workspace
   (`blueprint/workspace-link-routing/` in the mngr repo): `classifyLink` calls a
   link external, a file (a `file:` URL on this machine), a local URL, one of
   this workspace's app addresses
   (an address on its share domain included), another workspace's, or
   unroutable, and `externalLinkMessageType` names the message an external link
-  becomes (`open:web`, `open:mailto`, `open:tel`). The shell classifies every
-  link handed to it with it, and the chat every link of a message it renders;
-  its test holds its external rule (the app contract's `isExternalUrl`) to the
-  desktop app's (the vendored `link-externality-vectors.json`).
+  becomes (`open:web`, or `open:<scheme>`: `open:mailto`, `open:tel`,
+  `open:slack` for a custom-scheme link). The shell classifies every link
+  handed to it with it, and the chat every link of a message it renders; its
+  test holds its external and custom-scheme rules (the app contract's
+  `isExternalUrl` and `isCustomSchemeUrl`) to the desktop app's (the vendored
+  `link-externality-vectors.json`).
+- `src/keybindings.ts`: the browser side of the keybinding chord grammar the
+  `workspace_profile` library defines (the user-profile-state spec in the mngr
+  repo, section 10): `chordFromKeydown` spells one keystroke canonically,
+  `keydownMatchesChords` and `keydownMatchesAction` match it against the chords
+  an app's backend resolved at `/api/keybindings/me`, which the apps re-fetch
+  on the `shell:keybindings-changed` message of `src/app_contract.ts`; its
+  contract test holds the named-key vocabulary to the desktop's (the vendored
+  `workspace_profile_contract.json`).
+- `src/character/`: the imbue character, the workspace's default avatar, which
+  is a rig running in the page rather than a picture (`docs/system/avatar-designs.md`):
+  the spring rig and its blob path (`rig.ts`, `spring.ts`, `blobPath.ts`), the
+  poses that drive it (`poses.ts`), the frame loop that paints it
+  (`characterView.ts`), and `ImbueCharacter.ts`, the Mithril component the shell
+  draws as the avatar and the chat draws as the agent's character in a first
+  run's welcome. Its fill and the room a still picture leaves around it are
+  plain values in `appearance.ts`, which imports nothing, so the shell's
+  build-time generator of the still reads them without the component.
+- `src/onboarding_pointers.ts`: the words of the two onboarding pointers more
+  than one app shows (building an app, connecting some data), which the chat's
+  new-chat suggestions and the onboarding checklist both send, so they are
+  written once.
+- `src/download.ts`: `startDownload`, how the workspace's own pages download a
+  file of their own origin: by loading it in a hidden frame rather than through
+  a `download` link, whose request the browser sends without the workspace's
+  session cookie when Imbue Studio frames the page, and reporting what the
+  server said instead when it answers with something other than a file.
 - `src/search.ts`: `matchesQuery`, the one text match of the workspace's
   typeaheads (every whitespace token of the query occurring in one of the given
   texts, case-insensitively), which the desktop's launcher, the Getting Started
   page's search, and the chat's send picker narrow their lists with.
 - `src/testing/`: what a Mithril view test needs beyond jsdom, imported by every
   frontend's view tests: `dom.ts` (the `requestAnimationFrame` polyfill, imported
-  before mithril) and `mount.ts` (`mountView` and `unmountViews`).
+  before mithril), `mount.ts` (`mountView` and `unmountViews`), and `tap.ts`
+  (`tap`, the pointer and mouse events a browser sends an element for one
+  touchscreen tap).
 
 ```bash
 cd system && npm ci      # every frontend's dependencies

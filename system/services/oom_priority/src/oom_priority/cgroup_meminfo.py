@@ -5,12 +5,25 @@ Under runc the container's ``/proc/meminfo`` is the host kernel's, so an
 earlyoom reading it alone would act at 10% of the whole machine while the
 container's cgroup OOM killer acts at the workspace's cap. The cgroup v2 memory
 controller the container runs in is what it sees at ``/sys/fs/cgroup`` (a
-cgroup namespace), and from it the container can compute for itself what a
+cgroup namespace), and from it the container can compute for itself the file a
 gen-2 slice VM publishes from outside under gVisor: the limit as ``MemTotal``
-and, as ``MemAvailable``, the limit minus the usage plus what the kernel can
-reclaim (page cache and reclaimable slab). The formula mirrors the gen-2
-publisher in mngr (``mngr_imbue_cloud/slices/gen2_scripts/guest.py``); keep the
-two in step.
+and, as ``MemAvailable``, the limit minus the usage plus what the kernel frees
+before it kills anything in the cgroup: the file cache on both LRU lists that
+no process has mapped, and the reclaimable slab (dentries and inodes).
+
+Everything the container reads or walks is charged to this cgroup and stays
+cached until the cgroup reaches its limit, where the kernel drops it on demand.
+A page read twice moves to the active list, so a workspace whose hourly backup
+walks a large tree holds most of its cap on the active list and in the inode
+cache while its processes use a fraction of it: counting the inactive list
+alone would read that as a full cgroup. Mapped file pages are left out: they
+are the running programs' own code, and freeing them is what thrashes.
+
+The gen-2 publisher (``imbue_common.container_meminfo_publisher`` in mngr)
+counts the file cache on both lists, mapped or not, and the slab, and holds
+back a fixed reserve instead. It measures a gVisor sandbox, whose
+``file_mapped`` is mostly the sandbox's own memory file and so cannot stand for
+the programs' code.
 
 The file is touched only on a definite answer. A limit that reads ``max`` (an
 uncapped container) removes it, so earlyoom falls back to ``/proc/meminfo``,
@@ -39,10 +52,11 @@ CGROUP_DIR: Final[Path] = Path("/sys/fs/cgroup")
 # Well inside the 5 s staleness earlyoom tolerates, and what the gen-2 VM uses.
 PUBLISH_INTERVAL_SECONDS: Final[float] = 0.25
 
-# What the kernel can give back under pressure before the OOM killer runs.
-_RECLAIMABLE_STAT_KEYS: Final[frozenset[str]] = frozenset(
-    {"active_file", "inactive_file", "slab_reclaimable"}
-)
+# The memory.stat fields the reclaimable figure is built from.
+_INACTIVE_FILE_KEY: Final[str] = "inactive_file"
+_ACTIVE_FILE_KEY: Final[str] = "active_file"
+_MAPPED_FILE_KEY: Final[str] = "file_mapped"
+_RECLAIMABLE_SLAB_KEY: Final[str] = "slab_reclaimable"
 _UNCAPPED_LIMIT: Final[str] = "max"
 
 
@@ -70,22 +84,35 @@ def _read_first_line(path: Path) -> str | None:
 
 
 def _read_reclaimable_bytes(stat_path: Path) -> int | None:
+    """What the kernel frees from the cgroup before it kills in it, or None when ``memory.stat`` cannot be read.
+
+    ``file_mapped`` also counts mapped shmem, which is on neither file list, so
+    taking all of it off the active list can only understate the figure.
+    """
     try:
         lines = stat_path.read_text().splitlines()
     except OSError:
         return None
-    reclaimable = 0
+    stat_by_key: dict[str, int] = {}
     for line in lines:
         key, _, value = line.partition(" ")
-        if key in _RECLAIMABLE_STAT_KEYS and value.strip().isdigit():
-            reclaimable += int(value)
-    return reclaimable
+        if value.strip().isdigit():
+            stat_by_key[key] = int(value)
+    unmapped_active_file = max(
+        0, stat_by_key.get(_ACTIVE_FILE_KEY, 0) - stat_by_key.get(_MAPPED_FILE_KEY, 0)
+    )
+    return (
+        stat_by_key.get(_INACTIVE_FILE_KEY, 0)
+        + unmapped_active_file
+        + stat_by_key.get(_RECLAIMABLE_SLAB_KEY, 0)
+    )
 
 
 def read_cgroup_memory_headroom(cgroup_dir: Path) -> tuple[int, int] | PublishOutcome:
     """``(limit_bytes, available_bytes)`` for a capped cgroup, else the outcome that stops the round.
 
-    Available is the limit minus the usage plus the reclaimable memory, clamped
+    Available is the limit minus the usage plus the reclaimable part of it
+    (unmapped file cache and reclaimable slab), clamped
     to ``[0, limit]``. The outcomes: ``PublishOutcome.NO_CONTROLLER`` when there is no
     ``memory.max`` to read, ``PublishOutcome.UNCAPPED`` when it reads ``max``, and
     ``PublishOutcome.UNREADABLE`` when ``memory.max`` or ``memory.current`` is not a
@@ -119,7 +146,7 @@ def render_host_meminfo(
 
 
 def write_replacing(target_path: Path, content: str) -> None:
-    """Replace the file by rename, since earlyoom rereads it on every poll."""
+    """Replace the file by rename, so a reader (earlyoom on every poll, the system monitor) never sees a half-written one."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = target_path.with_name(f"{target_path.name}.{os.getpid()}.tmp")
     temp_path.write_text(content)

@@ -1,6 +1,6 @@
 """Bootstrap: first-boot setup, then launch supervisord.
 
-`uv run bootstrap` runs once per container boot (from the `bootstrap`
+`bootstrap` runs once per container boot (from the `bootstrap`
 extra_window). It performs first-boot setup -- global git config and creating
 the initial chat agent -- and then `exec`s the system supervisord in the
 foreground. supervisord (configured by system/supervisord.conf) owns every
@@ -20,16 +20,17 @@ import re
 import shutil
 import subprocess
 import time
-import urllib.request
 import uuid
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app_registration import forward_port
 from loguru import logger
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
+from oom_priority import first_page_hold
 
 from bootstrap.claude_state_migration import (
     LEGACY_ROOT_HOME,
@@ -39,39 +40,70 @@ from bootstrap.claude_state_migration import (
 # Path (relative to the repo root, which is bootstrap's cwd) of the supervisord
 # config that defines every background service.
 SUPERVISORD_CONF = Path("system/supervisord.conf")
+# The workspace venv, relative to the repo root like the config above.
+WORKSPACE_VENV = Path(".venv")
 # Container-local directory for supervisord's own log + the per-service logs. Not
 # under data/, so these are never backed up.
 SUPERVISOR_LOG_DIR = Path("/var/log/supervisor")
 
 STATE_DIR = Path("data/.state")
 
-# Durable home for user-editable cron entries. /etc/cron.d lives on the
-# container rootfs and is lost when the container is recreated; files under
-# data/.state/cron.d persist with the container volume, and the bootstrap
-# installs them into /etc/cron.d at each boot. The entry file is still the
-# on/off switch for its job -- it just lives where it survives.
+# The durable copies of the cron entries a workspace wrote before routines
+# existed: what `routines migrate-cron` could not convert stays here, and the
+# bootstrap installs it into /etc/cron.d (on the container rootfs, lost when
+# the container is recreated) at each boot. Scheduled work is otherwise a
+# routine; nothing new is written here but the update dispatcher's own line.
 RUNTIME_CRON_DIR = STATE_DIR / "cron.d"
 # cron silently ignores drop-ins with dots or other odd characters in their
 # names; install only names it will accept and warn about the rest.
 _CRON_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
-# The last timezone the bootstrap applied. /etc/localtime lives on the container
-# rootfs and is lost when the container is recreated, and the fetch that sets it
-# needs the user's computer to be reachable at boot; a boot whose fetch fails
-# re-applies this instead of leaving the container on UTC.
-USER_TIMEZONE_CACHE = STATE_DIR / "user_timezone"
+# The workspace's timezone: written by the boot itself from the initial data the
+# workspace was handed at create, or by a client's request to the shell, and
+# again when the user changes it from Imbue Studio (the user-profile-state spec,
+# section 8.4). /etc/localtime lives on the container rootfs and is lost when
+# the container is recreated, so each boot re-applies this instead of leaving
+# the container on UTC.
+USER_TIMEZONE_FILE = STATE_DIR / "user_timezone"
 
 # The in-flight update-apply marker and the script that rolls a stale one
 # back (see the update-self skill's apply/recover). The marker persists with
 # the container volume, so an apply the previous container run left mid-motion
 # is visible here at the next boot.
 UPDATE_APPLY_MARKER = STATE_DIR / "update-apply" / "marker.json"
+# own-process: other-tier -- an interrupted update is recovered with no venv, which may be what it broke
 UPDATE_APPLY_SCRIPT = Path(".agents/skills/update-self/scripts/update_self.py")
 # The fixed workspace root every supervised service assumes. Needed in absolute
 # form only for the recovery cron line below, which runs with cron's cwd rather
 # than this process's.
 WORKSPACE_ROOT_DIR = Path("/home/user/workspace")
 UPDATE_RECOVER_CRON_NAME = "update-apply-recover"
+# The routines tick: the one cron entry that runs every routine the workspace defines (the
+# routines library, system/libs/routines). Code-owned like the recovery guard, so it is
+# written straight into /etc/cron.d at every boot.
+ROUTINES_TICK_CRON_NAME = "routines"
+ROUTINES_ENV_WRAPPER = Path("system/libs/routines/with_agent_env.sh")
+# The entry that writes the update dispatcher's cron line (``update-self-dispatch``): its durable
+# copy under RUNTIME_CRON_DIR and its live copy. The line is the update library's own
+# (system/libs/workspace_update_control), which the shell's update routes write it through too.
+# own-process: other-tier -- the boot re-syncs the venv after this process started, and the entry needs none
+UPDATE_DISPATCHER_CRON_SCRIPT = Path("system/scripts/install_update_dispatcher_cron.py")
+_UPDATE_DISPATCHER_CRON_TIMEOUT_SECONDS = 60.0
+# The entry every writer of the app registry goes through; ``--remove --name <app>`` drops a row.
+# own-process: other-tier -- the boot re-syncs the venv after this process started, and the entry needs none
+APP_REGISTRATION_SCRIPT = Path("system/scripts/forward_port.py")
+_APP_REGISTRATION_TIMEOUT_SECONDS = 60.0
+# What the owner-exec daemon and the VM exec service kept in a workspace: a registry row each,
+# registered with no program, so the update's pruning of rows whose program the tree dropped
+# passes them by, and the daemon's rendered configuration.
+# CLEANUP: remove these, ``_remove_retired_registrations`` and its call once every workspace has
+# booted a release without the owner-exec daemon.
+RETIRED_REGISTRY_ROWS = ("owner-exec", "vm-exec")
+RETIRED_STATE_FILES = (STATE_DIR / "owner_exec_inner.toml",)
+# The port the signed listener of a doorway answers on: a machine's, on the docker bridge, and the
+# user's own computer's, on this container's loopback through a tunnel. The doorway's own name for
+# it is ``SIGNED_LISTENER_PORT`` (``libs/doorway/src/signed/types.ts`` in the mngr repo).
+SIGNED_LISTENER_PORT = 1990
 # Directly under /run rather than in /var/lock: the image's /var/lock is a
 # symlink to /run/lock, and a container whose /run is a fresh tmpfs has no
 # /run/lock, so `flock` there fails and the guard never runs.
@@ -101,6 +133,14 @@ MAIN_BRANCH_SIGNAL = STATE_DIR / "workspace_main_branch_initialized"
 # still counts as done. Kept as a bare path rather than a re-exported constant because nothing
 # writes it any more; it exists only to be recognised.
 _LEGACY_MAIN_BRANCH_SIGNAL = STATE_DIR / "initial_chat_created"
+# Tells the system interface this workspace is new, so its onboarding checklist may come up by itself. A
+# workspace that already existed never gets it. The directory is system_interface's
+# ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this first-boot program's
+# dependencies minimal.
+OFFER_TOUR_SIGNAL = STATE_DIR / "system_interface" / "offer_tour"
+# Tells the chat app that this workspace owes its owner a welcome chat (its
+# ``first_boot_welcome.OWES_WELCOME_CHAT_RELATIVE_PATH``), which that app opens and then removes this.
+OWE_WELCOME_CHAT_SIGNAL = STATE_DIR / "chat" / "owes_welcome_chat"
 # The view the first chat is filed in: the starter project the workspace seeds.
 # Duplicated from system_interface's ``projects.DEFAULT_PROJECT_ID`` rather than
 # imported, to keep this one-shot first-boot program's dependencies minimal (the
@@ -111,6 +151,7 @@ _STARTER_PROJECT_ID = "project-1"
 _AGENT_ID_ENV_VAR = "MNGR_AGENT_ID"
 _HOST_DIR_ENV_VAR = "MNGR_HOST_DIR"
 _AGENT_STATE_DIR_ENV_VAR = "MNGR_AGENT_STATE_DIR"
+_LATCHKEY_GATEWAY_ENV_VAR = "LATCHKEY_GATEWAY"
 
 # Where the bootstrap announces each step it runs, one JSON line per event under
 # the standard event envelope, so the desktop that created this workspace can
@@ -206,6 +247,31 @@ def _ensure_git_identity() -> None:
         _git("config", "user.name", "minds-bootstrap")
 
 
+def _is_main_branch_initialized() -> bool:
+    return MAIN_BRANCH_SIGNAL.exists() or _LEGACY_MAIN_BRANCH_SIGNAL.exists()
+
+
+def _offer_tour_on_first_boot() -> None:
+    """Mark a workspace booting for the first time as new, for the system interface's onboarding checklist.
+
+    Must run before ``_initialize_workspace_main_branch``, whose signal is what tells a first boot apart.
+    """
+    if _is_main_branch_initialized():
+        return
+    _touch(OFFER_TOUR_SIGNAL)
+
+
+def _owe_welcome_chat_on_first_boot() -> None:
+    """Mark a workspace booting for the first time as owing its owner a welcome chat, which the chat app opens.
+
+    The workspace opens it for itself, so it does not depend on which client created the workspace, or on any
+    client being there. Must run before ``_initialize_workspace_main_branch``, as the tour's signal must.
+    """
+    if _is_main_branch_initialized():
+        return
+    _touch(OWE_WELCOME_CHAT_SIGNAL)
+
+
 def _initialize_workspace_main_branch() -> None:
     """Commit any rsync-staged content and rename the work_dir branch to `main`.
 
@@ -236,7 +302,7 @@ def _initialize_workspace_main_branch() -> None:
     workspace yet and a misbehaving pre-commit hook on the rsynced
     template shouldn't gate boot.
     """
-    if MAIN_BRANCH_SIGNAL.exists() or _LEGACY_MAIN_BRANCH_SIGNAL.exists():
+    if _is_main_branch_initialized():
         logger.debug(
             "Signal file {} present; work_dir is already on main", MAIN_BRANCH_SIGNAL
         )
@@ -314,86 +380,6 @@ def _configure_git_global() -> None:
             )
 
 
-class TimezoneFetchError(Exception):
-    """The timezone endpoint answered with an unusable payload."""
-
-
-def _parse_timezone_response(body: bytes) -> str:
-    """Parse the timezone endpoint's body into an IANA name, or "" for unknown.
-
-    A well-formed ``{"timezone": ""}`` is the desktop client's documented
-    answer when the user's timezone cannot be determined -- a valid response,
-    returned as "" so callers fall back to the cached zone without treating it as a
-    failure. Raises ValueError for a non-JSON or non-UTF-8 body and
-    TimezoneFetchError for a well-formed body of the wrong shape.
-    """
-    payload = json.loads(body.decode("utf-8"))
-    timezone_name = payload.get("timezone") if isinstance(payload, dict) else None
-    if not isinstance(timezone_name, str):
-        raise TimezoneFetchError(f"unexpected timezone payload: {payload!r}")
-    return timezone_name
-
-
-# The gateway's reverse tunnel may not be up yet this early in boot, and there
-# is no readiness event to wait on -- hence the small bounded retry.
-@retry(
-    retry=retry_if_exception_type((OSError, ValueError, TimezoneFetchError)),
-    stop=stop_after_attempt(3),
-    wait=wait_fixed(3),
-    reraise=True,
-)
-def _request_timezone(request: urllib.request.Request) -> str:
-    """One GET of the timezone endpoint; raises so the retry decorator can act.
-
-    OSError covers URLError/HTTPError (refused, 403/503, timeout); ValueError
-    covers a non-JSON or non-UTF-8 body; TimezoneFetchError an unexpected
-    payload shape. A well-formed "unknown" answer is returned as "" without
-    retrying -- the server's answer will not change within the retry window.
-    """
-    with urllib.request.urlopen(request, timeout=5) as response:
-        body = response.read()
-    return _parse_timezone_response(body)
-
-
-def _fetch_user_timezone() -> str:
-    """Fetch the user's IANA timezone name from the Imbue Studio desktop client.
-
-    GETs /api/v1/timezone through the latchkey gateway's minds-api-proxy using
-    the gateway env vars mngr injects into the agent environment. Timezone-at-
-    boot: the caller points /etc/localtime + /etc/timezone at the result so
-    cron schedules run in the user's local time. Returns "" on any failure
-    (missing env, refused connection, non-200, malformed body) -- and when the
-    desktop client itself does not know the timezone -- so the caller can fall
-    back to the cached zone.
-    """
-    gateway = os.environ.get("LATCHKEY_GATEWAY", "")
-    password = os.environ.get("LATCHKEY_GATEWAY_PASSWORD", "")
-    if not gateway or not password:
-        logger.debug("Latchkey gateway env not fully set; skipping timezone fetch")
-        return ""
-    headers = {"X-Latchkey-Gateway-Password": password}
-    # Desktop-hosted gateways authorize via this per-agent JWT and deny
-    # requests without it; VPS gateways omit the env var.
-    permissions_override = os.environ.get("LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE", "")
-    if permissions_override:
-        headers["X-Latchkey-Gateway-Permissions-Override"] = permissions_override
-    request = urllib.request.Request(
-        f"{gateway.rstrip('/')}/minds-api-proxy/api/v1/timezone",
-        headers=headers,
-    )
-    try:
-        timezone_name = _request_timezone(request)
-    except (OSError, ValueError, TimezoneFetchError) as e:
-        logger.warning(
-            "Could not fetch the user timezone from the gateway ({})",
-            e,
-        )
-        return ""
-    if not timezone_name:
-        logger.debug("Desktop client does not know the user timezone")
-    return timezone_name
-
-
 def _apply_container_timezone(
     tz_name: str,
     zoneinfo_dir: Path = Path("/usr/share/zoneinfo"),
@@ -436,44 +422,35 @@ def _apply_container_timezone(
 
 
 def _set_container_timezone(
-    fetched_tz_name: str,
-    cache_path: Path = USER_TIMEZONE_CACHE,
+    timezone_file_path: Path = USER_TIMEZONE_FILE,
     zoneinfo_dir: Path = Path("/usr/share/zoneinfo"),
     localtime_path: Path = Path("/etc/localtime"),
     timezone_path: Path = Path("/etc/timezone"),
 ) -> None:
-    """Apply the fetched timezone, or the cached one when the fetched zone is
-    empty or cannot be applied.
+    """Apply the user timezone the file under ``data/.state`` names, when there is one.
 
-    A successfully applied fetched zone is written to ``cache_path`` for the
-    next boot. Best-effort throughout: a missing or unwritable cache is logged,
-    never raised.
+    The file is written when the workspace is made: by this boot's
+    ``_apply_initial_data`` from the document the creator left, or by a client's
+    request (the user-profile-state spec, section 8.4); Imbue Studio rewrites it
+    when the user changes the workspace's timezone. A workspace created by an
+    older client holds whatever the old boot-time fetch last cached there. Best-effort
+    throughout: an absent or unreadable file leaves the container on its
+    current zone, never raises.
     """
-    if fetched_tz_name and _apply_container_timezone(
-        fetched_tz_name,
-        zoneinfo_dir=zoneinfo_dir,
-        localtime_path=localtime_path,
-        timezone_path=timezone_path,
-    ):
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            cache_path.write_text(fetched_tz_name + "\n")
-        except OSError as e:
-            logger.warning("Could not cache the timezone at {}: {}", cache_path, e)
-        return
     try:
-        cached_tz_name = cache_path.read_text().strip()
+        timezone_name = timezone_file_path.read_text().strip()
     except FileNotFoundError:
-        cached_tz_name = ""
+        timezone_name = ""
     except (OSError, UnicodeDecodeError) as e:
-        logger.warning("Could not read the cached timezone at {}: {}", cache_path, e)
+        logger.warning(
+            "Could not read the user timezone at {}: {}", timezone_file_path, e
+        )
         return
-    if not cached_tz_name:
-        logger.info("No timezone applied or cached; container keeps its current zone")
+    if not timezone_name:
+        logger.info("No user timezone on file; container keeps its current zone")
         return
-    logger.info("Falling back to the last applied timezone {}", cached_tz_name)
     _apply_container_timezone(
-        cached_tz_name,
+        timezone_name,
         zoneinfo_dir=zoneinfo_dir,
         localtime_path=localtime_path,
         timezone_path=timezone_path,
@@ -508,10 +485,10 @@ def _write_update_recovery_cron_entry(target_dir: Path = Path("/etc/cron.d")) ->
     nothing else would stop them overlapping.
 
     This is also the one cron entry that deliberately does NOT go through
-    ``system/libs/automations/with_agent_env.sh`` (which every other job,
-    built-in or user-added, is required to use, and which would supply that
-    PATH and cwd for free). The wrapper reconstructs the agent environment by
-    sourcing ``/home/user/.mngr/env`` and parsing the host dir with ``jq``, and
+    ``system/libs/routines/with_agent_env.sh`` (which the routines tick
+    goes through, and which would supply that PATH and cwd for free). The
+    wrapper reconstructs the agent environment by sourcing the host dir's
+    ``env`` file and parsing the host dir with ``jq``, and
     exits non-zero when either is missing -- and a workspace left mid-apply is
     exactly where that assumption is least safe. The guard needs no agent
     environment beyond PATH: everything it shells out to resolves from ``$HOME``
@@ -538,6 +515,125 @@ def _write_update_recovery_cron_entry(target_dir: Path = Path("/etc/cron.d")) ->
         logger.warning("Failed to install the update-recovery cron entry: {}", e)
         return
     logger.info("Installed the update-recovery cron entry at {}", target)
+
+
+def _write_routines_tick_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
+    """Install the routines tick into /etc/cron.d, at every boot like the recovery guard.
+
+    One entry for the whole workspace: every minute it runs ``routines tick`` through the
+    env wrapper, which restores the services agent's environment cron scrubs and runs from
+    the repo root. The routines themselves are definition files, never cron entries.
+
+    The wrapper reads that environment from files inside mngr's host dir, whose path differs
+    between hosts and which cron scrubs like everything else. This boot knows it, so the entry
+    states it ahead of the line; without it the wrapper looks in a container's path, and on a
+    host that keeps the dir elsewhere every tick would fail.
+    """
+    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    entry = (
+        (f"{_HOST_DIR_ENV_VAR}={host_dir}\n" if host_dir else "")
+        + f"* * * * * root {WORKSPACE_ROOT_DIR / ROUTINES_ENV_WRAPPER} uv run --no-sync routines tick "
+        f">> {SUPERVISOR_LOG_DIR}/{ROUTINES_TICK_CRON_NAME}-tick.log 2>&1\n"
+    )
+    target = target_dir / ROUTINES_TICK_CRON_NAME
+    try:
+        target.write_text(entry)
+        target.chmod(0o644)
+    except OSError as e:
+        logger.warning("Failed to install the routines tick cron entry: {}", e)
+        return
+    logger.info("Installed the routines tick cron entry at {}", target)
+
+
+def _migrate_cron_entries_to_routines() -> None:
+    """Convert the cron entries a workspace wrote before routines existed; a no-op once there are none.
+
+    CLEANUP: remove with ``routines.migrate`` once every workspace has booted a release with routines.
+    """
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "routines", "migrate-cron"]
+    _run_workspace_migration(
+        command, "ROUTINES_LOG_LEVEL", "cron-to-routines migration"
+    )
+
+
+def _reset_old_caretaker_switch() -> None:
+    """Turn the Caretaker's routine back on where it was switched off while it was the old weekly
+    check-up; a no-op after the first time.
+
+    CLEANUP: remove with ``caretaker.old_switch`` once every workspace has booted a release with it.
+    """
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "caretaker", "reset-old-switch"]
+    _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker switch reset")
+
+
+def _run_workspace_migration(
+    command: list[str], log_level_variable: str, description: str
+) -> None:
+    """Run a workspace command that migrates state, best-effort: the boot must reach supervisord
+    either way.
+
+    Callers run it as a subprocess from the root venv rather than importing its library, so a
+    workspace whose venv is mid-rebuild still boots; the migration then happens on the next boot.
+    """
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=WORKSPACE_ROOT_DIR if WORKSPACE_ROOT_DIR.is_dir() else None,
+            # The CLI logs to stderr at INFO by default; only its warnings belong in the boot log.
+            env={**os.environ, log_level_variable: "WARNING"},
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logger.warning("Skipped the {}: {}", description, e)
+        return
+    if completed.returncode != 0:
+        logger.warning(
+            "The {} failed: {}",
+            description,
+            (completed.stderr or completed.stdout).strip(),
+        )
+        return
+    for line in completed.stdout.splitlines():
+        logger.info("{}: {}", description, line)
+    for line in completed.stderr.splitlines():
+        if line.strip():
+            logger.warning("{}: {}", description, line)
+
+
+def _write_update_dispatcher_cron_entry(target_dir: Path = Path("/etc/cron.d")) -> None:
+    """Have the update library write its dispatcher's cron line, at every boot.
+
+    The dispatcher's minute is what arms a workspace's own updates and starts a scheduled one. The
+    shell's update routes write the line only when a client arms or starts an update, and the boot
+    writes it for a workspace no client has asked anything of. It is the same line under the same
+    name, written by the same code, so there is one of it either way.
+
+    Best-effort like every entry here: the boot must reach supervisord.
+    """
+    try:
+        completed = subprocess.run(
+            ["python3", str(UPDATE_DISPATCHER_CRON_SCRIPT), str(target_dir)],
+            capture_output=True,
+            text=True,
+            timeout=_UPDATE_DISPATCHER_CRON_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logger.warning("Skipped the update dispatcher's cron entry: {}", e)
+        return
+    if completed.returncode != 0:
+        logger.warning(
+            "The update dispatcher's cron entry was not installed (exit {}): {}",
+            completed.returncode,
+            (completed.stderr or completed.stdout).strip(),
+        )
+        return
+    logger.info("Installed the update dispatcher's cron entry into {}", target_dir)
 
 
 def _install_runtime_cron_entries(target_dir: Path = Path("/etc/cron.d")) -> None:
@@ -568,6 +664,90 @@ def _install_runtime_cron_entries(target_dir: Path = Path("/etc/cron.d")) -> Non
         logger.info("Installed cron entry {} into {}", entry.name, target_dir)
 
 
+def _remove_retired_registrations() -> None:
+    """Drop the registry rows and the state files of programs this release does not run.
+
+    Nothing starts those programs, so nothing else would ever take their rows out, and a row keeps
+    an origin on the share with nothing behind it. Runs before supervisord starts, so the share
+    gateway and the shell first read a registry without them. A name with no row is a no-op for
+    the registration entry, which makes this safe at every boot.
+
+    Best-effort like the cron entries: the boot must reach supervisord.
+    """
+    for name in RETIRED_REGISTRY_ROWS:
+        try:
+            completed = subprocess.run(
+                ["python3", str(APP_REGISTRATION_SCRIPT), "--remove", "--name", name],
+                capture_output=True,
+                text=True,
+                timeout=_APP_REGISTRATION_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            logger.warning("Could not remove the registry row of {}: {}", name, e)
+            continue
+        if completed.returncode != 0:
+            logger.warning(
+                "Could not remove the registry row of {} (exit {}): {}",
+                name,
+                completed.returncode,
+                (completed.stderr or completed.stdout).strip(),
+            )
+    for state_file in RETIRED_STATE_FILES:
+        try:
+            state_file.unlink(missing_ok=True)
+        except OSError as e:
+            logger.warning("Could not remove {}: {}", state_file, e)
+
+
+def machine_origin_url(environ: Mapping[str, str]) -> str | None:
+    """Where the signed listener of the doorway that serves this workspace answers, or None when the
+    environment names no latchkey gateway.
+
+    The listener and the gateway are two ports of the one doorway, so the listener is on the gateway's
+    host: the machine's (``host.docker.internal``), or this container's loopback when the user's own
+    computer serves the workspace.
+    """
+    gateway = environ.get(_LATCHKEY_GATEWAY_ENV_VAR, "").strip()
+    if not gateway:
+        return None
+    try:
+        host = urlsplit(gateway).hostname
+    except ValueError:
+        host = None
+    if not host:
+        # The value is not logged: nothing says a URL that does not parse holds no credential.
+        logger.warning(
+            "{} names no host, so this workspace gets no machine origin",
+            _LATCHKEY_GATEWAY_ENV_VAR,
+        )
+        return None
+    bracketed_host = f"[{host}]" if ":" in host else host
+    return f"http://{bracketed_host}:{SIGNED_LISTENER_PORT}"
+
+
+def _converge_machine_origin_registration() -> None:
+    """Write the registry's row for the machine origin when the environment names a latchkey gateway,
+    and remove the row when it names none.
+
+    The row is what gives the workspace's owner an origin on the share that reaches the doorway's signed
+    listener (the share gateway README, "The machine origin"). Written at every boot, since a workspace
+    can come to be served from another place. Runs before supervisord starts, so the share gateway
+    first reads a registry that already holds it.
+
+    Best-effort like the retired rows: the boot must reach supervisord.
+    """
+    url = machine_origin_url(os.environ)
+    registry = forward_port.apps_file()
+    try:
+        if url is None:
+            forward_port.remove_machine_origin(registry)
+        else:
+            forward_port.register_machine_origin(registry, url)
+    except (forward_port.RegistryError, OSError, ValueError) as e:
+        logger.warning("Could not write the registry row of the machine origin: {}", e)
+
+
 def _ensure_supervisor_log_dir() -> None:
     """Create supervisord's log directory if missing.
 
@@ -590,24 +770,17 @@ _UV_SYNC_TIMEOUT_SECONDS = 600.0
 
 
 def _sync_workspace_venv() -> None:
-    """Converge the workspace .venv to the landed lockfile before any agent runs.
+    """Converge the workspace .venv to the lockfile of the tree boot will run.
 
-    The venv is a bake-time artifact (build_workspace.sh at image build / host
-    provisioning) while the working tree is a landing-time artifact (the
-    create's git-mirror checkout) -- and on docker and pool-lease hosts nothing
-    re-runs the sync at create, so the two can disagree whenever the baked
-    image lags the landed branch. Left alone, the FIRST implicit ``uv run``
-    sync reconciles them lazily: mid-boot, concurrent with the services and
-    the initial chat agent, and with root-closure scope rather than
-    --all-packages. Whatever imports from the venv during that rewrite window
-    fails intermittently (ModuleNotFoundError for imbue_common and friends).
-
-    Converging here -- once, up front, before the chat agent exists and before
-    supervisord starts anything -- removes both the race window and the scope
-    gap; every later implicit sync then no-ops. ``--frozen`` asserts the
-    committed lockfile is canonical, matching build_workspace.sh. Best-effort:
-    a failure is logged loudly but never blocks boot (the per-``uv run``
-    implicit syncs remain the fallback).
+    The bootstrap window syncs ``--frozen`` before this program starts, but
+    against the tree as the container came up. ``_recover_interrupted_update``
+    can then roll a half-applied update back, restoring an older ``uv.lock``,
+    and supervisord's programs and every agent's one-offs
+    (``uv run --no-sync``) run from the venv as it is, without a sync of their own.
+    Converging here, before supervisord starts anything and before the chat
+    agent exists, is what puts the venv on the restored lock. ``--frozen``
+    takes the committed lockfile as canonical, matching build_workspace.sh.
+    Best-effort: a failure is logged loudly but never blocks boot.
     """
     try:
         result = subprocess.run(
@@ -633,6 +806,97 @@ def _sync_workspace_venv() -> None:
     logger.info("Workspace venv converged (uv sync --all-packages --frozen)")
 
 
+# Bound on applying the initial data: a handful of small files written from one document.
+_INITIAL_DATA_TIMEOUT_SECONDS = 120.0
+# The document whoever creates a workspace leaves in the host directory. ``workspace_initial_data.apply`` names
+# it, and the boot runs that package as a process of its own and does not import it, so the name is written here too.
+INITIAL_DATA_FILE_NAME = "initial_data.json"
+
+
+def _hold_other_programs_on_a_creations_boot(hold_path: Path) -> None:
+    """Mark the boot that finds the creator's initial data as one a first page is waited on, and any other as not.
+
+    Whoever created the workspace is waiting for its first page, so on that boot the programs the page does not
+    need start after it (``oom_priority.first_page_hold``). The document is the sign of that boot, as it is for
+    ``_apply_initial_data``, which deletes it: so this runs first. A document that could not be applied is still
+    there at the next boot, which then holds the same programs back again. Best-effort: a mark that cannot be
+    written or removed must not stop the boot.
+    """
+    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    is_creation_boot = (
+        bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
+    )
+    try:
+        if is_creation_boot:
+            first_page_hold.begin_hold(hold_path)
+        else:
+            first_page_hold.end_hold(hold_path)
+    except OSError as e:
+        logger.warning(
+            "The first page's hold at {} could not be {}: {}",
+            hold_path,
+            "set" if is_creation_boot else "cleared",
+            e,
+        )
+
+
+def _apply_initial_data(timeout_seconds: float = _INITIAL_DATA_TIMEOUT_SECONDS) -> None:
+    """Apply the document whoever created the workspace left in the host dir, when there is one.
+
+    The entry (``apply-initial-data``, system/libs/workspace_initial_data) writes the profile snapshot,
+    the timezone, the update settings and the backup destination the document carries, records how
+    that went under ``data/.state/initial_data/``, and deletes the document once it is applied.
+
+    Every start, not the first boot: a pool host's first boot is over when it is baked, before it
+    has an owner, and its document is written when it is adopted, before its services are started
+    again. The document being there is the whole trigger, so a boot with none costs one process.
+
+    Runs after the venv converge, since the entry needs the workspace's packages, and before
+    ``_set_container_timezone``, so a timezone the document carries is in force from this very boot.
+    Best-effort: the entry records why a document could not be applied and leaves it for the next
+    boot, and the shell's status route says so to whoever is waiting on the create.
+    """
+    try:
+        # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+        completed = subprocess.run(
+            ["uv", "run", "--no-sync", "apply-initial-data"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        logger.error("The initial data could not be applied ({}); continuing boot", e)
+        return
+    if completed.returncode != 0:
+        logger.error(
+            "Applying the initial data failed (rc={}); continuing boot: {}",
+            completed.returncode,
+            (completed.stderr or completed.stdout).strip()[-500:],
+        )
+        return
+    for line in completed.stderr.splitlines():
+        if line.strip():
+            logger.info("apply-initial-data: {}", line)
+
+
+def _supervisord_environment(environ: Mapping[str, str], venv: Path) -> dict[str, str]:
+    """``environ`` with ``venv`` activated the way ``uv run`` activates it.
+
+    supervisord's programs inherit this environment, so a command a program runs by
+    bare name (the agent observer's ``mngr``, a ``python`` a service shells out to)
+    resolves to the venv's copy first, as it would under ``uv run``. The built-in
+    apps' and services' lines name their entry points by path (``.venv/bin/<name>``),
+    and a user package's line execs its own project's ``.venv/bin``, so neither
+    depends on this. The bootstrap window starts this program from ``.venv/bin``
+    rather than under ``uv run``, so nothing else has put the venv there.
+    """
+    path = os.pathsep.join(
+        entry for entry in (str(venv / "bin"), environ.get("PATH", "")) if entry
+    )
+    return {**environ, "VIRTUAL_ENV": str(venv), "PATH": path}
+
+
 def _exec_supervisord() -> None:
     """Replace this process with supervisord running in the foreground.
 
@@ -642,7 +906,11 @@ def _exec_supervisord() -> None:
     [unix_http_server] socket that `supervisorctl` talks to.
     """
     logger.info("Launching supervisord with config {}", SUPERVISORD_CONF)
-    os.execvp("supervisord", ["supervisord", "-n", "-c", str(SUPERVISORD_CONF)])
+    os.execvpe(
+        "supervisord",
+        ["supervisord", "-n", "-c", str(SUPERVISORD_CONF)],
+        _supervisord_environment(os.environ, WORKSPACE_VENV.resolve()),
+    )
 
 
 def _run_env_converge_fast_phase() -> None:
@@ -654,8 +922,9 @@ def _run_env_converge_fast_phase() -> None:
     pre-supervisord. Best-effort: a failure must not block boot (the slow-phase
     one-shot logs the environment's real problems).
     """
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
     result = subprocess.run(
-        ["uv", "run", "env-converge", "run", "--phase", "fast"],
+        ["uv", "run", "--no-sync", "env-converge", "run", "--phase", "fast"],
         capture_output=True,
         text=True,
         check=False,
@@ -880,8 +1149,9 @@ def _emit_bootstrap_event(
     """Append one step event. Best effort: the boot must never fail over its own progress log.
 
     The envelope is spelled out by hand rather than through ``imbue_common``'s
-    ``EventEnvelope``: this package deliberately depends on nothing beyond loguru
-    and tenacity (see its pyproject), so the first boot has nothing to import.
+    ``EventEnvelope``: beyond loguru this package deliberately depends only on
+    workspace packages that need nothing beyond the standard library (see its
+    pyproject), so the first boot has nothing more to import.
     """
     events_path = _bootstrap_events_path()
     if events_path is None:
@@ -940,6 +1210,8 @@ def main() -> None:
 
     # Every boot, not once: `pool_bake` unsets the repo identity on finalize and expects the
     # adopted workspace to supply it again. Only-if-unset, so it never overwrites the user's.
+    # Then, on a first boot only, mark the workspace new so the shell offers its tour and the
+    # chat app opens its welcome chat.
     # Then commit the rsynced template and put the work_dir on `main`. Its OWN one-shot
     # signal: "does this workspace have a main branch" and "does it have a chat" are
     # different questions with different answers, so they cannot share one.
@@ -947,19 +1219,28 @@ def main() -> None:
         "initialize_main_branch", "Setting up the workspace's main branch"
     ):
         _ensure_git_identity()
+        _offer_tour_on_first_boot()
+        _owe_welcome_chat_on_first_boot()
         _initialize_workspace_main_branch()
 
     # Converge the workspace venv BEFORE the initial chat agent is created
-    # (below) and before supervisord's `uv run` services start, so nothing
+    # (below) and before supervisord's services start, so nothing
     # races the reconcile or runs against a bake-stale venv.
     with _bootstrap_step("sync_venv", "Installing the workspace's Python packages"):
         _sync_workspace_venv()
+
+    # Apply what the workspace was handed when it was created, on whichever boot
+    # finds it. After the venv converge, which the entry needs, and before the
+    # clock is set, so the timezone it carries is the one this boot applies.
+    with _bootstrap_step("apply_initial_data", "Applying the workspace's settings"):
+        _hold_other_programs_on_a_creations_boot(first_page_hold.HOLD_PATH)
+        _apply_initial_data()
 
     # Set the container clock to the user's timezone so cron schedules run in
     # their local time. Must precede _exec_supervisord: cron reads the
     # timezone once at daemon start.
     with _bootstrap_step("set_timezone", "Setting the clock to your timezone"):
-        _set_container_timezone(_fetch_user_timezone())
+        _set_container_timezone()
 
     # Overlay symlinks must exist before services start writing.
     with _bootstrap_step("converge_environment", "Preparing the environment"):
@@ -971,14 +1252,24 @@ def main() -> None:
     if update_dri_agent:
         _wake_update_dri_agent(update_dri_agent)
 
-    # Lay down the update-recovery guard, then reinstall any cron entries
-    # persisted under data/.state/cron.d (e.g. the Caretaker's schedule) so
-    # they survive container recreation. Both must precede _exec_supervisord so
-    # the entries exist before cron starts; the guard goes first so a
-    # deliberate same-named runtime entry still overrides it.
+    # Lay down the update-recovery guard, convert any cron entries left from
+    # before routines existed, put back the Caretaker's switch from its weekly
+    # days, lay down the routines tick, then reinstall what the migration left
+    # under data/.state/cron.d so it survives container recreation. All must
+    # precede _exec_supervisord so the entries exist before cron starts, and the
+    # switch is settled before the tick can run the routine; the guard goes
+    # first so a deliberate same-named runtime entry still overrides it.
     with _bootstrap_step("install_cron", "Installing scheduled jobs"):
         _write_update_recovery_cron_entry()
+        _migrate_cron_entries_to_routines()
+        _reset_old_caretaker_switch()
+        _write_routines_tick_cron_entry()
+        _write_update_dispatcher_cron_entry()
         _install_runtime_cron_entries()
+
+    # The share gateway and the shell read the registry as soon as supervisord starts them.
+    _remove_retired_registrations()
+    _converge_machine_origin_registration()
 
     # Make sure supervisord's log directory exists, then hand off: replace this
     # process with supervisord in the foreground. supervisord owns every

@@ -67,11 +67,10 @@ export interface HarnessPopup {
 export interface HarnessCatalog {
   // The harness's user-facing name ("Claude Code"), from the backend's one table of them.
   label: string;
-  // The static catalog options. EMPTY for a "dynamic" picker (codex): its options are per-agent,
-  // fetched from /model-options on open, not carried here.
+  // The static catalog options. A "dynamic" picker's rows are per agent, fetched from /model-options on
+  // open: codex and antigravity carry none here, and grok the models its pinned binary embeds.
   options: CatalogModelOption[];
-  // "eager_then_reconcile" (claude/pi -- optimistic) | "on_change" (codex -- no overlay)
-  // | "read_only" (antigravity -- slots render non-interactive, no picker)
+  // "eager_then_reconcile" (optimistic) | "on_change" (no overlay)
   switch_mode: string;
   picker_mode: string; // "list" | "search" | "dynamic" -- how the model dropdown sources/renders options
   // Whether the "Shoulder tap" button can flush the queue atomically (merge into the live

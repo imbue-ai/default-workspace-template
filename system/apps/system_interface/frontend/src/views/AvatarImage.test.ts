@@ -7,7 +7,7 @@ import { appRecord, avatarStateRecord, windowRecord } from "../testing/records";
 import type { TaskbarEntry } from "../reducers/desktopState";
 import { AvatarImage, entryStyleParts } from "./AvatarImage";
 import type { AvatarImageAttrs } from "./AvatarImage";
-import type { ImbueCharacterAttrs } from "./character/ImbueCharacter";
+import type { ImbueCharacterAttrs } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 
 const chat = appRecord("chat", {
   pin: { path: "/", style: "avatar", scope: "independent", default_mode: "floating" },
@@ -23,7 +23,13 @@ function avatarEntry(overrides: Partial<TaskbarEntry> = {}): TaskbarEntry {
     isDetached: false,
     isFocused: true,
     isPinned: true,
-    look: { mode: "floating", style: "avatar", declaredStyle: "avatar", position: { x: 0.5, y: 0.5 } },
+    look: {
+      mode: "floating",
+      style: "avatar",
+      declaredStyle: "avatar",
+      position: { x: 0.5, y: 0.5 },
+      isWindowShown: true,
+    },
     ...overrides,
   };
 }
@@ -60,6 +66,17 @@ describe("the character's attributes", () => {
     const attrs = (parts.image as m.Vnode<ImbueCharacterAttrs>).attrs;
     expect(attrs.mood).toEqual("idle");
     expect(attrs.class).toEqual("size-7");
+  });
+
+  it("carry the landings the floating entry counts, and none for a caller that counts none", () => {
+    const entry = avatarEntry();
+    const avatar = avatarStateRecord({ design: "imbue-character" });
+    const landed = entryStyleParts(entry, avatar, 32, "size-full", 2).image as m.Vnode<AvatarImageAttrs>;
+    const character = AvatarImage(landed).view(landed) as m.Vnode<ImbueCharacterAttrs>;
+    expect(character.attrs.landingCount).toBe(2);
+
+    const uncounted = entryStyleParts(entry, avatar, 32, "size-full").image as m.Vnode<AvatarImageAttrs>;
+    expect((AvatarImage(uncounted).view(uncounted) as m.Vnode<ImbueCharacterAttrs>).attrs.landingCount).toBe(0);
   });
 
   it("read a caller that leaves the attending state out as the user being elsewhere", () => {

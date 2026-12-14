@@ -69,7 +69,12 @@ class ChatAgentEntry(FrozenModel):
     lane: str = Field(description="The lane the agent was created on")
     account_id: str = Field(description="The account the agent was bound to")
     harness: HarnessType = Field(description="The harness the agent runs")
-    started_at: datetime = Field(description="When the agent became the chat's active agent")
+    started_at: datetime = Field(
+        description=(
+            "When the agent became the chat's active agent; for an agent created to begin a recurrence, when it "
+            "took that recurrence's opening message"
+        )
+    )
     ended_at: datetime | None = Field(default=None, description="When the agent was archived; None while active")
     archived_name: str | None = Field(default=None, description="The agent's archival mngr name, once archived")
     final_event_count: int | None = Field(
@@ -124,6 +129,14 @@ class ChatTransitionRecord(FrozenModel):
     held_sends: tuple[HeldSend, ...] = Field(
         default=(), description="The sends received while converging, in order; delivered once the switch is done"
     )
+    delivered_sends: tuple[HeldSend, ...] = Field(
+        default=(),
+        description=(
+            "The held sends the switch has taken off the held list to deliver, in order, kept until the switch is "
+            "done so the page can keep showing them until their turns appear in the transcript; one that did not "
+            "land leaves it again"
+        ),
+    )
     returned_block: str = Field(
         default="", description="The queued text draining took off the agent, for the composer"
     )
@@ -145,12 +158,47 @@ class ChatTransitionRecord(FrozenModel):
         """The id minted for this switch; a runner that finds another id stops (the switch was called off)."""
         raise NotImplementedError
 
+    def shown_sends(self) -> tuple[HeldSend, ...]:
+        """The sends the switch has delivered and those it still holds, in order."""
+        return (*self.delivered_sends, *self.held_sends)
+
+    def is_delivered(self, message_id: str) -> bool:
+        """Whether the switch has delivered the send under ``message_id``."""
+        return any(held.message_id == message_id for held in self.delivered_sends)
+
     def held_send_for(self, message_id: str) -> HeldSend | None:
-        return next((held for held in self.held_sends if held.message_id == message_id), None)
+        """The send under ``message_id`` the switch holds or has delivered, or None."""
+        return next((held for held in self.shown_sends() if held.message_id == message_id), None)
+
+    def is_trigger_listed(self) -> bool:
+        """Whether the page lists the confirming message: the switch was made with one, and still holds it or has
+        delivered it, so its turn is still to come."""
+        return bool(self.trigger_text) and self.held_send_for(self.trigger_message_id) is not None
 
     def held_sends_after_trigger(self) -> tuple[HeldSend, ...]:
         """The held sends other than the confirming message, in order."""
         return tuple(held for held in self.held_sends if held.message_id != self.trigger_message_id)
+
+    def shown_sends_after_trigger(self) -> tuple[HeldSend, ...]:
+        """The sends the switch holds or has delivered, other than the confirming message, in order."""
+        return tuple(held for held in self.shown_sends() if held.message_id != self.trigger_message_id)
+
+    def with_oldest_held_send_delivered(self) -> Self:
+        """This switch with its oldest held send moved onto the delivered list, as it is taken to be delivered."""
+        assert self.held_sends, "a switch with no held sends has none to deliver"
+        return self.model_copy_update(
+            to_update(self.field_ref().held_sends, self.held_sends[1:]),
+            to_update(self.field_ref().delivered_sends, (*self.delivered_sends, self.held_sends[0])),
+        )
+
+    def without_delivered_send(self, message_id: str) -> Self:
+        """This switch with the delivered send ``message_id`` taken off its delivered list: it did not land."""
+        return self.model_copy_update(
+            to_update(
+                self.field_ref().delivered_sends,
+                tuple(held for held in self.delivered_sends if held.message_id != message_id),
+            )
+        )
 
 
 class ChatHandoffRecord(ChatTransitionRecord):
@@ -195,6 +243,10 @@ class ChatHandoffRecord(ChatTransitionRecord):
     @property
     def transition_id(self) -> str:
         return self.handoff_id
+
+    def is_trigger_listed(self) -> bool:
+        """Also once the prompt carries the confirming message, which takes it off the held list undelivered."""
+        return super().is_trigger_listed() or (bool(self.trigger_text) and self.prompt is not None)
 
 
 class ChatRebindRecord(ChatTransitionRecord):
@@ -251,7 +303,7 @@ def is_seed_entry(entry: ChatAgentEntry) -> bool:
 class ChatRecord(FrozenModel):
     """A multi-agent chat: its agents in order, and its handoff or rebind state.
 
-    A chat the Imbue Studio app seeded (``chat_seed.py``) has the seed as its first member, under the
+    A seeded chat (``chat_seed.py``) has the seed as its first member, under the
     chat's own id and already ended, so the record is well-formed before any real agent exists
     and the seed reads as the first segment once one does.
     """
@@ -264,6 +316,16 @@ class ChatRecord(FrozenModel):
     seed_title: str | None = Field(
         default=None,
         description="The display name a seeded chat was minted with, shown until its first agent carries one; None otherwise",
+    )
+    chosen_name: str | None = Field(
+        default=None,
+        description="The name the user gave a seeded chat before its first agent existed, which that agent is created "
+        "with; None while it wears its seed title",
+    )
+    is_seed_pending: bool = Field(
+        default=False,
+        description="Whether the seeded conversation has yet to reach the chat's first agent: it was launched with no "
+        "message as the user signed in, so the first send carries the conversation ahead of the user's words",
     )
 
     @model_validator(mode="after")

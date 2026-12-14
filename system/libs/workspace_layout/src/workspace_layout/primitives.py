@@ -4,6 +4,14 @@ from typing import Any
 from typing import Final
 from typing import Self
 
+from imbue.app_sdk.primitives import FILENAME_SAFE_PATTERN as FILENAME_SAFE_PATTERN
+from imbue.app_sdk.primitives import MAX_PARTICIPANT_NAME_LENGTH as MAX_PARTICIPANT_NAME_LENGTH
+from imbue.app_sdk.primitives import OWNER_PARTICIPANT_KEY as OWNER_PARTICIPANT_KEY
+from imbue.app_sdk.primitives import OWNER_PARTICIPANT_KEY_VALUE as OWNER_PARTICIPANT_KEY_VALUE
+from imbue.app_sdk.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY as WORKSPACE_AGENT_PARTICIPANT_KEY
+from imbue.app_sdk.primitives import WORKSPACE_AGENT_PARTICIPANT_KEY_VALUE as WORKSPACE_AGENT_PARTICIPANT_KEY_VALUE
+from imbue.app_sdk.primitives import ParticipantKey as ParticipantKey
+from imbue.app_sdk.primitives import UserId as UserId
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.primitives import NonEmptyStr
@@ -15,8 +23,6 @@ from workspace_layout.errors import InvalidLayoutValueError
 
 # A desktop id is the slugified desktop name (desktop contracts.md section 1).
 _DESKTOP_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9][a-z0-9-]{0,127}$")
-# A value that names a file on disk is held to one filename-safe alphabet.
-FILENAME_SAFE_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _WINDOW_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^win-[0-9a-f]{16}$")
 # A window's path and title (desktop contracts.md section 1).
 MAX_WINDOW_PATH_LENGTH: Final[int] = 2048
@@ -28,8 +34,7 @@ def _string_schema(cls: type) -> CoreSchema:
 
 
 class ClientId(NonEmptyStr):
-    """One connected browser context, as its stored id names it: the uuid the browser keeps in local storage
-    (desktop contracts.md section 1)."""
+    """One person's view of the workspace in one browser context (desktop contracts.md section 1)."""
 
     def __new__(cls, value: str) -> Self:
         if not FILENAME_SAFE_PATTERN.fullmatch(value):
@@ -67,18 +72,14 @@ class WindowId(NonEmptyStr):
         return _string_schema(cls)
 
 
-class UserId(NonEmptyStr):
-    """A signed-in account's user id as the identity header carries it; it names the user's state files, so it is held
-    to a filename-safe alphabet."""
+class ParticipantKind(LowerCaseStrEnum):
+    """What a roster entry is (a wire value): a person with an account, an invited email, a visiting agent, or the
+    workspace's own agent."""
 
-    def __new__(cls, value: str) -> Self:
-        if not FILENAME_SAFE_PATTERN.fullmatch(value):
-            raise InvalidLayoutValueError(f"invalid user id {value!r}")
-        return super().__new__(cls, value)
-
-    @classmethod
-    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
-        return _string_schema(cls)
+    PERSON = auto()
+    INVITED = auto()
+    VISITING_AGENT = auto()
+    WORKSPACE_AGENT = auto()
 
 
 class WindowPath(str):
@@ -141,10 +142,48 @@ class WallpaperKind(LowerCaseStrEnum):
     FILE = auto()
 
 
+class AppTheming(LowerCaseStrEnum):
+    """Where an app's Theming submenu stands (a wire value): a themeable app's theming is on or off, and an unthemed
+    app offers to be made themeable."""
+
+    ON = auto()
+    OFF = auto()
+    UNTHEMED = auto()
+
+
 class ClientActivityKind(LowerCaseStrEnum):
     """What a client-activity report records: a message a client sent to an app's page (a wire value)."""
 
     MESSAGE = auto()
+
+
+class ChatActivityStatus(LowerCaseStrEnum):
+    """What a chat is doing, as the chat app reports it to the shell for the tray's agent card (a wire value): a turn
+    in flight, a background task about to start one, nothing, a permission waiting on the user, the agent dead, or
+    a failed switch."""
+
+    WORKING = auto()
+    BACKGROUND = auto()
+    IDLE = auto()
+    ATTENTION = auto()
+    STOPPED = auto()
+    ERROR = auto()
+
+
+class ChatActivityKind(LowerCaseStrEnum):
+    """What a reported chat is (a wire value): a conversation with an agent, or a room among the people here."""
+
+    AGENT = auto()
+    ROOM = auto()
+
+
+class BubbleKind(LowerCaseStrEnum):
+    """What a bubble post carries (a wire value): a message somebody sent, which hops their tray entry and raises a
+    bubble only on the clients of the people it mentions, or a chat's notification to the user, which raises one on
+    every client not looking at that chat."""
+
+    MESSAGE = auto()
+    NOTIFICATION = auto()
 
 
 class IfPresent(LowerCaseStrEnum):
@@ -155,12 +194,14 @@ class IfPresent(LowerCaseStrEnum):
 
 
 class WindowState(UpperCaseStrEnum):
-    """How one client shows a window: at its frame, snapped to a half, or maximized (a wire value)."""
+    """How one client shows a window: at its frame, snapped to a half, maximized over the backdrop, or fullscreen over
+    the whole viewport, taskbar included (a wire value)."""
 
     NORMAL = auto()
     SNAPPED_LEFT = auto()
     SNAPPED_RIGHT = auto()
     MAXIMIZED = auto()
+    FULLSCREEN = auto()
 
 
 class ShowOutcome(LowerCaseStrEnum):

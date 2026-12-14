@@ -8,9 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   initEmbedderRelay,
   isWorkspaceFamilyOrigin,
+  repeatEmbedderCapabilitiesTo,
   resetEmbedderRelayForTesting,
   sendToChildFrame,
   setChildFrameMessageHandler,
+  setEmbedderAppMessageHandler,
 } from "./relay";
 
 // jsdom's location is http://localhost:3000, which carries no workspace coordinate, so the
@@ -127,6 +129,52 @@ describe("the embedder relay", () => {
 
     expect(firstSpy).toHaveBeenCalledWith(verdicts, "*");
     expect(secondSpy).toHaveBeenCalledWith(verdicts, "*");
+  });
+
+  it("repeats what the chrome last said it can do to a frame created since, unchanged, and nothing before it said", () => {
+    const chrome = framedUnderChrome();
+    const early = mountFrame();
+    const earlySpy = vi.spyOn(frameWindow(early), "postMessage");
+    repeatEmbedderCapabilitiesTo(early);
+    expect(earlySpy).not.toHaveBeenCalled();
+
+    post({ type: "minds:embedder-capabilities", canPopOut: true }, "https://chrome.example", chrome);
+    const said = { type: "minds:embedder-capabilities", canPopOut: false, declinesProviderRelay: true };
+    post(said, "https://chrome.example", chrome);
+    post({ type: "minds:immersive-changed", on: false }, "https://chrome.example", chrome);
+    const late = mountFrame();
+    const lateSpy = vi.spyOn(frameWindow(late), "postMessage");
+    repeatEmbedderCapabilitiesTo(late);
+
+    expect(lateSpy).toHaveBeenCalledExactlyOnceWith(said, "*");
+  });
+
+  it("hands a chrome message of a type the contract does not define to the app-message handler, beside the frames", () => {
+    const chrome = framedUnderChrome();
+    const frame = mountFrame();
+    const frameSpy = vi.spyOn(frameWindow(frame), "postMessage");
+    const handler = vi.fn();
+    setEmbedderAppMessageHandler(handler);
+    const destination = { type: "minds:show-routine", routine_id: "inbox-digest" };
+
+    post(destination, "https://chrome.example", chrome);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler).toHaveBeenCalledWith(destination);
+    expect(frameSpy).toHaveBeenCalledWith(destination, "*");
+  });
+
+  it("hands the app-message handler neither a contract type, which the embed endpoint's observer takes, nor a frame's message", () => {
+    const chrome = framedUnderChrome();
+    const frame = mountFrame();
+    const handler = vi.fn();
+    setEmbedderAppMessageHandler(handler);
+
+    post({ type: "minds:focus-chat", chatId: "agent-7" }, "https://chrome.example", chrome);
+    post({ type: "minds:show-routine", routine_id: "inbox-digest" }, SHELL_ORIGIN, frameWindow(frame));
+    post({ type: "open:file", path: "/home/user/plan.md" }, SHELL_ORIGIN, frameWindow(frame));
+
+    expect(handler).not.toHaveBeenCalled();
   });
 
   it("forwards nothing upward on a top-level page", () => {

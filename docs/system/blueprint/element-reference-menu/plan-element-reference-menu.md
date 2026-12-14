@@ -136,7 +136,7 @@ A row that fails at run time (the clipboard refused) reports the failure to the 
 | The Getting Started page | `shell:draft-text` |
 | An agent-built app | `shell:draft-text` |
 
-`shell:draft-text` is the new contract message (section 5); the shell answers it with `DesktopStore.draftText`, which runs the pinned app's draft launch path (the chat's `draft`, `target = current_chat`, `is_draft = "true"`) into this client's view of the pinned window, so the draft lands in the chat that window shows, else the most recently messaged chat, else a new provisional one, exactly as "Design your own..." lands.
+`shell:draft-text` is the new contract message (section 5); the shell answers it with `DesktopStore.draftText`, which runs the pinned app's draft launch path (the chat's `draft`, `target = current_chat`, `is_draft = "true"`) into this client's view of the pinned window, so the draft lands in the chat that window shows, else the main chat, else the most recently messaged chat, else a new provisional one, exactly as "Design your own..." lands.
 
 Every draft is prepended above whatever the composer already holds, separated by a blank line (`prependToComposer`), so a message the user was typing survives and the prompt line sits on top; the reference block in it is attached first (section 7.2), so only the prompt is text.
 Two references drafted before a send are two chips and two prompt lines, each naming its own.
@@ -309,7 +309,7 @@ This is the one change outside the template, in the mngr repository's `apps/mind
 
 ## 12. Errors and edge cases
 
-- A right-click on the shell's shield over an unfocused window raises the window and opens no menu, as any press there does; the next right-click reaches the page.
+- A right-click on an unfocused window's content reaches its page on a non-touch client, which opens its own element menu, and the focus the press gave the page raises the window. On a touch client the shield over an unfocused window takes the press, raises the window, and opens no menu; the next press reaches the page.
 - A right-click while the shell's launcher or a menu is open lands on the shield or the sheet and closes them; no menu opens.
 - The clipboard API rejects (a page without focus, a denied permission): the row reports it and the menu closes.
 - `shell:draft-text` with no pinned draft target and no draft row: the notice of section 6, nothing else.

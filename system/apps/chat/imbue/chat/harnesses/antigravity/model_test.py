@@ -1,77 +1,99 @@
-"""Unit tests for antigravity's read-only model bar."""
+"""Unit tests for antigravity's model resolver and the session's live option set."""
 
 import json
-from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
+import pytest
+
+from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
+from imbue.chat.harnesses.antigravity.account_binding import get_agent_agy_home
 from imbue.chat.harnesses.antigravity.model import ANTIGRAVITY_CATALOG
 from imbue.chat.harnesses.antigravity.model import AntigravityModelResolver
-from imbue.chat.harnesses.antigravity.model import derived_option
+from imbue.chat.harnesses.antigravity.model import model_command
+from imbue.chat.harnesses.antigravity.model_list import AgyModelList
+from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
+from imbue.chat.harnesses.antigravity.model_list import agy_model_list_to_options
+from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
+from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
+from imbue.chat.harnesses.antigravity.queue_tracker import get_tracker
 from imbue.chat.harnesses.antigravity.session import AntigravityHarnessSession
+from imbue.chat.harnesses.antigravity.testing import ScriptedAgyFetch
+from imbue.chat.harnesses.antigravity.testing import build_agent_info
+from imbue.chat.harnesses.antigravity.testing import load_captured_model_list
+from imbue.chat.harnesses.antigravity.testing import load_just_fetched_model_list
+from imbue.chat.harnesses.antigravity.testing import refuse_to_type
+from imbue.chat.harnesses.antigravity.testing import write_agent_model_list
+from imbue.chat.harnesses.antigravity.testing import write_agy_model_list
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.model import InvalidModelPickError
+from imbue.chat.harnesses.model import ModelAxis
 from imbue.chat.harnesses.model import ModelIdentity
-from imbue.chat.harnesses.model import SwitchMode
 from imbue.chat.harnesses.model import match_option
+from imbue.chat.harnesses.model import validate_model_pick
+from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.session import SessionDeps
 
 
-def test_the_bar_is_read_only() -> None:
-    """agy's `/model` is an interactive TUI picker with no scriptable one-shot form, so the
-    bar reflects and never drives. The frontend renders the slots non-interactive off this."""
-    assert ANTIGRAVITY_CATALOG.switch_mode is SwitchMode.READ_ONLY
+@pytest.mark.parametrize(
+    ("model_id", "effort", "expected_command"),
+    [
+        ("gemini-4-hydrogen", "low", "/model gemini-4-hydrogen-low"),
+        ("gemini-4-hydrogen", "xhigh", "/model gemini-4-hydrogen-xhigh"),
+        # A bare base slug starts the model at agy's default effort.
+        ("gemini-4-hydrogen", None, "/model gemini-4-hydrogen"),
+        ("gemini-pro-orchestrator-neon", None, "/model gemini-pro-orchestrator-neon"),
+    ],
+)
+def test_model_command_names_the_model_at_its_effort(model_id: str, effort: str | None, expected_command: str) -> None:
+    assert model_command(ModelIdentity(model_id=model_id, effort=effort, fast=False)) == expected_command
 
 
-def test_the_harness_credit_is_declared_whole() -> None:
-    """The harness declares the ENTIRE credit string, prefix included -- the frontend renders
-    it verbatim and adds nothing. It is a pure function of the harness, so it shows even
-    while the model bar has no slots to render (before agy's first statusline fire)."""
-    assert ANTIGRAVITY_CATALOG.powered_by_text == "Powered by Antigravity"
+def _agent_info(tmp_path: Path) -> AgentInfo:
+    agent_info = build_agent_info(tmp_path / "agent")
+    drop_tracker(agent_info.id)
+    return agent_info
 
 
-def test_every_model_is_one_slot() -> None:
-    """agy bakes the tier into the model id and has no fast mode, so the bar shows the model
-    chip alone -- the shown slots are decided purely by the matched option's data."""
-    assert ANTIGRAVITY_CATALOG.options
-    for option in ANTIGRAVITY_CATALOG.options:
-        assert option.efforts == (), option.id
-        assert option.supports_fast is False, option.id
+def _held_command(agent_info: AgentInfo) -> str | None:
+    tracker = get_tracker(agent_info.id, agent_info.agent_state_dir / OUTBOX_FILENAME, "")
+    return tracker.model_command()
 
 
-def test_every_catalog_id_matches_itself() -> None:
-    """The ids are agy's own, so a live read of any of them resolves to its display name
-    rather than the unrecognized shrug."""
-    for option in ANTIGRAVITY_CATALOG.options:
-        matched = match_option(ModelIdentity(model_id=option.id, effort=None, fast=False), ANTIGRAVITY_CATALOG.options)
-        assert matched is not None, option.id
-        assert matched.label == option.label
+def _signed_in_account(tmp_path: Path, name: str, snapshot: AgyModelListSnapshot | None) -> Path:
+    """An account folder holding agy's token and, unless ``snapshot`` is None, the last fetch of its models."""
+    account_dir = tmp_path / "accounts" / name
+    token_path = AntigravityAccountBinding().account_credential_path(account_dir)
+    token_path.parent.mkdir(parents=True)
+    token_path.write_text("{}")
+    if snapshot is not None:
+        write_agy_model_list(account_dir, snapshot)
+    return account_dir
 
 
-def test_switch_is_refused_rather_than_silently_ignored() -> None:
-    resolver = AntigravityModelResolver()
-    result = resolver.switch(ModelIdentity(model_id="x", effort=None, fast=False), frozenset(), lambda text: True)
-    assert result.ok is False
-    assert result.detail
+class _ModelLists:
+    """One ``AgyModelList`` per home, all fetching through ``fetch``, as the process registry hands them out."""
+
+    def __init__(self, fetch: ScriptedAgyFetch) -> None:
+        self.fetch = fetch
+        self._by_home: dict[Path, AgyModelList] = {}
+
+    def __call__(self, home_dir: Path) -> AgyModelList:
+        return self._by_home.setdefault(home_dir, AgyModelList.build(home_dir, self.fetch))
 
 
-def test_derived_option_reconstructs_a_gemini_style_name() -> None:
-    """The staleness fallback: a model newer than the hand-written list still renders a
-    readable name. Rebuilt from the id by rule -- see the banner in model.py."""
-    assert derived_option("gemini-3.8-flash-high").label == "Gemini 3.8 Flash (High)"
-    assert derived_option("gemini-4.0-pro-low").label == "Gemini 4.0 Pro (Low)"
-    # No tier suffix -> no parenthesised tier.
-    assert derived_option("claude-sonnet-5").label == "Claude Sonnet 5"
-    # Never offered as a pick: it is a rendering fallback, not a catalog entry.
-    assert derived_option("gemini-3.8-flash-high").in_picker is False
+def _session(agent_info: AgentInfo, model_lists: _ModelLists) -> AntigravityHarnessSession:
+    def unused(*args: object, **kwargs: object) -> NoReturn:
+        raise AssertionError("unused")
 
-
-def _session(model_state_path: Path) -> AntigravityHarnessSession:
-    unused: Callable[..., object] = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("unused"))
+    state_dir = agent_info.agent_state_dir
     return AntigravityHarnessSession.build(
         SessionDeps(
             harness=HarnessType.ANTIGRAVITY,
-            state_dir=model_state_path.parent,
-            model_state_path=model_state_path,
-            send_to_harness=lambda text: True,
+            state_dir=state_dir,
+            model_state_path=state_dir / "model_state.json",
+            send_to_harness=lambda text, is_resent_when_unsure: SendOutcome.OK,
             notify_agents_changed=lambda: None,
             is_harness_starting_up=lambda: False,
             is_tracked=lambda: True,
@@ -82,59 +104,190 @@ def _session(model_state_path: Path) -> AntigravityHarnessSession:
             catalog_options=lambda: ANTIGRAVITY_CATALOG.options,
             build_interrupter=unused,
             build_shoulder_tap=lambda agent_info: None,
-        )
+            read_lifecycle_state=lambda: None,
+            press_key_reporting_failure=lambda key: None,
+        ),
+        model_lists,
     )
 
 
-def test_a_known_model_does_not_add_a_derived_option(tmp_path: Path) -> None:
-    state = tmp_path / "model_state.json"
-    state.write_text(json.dumps({"model": "gemini-3.7-flash-high"}))
-    assert _session(state).switch_options() == ANTIGRAVITY_CATALOG.options
+def _record_model_state(agent_info: AgentInfo, state: dict[str, str]) -> None:
+    agent_info.agent_state_dir.mkdir(parents=True, exist_ok=True)
+    (agent_info.agent_state_dir / "model_state.json").write_text(json.dumps(state))
 
 
-def test_an_unknown_model_is_rendered_instead_of_shrugged(tmp_path: Path) -> None:
-    """The whole point of the fallback: when Google ships a model newer than the list --
-    worst case, a new DEFAULT -- every agy agent would otherwise show the shrug."""
-    state = tmp_path / "model_state.json"
-    state.write_text(json.dumps({"model": "gemini-9.9-flash-high"}))
-    options = _session(state).switch_options()
-    assert len(options) == len(ANTIGRAVITY_CATALOG.options) + 1
-    identity = ModelIdentity(model_id="gemini-9.9-flash-high", effort=None, fast=False)
-    # Without the appended option this is None, which is the shrug.
-    assert match_option(identity, ANTIGRAVITY_CATALOG.options) is None
-    matched = match_option(identity, options)
+def _come_up(agent_info: AgentInfo, session: AntigravityHarnessSession) -> None:
+    get_agent_agy_home(agent_info.agent_state_dir).mkdir(parents=True, exist_ok=True)
+    session.ensure_live()
+
+
+def test_a_switch_holds_its_command_for_the_worker(tmp_path: Path) -> None:
+    agent_info = _agent_info(tmp_path)
+    write_agent_model_list(agent_info, load_captured_model_list("starter_plan"))
+    result = AntigravityModelResolver.build(agent_info).switch(
+        ModelIdentity(model_id="gemini-4-hydrogen", effort="medium", fast=False),
+        frozenset({ModelAxis.EFFORT}),
+        refuse_to_type,
+    )
+    assert result.ok
+    assert _held_command(agent_info) == "/model gemini-4-hydrogen-medium"
+
+
+def test_a_switch_that_changes_neither_model_nor_effort_holds_nothing(tmp_path: Path) -> None:
+    agent_info = _agent_info(tmp_path)
+    write_agent_model_list(agent_info, load_captured_model_list("starter_plan"))
+    result = AntigravityModelResolver.build(agent_info).switch(
+        ModelIdentity(model_id="gemini-4-hydrogen", effort="high", fast=False), frozenset(), refuse_to_type
+    )
+    assert result.ok
+    assert _held_command(agent_info) is None
+
+
+def test_the_picker_offers_the_list_of_the_account_the_agent_is_bound_to(tmp_path: Path) -> None:
+    """The list is the account's: agy is asked as the account folder the agent's token links to."""
+    agent_info = _agent_info(tmp_path)
+    account_dir = _signed_in_account(tmp_path, "paid", load_just_fetched_model_list("paid_plan"))
+    AntigravityAccountBinding().rebind_agent(account_dir, agent_info.agent_state_dir)
+    model_lists = _ModelLists(ScriptedAgyFetch())
+
+    offered = AntigravityModelResolver.build(agent_info, model_lists).list_offered_options()
+
+    assert offered == agy_model_list_to_options(load_captured_model_list("paid_plan"))
+    assert model_lists.fetch.homes == []
+
+
+def test_a_pick_from_the_account_a_chat_moves_to_is_accepted_at_once(tmp_path: Path) -> None:
+    """A rebind keeps the agent and repoints its token at the new account. The pick the switch dialog
+    offered came from the NEW account's list, so the agent is checked against that list, not the one
+    kept while it ran as the old account."""
+    agent_info = _agent_info(tmp_path)
+    starter_dir = _signed_in_account(tmp_path, "starter", load_just_fetched_model_list("starter_plan"))
+    paid_dir = _signed_in_account(tmp_path, "paid", load_just_fetched_model_list("paid_plan"))
+    model_lists = _ModelLists(ScriptedAgyFetch())
+    binding = AntigravityAccountBinding()
+    binding.rebind_agent(starter_dir, agent_info.agent_state_dir)
+    _record_model_state(agent_info, {"model": "Gemini 4 Hydrogen", "effort": "high"})
+    session = _session(agent_info, model_lists)
+    with pytest.raises(InvalidModelPickError):
+        validate_model_pick(session.switch_options(), "gemini-4-neon", "medium", fast=False)
+
+    binding.rebind_agent(paid_dir, agent_info.agent_state_dir)
+
+    validate_model_pick(
+        AntigravityModelResolver.build(agent_info, model_lists).list_offered_options(),
+        "gemini-4-neon",
+        "medium",
+        fast=False,
+    )
+    validate_model_pick(session.switch_options(), "gemini-4-neon", "medium", fast=False)
+    assert model_lists.fetch.homes == []
+
+
+def test_an_account_is_asked_through_its_own_folder(tmp_path: Path) -> None:
+    """The switch dialog asks about an account no agent runs on yet: its folder is the HOME agy is run as."""
+    captured = load_captured_model_list("starter_plan")
+    model_lists = _ModelLists(ScriptedAgyFetch(captured))
+
+    options = AntigravityModelResolver.list_account_options(tmp_path / "account", model_lists)
+
+    assert model_lists.fetch.homes == [tmp_path / "account"]
+    assert options == agy_model_list_to_options(captured)
+
+
+def test_a_listed_model_matches_without_a_fetch(tmp_path: Path) -> None:
+    agent_info = _agent_info(tmp_path)
+    captured = load_captured_model_list("starter_plan")
+    write_agent_model_list(agent_info, captured)
+    _record_model_state(agent_info, {"model": "Gemini 4 Hydrogen", "effort": "medium"})
+    model_lists = _ModelLists(ScriptedAgyFetch(captured))
+    session = _session(agent_info, model_lists)
+
+    _come_up(agent_info, session)
+
+    assert session.switch_options() == agy_model_list_to_options(captured)
+    assert model_lists.fetch.homes == []
+
+
+def test_an_unlisted_live_model_is_rendered_and_fetched_for_once(tmp_path: Path) -> None:
+    """The agent runs a model the kept list does not name -- its agy downloaded a newer list, or Google
+    moved its default. The chip still shows it, and the sweep starts one fetch for it, however many
+    passes see it before that fetch lands, or if the model never shows up in one."""
+    agent_info = _agent_info(tmp_path)
+    captured = load_captured_model_list("starter_plan")
+    write_agent_model_list(agent_info, captured)
+    _record_model_state(agent_info, {"model": "Gemini 4 Neon", "effort": "medium"})
+    model_lists = _ModelLists(ScriptedAgyFetch(captured))
+    session = _session(agent_info, model_lists)
+
+    options = session.switch_options()
+    assert model_lists.fetch.homes == []
+    _come_up(agent_info, session)
+    assert model_lists.fetch.called.wait(timeout=10)
+    _come_up(agent_info, session)
+
+    matched = match_option(ModelIdentity(model_id="Gemini 4 Neon", effort="medium", fast=False), options)
     assert matched is not None
-    assert matched.label == "Gemini 9.9 Flash (High)"
+    assert (matched.label, [effort.level for effort in matched.efforts], matched.in_picker) == (
+        "Gemini 4 Neon",
+        ["medium"],
+        False,
+    )
+    assert len(model_lists.fetch.homes) == 1
 
 
-def test_no_model_state_leaves_the_catalog_alone(tmp_path: Path) -> None:
-    """Before agy's first statusline fire there is no file, so the bar renders no slots.
+def test_a_carried_pick_of_an_unlisted_model_types_nothing(tmp_path: Path) -> None:
+    """A rebind carries the chat's model, which can be one the list does not name. The restarted agent
+    still reports it, so the pick validates against its derived option, but its id is a display
+    name `/model` does not take, and the agent is already on it."""
+    agent_info = _agent_info(tmp_path)
+    captured = load_captured_model_list("starter_plan")
+    write_agent_model_list(agent_info, captured)
+    _record_model_state(agent_info, {"model": "Gemini 4 Neon", "effort": "medium"})
+    validate_model_pick(
+        _session(agent_info, _ModelLists(ScriptedAgyFetch(captured))).switch_options(),
+        "Gemini 4 Neon",
+        "medium",
+        fast=False,
+    )
 
-    The "Powered by Antigravity" credit is unaffected -- it is a pure function of the
-    harness and deliberately does not vanish when the model bar has nothing to show.
-    """
-    assert _session(tmp_path / "absent.json").switch_options() == ANTIGRAVITY_CATALOG.options
+    result = AntigravityModelResolver.build(agent_info).switch(
+        ModelIdentity(model_id="Gemini 4 Neon", effort="medium", fast=False), frozenset(ModelAxis), refuse_to_type
+    )
 
-
-def test_the_reported_display_name_matches_the_catalog() -> None:
-    """agy reports a DISPLAY NAME, not its slug: a live 1.1.19 statusline payload carries
-    ``"model":{"id":"Gemini 3.7 Flash (High)",...}``. Matching on that is the whole reason the
-    options set ``harness_reported_model_id``; without it every agy model shrugs."""
-    identity = ModelIdentity(model_id="Gemini 3.7 Flash (High)", effort=None, fast=False)
-    matched = match_option(identity, ANTIGRAVITY_CATALOG.options)
-    assert matched is not None
-    assert matched.id == "gemini-3.7-flash-high"
-
-
-def test_an_effort_would_shrug_which_is_why_none_is_written() -> None:
-    """The payload also carries ``"effort":"high"``, and the statusline deliberately does not
-    write it: agy's options declare no efforts, and match_option rejects an effort its matched
-    option does not declare. Pinned so nobody "helpfully" starts writing it."""
-    identity = ModelIdentity(model_id="Gemini 3.7 Flash (High)", effort="high", fast=False)
-    assert match_option(identity, ANTIGRAVITY_CATALOG.options) is None
+    assert result.ok
+    assert _held_command(agent_info) is None
 
 
-def test_an_unknown_display_name_is_used_verbatim() -> None:
-    """A model newer than the list is already human-readable as reported, so it needs no
-    reconstruction -- unlike a slug."""
-    assert derived_option("Gemini 4.2 Ultra (High)").label == "Gemini 4.2 Ultra (High)"
+def test_an_agent_coming_up_fetches_its_list_once_its_agy_home_exists(tmp_path: Path) -> None:
+    agent_info = _agent_info(tmp_path)
+    model_lists = _ModelLists(ScriptedAgyFetch(load_captured_model_list("starter_plan")))
+    session = _session(agent_info, model_lists)
+
+    session.ensure_live()
+    assert model_lists.fetch.homes == []
+
+    _come_up(agent_info, session)
+    assert model_lists.fetch.called.wait(timeout=10)
+    _come_up(agent_info, session)
+    assert len(model_lists.fetch.homes) == 1
+
+
+def test_a_rebind_onto_an_account_with_no_list_fetches_that_accounts_list(tmp_path: Path) -> None:
+    """The sweep's first fetch is the account's, not the agent's: an agent that already fetched for
+    one account fetches again when a rebind moves it onto an account no list was kept for."""
+    agent_info = _agent_info(tmp_path)
+    first_dir = _signed_in_account(tmp_path, "first", None)
+    second_dir = _signed_in_account(tmp_path, "second", None)
+    binding = AntigravityAccountBinding()
+    binding.rebind_agent(first_dir, agent_info.agent_state_dir)
+    model_lists = _ModelLists(ScriptedAgyFetch(load_captured_model_list("starter_plan")))
+    session = _session(agent_info, model_lists)
+    _come_up(agent_info, session)
+    assert model_lists.fetch.called.wait(timeout=4)
+    model_lists.fetch.called.clear()
+
+    binding.rebind_agent(second_dir, agent_info.agent_state_dir)
+    session.ensure_live()
+
+    assert model_lists.fetch.called.wait(timeout=4)
+    assert model_lists.fetch.homes == [first_dir, second_dir]

@@ -5,7 +5,9 @@ from pydantic import Field
 from pydantic import RootModel
 from workspace_layout.ops import OpBody
 from workspace_layout.primitives import ShowOutcome
+from workspace_layout.records import DesktopLayoutView
 from workspace_layout.records import DesktopView
+from workspace_layout.records import Viewport
 from workspace_layout.records import WindowView
 
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -55,9 +57,27 @@ class PlacementsSavedResponse(FrozenModel):
     )
 
 
-class ClientArrivalResponse(FrozenModel):
-    """What a client's arrival answers: the desktop it lands on, and the desktop made or replaced for it."""
+class OwnerLayoutView(DesktopLayoutView):
+    """What the placements read answers with ``?of=owner`` (the multiplayer spec, section 8.3): the layout, and the
+    backdrop size the client it came from last reported, so a viewing window can draw the layout at that size."""
 
+    viewport: Viewport | None = Field(
+        description="The chosen client's reported backdrop size; null when no client wrote a layout or it never "
+        "reported one"
+    )
+
+
+class BrowserClientResponse(FrozenModel):
+    """Which client a browser is for the requester."""
+
+    client_id: str = Field(description="The client the browser is for the requester")
+
+
+class ClientArrivalResponse(FrozenModel):
+    """What a browser's arrival answers: the client it is for the requester, the desktop that client lands on, and
+    the desktop made or replaced for it."""
+
+    client_id: str = Field(description="The client the browser is for the requester")
     desktop_id: str | None = Field(description="The desktop the client lands on; null when there is none yet")
     created_desktop: DesktopView | None = Field(description="The desktop made for the arrival, when one was")
     replaced_desktop_name: str | None = Field(description="The name of the desktop the arrival replaced, if any")

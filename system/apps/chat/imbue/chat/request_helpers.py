@@ -1,6 +1,6 @@
 """The request and response helpers the chat app's routes share.
 
-A modelled route reads its body through ``app_schema.routes.parse_request_body`` and answers through
+A modelled route reads its body through ``imbue.app_sdk.routes.parse_request_body`` and answers through
 ``model_response``; ``json_response`` here is for the routes the route table declares schemaless (the events, the
 harness catalogs), whose answers are loosely shaped JSON no model describes.
 """
@@ -10,12 +10,18 @@ import traceback
 from typing import Any
 from typing import Final
 
-from app_schema.routes import error_response
+from disk_headroom.full import DISK_FULL_HTTP_STATUS
+from disk_headroom.full import DISK_FULL_MESSAGE
+from disk_headroom.full import is_disk_full_error
 from flask import Response
 from flask import request
 from loguru import logger
 from werkzeug.exceptions import HTTPException
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import is_loopback_address
+from imbue.app_sdk.identity import is_loopback_host
+from imbue.app_sdk.routes import error_response
 from imbue.chat.errors import ChatAppError
 
 # The peer addresses a loopback-only route answers, as the shell's routes of that kind do.
@@ -35,8 +41,21 @@ def require_loopback() -> Response | None:
     return None
 
 
+def require_program_in_the_workspace() -> Response | None:
+    """A 403 for a request that is not a program's inside the workspace, else None: only a request from a loopback
+    peer, under a loopback ``Host``, carrying no identity header, is one. A header any proxy stamped, the owner's own
+    page's included, marks a request that came through the shell or a share."""
+    if IDENTITY_HEADER in request.headers:
+        return error_response(f"this route takes no request carrying {IDENTITY_HEADER}", 403)
+    if not is_loopback_address(request.remote_addr) or not is_loopback_host(request.host):
+        return error_response("this route is only callable from loopback, under a loopback Host", 403)
+    return None
+
+
 def answer_chat_app_error(error: ChatAppError) -> Response:
-    """The error handler for the chat app's own errors: a 400 with a ``{\"detail\"}`` body."""
+    """The error handler for the chat app's own errors: a 400 with a ``{\"detail\"}`` body (a 507 for a full disk)."""
+    if is_disk_full_error(error):
+        return answer_disk_full(error)
     return error_response(str(error), 400)
 
 
@@ -48,6 +67,14 @@ def handle_unhandled_exception(exc: Exception) -> Response | HTTPException:
     # as a 500.
     if isinstance(exc, HTTPException):
         return exc
+    if is_disk_full_error(exc):
+        return answer_disk_full(exc)
     tb = traceback.format_exception(type(exc), exc, exc.__traceback__)
     logger.error("Unhandled exception on {} {}: {}\n{}", request.method, request.path, exc, "".join(tb))
     return error_response(f"Internal server error: {exc}", 500)
+
+
+def answer_disk_full(exc: BaseException) -> Response:
+    """A request the full disk refused: the one line the user is told, not the OS error."""
+    logger.warning("Refused {} {}: the disk is full ({})", request.method, request.path, exc)
+    return error_response(DISK_FULL_MESSAGE, DISK_FULL_HTTP_STATUS)

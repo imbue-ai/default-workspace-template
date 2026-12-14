@@ -44,14 +44,20 @@ Under gVisor, `/proc/meminfo` also misses the memory the runtime itself is
 charged against the cgroup (0.3-0.9 GB on a gen-2 slice), so earlyoom's 10%
 threshold can arrive only after the cgroup has killed the whole sandbox. A
 gen-2 slice VM therefore publishes the cgroup's own limit and headroom into the
-workspace's volume, and earlyoom runs with `--host-meminfo
-/mngr-vol/.host-meminfo` (`system/supervisord.conf.d/earlyoom.conf`), acting on
+workspace's volume, and so does the VM of a cloud workspace (AWS, GCP, Azure,
+Vultr, OVH: mngr_vps's `mngr-vps-container-meminfo.service`), and earlyoom runs
+with `--host-meminfo /mngr-vol/.host-meminfo`
+(`system/supervisord.conf.d/earlyoom.conf`), acting on
 whichever of the two shows less headroom. A local docker workspace under runc
 publishes the same file for itself: the `publish_cgroup_meminfo` program
 (`bin/publish_cgroup_meminfo.py`, over `cgroup_meminfo`) reads the container's
 own cgroup v2 controller at `/sys/fs/cgroup` four times a second and writes the
-limit as MemTotal and the limit minus the usage plus the reclaimable page cache
-and slab as MemAvailable, with the same formula as the gen-2 VM. It removes the
+limit as MemTotal and, as MemAvailable, the limit minus the usage plus what the
+kernel frees before it kills in the cgroup: the file cache no process has
+mapped, on both the inactive and the active list, and the reclaimable slab. The
+VM-side publishers count the file cache on both lists, mapped or not, and the
+slab, and hold back a fixed reserve instead, since under gVisor the mapped
+figure is mostly the sandbox's own memory. The local program removes the
 file while the container is uncapped (and keeps checking, since `mngr docker
 resize` can cap a running container), and touches nothing where it has no
 answer: no cgroup v2 memory controller (lima's root cgroup, gVisor's own
@@ -68,31 +74,50 @@ ever acting on a laptop with swap.
   `priority` an app's manifest declares; the chat app sits at 25, just above
   the agent observer at 24, itself just above the shell) <
   user-created services (`USER_SERVICE`, 200) < user agent (300) < worker agent
-  (600) < agent subprocess (900) < Chromium's own processes (910-1000, renderers
-  at the ceiling). Chat agents occupy a *dynamic* range that straddles the worker
-  band: `CHAT_AGENT_FLOOR` (300, a chat being engaged with right now) through
-  `CHAT_AGENT_BASE` (560, idle but recently used, and the launch band) up to
-  `CHAT_AGENT_STALE_CEILING` (800, untouched long enough to count as abandoned).
+  (600) < the Screen's stack (`SCREEN_STACK`, 850: the desktop an agent or the user
+  launched, so it goes before a worker or a fresh chat and after the programs on
+  it) < agent
+  subprocess (900) < Chromium's own processes (910-960, renderers at the ceiling). Chat agents occupy a *dynamic* range that straddles the worker
+  band and, for a chat left long enough, every band above it:
+  `CHAT_AGENT_FLOOR` (300, a chat being engaged with right now) through
+  `CHAT_AGENT_BASE` (560, idle but recently used, and the launch band)
+  up to the aged stage (1000, left long enough to count as abandoned, above
+  Chromium's renderers).
   The chat app's prioritizer moves a chat within that range from live
   engagement and elapsed idle time (see "Dynamic chat band" below).
+  An idle recurring chat (a chat a workspace program, such as a routine, keeps
+  under a key, and whose status is `idle`) is placed at `IDLE_RECURRING_CHAT`
+  (1000), tied with an aged chat, whatever its engagement. The workspace's own
+  programs start a recurring chat, never a user directly, so an open window or a
+  recent message is no sign that anyone is waiting on it, and a shed costs it
+  only a cold start at its next message.
   Bands are positive-only: a negative value (true "never kill")
   needs `CAP_SYS_RESOURCE`, which the container does not have, so the never-kill
-  infrastructure (sshd, supervisord, earlyoom, tini, tmux) simply keeps the
-  inherited default of 0 and is additionally shielded by earlyoom `--avoid`. The
-  service order is a best-effort steer, not a hard guarantee -- see "Protection
-  is soft" below.
+  infrastructure (sshd, supervisord, earlyoom, earlyoom-stamp, tini, tmux)
+  simply keeps the inherited default of 0 and is additionally shielded by
+  earlyoom `--avoid`. The service order is a best-effort steer, not a hard
+  guarantee -- see "Protection is soft" below.
 - **`cgroup_meminfo`** -- the container's own memory headroom, read from its
   cgroup, in the form earlyoom's `--host-meminfo` takes; the
   `publish_cgroup_meminfo` program writes it under runc.
 - **`app_registry`** -- the narrow, stdlib-only reader of the app registry the
   backstop listener uses: each registered app's `priority` band name, by the
-  supervisord program that runs it.
+  supervisord program that runs it. It also holds `is_stoppable_app`, the rule
+  for which apps the memory command offers to stop to free memory.
 - **`agent_identity`** -- classifies an agent from its label (primary, chat, or
   worker), used by the launch wrapper to pick the band. An agent whose record
   can't be read matches none of these and is tagged least-protected (worker band).
-- **`registry`** -- one file per agent recording its main-process pid, so a
-  killed pid can be mapped back to "which agent" (earlyoom's after-kill hook is
-  handed only a pid that is already gone).
+- **`registry`** -- one file per agent process recording its pid, start time and
+  boot id, so a killed pid can be mapped back to "which agent" (earlyoom's
+  after-kill hook is handed only a pid that is already gone), and so the chat
+  app's prioritizer can re-tag an agent's processes by its id. A reader counts an
+  entry only while its pid is still that process, started at the recorded time in
+  the same boot: pids are reused within hours under gVisor, `/proc/<id>` also
+  resolves for another process's thread, and the registry outlives a container
+  restart while start times count from boot. An entry written before start times
+  were recorded counts while its pid is a process whose environment carries the
+  agent id the entry names. The kill hook, which reads an entry after its process
+  is gone, can check only that it was recorded in this boot.
 - **`ledger`** -- the append-only shed ledger and the revival-notice bookkeeping.
 
 Tagging happens at three startup points, each setting a process's band directly
@@ -100,14 +125,18 @@ without inspecting the process tree:
 
 | What | When | Band | Set by |
 |---|---|---|---|
-| never-kill infra (sshd, supervisord, earlyoom, tini, tmux) | (inherited) | protected (0) | nothing -- 0 is the default, plus earlyoom `--avoid` |
+| never-kill infra (sshd, supervisord, earlyoom, earlyoom-stamp, tini, tmux) | (inherited) | protected (0) | nothing -- 0 is the default, plus earlyoom `--avoid` |
 | a built-in supervisord service or app | launch | its `SERVICE_BANDS` value (an app's is the `priority` its manifest declares) | `system/services/oom_priority/bin/oom_tag_service.py <service>` (command prefix) |
 | a user-created supervisord service or app | launch | user service (above every built-in) | `system/services/oom_priority/bin/oom_tag_service.py user` (command prefix) |
 | a workspace terminal's shell (a `terminal-N` tmux session's pane, and everything run in it) | session creation | `terminal-session` (the user-service level, 200) | `system/services/oom_priority/bin/oom_tag_service.py terminal-session bash -l`, the session command the terminal app gives `tmux new-session` (a pane otherwise inherits the tmux server's protected 0) |
 | an agent's main process | launch | chat -> the idle-but-fresh chat band (560); worker or unidentifiable -> worker agent | `system/services/oom_priority/bin/agent_oom_launch.py` |
 | an agent's subprocesses | each Bash tool call | agent subprocess (most expendable) | `system/scripts/agent_rewrite_bash_command.py` (PreToolUse; also sets the commit identity) |
-| the browser coordinator | launch | its `SERVICE_BANDS` value (70, an ordinary service band; Files and Getting Started sit above it) | `system/services/oom_priority/bin/oom_tag_service.py browser` (command prefix) |
-| Chromium's own processes | on fleet events (launch, new page, navigation) | `[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` (910-1000), renderers at the ceiling | the browser service's re-tagging sweep (`browser.oom_retag`) -- see "The Chromium exception" below |
+| a command an agent waits on through `run_in_background.py --waiter` (a lead's wait on its worker) | launch | user service (200), with the runner that reports it; a shed one is started again while its agent runs | `system/scripts/workspace_bare_scripts/run_in_background.py` |
+| the Screen service | launch | `screen` (72, an ordinary service band; Files and Getting Started sit above it) | `system/services/oom_priority/bin/oom_tag_service.py screen` (command prefix) |
+| the four programs of the Screen's stack (`screen-xorg`, `screen-session`, `screen-pulse`, `screen-neko`) and its watcher | launch | `SCREEN_STACK` (850), by program name through `_NON_SERVICE_PROGRAM_BANDS` | `system/services/oom_priority/bin/oom_tag_service.py <program name>` (command prefix) |
+| a program started on the Screen by `screen run` | launch | agent subprocess (900) | the Screen service's launcher (`oom_tag_shell_prefix`) |
+| a program started from the Screen itself (the XFCE menu, a terminal on it) | the Screen service's sweep, every 10 s | agent subprocess (900) | the Screen service's band sweep (`screen.band_sweep`) -- see "The Chromium exception" below |
+| Chromium's own processes | the same sweep, with a burst after a launch or a new tab; any other Chromium (an agent's, a test's) within the resource sampler's next round, every 5 s | `[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` (910-960), renderers at the ceiling | the Screen service's band sweep, and `bands.raise_chromium_into_browser_band` from `resource_sampler` -- see "The Chromium exception" below |
 
 Each supervisord service tags itself the same way an agent's main process does:
 its `command` in `system/supervisord.conf.d/<name>.conf` runs `system/services/oom_priority/bin/oom_tag_service.py <key> <the
@@ -117,6 +146,21 @@ every child). Built-in services pass their own name; a **user-created** service
 (added via the `update-app` skill) passes the `user` key so it is shed before
 any built-in service. An unknown key is tagged as `user` too (with a warning):
 an unrecognized service must fail *expendable*, never protected.
+
+The same wrapper is where a program waits on the boot of a workspace's creation.
+Whoever created the workspace is waiting for its first page, which the share
+gateway, the shell and the chat app serve, and every other program starting
+beside those three takes the cores they start on. So the boot that finds the
+creator's initial data marks a hold (`/run/first-page-hold`, written by the
+bootstrap), and the wrapper, once it has tagged itself, keeps a program whose key
+is not one of those three back until the shell and the chat app accept
+connections and ten more seconds have passed (`oom_priority.first_page_hold`).
+A program that finds them accepting already starts at once, so only the boot's
+own start is held, and a mark holds nothing once it is a minute old. supervisord
+reports a waiting program as running. `env-converge`, which starts through no
+wrapper, waits in its own line
+(`system/services/oom_priority/bin/wait_out_first_page_hold.py`). On every other
+boot there is no mark and nothing waits.
 
 A **backstop event listener** (`system/services/oom_priority/bin/oom_tag_backstop.py`, the
 `oom-tag-backstop` supervisord program) covers the one case the prefix cannot: a
@@ -140,8 +184,8 @@ unrecognized. The `oom_tag_service.py <key>` prefix passes band keys by name.
 It only ever raises,
 never lowers, so a process already tagged higher (a Chromium process the
 browser sweep has remapped into its band) and the `PROTECTED` programs
-(earlyoom, the listener itself, publish_cgroup_meminfo, and the one-shots
-env-converge and vm-exec-register) are never demoted. Because this path *raises*, a built-in
+(earlyoom, the listener itself, publish_cgroup_meminfo, and the one-shot
+env-converge) are never demoted. Because this path *raises*, a built-in
 missing from either band map is not merely left alone but actively pushed to
 `USER_SERVICE`, above every other built-in -- so
 `oom_tag_service_test.test_every_built_in_supervisord_program_has_an_explicit_band`
@@ -181,6 +225,20 @@ fails the build if a codex version bump moves that binary, and the wrapper warns
 stderr if it finds the npm entry point without it before falling back to the entry
 point.
 
+agy bound to an account that holds a Gemini API key is the other exception. agy
+reads no key file: it runs on a key only when `GEMINI_API_KEY` is exported and its
+`modelProvider` setting is `gemini`. So for `agy` the wrapper follows the agent
+home's link to its account's OAuth token back to the account folder and, when that
+folder holds a `gemini_api_key` and no Google sign-in (which outranks the key), execs
+agy with the key in `GEMINI_API_KEY` and `"modelProvider":"gemini"` in its settings.
+A folder that also holds a `gemini_base_url` names the endpoint its key goes to in
+place of Google's API, and agy gets it in `GOOGLE_GEMINI_BASE_URL`.
+agy uses only the last `--settings` it is given, so the wrapper merges the setting
+into the last one among mngr's arguments, or puts `--settings
+{"modelProvider":"gemini"}` ahead of them when they carry none. It is still one exec
+of agy, so the registered pid stays the one earlyoom kills. The account is read at
+every launch, so a changed key takes effect when the agent restarts.
+
 ## The Chromium exception
 
 Everything above rests on inheritance: tag a process once and its whole subtree
@@ -196,40 +254,53 @@ The kernel cannot forbid the lowering: without `CAP_SYS_RESOURCE` any process
 may lower its own value back down to its inherited floor (`oom_score_adj_min`,
 0 everywhere in this container). But Chromium writes each value exactly once
 (its continuous re-adjustment is ChromeOS-only), so an external raise sticks.
-The browser service therefore sweeps its descendants and remaps every value
-found below `SHARED_BROWSER_FLOOR` (910) into `[SHARED_BROWSER_FLOOR,
-SHARED_BROWSER]` via `bands.shared_browser_oom_score_adj`. The mapping is
-order-preserving, so Chrome's gradation decides where in the band each process
-lands -- which is what makes earlyoom shed one tab's renderer before the whole
-browser. The sweep only remaps values below the floor, so it is idempotent.
+The Screen service (`system/apps/screen`, which launches the browser's Chromium
+and runs the desktop it shows on) therefore sweeps the process trees of the
+Chromium it launched and of its `screen-session` program and remaps every
+Chromium value found below `SHARED_BROWSER_FLOOR` (910) into
+`[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` via `bands.shared_browser_oom_score_adj`.
+The mapping is order-preserving, so Chrome's gradation decides where in the band
+each process lands -- which is what makes earlyoom shed one tab's renderer
+before the whole browser. The sweep only remaps values below the floor, so it is
+idempotent. The same sweep is what raises everything else started from the Screen
+(the XFCE menu, a terminal on it), which inherits the session's band, to
+`AGENT_SUBPROCESS`, leaving only the session's own programs (`xfce4-session`,
+`xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, the D-Bus daemon)
+in the stack's band (`SCREEN_STACK`, 850); under pressure the order is Chromium's
+renderers, then the programs on the Screen, then the stack, then the agents (the
+Screen spec, section 9.4), with a chat left for hours climbing past each in turn
+(see "Dynamic chat band" below).
 
 The input range is Chrome's own gradation (0-300), **not** 0-1000. Scaling
-against 1000 would compress every Chromium process into 910-937, the bottom
+against 1000 would compress every Chromium process into 910-925, the bottom
 third of the band, and leave the top to whatever merely *inherited* a high value
 -- which is never a renderer, since a renderer always self-writes. That is
 exactly backwards: the renderers hold nearly all of a browser's memory and cost
 one tab to shed, so they belong at the ceiling.
 
-The same reasoning is why the **coordinator is not in this band at all**. It is
-the daemon that launches and drives Chromium, and it is tagged as an ordinary
-(if most-expendable) service. Shedding it frees almost nothing: it holds little
-memory, the Chromium processes outlive its death, and supervisord restarts it
-straight back into the same session. Sitting at the ceiling it was picked first
-under every memory-pressure episode while releasing none of the memory that
-mattered. A descendant that never self-writes inherits its low service value and
-so is remapped near the band's floor, below every renderer -- correct, since it
-too holds almost no memory. Crashpad is never remapped at all: it re-parents to
-init, so the sweep (which walks the daemon's descendants) never sees it, and it
-just keeps the service band it inherited at fork time.
+The same reasoning is why the **Screen service is not in this band at all**. It
+launches Chromium and is tagged as an ordinary service (`screen`, 72). Shedding
+it frees almost nothing: it holds little memory, and supervisord restarts it
+straight back. Sitting at the ceiling it would be picked first under every
+memory-pressure episode while releasing none of the memory that mattered.
+Crashpad is never remapped at all: it re-parents to init, so the sweep (which
+walks the launched Chromium's and the session's descendants) never sees it, and
+it just keeps the band it inherited at fork time.
 
-The sweep is event-driven, not periodic: Chromium processes appear only at
-moments the fleet observes -- a browser launch, a new page (the CDP observer's
-`page` event fires for every new tab, whether opened by an agent command, a
-human in the cast viewer, or a page popup), and a navigation (`framenavigated`
-fires for every frame, and a cross-site navigation can swap in a fresh
-renderer). Each such event triggers a short burst of sweeps (`browser.oom_retag`,
-~1s cadence for ~6s), because the processes spawn and self-write their values
-over the seconds *after* the event; between events the sweeper sleeps.
+The sweep runs every 10 seconds and in a burst after each event that spawns
+Chromium processes (a launch, a new tab opened by the launch path, the open:url
+handler or a restore), about one sweep a second for six seconds, because the
+processes spawn and self-write their values over the seconds *after* the event.
+
+A Chromium the Screen did not launch is no descendant of anything it sweeps: the
+browser an agent drives with Playwright, or a test's (an update worker's
+screenshot or browser suite). Left at Chrome's own gradation, its renderers sit
+at 300, more protected than every idle chat, so earlyoom sheds a chat to make
+room for a test's browser. The resource sampler's walk already names every
+process each round (`/proc/<pid>/stat`), so it hands those names to
+`bands.raise_chromium_into_browser_band`, which remaps every Chromium below the
+floor the same way, whoever launched it. It is raise-only like the sweep, and a
+browser waits at most one round (5 s) to be banded.
 
 ## Dynamic chat band
 
@@ -239,25 +310,35 @@ expendable it should be depends on how engaged the user is with it, which is onl
 known at runtime. So the launch wrapper tags a chat at `CHAT_AGENT_BASE` (560),
 and the chat app's `ChatOomPrioritizer` moves it in both directions from
 there: down toward `CHAT_AGENT_FLOOR` (300) as the user engages with it, and up
-toward `CHAT_AGENT_STALE_CEILING` (800) as it is left alone.
+to the aged stage (1000) as it is left alone.
 
 Two forces, combined through a single **freshness** factor that decays with idle
-time (1.0 for the first hour, reaching 0.0 at 24 hours -- the ramp is a table in
-`bands`):
+time (1.0 for the first hour, reaching 0.0 at the aged stage, eight hours in --
+the schedule is the `CHAT_STAGES` table in `bands`):
 
 - **engagement** lowers the score: an open tab, a visible tab, and how recently
   the chat was messaged relative to its peers. Each bonus is scaled by freshness.
 - **staleness** raises it: `(1 - freshness)` of the distance from
-  `CHAT_AGENT_BASE` up to `CHAT_AGENT_STALE_CEILING`.
+  `CHAT_AGENT_BASE` up to the aged stage's band.
 
 Because the same factor scales both, engagement *delays* the climb but never
-blocks it: a chat with a visible tab that has not been touched in a day still
-ends at the ceiling. That is deliberate. Shedding an idle chat costs almost
+blocks it: a chat with a visible tab that has gone untouched for that long still
+ends at the top. That is deliberate. Shedding an idle chat costs almost
 nothing -- its transcript stays on disk and readable, and the next message
 transparently revives it (mngr restarts a `STOPPED`/`DONE` agent before
 delivering), so the only cost is a slower next message. Shedding a running worker
 destroys in-flight work. So a chat nobody has touched in hours is genuinely worth
 less than the worker a live chat just spawned.
+
+The climb does not stop at the worker band. On the way to the aged stage a chat
+passes the Screen's stack, then an agent's subprocesses, then all of Chromium,
+whose renderers stop short of the top of the scale so that of an aged chat and a
+tab holding the same memory the chat goes first. It is the same argument taken
+further. A shed renderer takes the page an agent or the user was on, and a shed
+subprocess takes work an agent in use is waiting for, while the chat still costs
+one slow message. The main chat climbs like any other. The chat app starts it
+again as soon as it is shed, and a process that has just started counts as
+fresh.
 
 The exception is a chat that is **mid-turn** (a running lifecycle state): it is
 doing work right now that a shed would destroy rather than defer, so its
@@ -269,29 +350,72 @@ of Claude's, say) counts as mid-turn too, since a shed would end that task
 unreported. One waiting only on `run_in_background.py` commands does not: the
 runner outlives a shed, and its report revives the chat.
 
-Idle time is measured from the most recent of: a message sent through the UI, the
-moment its tab was switched to, either edge of a turn, or -- as a floor -- its own
+Idle time is measured from the most recent of: a message sent through the UI, a
+key or pointer press in its page, either edge of a turn, or -- as a floor -- its own
 `claude_process_started` mtime, so a freshly revived chat is never stale. A chat
 with no evidence at all counts as fresh: it is demoted only on positive evidence
-of abandonment. The lifecycle signal is what covers a chat messaged *outside* the
-UI (by `mngr message` or another agent), which the frontend never reports.
+of abandonment. A page merely being shown never counts: a page shows again with
+nobody there (a heartbeat returning after its report expired on a sleeping laptop,
+a reload, a desktop switch). The lifecycle signal is what covers a chat messaged
+*outside* the UI (by `mngr message` or another agent), which the frontend never
+reports.
 
-Re-tagging is event-driven plus a slow sweep (`SWEEP_INTERVAL_SECONDS`, 60s). The
-events -- each presence report the chat page posts on tab-presence changes
-(`POST /api/chats/<chat_id>/presence`), each message sent through the chat
-app, and each lifecycle change from the observe stream --
-cover everything that changes a chat's engagement. The sweep exists solely because
-staleness is the one input that changes with nothing to announce it: a chat
-crosses a ramp threshold by sitting still. The revive-on-message path is race-free
-without the sweep, because the send blocks until the revived process is ready --
-the wrapper registers its pid before `exec`, so the pid exists by the time the
-frontend reports activity after the send returns.
+Re-tagging is event-driven plus a slow sweep (`SWEEP_INTERVAL_SECONDS`, 60s), and
+every pass runs on the prioritizer's one background thread. The events -- a presence
+report (`POST /api/chats/<chat_id>/presence`) that changes whether any page has the
+chat open or showing or carries input (a heartbeat that does none of these asks for
+nothing), each message sent through the chat app, and each lifecycle change from the
+observe stream -- cover everything that changes a chat's engagement. Each only asks that
+thread for a pass, so no request waits on one; passes run one at a time, at most one
+every `MIN_PASS_INTERVAL_SECONDS` (2s), and each reads the pid registry once for
+every chat (`live_pids_by_agent_id`) and `/proc` once per registered process. The
+sweep exists because two inputs change with nothing to announce them: a chat crosses
+a ramp threshold by sitting still, and a page that vanished without its closing
+report stops counting only when its report expires. The revive-on-message path is
+race-free, because the send blocks until the revived process is ready -- the wrapper
+registers its pid before `exec`, so the pid exists by the time the frontend reports
+activity after the send returns.
 
 Across a system-interface restart the per-chat message times are re-seeded from
 the durable client-activity log; without that, every chat would look
 never-messaged and start aging from its process-start time. An agent whose record
 can't be classified as a chat at all still falls through to the worker band, not
 a protected one.
+
+## Changing the policy
+
+`bands` is laid out as its types, the tables that fill them in, and the functions
+that read the tables, so who is shed first changes by editing a table:
+
+| To change | Edit |
+|---|---|
+| a fixed band (a worker, an agent's subprocess, the Screen's stack) | its constant |
+| a service's place among the services | its `SERVICE_BANDS` row |
+| how long a chat stays fresh, when it counts as aged, and the band at each | its `CHAT_STAGES` row |
+| what an open tab, a visible tab, or a recent message is worth to a chat | `CHAT_ENGAGEMENT` |
+| where Chromium's processes land | `BROWSER` |
+
+How long a chat must be left before it counts as aged is the one idle time on
+the `aged` row. `chat_agent_oom_score_adj` takes the stage table as an argument,
+so a schedule can be tried without editing the module.
+
+When earlyoom acts is not in `bands`: its two thresholds are the `-m` argument in
+`system/supervisord.conf.d/earlyoom.conf`.
+
+Whenever the policy changes, run the drill against the change before it lands.
+From an mngr checkout:
+
+```bash
+just dwt-oom-drill /path/to/this/checkout
+```
+
+It builds a throwaway local Docker workspace from the checkout, runs
+`bin/oom_drill.py` there (one memory-holding sleeper at each score the policy
+assigns, shed by the workspace's own earlyoom), prints the verdict, and removes
+the workspace. A changed score fails `bin/oom_drill_test.py` until the drill's
+`DEFAULT_BANDS` matches it, and the Imbue Studio smoke journey runs the drill
+again in a real workspace before a release reaches production
+([OOM_DRILL.md](OOM_DRILL.md)).
 
 ## Outputs
 
@@ -307,7 +431,8 @@ a protected one.
   `claude_shed_notice_hook.py` only when the ledger names the agent) and the
   launch-task report poll.
 - **Agent-pid registry** (`data/.state/oom_priority/agent_pids/<pid>.json`): written
-  by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook.
+  by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook,
+  the chat app's prioritizer, System Monitor, the resource sampler and the workspace memory command.
 
 Both live under `runtime/` so they ride the runtime-backup branch. Their absolute
 location is pinned via `OOM_PRIORITY_RUNTIME_DIR` (see `.mngr/settings.toml`) so
@@ -316,73 +441,153 @@ same files. `paths` is the single source of truth for the layout, and -- like
 every module here -- is stdlib-only, so the hooks (which run under a plain
 `python3`, not `uv`) can import it via a `sys.path` insert.
 
-## Memory candidates
+## Workspace memory
 
-`system/services/oom_priority/bin/memory_candidates.py` lists what could be
-stopped to free memory, next to how much memory is free. It only reads: it
-never stops, kills, or re-tags anything.
+`system/services/oom_priority/bin/workspace_memory.py` says what holds the
+workspace's memory, measured the way the memory guard measures it, and what
+could be stopped to free some (the `free-workspace-memory` skill is the flow
+around it). It only reads: it stops, kills and re-tags nothing.
 
 ```bash
-python3 system/services/oom_priority/bin/memory_candidates.py          # a table
-python3 system/services/oom_priority/bin/memory_candidates.py --json   # the same report as JSON
+python3 system/services/oom_priority/bin/workspace_memory.py free               # only the free memory line
+python3 system/services/oom_priority/bin/workspace_memory.py list --stoppable   # only what could be stopped
+python3 system/services/oom_priority/bin/workspace_memory.py list               # everything holding memory
+python3 system/services/oom_priority/bin/workspace_memory.py list --json        # the whole report as JSON
+python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name> # one process, or one row's processes
+python3 system/services/oom_priority/bin/workspace_memory.py guard-order        # the order the guard stops processes in
 ```
 
-It lists:
+`free` reads nothing but the meminfo files and earlyoom's program file (for its
+threshold), so it is cheap enough to poll while memory is short, when the full
+report's service calls would add to the pressure.
 
-- **Free memory**, from `/proc/meminfo`: `MemAvailable`, or `MemFree` when
-  there is no `MemAvailable`. The output names the field it read. Under gVisor
-  the two are equal.
-- **Idle chats and workers**, from `mngr list --provider local`, rendered
-  through a `--format` template (the columns are `MNGR_LIST_FIELDS`). This is
-  how `system/scripts/collect_bug_report_diagnostics.py` lists agents too:
-  inside a workspace container the template path answers from local state
-  where `--format json` has failed, and without `--provider local` mngr probes
-  every cloud provider in the settings, none of which can answer from in there.
-  A candidate:
-  - is a chat (`user_created=true`) or a worker (`agent_created=true`). The
-    primary services agent and any agent with neither label (an automation, for
-    example) are never listed;
-  - is `WAITING`, meaning its turn has ended. A `RUNNING` agent is mid-turn, and
-    a `STOPPED` or `DONE` agent holds no memory to free;
-  - is in a chat that is not busy. An agent that ended its turn to wait on a
-    background task (a command started through `run_in_background.py`, or one
-    of Claude's own) is `WAITING` too, but the task's completion will start its
-    next turn, so stopping it would lose work in flight. The chat is the
-    agent's `chat_id` label, else the agent's own id, and it is busy while it
-    holds a live marker under the chats' marker root, read through
-    `system/libs/chat_background_tasks`;
-  - has had no activity for `IDLE_AFTER_SECONDS` (15 minutes). Its last
-    activity is the latest of mngr's `user_activity_time`, `agent_activity_time`
-    and `start_time`. mngr's own `idle_seconds` is not used, because it also
-    counts the host's SSH activity.
+Which processes are a chat's, an app's, a service's or a browser's is
+`oom_priority.processes`' answer, the one the System Monitor app's breakdown
+uses, so a row here and an item there are the same processes with the same
+figure. A process belongs to the nearest of its ancestors that is an agent's
+main process (every live pid the agent-pid registry holds for it, and failing
+those claude found by its command line), a program supervisord runs, or a
+browser on the Screen (the Chromium profile on its command line). The Screen's
+stack (`bands.SCREEN_STACK_PROGRAMS`) belongs to the Screen's service, which
+starts it. Under an agent, a language server it started, and a
+test run or one-off code check it started (`pytest`, `pyright`, `mypy`, `ruff`,
+`ty`, each with everything under it, so a run's own workers count with it), are
+rows of their own: `processes.place` gives each process its owner and that role.
 
-  Its memory is the summed RSS of its process trees. The trees are rooted at the
-  `pid` mngr reports and at every live pid the agent-pid registry holds for it
-  (codex registers two).
-- **Browsers no window shows**, from the browser service's `GET /browsers`. A
-  candidate is a `running` browser that no window names, according to the
-  shell's `GET /api/desktops`. Its memory is the summed RSS of the Chromium
-  processes on its profile and their children.
+What may be stopped, what not while it is in use, and what never is
+`oom_priority.stopping`'s rule, from the facts each owner reports through
+`oom_priority.owners`: the chat app's `GET /api/agents?tracked=true` for every
+agent (what it is, whether it is busy or archived, whether it is the main chat's, and when
+its chat was last engaged with) and the Screen's `GET /api/state` for who drives
+it. This command decides nothing about an agent from mngr or the chats' files
+itself.
 
-The browser service stops a browser on its own once a window has shown it and
-none shows it any more (`system/apps/browser/README.md`). So the browsers this
-lists are ones no window ever showed. The fleet CLI opens a window for every
-browser it starts, so one reaches this list only when that open failed (no
-shell answered) or something started the browser through the service's API
-directly.
+`list` prints:
 
-The sums count shared pages once per process, so they overstate what stopping
-frees, most of all for Chromium, whose processes share most of their memory: a
-browser whose processes summed to 2.8 GB freed about 460 MB when stopped. Read
-them as a ranking, and read the free memory again after stopping something.
+- **Free memory**, read where the memory guard reads it (`oom_priority.meminfo`
+  and "How it fits together" above): the `--host-meminfo` headroom file while it
+  is fresh, else `/proc/meminfo`. It takes `MemAvailable`, or `MemFree` when
+  there is no `MemAvailable`, and the output names both the file and the field.
+  The distinction is not cosmetic: under a memory cap the container's own
+  `/proc/meminfo` describes the whole machine or misses what the runtime is
+  charged, so it can read several gigabytes more free than the figure earlyoom
+  acts on. A reader who takes `/proc/meminfo` for the guard's own figure
+  concludes there is room and reruns a command the guard goes on shedding.
+  The line also gives the room left before the guard acts: the free memory
+  above the share of `MemTotal` that earlyoom's program line passes as `-m`
+  (`system/supervisord.conf.d/earlyoom.conf`), since the guard starts stopping
+  processes there, not at zero.
+- **Chats and workers**, from the chat app's listing, each whose processes run
+  here, with when its chat was last engaged with (the clock the chat's memory
+  band ages on: a message, a key or pointer press in its page, a turn starting
+  or ending, or its process starting). How recently is shown so the oldest can
+  be offered first; it never keeps a chat off the list. One the chat app reports
+  busy (a turn in flight, or a background task that will start its next one) is
+  listed under CAN STOP as `in use` and not offered, since stopping it
+  interrupts that work. The main chat, the services agent and a room's reader are never
+  candidates: the chat app starts the main chat again as soon as it stops. Its
+  memory is the summed anonymous memory of its processes (see below), less its
+  language servers and test runs.
+- **A chat's code helpers (its language servers), and its test runs and code checks**, as rows of
+  KIND `code-helpers` and `checks`, NAMEd by the chat. Code helpers are
+  started again when the agent needs them, so they are offered; a test run or
+  check stopped fails, and the agent sees it fail, so it is `in use`.
+- **Apps the workspace may stop**, from the shell's `GET /api/inventory` joined
+  to the programs supervisord reports running. A candidate has a program, is not
+  critical (the shell, the chat and the terminal are what the workspace is
+  reached and talked to through), does not share a critical app's program (the
+  stop would take that app down with it), is not internal, and is not the
+  Screen, whose service runs the browser and everything else on the Screen:
+  `app_registry.is_stoppable_app`. It is listed only while its program is
+  running. The Screen's row holds its service and its stack, not the browser,
+  which is its own row. Each row carries how many windows show the app
+  (`window_count` in JSON), which is what decides whether stopping it takes
+  something off the user's screen: an app a window shows reads `on screen`
+  rather than `yes` under CAN STOP, and `list --stoppable` prints those in a
+  second group, to be offered only when the first is not enough. Each row also
+  says whether the shell stops the app by itself once no window has shown it for
+  the grace period (`stop_when_no_windows` in JSON). An app it does not is one
+  that may do work between requests, so it is the costlier one to take down.
+- **The browser**, from the Screen service's `GET /browsers`
+  (`system/apps/screen/README.md`, "The browser"): every `running` browser, `on
+  screen` while a window of the `screen` app exists on any desktop (the same
+  inventory document), and `in use` while an agent drives the Screen.
+- **Everything else holding memory, with why it cannot be stopped**: the main
+  chat, the services agent, a room's reader, an agent the chat app reports
+  `STOPPED` or `DONE` whose processes still run, one the chat app does not list,
+  every running program that is not a candidate's (a critical or internal app,
+  the Screen, a workspace service no app names, one row per program), and the processes
+  nothing above started, under "SSH access", "Internal system" or "Other" by
+  their command. Each row says why it is not a candidate and carries
+  the same memory figure, so "what is using the memory" is answered by the
+  same numbers as "what can I stop". In JSON each section carries these as
+  `others`, and the last as `unowned`.
+- **What no process holds**, so the list adds up to the memory in use: the
+  shared memory segments programs map, counted once (Shared), the files in
+  `/tmp` where it is a tmpfs (Temporary files), and the rest (System: the
+  kernel, and the processes that cannot be read). `totals` in JSON.
 
-Each source is read on its own. When `mngr list`, the browser service or the
-shell cannot be read, that section says so, and its candidates are `null` in
-JSON: "unknown", not "none". The other sections are still listed, and the
-command still exits 0.
+`show <pid>` prints one process's own memory, its band, and the row it belongs
+to; `show <name>` prints one row (by its NAME or TITLE) with each of its
+processes, and for a chat its code helpers' and test runs' rows too. This is how to answer "how much is this using" for anything.
 
-A lead runs it when one of its agents reports a shed. It shows the user the
-list and the free memory, and stops only what the user approves:
+`guard-order` prints the processes in the order earlyoom would stop them,
+highest score first, scored as the fork does ("How it fits together" above):
+each process's memory (its anonymous memory under gVisor, its resident size on
+a Linux kernel) plus its swap and page tables, plus its `oom_score_adj` times a
+thousandth of `/proc/meminfo`'s `MemTotal` and `SwapTotal`, less 300 band points
+for a name `--avoid` shields. The guard stops one process at a time, so the
+order is of processes, not of chats or apps.
+
+The Screen's stack never stops for emptiness and the browser is never stopped
+when its windows close, so a browser nobody is looking at keeps its memory until
+it is stopped; closing the Screen's window frees nothing on its own.
+
+Each figure sums the processes' anonymous memory (the `Anonymous` lines of
+`smaps_rollup`, or of `smaps` under gVisor, which has no rollup); under gVisor
+that is also the memory earlyoom scores by. It leaves out the binaries and
+libraries every process maps, which resident size counts in each of them: under
+gVisor an agent harness's `VmRSS` reads up to ten times its anonymous memory.
+Pages a process still shares with its parent after a fork count in both, so a
+browser can read somewhat above what stopping it frees; read the free memory
+again after stopping something.
+
+Each source is read on its own. When the chat app, the Screen service, the
+shell or supervisord cannot be read, that section says so, and its candidates are
+`null` in JSON: "unknown", not "none". What its processes hold is still listed,
+with CAN STOP reading `unknown`. When who drives the Screen cannot be read, its
+browser is `in use`, since nothing says no agent is using it. The other sections are still listed, and
+the command still exits 0. The shell is read once, and its one document answers
+both the apps and whether a window shows the Screen, so a shell that cannot be
+reached takes both sections to "unknown" together.
+
+A lead runs `list --stoppable` when one of its agents reports a shed. It shows the
+user the list and the free memory, and stops only what the user approves (an
+update is the one flow that stops some of them on its own judgment, without
+asking, and a scheduled update goes furthest; see the `update-self` skill). The
+listing's two groups are the order to offer them in: what takes nothing off the
+screen, then the apps and browser a window shows. Each row is stopped by its
+KIND and NAME:
 
 - **A chat**: `mngr stop <name>`, the same command the chat app's own stop
   runs. The chat restarts on its next message. mngr's send starts a `STOPPED`
@@ -392,21 +597,43 @@ list and the free memory, and stops only what the user approves:
   For codex, which reports "not ready" rather than stopped, `_revive_and_retry_send`
   in `system/apps/chat/imbue/chat/server.py` starts the agent and retries.
 - **A worker**: `create_worker.py stop --name <name>` (the `launch-task`
-  skill). It archives the worker, so dead-worker recovery does not take it for
-  a crash and restart it. A plain `mngr stop` would look like a crash.
-- **A browser**: `POST /browsers/<name>/stop` on the browser service. This
-  keeps the browser's profile and tabs, and its next window starts it again.
+  skill), which stops it and the workers under it. It archives them, so
+  dead-worker recovery does not take them for a crash and restart them, as it
+  would after a plain `mngr stop`.
+- **A chat's code helpers**: the Stop button on the chat's Code helpers row in
+  the System Monitor app, or its route, `POST /api/stop` with `{"kind":
+  "code-helpers", "id": <agent id>}` (the row's `agent_id` under `agents.roles`
+  in `list --json`), which sends `SIGTERM` to every process of them. The
+  agent starts them again when it needs them. The System Monitor stops when no
+  window shows it, and a request to it then only starts it, answering 503 with
+  `Retry-After`: ask again after that.
+- **A browser**: `POST /browsers/<name>/stop` on the Screen service. This
+  keeps the browser's profile and tabs; the browser launch path, `uv run --no-sync
+  browser new` or `POST /browsers/<name>/start` starts it again.
+- **An app**: `supervisorctl stop <program>`, and `supervisorctl start
+  <program>` to put it back. Stopping the program leaves the app's windows
+  where they are: a window is the shell's, not the app's, and only an explicit
+  close or the shell's own "quit the app" takes one away. While the program is
+  down the shell parks its port, and a connection to that port both answers
+  "Starting <app>" and wakes the app
+  (`system_interface/shell/app_lifecycle.py`). So a window someone is actually
+  looking at starts the app again the moment its page reloads, and only an app
+  nothing is loading stays down. Every program carries `autostart=true`, so a
+  restart of the services agent (`mngr start --restart system-services`, which
+  every apply runs) starts them all again whether or not anything remembered to.
+
+Read the free memory again afterwards rather than assuming what a stop freed.
 
 ## Protection is soft
 
 Two things here are best-effort, not hard guarantees:
 
 - **The never-kill infrastructure isn't truly immortal.** Positive-only bands
-  plus `--avoid` keep sshd, supervisord, earlyoom, tini, and tmux very unlikely
-  to be shed, but under sustained pressure with nothing else to kill earlyoom
-  will eventually take one. Hard "never kill" protection (`oom_score_adj -1000`)
-  needs `CAP_SYS_RESOURCE`, which the container does not grant -- a deferred
-  follow-up.
+  plus `--avoid` keep sshd, supervisord, earlyoom, earlyoom-stamp, tini, and
+  tmux very unlikely to be shed, but under sustained pressure with nothing else
+  to kill earlyoom will eventually take one. Hard "never kill" protection
+  (`oom_score_adj -1000`) needs `CAP_SYS_RESOURCE`, which the container does not
+  grant -- a deferred follow-up.
 - **The service ordering can be reordered by memory usage.** earlyoom picks the
   highest badness, which adds each process's live memory on top of its
   `oom_score_adj` (one band point is worth MemTotal/1000 of memory). The service
@@ -421,3 +648,43 @@ Two things here are best-effort, not hard guarantees:
   been touched), and file pages and
   shared memory are not counted, so Chromium's shared buffers do not add to
   its badness.
+
+## The resource sampler
+
+`bin/resource_sampler.py` (the `resource_sampler` supervisord program) is not
+part of the shedding at all: it is the System Monitor app's source for CPU and
+the graphs, kept here because it is an always-on, stdlib-only `/proc` reader
+like the cgroup publisher, and because it credits a busy stretch's CPU through
+the agent-pid registry above. Every 5 s it reads each process's
+`/proc/<pid>/stat` once: the change in the sum over every live process of
+`utime + stime + cutime + cstime` is the CPU used since the last walk (a
+process that exited drops out of the sum while its parent's child counters
+grow by its whole lifetime, so nothing is lost or counted twice), which is the
+only CPU accounting that exists under gVisor, where `/proc/stat` and the load
+average read as zero. It writes under `data/.state/system-monitor/`: the
+latest reading with each process's share of capacity and the last 10 minutes
+(`recent.json`, replaced by rename every sample and read back on start so a
+restart does not cut the graph), a day of minute averages (`history.jsonl`),
+and a `cpu_stretch` event (`events/cpu_stretches/events.jsonl`) whenever usage
+stayed at or above 90% of the available cores for at least two minutes,
+crediting the CPU to the registered agents and supervised programs whose
+descendants used it (`resource_sampler.StretchTracker`). The supervised
+programs come from supervisord's control socket, through the stdlib-only
+`supervisord_client` library (`system/libs/supervisord_client`,
+`supervised_pids`), which the sampler puts on `sys.path` beside this package. The memory figure beside each reading is the
+guard's own (`meminfo`, the headroom file while it is fresh, else
+`/proc/meminfo`). The design is `docs/system/specs/system-monitor.md`.
+
+Memory is credited to the same roots. Every ten minutes the sampler reads each
+process's anonymous memory (`processes.read_rollup`, else `processes.read_smaps`
+under gVisor: the figure earlyoom weighs there), rolls it up to the chat or program it runs
+under, and appends the five largest holders to
+`events/memory_holders/events.jsonl`, so a slow leak shows as one holder
+climbing across snapshots. A memory stretch opens once the guard's figure has
+stayed at or above 85% for a minute and closes once it has stayed below 80%
+for a minute (`resource_sampler.MemoryStretchTracker`): it appends a
+`memory_stretch_opened` event with the holders at once, since shedding may
+take the sampler itself down before the stretch ends, re-reads the holders
+every 30 s while memory keeps climbing, and appends a `memory_stretch` event
+with the holders at the highest reading when it closes
+(`events/memory_stretches/events.jsonl`; both events carry the stretch's id).

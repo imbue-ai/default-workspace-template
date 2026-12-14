@@ -10,15 +10,16 @@ from app_manifest.primitives import AppName
 from app_manifest.primitives import AppUrl
 from app_manifest.registry import RegistryRow
 from app_manifest.registry import read_registry
+from event_streams.archive import compress_staged_streams
 
 from imbue.imbue_common.logging import ROTATED_JSONL_PATTERN
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_announcements import ANNOUNCEMENTS_ARCHIVE_THRESHOLD_BYTES
 from imbue.system_interface.app_announcements import ANNOUNCEMENTS_REL
 from imbue.system_interface.app_announcements import AppAnnouncementWriter
+from imbue.system_interface.app_announcements import KEPT_ANNOUNCEMENTS_ARCHIVE_COUNT
 from imbue.system_interface.app_announcements import announced_row_of
 from imbue.system_interface.app_announcements import announcements_path_from_environment
-from imbue.system_interface.app_announcements import compress_staged_announcements
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import write_registry
 
@@ -187,9 +188,9 @@ def test_a_renamed_app_is_re_announced(announcement_writer: AppAnnouncementWrite
 
 
 def test_a_row_with_no_manifest_announces_an_empty_display_name() -> None:
-    """``--name --url`` rows (owner-exec, the vm exec service, previews) carry no display name at all, so it
+    """``--name --url`` rows (previews, isolated test servers) carry no display name at all, so it
     announces as empty rather than absent: a consumer never has to tell "no name" from "older workspace"."""
-    row = RegistryRow(name=AppName("owner-exec"), url=AppUrl("http://localhost:8700"))
+    row = RegistryRow(name=AppName("files-preview"), url=AppUrl("http://localhost:8700"))
 
     assert announced_row_of(row).display_name == ""
 
@@ -283,7 +284,7 @@ def test_an_interrupted_archive_is_finished_and_only_the_newest_archives_are_kep
     # Left behind by a shell stopped after staging a stream but before compressing it.
     (tmp_path / "events.jsonl.20260501000000000000.archiving").write_bytes(b"staged\n")
 
-    compress_staged_announcements(events_path)
+    compress_staged_streams(events_path, kept_archive_count=KEPT_ANNOUNCEMENTS_ARCHIVE_COUNT)
 
     assert sorted(path.name for path in tmp_path.glob("events.jsonl.*")) == [
         "events.jsonl.20260301000000000000.gz",

@@ -1,11 +1,15 @@
 """Tests that every hook script this repo wires up actually exists.
 
-The `agent_*` scripts here are reached three different ways -- `.claude/settings.json`
-for claude, `.codex/hooks.json` for codex, and `.pi/extensions/policy_guards.ts` for pi.
-All three name the scripts as plain strings, and a name that no longer resolves fails
+The `agent_*` scripts here are reached a different way per harness -- `.claude/settings.json`
+for claude, `.codex/hooks.json` for codex, `.pi/extensions/policy_guards.ts` for pi, and
+`.grok/hooks/policy.json` with the `agent_grok_policy_guards.py` it runs for grok.
+All of them name the scripts as plain strings, and a name that no longer resolves fails
 *silently*: the hook never runs and the guard is simply gone. So a rename that misses one
 of these files, or a guard added to one harness and forgotten on another, is invisible
 without this test.
+
+It also holds every claude hook command to naming its files from `"${CLAUDE_PROJECT_DIR}"`,
+since claude runs hooks in whatever directory the agent's shell is in.
 
 See tool-call-policies-state-of-things.md; "Keeping the harnesses in step" is the invariant
 asserted here.
@@ -14,9 +18,14 @@ asserted here.
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
+
+import pytest
+from workspace_bare_scripts import agent_grok_policy_guards as _grok_dispatcher
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SCRIPTS_DIR = _REPO_ROOT / "system" / "scripts"
@@ -24,9 +33,15 @@ _SCRIPTS_DIR = _REPO_ROOT / "system" / "scripts"
 _CLAUDE_SETTINGS = _REPO_ROOT / ".claude" / "settings.json"
 _CODEX_HOOKS = _REPO_ROOT / ".codex" / "hooks.json"
 _PI_POLICY_GUARDS = _REPO_ROOT / ".pi" / "extensions" / "policy_guards.ts"
+_GROK_HOOKS = _REPO_ROOT / ".grok" / "hooks" / "policy.json"
+_GROK_DISPATCHER_NAME = "agent_grok_policy_guards.py"
+# grok's timeout for a PreToolUse or UserPromptSubmit handler that sets none, after which it fails open.
+_GROK_DEFAULT_TIMEOUT_SECONDS = 5
+# The one variable reference the hook commands make, which an unset variable cannot empty.
+_GROK_WORK_DIR_REFERENCE = "${MNGR_AGENT_WORK_DIR:-.}"
 
 # A `system/scripts/<name>` path inside a hook command, however the harness spells the
-# work-dir prefix (`${MNGR_AGENT_WORK_DIR:-.}/`, `"$MNGR_AGENT_WORK_DIR/`, `./`).
+# work-dir prefix (`"${CLAUDE_PROJECT_DIR}"/`, `"$MNGR_AGENT_WORK_DIR/`, `${MNGR_AGENT_WORK_DIR:-.}/`, `./`).
 _SCRIPT_REF_RE = re.compile(r"system/scripts/([A-Za-z0-9_]+\.(?:sh|py))")
 # The script paths policy_guards.ts builds, as `join(SCRIPTS, "<name>")`.
 _PI_SCRIPT_RE = re.compile(r'join\(SCRIPTS,\s*"([^"]+)"\)')
@@ -50,18 +65,28 @@ def _referenced_scripts(commands: list[str]) -> set[str]:
     return {name for command in commands for name in _SCRIPT_REF_RE.findall(command)}
 
 
-def _all_events(config: dict[str, Any]) -> list[str]:
-    return list(config.get("hooks", {}))
+def _all_hook_commands(config: dict[str, Any]) -> list[str]:
+    """Every hook command string registered for any event in a claude-shaped config."""
+    return [
+        c for event in config.get("hooks", {}) for c in _hook_commands(config, event)
+    ]
+
+
+def _handlers(config: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Every ``(event, handler)`` in a claude-shaped config."""
+    return [
+        (event, hook)
+        for event, matchers in config.get("hooks", {}).items()
+        for matcher in matchers
+        for hook in matcher.get("hooks", [])
+    ]
 
 
 def test_every_wired_hook_script_exists() -> None:
     """A hook naming a script that is not here would never run, and never say so."""
-    for config_path in (_CLAUDE_SETTINGS, _CODEX_HOOKS):
+    for config_path in (_CLAUDE_SETTINGS, _CODEX_HOOKS, _GROK_HOOKS):
         config = json.loads(config_path.read_text())
-        commands = [
-            c for event in _all_events(config) for c in _hook_commands(config, event)
-        ]
-        names = _referenced_scripts(commands)
+        names = _referenced_scripts(_all_hook_commands(config))
         assert names, f"{config_path.name} references no system/scripts hook at all"
         for name in sorted(names):
             assert (_SCRIPTS_DIR / name).is_file(), (
@@ -69,10 +94,31 @@ def test_every_wired_hook_script_exists() -> None:
             )
 
 
+# A repo-relative path a claude hook command names: anything under `system/`.
+_CLAUDE_HOOK_REPO_PATH_RE = re.compile(r"system/[\w./-]+")
+_CLAUDE_PROJECT_DIR_PREFIX = '"${CLAUDE_PROJECT_DIR}"/'
+
+
+def test_every_claude_hook_names_its_files_from_the_project_dir() -> None:
+    """claude runs a hook in whatever directory the agent's shell is in, so a path the
+    command leaves relative resolves against wherever the agent last `cd`ed to."""
+    commands = _all_hook_commands(json.loads(_CLAUDE_SETTINGS.read_text()))
+    unanchored = [
+        f"{command!r} names {match.group(0)}"
+        for command in commands
+        for match in _CLAUDE_HOOK_REPO_PATH_RE.finditer(command)
+        if not command[: match.start()].endswith(_CLAUDE_PROJECT_DIR_PREFIX)
+    ]
+    assert not unanchored, (
+        f"Prefix these paths with {_CLAUDE_PROJECT_DIR_PREFIX}:\n"
+        + "\n".join(unanchored)
+    )
+
+
 def test_claude_and_codex_run_the_same_pretooluse_guards() -> None:
     """The safety/workflow guards are cross-harness by design, so the two configs must
-    name the same set. (Only PreToolUse: claude also wires SessionStart and Stop hooks
-    that have no codex counterpart -- see tool-call-policies.md, category C.)"""
+    name the same set. (Only PreToolUse: the other events carry per-harness wiring --
+    session setup, turn-end nudges -- that the two configs need not share.)"""
     claude = json.loads(_CLAUDE_SETTINGS.read_text())
     codex = json.loads(_CODEX_HOOKS.read_text())
     claude_guards = _referenced_scripts(_hook_commands(claude, "PreToolUse"))
@@ -91,3 +137,87 @@ def test_pi_runs_the_same_pretooluse_scripts_as_claude() -> None:
         assert (_SCRIPTS_DIR / name).is_file(), (
             f"policy_guards.ts runs a missing script: {name}"
         )
+
+
+def test_grok_runs_claudes_pretooluse_scripts_in_claudes_order() -> None:
+    """grok's one PreToolUse hook runs the scripts itself, from a list in the dispatcher, so the
+    list is held to claude's, order included: the rewrite must come after every guard."""
+    claude = json.loads(_CLAUDE_SETTINGS.read_text())
+    claude_scripts = [
+        name
+        for command in _hook_commands(claude, "PreToolUse")
+        for name in _SCRIPT_REF_RE.findall(command)
+    ]
+    assert list(_grok_dispatcher.PRETOOLUSE_SCRIPTS) == claude_scripts
+    for name in _grok_dispatcher.PRETOOLUSE_SCRIPTS:
+        assert (_SCRIPTS_DIR / name).is_file(), (
+            f"{_GROK_DISPATCHER_NAME} runs a missing script: {name}"
+        )
+
+
+def test_grok_wires_the_dispatcher_for_pretooluse_and_userpromptsubmit() -> None:
+    grok = json.loads(_GROK_HOOKS.read_text())
+    for event, command in (
+        ("PreToolUse", _grok_dispatcher.PRE_TOOL_USE_COMMAND),
+        ("UserPromptSubmit", _grok_dispatcher.USER_PROMPT_SUBMIT_COMMAND),
+    ):
+        commands = _hook_commands(grok, event)
+        assert len(commands) == 1, f"{event}: {commands}"
+        assert _referenced_scripts(commands) == {_GROK_DISPATCHER_NAME}
+        assert commands[0].split()[-1] == command
+
+
+@pytest.mark.parametrize(
+    "has_scripts", [True, False], ids=["scripts-there", "scripts-gone"]
+)
+def test_a_wired_grok_dispatcher_does_not_refuse_from_a_work_dir_with_a_space(
+    tmp_path: Path, has_scripts: bool
+) -> None:
+    """grok refuses a call on a PreToolUse exit 2, which `test` gives for a path split at a space
+    and python3 for a missing script; a session keeps the hooks it started with when an older
+    commit is checked out under it."""
+    work_dir = tmp_path / "work dir"
+    if has_scripts:
+        work_dir.symlink_to(_REPO_ROOT)
+    else:
+        work_dir.mkdir()
+    grok = json.loads(_GROK_HOOKS.read_text())
+    for event in ("PreToolUse", "UserPromptSubmit"):
+        (command,) = _hook_commands(grok, event)
+        finished = subprocess.run(
+            ["sh", "-c", command],
+            input="{}",
+            text=True,
+            env=os.environ
+            | {
+                "MNGR_AGENT_WORK_DIR": str(work_dir),
+                "MNGR_AGENT_STATE_DIR": str(tmp_path),
+            },
+            cwd=tmp_path,
+            capture_output=True,
+            timeout=30,
+        )
+        assert finished.returncode == (0 if has_scripts else 1), (
+            f"{event}: {finished.stderr}"
+        )
+
+
+def test_every_grok_hook_carries_a_timeout_in_seconds() -> None:
+    """A handler without one gets grok's default, `_GROK_DEFAULT_TIMEOUT_SECONDS`, and fails open
+    when it runs out."""
+    grok = json.loads(_GROK_HOOKS.read_text())
+    for event, handler in _handlers(grok):
+        timeout = handler.get("timeout")
+        assert isinstance(timeout, (int, float)) and not isinstance(timeout, bool), (
+            f"{event} handler has no numeric timeout: {handler}"
+        )
+        assert timeout > _GROK_DEFAULT_TIMEOUT_SECONDS, f"{event}: {handler}"
+
+
+def test_grok_hook_commands_expand_no_bare_variable() -> None:
+    """An unset bare `$VAR` expands to nothing and points a hook at `/system/scripts/...`,
+    which fails open."""
+    grok = json.loads(_GROK_HOOKS.read_text())
+    for _, handler in _handlers(grok):
+        command = handler["command"]
+        assert "$" not in command.replace(_GROK_WORK_DIR_REFERENCE, ""), command

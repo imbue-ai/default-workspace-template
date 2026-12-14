@@ -1,7 +1,7 @@
 # The message-lifecycle contract (CANONICAL)
 
 The single source of truth for what happens to a user's message across every harness
-(claude, codex, pi, antigravity): send, queue, shoulder-tap, interrupt, and return-to-composer. Harness
+(claude, codex, pi, antigravity, grok): send, queue, shoulder-tap, interrupt, and return-to-composer. Harness
 implementations differ; **the observable behavior is identical**. If an implementation
 disagrees with this doc, the implementation is wrong.
 
@@ -33,11 +33,16 @@ when the CONTRACT changes.
 **Connecting — a sub-state of Sending.** A send that has to wait for the agent to come up
 before it can be delivered (the agent was stopped and the send starts it, or its harness has
 launched but not yet reported it accepts input) is **Connecting**: the placeholder stays as it
-is, and "Connecting…" with a pulsing dot shows beside the model bar until the send resolves. The
+is, and "Connecting…" with a pulsing dot shows on the status row under it until the send resolves
+("Waking up…" when the send is starting a stopped agent, ``active_agent.is_waking_up``). The
 backend decides it (``active_agent.is_connecting`` on the chat's snapshot), from the agent's
 lifecycle and the harness's own signal that it accepts input; the frontend only renders it. A
 message sent to a chat still being created is waiting on the same thing and reads the same way:
 that chat has no snapshot yet, so the frontend reads the wait off the create's reported phase.
+Likewise a message sent to a chat whose snapshot already says its agent is stopped reads "Waking
+up…" from the moment it leaves the composer, until the backend's own report of the wait arrives;
+this names the wait the Sending placeholder already stands for and decides nothing about the
+message.
 Connecting is not a separate state for conservation: the message is Sending throughout.
 
 **Conservation:** a message is always in exactly one state; every transition is explicit and
@@ -118,6 +123,27 @@ unreliable, which trades a confusing UI for a lost message. See E16 in the state
 the send path does fail catastrophically.
 
 Keep both sides as simple as possible; push every decision down.
+
+### A2a. One status row says where the turn is, from send to done
+The page has one status row at the live end of the transcript, where the reply will appear. It is
+how the user knows something is moving at every moment between pressing Enter and the turn ending:
+- **A send not yet in a turn.** While a "Sending…" placeholder stands, the row sits under it and
+  shows a pulsing dot at once, captioned with where the send is going only if it is still on its way
+  after a moment, or "Connecting…" while the backend reports the send waiting on the agent (A1). This
+  is the Sending state drawn on the agent's side, not a further optimism: it lives exactly as long as
+  the placeholder, and the backend's report of the real state ends it.
+- **A turn starting.** Its message is in the transcript but the backend has not yet reported the agent
+  working on it: the row keeps its dot.
+- **A turn in flight.** The row sits under the latest turn and carries the activity of A6, with the
+  turn's running time once it has run a while: from the user's send when this page made it, so the
+  count runs on unbroken from the send's, else from the transcript's record of the message that opened
+  the turn (never from a turn the page has already seen end).
+- **Done.** Once the backend reports the agent's turn over (its activity idle), the row gives way to a
+  mark under the reply saying the turn is finished, even while its harness still closes it (Claude's
+  Stop hooks, A6a): the reply is in, so the user's wait is over. A hook that sends the agent back to
+  work brings the row back with the activity it reports. When this page saw both the send and the
+  reply land, the mark says how long the user waited, on this page's clock.
+The frontend decides none of these transitions; each follows the backend's report or the transcript.
 
 ### A3. Queue fidelity — the UI queue IS the harness's own queue
 The set of Queued messages equals the harness's real internal queue exactly (codex: its
@@ -232,7 +258,7 @@ its chat is **busy**, and the chat's status says so: **`background`**, distinct 
 
 ### Send
 On POST the frontend shows "Sending…" (the placeholder, drawn as a sent message) immediately
-(the one permitted optimism, A2), and "Connecting…" beside the model bar while the backend
+(the one permitted optimism, A2), and "Connecting…" on the status row under it while the backend
 reports the send waiting on the agent (A1). A
 successful POST means the harness ACCEPTED the message; within a bounded time it then resolves
 to exactly one of Delivered (agent was idle: the message starts and commits a turn) / Queued
@@ -284,7 +310,7 @@ composer at that moment. The backend computes the exact ordered text to return; 
 prepends it.
 
 **A background-task report is not returned.** The `<background-task-report>` that
-`system/scripts/run_in_background.py` sends an agent when a command it ran exits is the agent's,
+`system/scripts/workspace_bare_scripts/run_in_background.py` sends an agent when a command it ran exits is the agent's,
 not the user's, and in the composer it would never reach the agent. Interrupt re-sends each
 queued or in-flight report straight to the agent, which starts its next turn with it. Only a
 report whose re-send fails is returned, placed ahead of the rest of the returned text.

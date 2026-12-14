@@ -5,23 +5,33 @@ backend-side, and these cases pin the exact same precedence (explicit detectors 
 ``is_meta``; the compaction chip is keyed off its flag, not its text).
 """
 
-import importlib.util
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from update_self_skill import update_resume_note
+from workspace_bare_scripts import message_chat
+from workspace_bare_scripts import run_in_background
 
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import BROWSER_FLEET_TAG
 from imbue.chat.harnesses.message_display import HANDOFF_SUMMARY_COMMAND
+from imbue.chat.harnesses.message_display import RETIRED_BROWSER_FLEET_TAG
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.harnesses.message_display import SecretResolutionVerdict
+from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_NOTE_TAG
+from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_LANDED
+from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_NOT_LANDED
+from imbue.chat.harnesses.message_display import answered_request_id
 from imbue.chat.harnesses.message_display import classify_user_message
+from imbue.chat.harnesses.message_display import format_cloud_connections_notice
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.harnesses.message_display import is_non_turn_tail
+from imbue.chat.harnesses.message_display import is_spoken_turn
 from imbue.chat.harnesses.message_display import split_background_task_reports
+from imbue.chat.harnesses.message_display import stamp_user_message_display
 
 _SEED_BLOCK = f"<{SEED_CONTEXT_TAG}>\nthe conversation so far\n</{SEED_CONTEXT_TAG}>"
 
@@ -37,13 +47,20 @@ def test_stop_hook_feedback_is_a_chip() -> None:
     assert decision.display_label == "Stop hook feedback"
 
 
-def test_browser_fleet_nudge_is_a_chip_with_the_sentinel_stripped() -> None:
+# A transcript keeps the text a nudge was sent with, so one from before the command was renamed
+# still carries the old tag.
+@pytest.mark.parametrize("tag", [BROWSER_FLEET_TAG, RETIRED_BROWSER_FLEET_TAG])
+def test_browser_fleet_nudge_is_a_chip_with_the_sentinel_stripped(tag: str) -> None:
     inner = "Browser foo-1 was handed back to you. Re-run `state foo-1`."
-    decision = classify_user_message(f"<{BROWSER_FLEET_TAG}>{inner}</{BROWSER_FLEET_TAG}>")
+    decision = classify_user_message(f"<{tag}>{inner}</{tag}>")
     assert decision is not None
     assert decision.display is DisplayKind.CHIP
     assert decision.display_label == "Browser fleet"
     assert decision.display_body == inner
+
+
+def test_a_nudge_whose_closing_tag_is_the_other_name_is_not_a_chip() -> None:
+    assert classify_user_message(f"<{BROWSER_FLEET_TAG}>Browser foo-1 is free</{RETIRED_BROWSER_FLEET_TAG}>") is None
 
 
 def test_a_seeded_chats_first_send_shows_the_words_and_hides_the_context_it_carries() -> None:
@@ -61,6 +78,52 @@ def test_a_seeded_chats_first_send_keeps_the_attachment_block_its_bubble_renders
     assert decision is not None
     assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
     assert decision.display_body == "here you go\n\nSee attachment here: ![a](/uploads/1/a.png)"
+
+
+def test_a_request_verdict_that_carried_a_seeds_context_is_still_a_verdict() -> None:
+    """A first send that was a slash command leaves the seed for the next delivery, which can be a notice the
+    desktop sent: the page writes it onto its request's card, never as the user's words."""
+    notice = (
+        "Your cross-workspace permission request was granted (List and read workspaces) for all workspaces. "
+        "(resolution: granted, request_id: 03bf6adc890a41f88b57b8d65cbf89ae)"
+    )
+    decision = classify_user_message(f"{_SEED_BLOCK}\n{notice}")
+    assert decision is not None
+    assert (decision.display, decision.resolution, decision.request_id) == (
+        DisplayKind.PERMISSION_RESOLUTION,
+        "granted",
+        "03bf6adc890a41f88b57b8d65cbf89ae",
+    )
+
+
+def test_a_chip_that_carried_a_seeds_context_shows_only_what_followed_the_context() -> None:
+    decision = classify_user_message(f"{_SEED_BLOCK}\nStop hook feedback:\nlint failed, fix it")
+    assert decision is not None
+    assert (decision.display, decision.display_label) == (DisplayKind.CHIP, "Stop hook feedback")
+    assert decision.display_body == "Stop hook feedback:\nlint failed, fix it"
+
+
+@pytest.mark.parametrize(
+    ("message", "is_spoken"),
+    [
+        ("please rebase onto main", True),
+        ("[from: Alex] can you look at this?", True),
+        (
+            "Your permission request for Linear was granted for account 'a@b.c' with the following permissions: any. "
+            "(resolution: granted, request_id: 9e01822c7a084f82bc6eced85fad4ce1)",
+            False,
+        ),
+        (
+            f"<{BACKGROUND_TASK_REPORT_TAG}>\n<summary>Back up this workspace (finished)</summary>\nExit code: 0\n"
+            f"</{BACKGROUND_TASK_REPORT_TAG}>",
+            False,
+        ),
+        ("<bash-input>ls</bash-input>", False),
+    ],
+    ids=["words", "another-persons-words", "verdict", "background-report", "bash-mode"],
+)
+def test_only_someones_own_words_are_a_spoken_turn(message: str, is_spoken: bool) -> None:
+    assert is_spoken_turn(message) is is_spoken
 
 
 def test_a_context_block_with_nothing_after_it_is_left_to_render_whole() -> None:
@@ -160,6 +223,26 @@ def test_seeded_welcome_is_hidden() -> None:
     assert decision.display is DisplayKind.HIDDEN
 
 
+def test_a_first_run_kickoff_note_in_an_older_transcript_stays_hidden() -> None:
+    """Nothing writes the note any more, but a chat it started keeps it in its transcript, so the tag is spelled
+    out here as those transcripts hold it."""
+    note = (
+        "<first-run-kickoff>\n"
+        "This chat did not begin with you. The user has just arrived in their new Imbue Studio workspace for the "
+        "first time, and the chat already shows them the welcome this note carries.\n\n"
+        '<conversation>\n<turn speaker="assistant">\nHi, I\'m your Studio agent.\n</turn>\n</conversation>\n\n'
+        "Open with one short, warm sentence saying you are here and ready to help.\n"
+        "</first-run-kickoff>"
+    )
+
+    decision = classify_user_message(note)
+
+    assert decision is not None
+    assert decision.display is DisplayKind.HIDDEN
+    # Only the note itself: a message that merely mentions the tag is a human turn.
+    assert classify_user_message("what does <first-run-kickoff> mean?") is None
+
+
 def test_is_meta_hides_a_framework_message() -> None:
     note = (
         "[Image: original 1800x2800, displayed at 1286x2000. Multiply coordinates by 1.40 to map to original image.]"
@@ -242,17 +325,18 @@ def test_any_local_command_output_is_hidden_not_just_the_model_bars() -> None:
 def test_bash_blocks_become_chips_rather_than_bubbles() -> None:
     # Bash mode is NOT flagged isMeta, so without a detector these render as a user
     # bubble full of raw XML. They stay visible -- the user asked for that output -- but
-    # as a chip, whose body renders in a <pre><code> so it reads as terminal output.
+    # as a chip, whose body renders in a <pre><code> so it reads as terminal output. The
+    # person ran it, so it is their chip, not one in the agent's turn.
     command = classify_user_message("<bash-input>ls -la</bash-input>")
     assert command is not None
-    assert command.display is DisplayKind.CHIP
+    assert command.display is DisplayKind.PERSON_CHIP
     assert command.display_label == "Bash"
     assert command.display_body == "ls -la"
 
     # stdout and stderr arrive together in ONE message, the stderr half usually empty.
     output = classify_user_message("<bash-stdout>test</bash-stdout><bash-stderr></bash-stderr>")
     assert output is not None
-    assert output.display is DisplayKind.CHIP
+    assert output.display is DisplayKind.PERSON_CHIP
     assert output.display_label == "Output"
     assert output.display_body == "test"
 
@@ -264,7 +348,7 @@ def test_bash_blocks_become_chips_rather_than_bubbles() -> None:
     # An empty result still chips rather than falling through to a raw-XML bubble.
     empty = classify_user_message("<bash-stdout></bash-stdout><bash-stderr></bash-stderr>")
     assert empty is not None
-    assert empty.display is DisplayKind.CHIP
+    assert empty.display is DisplayKind.PERSON_CHIP
     assert empty.display_body == ""
 
 
@@ -337,32 +421,31 @@ def test_permission_resolution_reads_the_machine_tag_first() -> None:
     assert display.request_id == "evt-9"
 
 
-def _load_system_script(filename: str) -> Any:
-    """A standard-library-only script from ``system/scripts/``, which this package cannot import."""
-    script = Path(__file__).resolve().parents[5] / "scripts" / filename
-    spec = importlib.util.spec_from_file_location(f"{script.stem}_for_tag_pin", script)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+def test_the_cloud_connections_notice_is_a_resolution_of_the_request_it_names() -> None:
+    """The chat app's own notice draws no row and marks the card of the request it was offered on, as a verdict of
+    its own rather than a grant or a denial."""
+    notice = format_cloud_connections_notice("OpenAI", "evt-9")
+    assert "cloud MCP connections of their OpenAI account" in notice
+    display = classify_user_message(notice)
+    assert display is not None
+    assert display.display == DisplayKind.PERMISSION_RESOLUTION
+    assert display.resolution == "cloud_connections"
+    assert display.request_id == "evt-9"
 
 
 def test_the_messaging_scripts_browser_fleet_tag_is_the_one_this_classifier_strips() -> None:
     """``system/scripts/message_chat.py --browser-fleet`` wraps a nudge in the tag this module recognises; the script
     is standard-library only and cannot import this package, so its copy of the tag is pinned here."""
-    module = _load_system_script("message_chat.py")
-
-    assert module.BROWSER_FLEET_TAG == BROWSER_FLEET_TAG
-    decision = classify_user_message(module.wrap_browser_fleet_nudge("Browser b1 was handed back to you."))
+    assert message_chat.BROWSER_FLEET_TAG == BROWSER_FLEET_TAG
+    decision = classify_user_message(message_chat.wrap_browser_fleet_nudge("Browser b1 was handed back to you."))
     assert decision is not None
     assert decision.display is DisplayKind.CHIP
 
 
 def test_a_background_task_report_is_a_notice_showing_only_its_summary() -> None:
-    """``system/scripts/run_in_background.py`` is standard-library only and cannot import this package,
+    """``system/scripts/workspace_bare_scripts/run_in_background.py`` is standard-library only and cannot import this package,
     so its copy of the tag is pinned here by classifying a report it composed."""
-    module = _load_system_script("run_in_background.py")
-    report = module.compose_report(
+    report = run_in_background.compose_report(
         description="Wait for the background agent",
         command=["uv", "run", "create_worker.py", "await", "--name", "fix-login"],
         returncode=0,
@@ -370,7 +453,7 @@ def test_a_background_task_report_is_a_notice_showing_only_its_summary() -> None
         output_path=Path("data/.tasks/run-in-background/x/output.log"),
     )
 
-    assert module.BACKGROUND_TASK_REPORT_TAG == BACKGROUND_TASK_REPORT_TAG
+    assert run_in_background.BACKGROUND_TASK_REPORT_TAG == BACKGROUND_TASK_REPORT_TAG
     decision = classify_user_message(report)
     assert decision is not None
     assert decision.display is DisplayKind.NOTICE
@@ -379,9 +462,56 @@ def test_a_background_task_report_is_a_notice_showing_only_its_summary() -> None
     assert is_non_turn_tail(report) is False
 
 
+@pytest.mark.parametrize(
+    ("landed_ref", "label", "summary"),
+    [
+        (
+            "minds-v0.9.0",
+            "Workspace updated",
+            "This chat was paused while the workspace updated to v0.9.0, and is carrying on now.",
+        ),
+        (
+            None,
+            "Workspace update not applied",
+            "This chat was paused for a workspace update that did not go through, and is carrying on now.",
+        ),
+    ],
+)
+def test_a_resumed_chats_workspace_update_note_is_a_notice_showing_only_its_summary(
+    landed_ref: str | None, label: str, summary: str
+) -> None:
+    """``run-status resume-chats`` sends a paused chat a note composed by the update-self skill, which is
+    standard-library only and cannot import this package, so its copy of the tag is pinned here by classifying
+    a note it composed."""
+    note = update_resume_note.compose_resume_note(
+        landed_ref=landed_ref,
+        is_chat_paused=True,
+        wip_commit="0123abc",
+        interrupted_tasks=["Run the test suite"],
+        restarted_workers=["fix-login"],
+    )
+
+    assert update_resume_note.WORKSPACE_UPDATE_NOTE_TAG == WORKSPACE_UPDATE_NOTE_TAG
+    assert (update_resume_note.OUTCOME_LANDED, update_resume_note.OUTCOME_NOT_LANDED) == (
+        WORKSPACE_UPDATE_OUTCOME_LANDED,
+        WORKSPACE_UPDATE_OUTCOME_NOT_LANDED,
+    )
+    decision = classify_user_message(note)
+    assert decision is not None
+    assert decision.display is DisplayKind.NOTICE
+    assert decision.display_label == label
+    assert decision.display_body == summary
+    assert is_non_turn_tail(note) is False
+
+
+def test_text_that_merely_quotes_the_workspace_update_note_is_a_human_turn() -> None:
+    quoting = f'why did the <{WORKSPACE_UPDATE_NOTE_TAG} outcome="landed"><summary>x</summary> note show up?'
+    assert classify_user_message(quoting) is None
+
+
 def _compose_report(description: str, command: Sequence[str] = ("make",), output: str = "built\n") -> str:
     """A report composed by the real ``run_in_background.py``, for a command that finished."""
-    return _load_system_script("run_in_background.py").compose_report(
+    return run_in_background.compose_report(
         description=description,
         command=command,
         returncode=0,
@@ -533,3 +663,72 @@ def test_a_permission_notice_flushed_with_reports_still_resolves_its_card(is_bet
     assert decision.display is DisplayKind.PERMISSION_RESOLUTION
     assert decision.resolution == "denied"
     assert decision.request_id == "r1"
+
+
+def test_an_author_prefix_names_the_author_and_the_page_is_handed_the_words_behind_it() -> None:
+    event: dict[str, Any] = {}
+    stamp_user_message_display(event, "[from: Bob] please rebase onto main")
+    assert event["author_name"] == "Bob"
+    assert event["display"] == DisplayKind.PROMPT_WITH_CONTEXT.value
+    assert event["display_body"] == "please rebase onto main"
+    assert "non_turn_tail" not in event
+
+
+def test_an_author_prefix_on_a_merged_turn_strips_the_prefixed_line_alone() -> None:
+    event: dict[str, Any] = {}
+    stamp_user_message_display(event, "first\n[from: Bob] second")
+    assert event["author_name"] == "Bob"
+    assert event["display_body"] == "first\nsecond"
+
+
+def test_the_detectors_run_on_the_words_behind_an_author_prefix() -> None:
+    event: dict[str, Any] = {}
+    stamp_user_message_display(event, f"[from: Bob] <{BROWSER_FLEET_TAG}>your browser is free</{BROWSER_FLEET_TAG}>")
+    assert event["author_name"] == "Bob"
+    assert event["display"] == DisplayKind.CHIP.value
+    assert event["display_body"] == "your browser is free"
+
+
+def test_a_message_without_a_prefix_is_stamped_as_before() -> None:
+    event: dict[str, Any] = {}
+    stamp_user_message_display(event, "/model opus")
+    assert "author_name" not in event
+    assert event["display"] == DisplayKind.HIDDEN.value
+    assert event["non_turn_tail"] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your permission request for GitHub was granted (this decision has been saved).",
+        "Did the GitHub request (request_id: r1) ever get an answer?",
+        _compose_report("Run the tests", output="E   assert '(resolution: granted, request_id: r1)' == ...\n"),
+    ],
+    ids=["legacy-notice-with-no-id", "ordinary-message", "background-task-report"],
+)
+def test_a_message_that_is_not_a_tagged_answer_answers_no_request(text: str) -> None:
+    assert answered_request_id(text) is None
+
+
+_GENUINE_NOTICES = pytest.mark.parametrize(
+    ("notice", "request_id"),
+    [
+        ("Your permission request for GitHub was granted. (resolution: granted, request_id: r1)", "r1"),
+        (
+            format_secret_resolution_notice(
+                SecretResolutionVerdict.STORED, "secret-1", "data/.secrets/svc.env", ("A",), None
+            ),
+            "secret-1",
+        ),
+    ],
+    ids=["permission", "secret"],
+)
+
+
+@_GENUINE_NOTICES
+@pytest.mark.parametrize("lead", ["/ ", "! "], ids=["slash", "bang"])
+def test_a_notice_led_by_a_slash_or_a_bang_answers_no_request(notice: str, request_id: str, lead: str) -> None:
+    """The send route never prefixes a text led by ``/`` or ``!``, and no genuine notice starts that way, so such a
+    notice is one a participant typed, and a held send keeps no identity to tell it by."""
+    assert answered_request_id(notice) == request_id
+    assert answered_request_id(lead + notice) is None

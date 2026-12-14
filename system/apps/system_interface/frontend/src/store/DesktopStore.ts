@@ -13,6 +13,8 @@ import type {
   LaunchOutcome,
   LaunchRequest,
   LaunchTarget,
+  PageShowOutcome,
+  PageShowRequest,
   PlacementsSaveRequest,
   WindowOpenOutcome,
   WindowOpenRequest,
@@ -22,25 +24,45 @@ import {
   OPEN_URL_MESSAGE,
   classifyLink,
   externalLinkMessageType,
+  isCustomSchemeLink,
 } from "@imbue/workspace-ui/src/links";
-import { StalePlacementsSaveError } from "../model/api";
+import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
+import { refreshShellKeybindings } from "../model/keybindings";
 import {
   NO_DRAFT_APP_REASON,
   NO_TEXT_APP_REASON,
-  appShortcutOf,
+  appChatLaunchOf,
+  appChatParams,
+  appShortcutsOf,
   draftRowsOf,
   freeTextParams,
   freeTextRowsOf,
   launchPathOf,
   launchRowKindOf,
+  mentionParams,
+  mentionRowsOf,
   textRowDisabledReason,
 } from "../model/launch";
-import { applyPresence } from "../model/Presence";
-import { labelForApp, shareDomainOf, windowAtBackendUrl, windowAtLocalAppHost } from "../model/pageUrl";
+import { applyPresence, getOwnIdentity, getOwnParticipant } from "../model/Presence";
+import { applyRoster, getRoster } from "../model/Roster";
+import { isClientOf, isOwnDesktop, ownDesktops, ownerEntryOf } from "../model/Ownership";
+import { applyChatsActivity } from "../model/ChatsActivity";
+import {
+  isMentionOf,
+  nextExpiryOf,
+  raisesBubble,
+  withBubble,
+  withoutChat,
+  withoutExpired,
+  withoutSpeaker,
+} from "../model/Bubbles";
+import type { BubbleStack } from "../model/Bubbles";
+import { labelForApp, pinPageOfLink, shareDomainOf, windowAtBackendUrl, windowAtLocalAppHost } from "../model/pageUrl";
 import type {
   AppRecord,
   AvatarCatalog,
   AvatarDesign,
+  BubbleWire,
   ClientArrival,
   ClientRecord,
   Desktop,
@@ -55,9 +77,10 @@ import type {
   LaunchPath,
   Layout,
   MessageRelay,
-  PinStyle,
+  OwnerLayout,
   Placement,
   PresentUser,
+  RosterParticipant,
   ShortcutMode,
   Wallpaper,
   WindowRecord,
@@ -65,22 +88,31 @@ import type {
 } from "../model/records";
 import { isSameCell, isSameWindowPaths, shortcutKey } from "../model/records";
 import { ToastQueue } from "@imbue/workspace-ui/src/models/toasts";
+import type { ShellChromeAnchor } from "@imbue/workspace-ui/src/app_contract";
+import { isSameBox } from "../model/tourPlacement";
+import type { Box } from "../model/tourPlacement";
 import { OwnIdMinter, PAGE_ID_PREFIX, REPORT_ID_PREFIX, SAVE_ID_PREFIX, mintHex } from "../model/ownIds";
 import { isPreviewShell } from "../model/PreviewShell";
 import { noticeFromWire } from "../model/UpdateNotice";
+import { applyResourceGauge, viewFromWire as resourceGaugeFromWire } from "../model/resourceGauge";
 import type { DeepLink } from "../model/deepLinks";
 import {
-  MAXIMIZED_FRAME,
+  backdropFrameOf,
+  contentFittedRect,
   fitFrameToBackdrop,
+  fitStateFrame,
   frameForState,
   frameFromPixels,
   frameToPixels,
   movedRect,
   resizedRect,
+  snapFrame,
   snapZoneForRelease,
   unsnapFrame,
 } from "../geometry/frames";
-import type { PixelPoint, PixelRect, PixelSize, ResizeEdge } from "../geometry/frames";
+import type { FitMetrics, PixelPoint, PixelRect, PixelSize, ResizeEdge, SnapZone } from "../geometry/frames";
+import { letterboxFor } from "../geometry/letterbox";
+import type { Letterbox } from "../geometry/letterbox";
 import { defaultFloatingPosition, floatingEntryRect, floatingPositionFromPixels } from "../geometry/floating";
 import {
   cellAtPoint,
@@ -90,12 +122,22 @@ import {
   placedShortcutKey,
   withRoomMadeFor,
 } from "../geometry/grid";
+import {
+  chromeOf,
+  EMPTY_THEME_CATALOG,
+  resolveDesktopTheme,
+  type ThemeCatalog,
+  type ThemeChrome,
+  type ThemeRecord,
+} from "../model/themes";
 import type { GridDimensions, PlacedShortcut } from "../geometry/grid";
-import { placementOf } from "../geometry/stack";
+import { isPlacementShown, placementOf } from "../geometry/stack";
 import {
   activeDesktop,
   activeFocusedWindowId,
+  activePlacements,
   appByName,
+  avatarPinnedEntryOf,
   desktopById,
   detachedWindowsOf,
   draftTargetOf,
@@ -105,12 +147,15 @@ import {
   findWindow,
   initialDesktopState,
   isAppStoppable,
+  isChatOnScreen,
   isEmbedderMessageHandled,
   isLayoutDirty,
   openableApps,
   pinnedWindowOf,
   reduceDesktopState,
   shownHistoryEntry,
+  windowSettingsOf,
+  withDeclaredWindowsPlacedIn,
   withShownRecorded,
 } from "../reducers/desktopState";
 import type {
@@ -124,11 +169,14 @@ import { focusTargetOf, isShownWindowGone, phoneLanding, shownWindowOf } from ".
 import {
   STILL_CONNECTING_NOTICE,
   cellForAddedShortcut,
+  drawnShortcutsOf,
   findShortcut,
   isShortcutOf,
+  nextDesktopName,
   resolveLaunchRun,
 } from "../reducers/shortcuts";
 import type { ThemeMetrics, RenderModes } from "../theme/metrics";
+import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type {
   ActiveDesktopChangedEvent,
   ClientEntriesChangedEvent,
@@ -141,6 +189,14 @@ import type {
 // an op that follows a gesture has to see the gesture in the file.
 const SAVE_DEBOUNCE_MS = 300;
 
+/** How often a window viewing somebody else's desktop re-reads the owner's layout when no ``placements_updated``
+ *  push has arrived (the multiplayer spec, section 8.3): the pushes are the live signal, this the backstop. */
+const VIEWING_REFRESH_INTERVAL_MS = 10_000;
+
+/** How long after the backdrop last changed size the desktop layout reports it: a window being resized changes
+ *  size many times a second, and only where it settles matters to a window viewing this client's desktop. */
+export const VIEWPORT_REPORT_DEBOUNCE_MS = 300;
+
 /** Why a window switches desktops: the user chose one ("user"), the bootstrap lands it ("landing"), or it follows the
  *  client's stored desktop, pushed or re-read ("follow"). The first two move the client; a follow moves nothing. */
 export type SwitchCause = "user" | "landing" | "follow";
@@ -149,21 +205,46 @@ export type SwitchCause = "user" | "landing" | "follow";
 // writing the detach itself: the main window's shell writes it as the window leaves, and that save is on its
 // way while the solo shell boots, so a first load that beats it is followed by the broadcast within this.
 const SOLO_HEAL_GRACE_MS = 1000;
+/** How long the launcher's field keeps asking for a launch no app has taken yet: a workspace that was just started
+ *  draws its desktop before every app can take one. */
+export const LAUNCHER_SEND_BUDGET_MS = 60_000;
+/** The wait before the launcher's field asks again: this at first, doubled each time, up to the longest. */
+const LAUNCHER_SEND_FIRST_WAIT_MS = 1_000;
+const LAUNCHER_SEND_LONGEST_WAIT_MS = 5_000;
+
+/** What one ask of the shell's launch route came to: a window showing the page, a failure of the ask, or a launch
+ *  that stood down before the shell was asked (the user already told why, when there is a why). */
+type LaunchAttempt =
+  | { readonly kind: "launched"; readonly windowId: string }
+  | { readonly kind: "stood-down" }
+  | { readonly kind: "failed"; readonly error: Error };
 
 /** The routes the store calls, injectable so the store is tested against a fake shell. */
 export interface DesktopApi {
   /** The desktops, the apps, and the clients in one read (contracts.md section 5.5): what a page boots from. */
   fetchInventory(): Promise<Inventory>;
-  createDesktop(name: string, color: string, glyph: number): Promise<Desktop>;
-  updateDesktopSettings(desktopId: string, name: string, color: string, glyph: number): Promise<Desktop>;
+  /** Create a desktop named ``name``, owned by this client's participant; the shell picks the rest. */
+  createDesktop(name: string): Promise<Desktop>;
+  renameDesktop(desktopId: string, name: string): Promise<Desktop>;
+  /** Put the participant's own desktops in this order (every one of theirs, once); answers every desktop. */
+  reorderDesktops(desktopIds: readonly string[]): Promise<Desktop[]>;
   setDesktopWallpaper(desktopId: string, wallpaper: Wallpaper | null): Promise<Desktop>;
+  setDesktopTheme(desktopId: string, theme: string | null): Promise<Desktop>;
+  /** The workspace's themes and its default (workspace-themes plan section 5.2). */
+  fetchThemes(): Promise<ThemeCatalog>;
+  setDefaultTheme(theme: string | null): Promise<void>;
+  /** Turn a themeable app's theming on or off (workspace-themes plan section 7.1). */
+  setAppTheming(app: string, isOn: boolean): Promise<void>;
   deleteDesktop(desktopId: string): Promise<string>;
   setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop>;
   moveDesktopShortcut(desktopId: string, app: string, launch: string, cell: GridCell): Promise<Desktop>;
   removeDesktopShortcut(desktopId: string, app: string, launch: string): Promise<Desktop>;
   openWindow(desktopId: string, request: WindowOpenRequest): Promise<WindowOpenOutcome>;
-  /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates. */
+  /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates.
+   *  Throws ``LaunchNotTakenError`` when the launch failed before any app took it. */
   launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome>;
+  /** The ``show`` op for this client (contracts.md section 5.3): the shell chooses the window. */
+  showPage(clientId: string, request: PageShowRequest): Promise<PageShowOutcome>;
   closeWindow(desktopId: string, windowId: string): Promise<void>;
   reportWindowLocation(
     desktopId: string,
@@ -173,11 +254,17 @@ export interface DesktopApi {
     title: string,
   ): Promise<WindowRecord>;
   fetchPlacements(desktopId: string, clientId: string): Promise<Layout>;
+  /** The desktop as its owner last arranged it (the multiplayer spec, section 8.3), for a window viewing it, with
+   *  the backdrop size their client arranged it in. */
+  fetchOwnerPlacements(desktopId: string): Promise<OwnerLayout>;
   savePlacements(desktopId: string, request: PlacementsSaveRequest): Promise<string | null>;
-  arriveClient(clientId: string): Promise<ClientArrival>;
+  /** This page's arrival at the shell: where its client lands, with a desktop seeded for a visitor who has none. */
+  arrive(): Promise<ClientArrival>;
   fetchClients(): Promise<ClientRecord[]>;
   /** Record what this client's phone layout shows: a window, or the home grid for null. */
   recordShown(clientId: string, windowId: string | null): Promise<ClientRecord>;
+  /** Record the backdrop size this client's desktop layout draws its frames in (section 8.3). */
+  reportViewport(clientId: string, viewport: PixelSize): Promise<ClientRecord>;
   quitApp(appName: string): Promise<void>;
   setEntryPresentation(clientId: string, app: string, presentation: EntryPresentation): Promise<ClientRecord>;
   fetchAvatars(): Promise<AvatarCatalog>;
@@ -203,12 +290,37 @@ export const OTHER_WORKSPACE_LINK_NOTICE = "That link belongs to another workspa
 export const SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE =
   "It opened on your desktop. Reopen the main Imbue Studio window to see it.";
 
+/** Why a click on a person's tray entry went nowhere: no app takes a mention of them. */
+export const NO_MENTION_APP_REASON = "No app in this workspace can open a chat with them";
+/** Why a window's "Chat about this app" went nowhere: no app declares a launch path about an app. */
+export const NO_APP_CHAT_REASON = "No app in this workspace can open a chat about an app";
+/** Why a chat could not be shown: no app takes the message that shows one. */
+export const NO_CHAT_APP_REASON = "No app in this workspace shows a chat";
+/** What a change refused while this window views somebody else's desktop gets (the multiplayer spec, section 8.3). */
+export const STOP_VIEWING_FIRST_NOTICE = "Stop viewing first";
+/** What "Stop viewing" says when it could not ask the shell where to go; pressing it again asks again. */
+export const STOP_VIEWING_UNANSWERED_NOTICE = "Couldn't leave this desktop: the workspace did not answer";
+/** What "Stop viewing" says when the viewer has no desktop of their own to go to (the workspace owner after
+ *  deleting all of theirs; a visitor is always seeded one). */
+export const STOP_VIEWING_NOWHERE_NOTICE = "Couldn't leave this desktop: you have no desktop of your own to go to";
+/** How long a tray entry wears its hop class: a little past style.css's 420ms ``tray-hop``, so the class outlives
+ *  the animation. */
+export const TRAY_HOP_MS = 450;
+/** The message that shows a chat, as the Imbue Studio app's notifications send it (the chat app registers for it). */
+export const FOCUS_CHAT_MESSAGE_TYPE = "minds:focus-chat";
+/** The sender a message of the shell's own is relayed as (for the relay's logs). */
+export const SHELL_SENDER = "system_interface";
+
 /** What the live-page layer does for the store, registered by that layer (it sits above the store). */
 export interface PageDriver {
   /** Reload one window's page. */
   reload(windowId: string): void;
   /** Reload every page of an app. */
   reloadApp(appName: string): void;
+  /** Send every page of an app the theme it wears again (its theming was turned on or off). */
+  resendTheme(appName: string): void;
+  /** Tell every greeted page somebody changed a keybinding, so it re-fetches its resolved chords. */
+  broadcastKeybindingsChanged(): void;
   /** Send the page ``shell:close-request`` (the Imbue Studio close chord). */
   requestClose(windowId: string): void;
   /** Whether the window's page declared it owns the close chord (``closeChord: true``). */
@@ -254,16 +366,62 @@ const NULL_POP_OUT_BRIDGE: PopOutBridge = {
 };
 
 /** Where an external link no app of the workspace takes opens: through the Imbue Studio chrome
- *  (``minds:open-external``), or in the user's own browser when no chrome can. */
+ *  (``minds:open-external``), or in the user's own browser when no chrome can, a custom-scheme link in the app of the
+ *  user's system it belongs to. */
 export interface OutsideLinkOpener {
   openInEmbedder(url: string): void;
   openInBrowser(url: string): void;
+  /** Launch a custom-scheme link by navigating this page to it, which opens no window and leaves the page where it
+   *  is: an Imbue Studio that does not take custom-scheme links shows a popup of one as an empty window. */
+  launchInSystemApp(url: string): void;
 }
+
+/** Which external links the embedder opens outside the workspace for it (``minds:embedder-capabilities``): any, and
+ *  custom-scheme ones among them. */
+export interface OutsideLinkCapabilities {
+  readonly opensExternalLinks: boolean;
+  readonly opensCustomSchemeLinks: boolean;
+}
+
+const NO_OUTSIDE_LINK_CAPABILITIES: OutsideLinkCapabilities = {
+  opensExternalLinks: false,
+  opensCustomSchemeLinks: false,
+};
 
 const NULL_OUTSIDE_LINK_OPENER: OutsideLinkOpener = {
   openInEmbedder: () => undefined,
   openInBrowser: () => undefined,
+  launchInSystemApp: () => undefined,
 };
+
+/** The shell's side of immersive mode (the Screen integration spec, section 5): the ask to the embedding chrome to
+ *  take the whole app window with the keyboard locked, or to give it back. Every call is a no-op without an
+ *  embedder; the store asks only once the chrome has said it can (``minds:embedder-capabilities``). */
+export interface ImmersiveBridge {
+  requestImmersive(windowId: string, isOn: boolean): void;
+}
+
+const NULL_IMMERSIVE_BRIDGE: ImmersiveBridge = {
+  requestImmersive: () => undefined,
+};
+
+/** Immersive mode as the chrome last reported it (``minds:immersive-changed``) while it is on: the window that
+ *  asked for it, when this shell did the asking, and whether the keyboard lock was obtained. */
+export interface ImmersiveStatus {
+  readonly windowId: string | null;
+  readonly isKeyboardLocked: boolean;
+}
+
+/** What the chrome says of immersive mode after every change. */
+export interface ImmersiveChange {
+  readonly isOn: boolean;
+  readonly isKeyboardLocked: boolean;
+  /** Why a request could not be honoured, when it could not. */
+  readonly error: string | null;
+}
+
+/** What the toast says when the chrome could not enter immersive mode. */
+export const IMMERSIVE_REFUSED_NOTICE = "Immersive mode could not start";
 
 // The layout verbs that edit a placement, which two shells never apply. A solo shell (the pull-out-window spec,
 // section 7.5) is a view of one window, and the desktop's arrangement belongs to the client's main window; its
@@ -293,6 +451,8 @@ export interface StoreDependencies {
   readonly popOut?: PopOutBridge;
   /** Where external links open when no app takes them; absent opens none. */
   readonly outsideLinks?: OutsideLinkOpener;
+  /** The immersive-mode conversation with the embedder; absent means no embedder. */
+  readonly immersive?: ImmersiveBridge;
   /** The one window this shell shows edge to edge (a pulled-out window's own desktop window), else null. */
   readonly soloWindowId?: string | null;
   /** Whether the chrome reopened the solo window's desktop window (a session restore, a reopen of the app, a
@@ -316,7 +476,7 @@ export interface MoveGesture {
   readonly startPointer: PixelPoint;
   readonly currentRect: PixelRect;
   /** The snap zone the pointer is in right now, drawn as the preview; applied on release. */
-  readonly zone: WindowState | null;
+  readonly zone: SnapZone | null;
   /** Whether a snapped or maximized window has been un-snapped by this drag. */
   readonly isUnsnapped: boolean;
   /** Whether the chrome watches this drag (``minds:window-drag-started`` went out): it opens a desktop window of
@@ -376,15 +536,44 @@ interface ReleasedWatchedDrag {
 
 type Listener = () => void;
 
+/** The theme this client wears, and whether it is a choice the theme chooser shows without having saved it. */
+export interface ShownTheme {
+  readonly record: ThemeRecord;
+  readonly isPreview: boolean;
+}
+
+type ShownThemeListener = (shown: ShownTheme) => void;
+
 export class DesktopStore {
   private state: DesktopState;
   private metrics: ThemeMetrics;
   private backdrop: PixelSize = { width: 0, height: 0 };
   private gesture: ActiveGesture | null = null;
+  /** What this shell draws a window whose app fits it to its page's height by: the size its page last said its
+   *  content has, and how much taller than its content area its chrome is drawn. Never saved, so each window of the
+   *  client, and a viewer of the desktop, draws the page at its own backdrop. */
+  private readonly contentSizeByWindowId = new Map<string, PixelSize>();
+  private readonly chromeHeightByWindowId = new Map<string, number>();
+  /** The fitted windows whose height a person set: drawn at their frame's height until their page's content
+   *  changes. */
+  private readonly heightsSetByHand = new Set<string>();
   private releasedWatchedDrag: ReleasedWatchedDrag | null = null;
   private isLauncherOpenNow = false;
+  private isLauncherSendingNow = false;
   // Set when the shell had to seed a fresh desktop for this user at arrival; the notice shows once.
   private replacedDesktop: ReplacedDesktop | null = null;
+  /** A theme picked in the theme chooser and not yet saved: shown while that desktop is on screen. */
+  private themePreview: { readonly desktopId: string; readonly choice: string | null } | null = null;
+  /** The workspace's themes as the shell last answered or pushed them. */
+  private themeCatalog: ThemeCatalog = EMPTY_THEME_CATALOG;
+  private hasThemeCatalog = false;
+  /** Until the first catalog arrives the client cannot know its theme, so a failed read is retried, further apart
+   *  each time. */
+  private readonly themeReadBackoff = new ReconnectBackoff();
+  private themeReadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly shownThemeListeners = new Set<ShownThemeListener>();
+  /** The shown theme the listeners last heard. */
+  private lastShownTheme: ShownTheme | null = null;
   private readonly listeners = new Set<Listener>();
   private readonly saveIds = new OwnIdMinter(SAVE_ID_PREFIX);
   private readonly reportIds = new OwnIdMinter(REPORT_ID_PREFIX);
@@ -411,17 +600,40 @@ export class DesktopStore {
   // push answers older than the push, and must not overwrite it.
   private avatarSelectionPushes = 0;
   private entryPushes = 0;
+  // Bumped by every pushed theme catalog, by this client's own change of the default, and by every read of the
+  // catalog as the read starts: a read answers only if none of them came since.
+  private themeCatalogChanges = 0;
   // Resolved by the first app list to land: the bootstrap's inventory read, or the socket's ``apps_updated`` when
   // the socket is quicker; a deep link's open or launch waits for it.
   private readonly appsLoaded: Promise<void>;
   private markAppsLoaded: () => void = () => undefined;
   private readonly popOut: PopOutBridge;
   private readonly outsideLinks: OutsideLinkOpener;
+  private readonly immersiveBridge: ImmersiveBridge;
   private readonly soloWindowId: string | null;
   /** Whether the embedder can pull a window out; off until it says so (an older chrome, a plain browser). */
   private canPopOut = false;
-  /** Whether the embedder opens external links outside the workspace for it; off until it says so. */
-  private canOpenLinksOutside = false;
+  /** Which external links the embedder opens outside the workspace for it; none until it says so. */
+  private outsideLinkCapabilities = NO_OUTSIDE_LINK_CAPABILITIES;
+  /** Whether the embedder opens its settings for the files shared from the user's computer; off until it says so. */
+  private opensLocalFiles = false;
+  /** Whether the embedder opens its workspace settings when a page asks; off until it says so. */
+  private opensWorkspaceSettings = false;
+  /** Whether the embedder draws coach marks on its own controls when a page asks; off until it says so. */
+  private showsCoachMarks = false;
+  /** Whether the embedder said it relays no provider sign-in; off until it says so, and under one that relays. */
+  private declinesProviderRelay = false;
+  /** Whether the embedder says where its own controls are when asked; off until it says so. */
+  private locatesChromeAnchors = false;
+  /** Where the embedder last said each of its own controls is, in this page's viewport, or null for one it does not
+   *  show; a control it has not said of has no entry. */
+  private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
+  /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
+  private canImmerse = false;
+  /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
+  private immersive: ImmersiveStatus | null = null;
+  /** The window whose immersive request is out and unanswered, so the answer can be credited to it. */
+  private immersiveRequestWindowId: string | null = null;
   /** The detached set as last reported to the embedder, serialized, so a redraw reports nothing new. */
   private lastReportedDetached: string | null = null;
   /** Solo mode's first layout load is still owed: the one load that may re-detach the solo window. */
@@ -436,14 +648,64 @@ export class DesktopStore {
   /** Whether the page was out of sight since the socket last connected: a reconnect then reloads the phone's page,
    *  whose own connection most likely went down with the shell's. */
   private isHiddenSinceConnect = false;
+  /** The phone shows home only for want of anything to land on: the startup read of the desktops failed, or there
+   *  is no desktop yet. Never recorded as where this client was, and the next read that has a desktop lands it. */
+  private isLandingProvisional = false;
+  /** The startup read of the desktops failed, so the phone lands home (provisionally) rather than on nothing. */
+  private isStartupReadFailed = false;
+  /** The inventory read in flight after the start, which a second ask joins. */
+  private inventoryRefresh: Promise<void> | null = null;
   /** The notes a refusal leaves on screen (plan-phone-interface.md's toasts). */
   readonly toasts: ToastQueue;
+  /** The speech bubbles up over the tray (the multiplayer spec, section 6.5), in arrival order. */
+  private bubbles: BubbleStack = [];
+  private bubbleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The roster entries connected at the last push, so one that just became connected hops. */
+  private connectedKeys: ReadonlySet<string> = new Set();
+  /** The tray entries hopping now, and the one timer that ends the hop. */
+  private hopping: ReadonlySet<string> = new Set();
+  private hopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether an Imbue Studio chrome frames this page and has said what it can do: the tray's share button is
+   *  drawn only then, since it sends the chrome a message. */
+  private isEmbedderPresent = false;
+  /** The clients as last read: what each person is looking at (the multiplayer spec, section 6.3). */
+  private clients: readonly ClientRecord[] = [];
+  /** Where every client's stored desktop moved since the clients were read, by client id: the
+   *  ``active_desktop_changed`` news is every client's, so the tray can ring the owner of a desktop someone else is
+   *  viewing (the multiplayer spec, section 8.3). */
+  private readonly clientDesktopsHeard = new Map<string, string>();
+  /** Whether the overview is up over the backdrop (the multiplayer spec, section 8.2). */
+  private isOverviewOpenNow = false;
+  /** This client's layouts of the desktops the overview draws thumbnails of, read once each while it is open; a
+   *  desktop whose read is on its way has no entry yet. Cleared with the overview, whichever way it closes, so
+   *  the next open reads them again. */
+  private readonly overviewLayouts = new Map<string, Layout>();
+  private readonly overviewLayoutReads = new Set<string>();
+  /** The desktop whose deletion the overview is confirming in place, or null. */
+  private overviewDeletingId: string | null = null;
+  /** The desktop whose name the overview is editing in place, or null. */
+  private overviewRenamingId: string | null = null;
+  /** While this window views a desktop that is not the viewer's own, the desktop it was on, to go back to; null
+   *  when it came from nowhere of its own (section 8.3). */
+  private returnDesktopId: string | null = null;
+  /** The viewed desktop's fallback refresh, running only while viewing: the owner's saves push
+   *  ``placements_updated``, so this covers a missed push alone. */
+  private viewingRefreshTimer: ReturnType<typeof setInterval> | null = null;
+  /** The backdrop size the viewed desktop's owner arranged it in, from the last owner-layout read; null while not
+   *  viewing, or when their client never reported one (the layout is then drawn at this backdrop's size). */
+  private viewedViewport: PixelSize | null = null;
+  /** The backdrop size report (section 8.3): whether the arrival has settled (the record it writes to exists only
+   *  then), the size last reported, and the debounce of the next report. */
+  private isArrivalSettled = false;
+  private lastReportedViewport: PixelSize | null = null;
+  private viewportReportTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly deps: StoreDependencies) {
     this.state = initialDesktopState(deps.clientId, deps.modes);
     this.metrics = deps.metrics;
     this.popOut = deps.popOut ?? NULL_POP_OUT_BRIDGE;
     this.outsideLinks = deps.outsideLinks ?? NULL_OUTSIDE_LINK_OPENER;
+    this.immersiveBridge = deps.immersive ?? NULL_IMMERSIVE_BRIDGE;
     this.soloWindowId = deps.soloWindowId ?? null;
     this.isSoloFirstLayoutPending = this.soloWindowId !== null;
     this.appsLoaded = new Promise((resolve) => {
@@ -455,6 +717,19 @@ export class DesktopStore {
   /** Tell the user about a refusal. */
   private toast(message: string): void {
     this.toasts.show(message);
+  }
+
+  /** Whether this window is viewing somebody else's desktop, in which case the change named by ``action`` is
+   *  refused (the multiplayer spec, section 8.3: a viewed desktop is looked at, never arranged) and the user told
+   *  once per gesture: a note already up covers the rest of the gesture (a restore that raises, a close that
+   *  minimizes), so the refusals of one press raise one note. */
+  private refuseWhileViewing(action: string): boolean {
+    if (this.viewedDesktop() === null) return false;
+    console.info(`[si] refused to ${action} while viewing somebody else's desktop`);
+    if (!this.toasts.current().some((toast) => toast.message === STOP_VIEWING_FIRST_NOTICE)) {
+      this.toast(STOP_VIEWING_FIRST_NOTICE);
+    }
+    return true;
   }
 
   /** The one window this shell shows alone, or null for the whole desktop. */
@@ -474,9 +749,127 @@ export class DesktopStore {
     this.notifyListeners();
   }
 
-  /** The embedder said whether it opens external links for the workspace (``minds:embedder-capabilities``). */
-  setCanOpenLinksOutside(canOpenLinksOutside: boolean): void {
-    this.canOpenLinksOutside = canOpenLinksOutside;
+  /** The embedder said which external links it opens for the workspace (``minds:embedder-capabilities``). */
+  setOutsideLinkCapabilities(capabilities: OutsideLinkCapabilities): void {
+    this.outsideLinkCapabilities = capabilities;
+  }
+
+  /** Whether the embedder opens its settings for the files shared from the user's computer, which each page is told
+   *  in its handshake. */
+  getOpensLocalFiles(): boolean {
+    return this.opensLocalFiles;
+  }
+
+  /** The embedder said whether it opens its settings for shared files (``minds:embedder-capabilities``). Pages
+   *  already greeted hear it as the shell's rebroadcast of that message. */
+  setOpensLocalFiles(opensLocalFiles: boolean): void {
+    this.opensLocalFiles = opensLocalFiles;
+  }
+
+  /** Whether the embedder opens its workspace settings when a page asks, which each page is told in its handshake. */
+  getOpensWorkspaceSettings(): boolean {
+    return this.opensWorkspaceSettings;
+  }
+
+  /** The embedder said whether it opens its workspace settings (``minds:embedder-capabilities``). Pages already
+   *  greeted hear it as the shell's rebroadcast of that message. */
+  setOpensWorkspaceSettings(opensWorkspaceSettings: boolean): void {
+    this.opensWorkspaceSettings = opensWorkspaceSettings;
+  }
+
+  /** Whether the embedder draws coach marks on its own controls when a page asks, which each page is told in its
+   *  handshake. */
+  getShowsCoachMarks(): boolean {
+    return this.showsCoachMarks;
+  }
+
+  /** The embedder said whether it draws coach marks (``minds:embedder-capabilities``). Pages already greeted hear it
+   *  as the shell's rebroadcast of that message. */
+  setShowsCoachMarks(showsCoachMarks: boolean): void {
+    this.showsCoachMarks = showsCoachMarks;
+  }
+
+  /** Whether the embedder said it relays no provider sign-in, which each page is told in its handshake. */
+  getDeclinesProviderRelay(): boolean {
+    return this.declinesProviderRelay;
+  }
+
+  /** The embedder said whether it relays provider sign-ins (``minds:embedder-capabilities``). Pages already greeted
+   *  hear it as the shell's rebroadcast of that message. */
+  setDeclinesProviderRelay(declinesProviderRelay: boolean): void {
+    this.declinesProviderRelay = declinesProviderRelay;
+  }
+
+  /** Whether the embedder says where its own controls are when asked (``minds:locate-chrome-anchor``). */
+  getLocatesChromeAnchors(): boolean {
+    return this.locatesChromeAnchors;
+  }
+
+  /** The embedder said whether it says where its own controls are (``minds:embedder-capabilities``). */
+  setLocatesChromeAnchors(locatesChromeAnchors: boolean): void {
+    this.locatesChromeAnchors = locatesChromeAnchors;
+  }
+
+  /** Where the embedder last said its control ``anchor`` is, in this page's viewport: null when it shows none, and
+   *  undefined before it has said. */
+  getChromeAnchorBox(anchor: ShellChromeAnchor): Box | null | undefined {
+    return this.chromeAnchorBoxes.get(anchor);
+  }
+
+  /** The embedder said where its control ``anchor`` is (``minds:chrome-anchor-box``). Only a change redraws: the
+   *  tour asks again on every follow tick. */
+  noteChromeAnchorBox(anchor: ShellChromeAnchor, box: Box | null): void {
+    const known = this.chromeAnchorBoxes.get(anchor);
+    if (known !== undefined && isSameBox(known, box)) return;
+    this.chromeAnchorBoxes.set(anchor, box);
+    this.deps.redraw();
+  }
+
+  /** Whether the embedder can take the app window immersive for a window of this desktop. */
+  getCanImmerse(): boolean {
+    return this.canImmerse;
+  }
+
+  /** The embedder said whether it takes immersive-mode requests (``minds:embedder-capabilities``). */
+  setCanImmerse(canImmerse: boolean): void {
+    if (this.canImmerse === canImmerse) return;
+    this.canImmerse = canImmerse;
+    this.notifyListeners();
+  }
+
+  /** Immersive mode as the chrome last reported it, or null while it is off. */
+  getImmersive(): ImmersiveStatus | null {
+    return this.immersive;
+  }
+
+  /** Ask the chrome to take the app window immersive for ``windowId`` (the fullscreen strip's or the window menu's
+   *  "Immersive"). Called straight from the click handler: the chrome needs the gesture's activation for its
+   *  fullscreen request, so nothing may wait between the click and the send. Nothing is asked of a chrome that
+   *  never said it could. */
+  requestImmersive(windowId: string): void {
+    if (!this.canImmerse || findWindow(this.state, windowId) === null) return;
+    this.immersiveRequestWindowId = windowId;
+    this.immersiveBridge.requestImmersive(windowId, true);
+  }
+
+  /** Ask the chrome to leave immersive mode (the strip's control, the menu's row); the mode ends when the chrome
+   *  says so. The ask names the window that entered it, else ``windowId``, the one the control belongs to: the
+   *  contract validates the id, so a mode the chrome entered on its own still needs a real one to leave by. */
+  leaveImmersive(windowId: string): void {
+    const immersive = this.immersive;
+    if (immersive === null) return;
+    this.immersiveBridge.requestImmersive(immersive.windowId ?? this.immersiveRequestWindowId ?? windowId, false);
+  }
+
+  /** The chrome said immersive mode changed (``minds:immersive-changed``), by a request of this shell's or on its
+   *  own (the user held Escape, the OS left fullscreen). A refused request is a toast. */
+  onImmersiveChanged(change: ImmersiveChange): void {
+    if (change.error !== null) this.toast(`${IMMERSIVE_REFUSED_NOTICE}: ${change.error}`);
+    this.immersive = change.isOn
+      ? { windowId: this.immersiveRequestWindowId, isKeyboardLocked: change.isKeyboardLocked }
+      : null;
+    if (!change.isOn) this.immersiveRequestWindowId = null;
+    this.notifyListeners();
   }
 
   /** Whether a window move in progress has pulled ``windowId`` out of the chrome's window (it is hidden meanwhile). */
@@ -491,12 +884,12 @@ export class DesktopStore {
 
   /** The chrome reported a step of the drag it watches. "out": the window is detached where it stood, its
    *  frame untouched, and saved at once, so the chrome's own desktop window (which stands in for it under the
-   *  cursor from here) reads a placement that already says so, in this shell's stacking order; the ghost
-   *  stands where the drag began. "in": the chrome dropped that window, and this one is brought back and shown
-   *  again where the drag has it, saved at once too. "released": the button came up while out, and the gesture
-   *  is over; the placement is already what it is to be, so nothing is written. This shell is the one writer
-   *  during a drag; the chrome's window only reads. A word on a watched drag this shell already ended on its own
-   *  release still stands (``takeLateTearOut``). */
+   *  cursor from here) reads a placement that already says so, in this shell's stacking order. "in": the chrome
+   *  dropped that window, and this one is brought back and shown again where the drag has it, saved at once
+   *  too. "released": the button came up while out, and the gesture is over; the placement is already what it
+   *  is to be, so nothing is written. This shell is the one writer during a drag; the chrome's window only
+   *  reads. A word on a watched drag this shell already ended on its own release still stands
+   *  (``takeLateTearOut``). */
   setTearOut(windowId: string, phase: TearOutPhase): void {
     const gesture = this.moveGestureOf(windowId);
     if (gesture === null) {
@@ -518,8 +911,8 @@ export class DesktopStore {
     this.notifyListeners();
   }
 
-  /** Out: the window is detached where it stood, its frame untouched, so the ghost stands where the drag began
-   *  and a return lands there. Saved at once, since the chrome's window reads the placement as soon as it loads. */
+  /** Out: the window is detached where it stood, its frame untouched, so a return lands where the drag began.
+   *  Saved at once, since the chrome's window reads the placement as soon as it loads. */
   private detachDraggedWindow(windowId: string): void {
     this.dispatch({ type: "window_detached", windowId });
     void this.flushPendingSave();
@@ -568,12 +961,33 @@ export class DesktopStore {
     return this.backdrop;
   }
 
+  /** The letterbox a viewed desktop is drawn in (the multiplayer spec, section 8.3): the owner's backdrop scaled
+   *  down to fit this one and centred, or null while this window views nothing, or views a desktop whose owner's
+   *  client never reported its size (drawn at this backdrop's size then, as before). The desktop layout's alone:
+   *  the phone layout and a pulled-out window's shell draw no stage to scale. */
+  viewingLetterbox(): Letterbox | null {
+    if (this.isPhoneLayout() || this.soloWindowId !== null) return null;
+    if (this.viewedViewport === null || this.viewedDesktop() === null) return null;
+    return letterboxFor(this.viewedViewport, this.backdrop);
+  }
+
+  /** The backdrop the frames are fractions of: the owner's while a viewed desktop is drawn in a letterbox, else
+   *  this one. */
+  frameBackdrop(): PixelSize {
+    return this.viewingLetterbox()?.size ?? this.backdrop;
+  }
+
   getGesture(): ActiveGesture | null {
     return this.gesture;
   }
 
   isLauncherOpen(): boolean {
     return this.isLauncherOpenNow;
+  }
+
+  /** Whether a text sent from the launcher's field is still on its way to its app (``sendLauncherText``). */
+  isLauncherSending(): boolean {
+    return this.isLauncherSendingNow;
   }
 
   /** How many times the shell has said what the desktops are; changes only with a ``desktops_updated``. */
@@ -587,7 +1001,7 @@ export class DesktopStore {
   }
 
   gridDimensions(): GridDimensions {
-    return gridDimensions(this.backdrop, this.metrics);
+    return gridDimensions(this.frameBackdrop(), this.metrics);
   }
 
   /** Whether this shell can stop and start the app: supervised, not critical, not inside a critical program, and
@@ -596,9 +1010,57 @@ export class DesktopStore {
     return !isPreviewShell() && isAppStoppable(this.state, app);
   }
 
-  /** The rectangle a placement renders at, in backdrop pixels (the fit applied). */
+  /** The rectangle a placement renders at, in backdrop pixels (the fit applied, and the content fit to a window
+   *  that takes its page's height; the whole viewport for a fullscreen window). A viewed desktop's fullscreen window
+   *  fills its letterbox instead: the letterbox is the owner's backdrop alone, and the viewer's taskbar keeps "Stop
+   *  viewing" (the multiplayer spec, 8.3). */
   renderedRect(placement: Placement): PixelRect {
-    return fitFrameToBackdrop(frameForState(placement.frame, placement.state), this.backdrop, this.metrics);
+    const stateFrame = frameForState(placement.frame, placement.state);
+    const metrics = this.fitMetricsOf(placement.window_id);
+    const rect =
+      this.viewedDesktop() === null
+        ? fitStateFrame(stateFrame, this.backdrop, metrics)
+        : fitFrameToBackdrop(backdropFrameOf(stateFrame), this.frameBackdrop(), metrics);
+    const contentFittedHeight = this.contentFittedHeightOf(placement);
+    if (contentFittedHeight === null) return rect;
+    return contentFittedRect(rect, contentFittedHeight, this.frameBackdrop(), metrics);
+  }
+
+  private contentFittedHeightOf(placement: Placement): number | null {
+    const windowId = placement.window_id;
+    if (placement.state !== "NORMAL" || this.heightsSetByHand.has(windowId)) return null;
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return null;
+    const contentHeight = this.contentSizeByWindowId.get(windowId)?.height;
+    const chromeHeight = this.chromeHeightByWindowId.get(windowId);
+    return contentHeight === undefined || chromeHeight === undefined ? null : contentHeight + chromeHeight;
+  }
+
+  /** The frame a placement keeps for when it is normal, at the height it is drawn at then. */
+  private keptFrameAsDrawn(placement: Placement): Frame {
+    const contentFittedHeight = this.contentFittedHeightOf({ ...placement, state: "NORMAL" });
+    if (contentFittedHeight === null) return placement.frame;
+    return { ...placement.frame, height: contentFittedHeight / Math.max(this.backdrop.height, 1) };
+  }
+
+  /** The metrics a window is fitted and resized by: a window under the compact title bar has the smaller minimum
+   *  size. */
+  private fitMetricsOf(windowId: string): FitMetrics {
+    if (windowSettingsOf(this.state, windowId).title_bar !== "compact") return this.metrics;
+    return {
+      ...this.metrics,
+      windowMinWidth: this.metrics.compactWindowMinWidth,
+      windowMinHeight: this.metrics.compactWindowMinHeight,
+    };
+  }
+
+  /** Whether a fullscreen window is on the active desktop's screen: the desktop then paints over the taskbar's
+   *  band, which the backdrop otherwise clips. Never while viewing somebody else's desktop: their fullscreen window
+   *  is drawn inside the letterbox, and the viewer's taskbar keeps "Stop viewing" (the multiplayer spec, 8.3). */
+  isFullscreenShown(): boolean {
+    if (this.viewedDesktop() !== null) return false;
+    return activePlacements(this.state).some(
+      (placement) => isPlacementShown(placement) && placement.state === "FULLSCREEN",
+    );
   }
 
   subscribe(listener: Listener): () => void {
@@ -625,10 +1087,29 @@ export class DesktopStore {
     // Only an event that changed the layout re-arms the debounce: a broadcast landing while a save
     // waits (every page's location report is one) must not push the save back.
     const isLayoutChanged = next.layoutVersion !== this.state.layoutVersion;
+    const isDesktopsChanged = next.desktops !== this.state.desktops;
     this.state = next;
+    this.placeDeclaredWindows();
+    if (isDesktopsChanged) this.forgetClosedWindowHeights();
     if (isLayoutChanged && isLayoutDirty(next)) this.scheduleSave();
     this.notifyListeners();
     this.followShownWindow();
+  }
+
+  /** Place each window of the active desktop this client has never placed whose app declares where its windows
+   *  first show, as the shell's read of the layout does, so a restore from the taskbar lands it there. Only where
+   *  this window arranges its own desktop on a measured backdrop. */
+  private placeDeclaredWindows(): void {
+    const backdrop = this.knownBackdrop();
+    if (backdrop === null || this.isPhoneLayout() || this.soloWindowId !== null || this.viewedDesktop() !== null) {
+      return;
+    }
+    this.state = withDeclaredWindowsPlacedIn(this.state, backdrop);
+  }
+
+  /** The backdrop's size once it is measured, else null. */
+  private knownBackdrop(): PixelSize | null {
+    return this.backdrop.width > 0 && this.backdrop.height > 0 ? this.backdrop : null;
   }
 
   /** Whether this shell draws the phone layout: the phone mode, and not a solo shell (which shows its one window
@@ -665,6 +1146,7 @@ export class DesktopStore {
    *  reload lands there, and an agent reading the client sees it. Closes any open sheet. */
   showOnPhone(shown: PhoneShown): void {
     this.pendingPhoneShowId = null;
+    this.isLandingProvisional = false;
     this.dispatch({ type: "phone_shown", shown });
     this.recordShownWithShell(shown);
   }
@@ -681,7 +1163,12 @@ export class DesktopStore {
    *  the shell, the windows sheet's order and the screen agree. */
   private takeShownHistory(history: readonly string[]): void {
     const shown = this.state.phone.shown;
-    if (!this.isPhoneLayout() || shown === null || history[history.length - 1] === shownHistoryEntry(shown)) {
+    if (
+      !this.isPhoneLayout() ||
+      shown === null ||
+      this.isLandingProvisional ||
+      history[history.length - 1] === shownHistoryEntry(shown)
+    ) {
       this.dispatch({ type: "phone_history_loaded", history });
       return;
     }
@@ -703,9 +1190,20 @@ export class DesktopStore {
   }
 
   /** Where the phone lands: what this client recorded last, else the pinned chat window, else home. Taken without
-   *  recording, since the history already says it. */
+   *  recording, since the history already says it. With nothing to land on yet (the startup read failed, or there
+   *  is no desktop), home, provisionally: the page is never left blank, and a later landing replaces it. */
   private landPhone(): void {
-    if (!this.isPhoneLayout() || this.state.phone.shown !== null || !this.state.isDesktopsLoaded) return;
+    if (!this.isPhoneLayout()) return;
+    if (this.state.phone.shown !== null && !this.isLandingProvisional) return;
+    const hasDesktop = this.state.isDesktopsLoaded && this.state.activeDesktopId !== null;
+    if (!hasDesktop) {
+      if (this.state.phone.shown === null && (this.isStartupReadFailed || this.state.isDesktopsLoaded)) {
+        this.isLandingProvisional = true;
+        this.dispatch({ type: "phone_shown", shown: { kind: "home" } });
+      }
+      return;
+    }
+    this.isLandingProvisional = false;
     this.dispatch({ type: "phone_shown", shown: phoneLanding(this.state) });
   }
 
@@ -714,7 +1212,7 @@ export class DesktopStore {
   }
 
   /** A home tile's tap: the app's window on this client's desktop nearest the top of its stack, else its newest
-   *  window anywhere, else the launch of the app's desktop shortcut (``appShortcutOf``), or its first launch path
+   *  window anywhere, else the launch of the app's first desktop shortcut (``appShortcutsOf``), or its first launch path
    *  when it has none. */
   async runHomeTile(appName: string): Promise<void> {
     const target = focusTargetOf(this.state, appName);
@@ -723,7 +1221,7 @@ export class DesktopStore {
       return;
     }
     const app = appByName(this.state, appName);
-    const launch = (app === undefined ? null : appShortcutOf(app))?.launch ?? app?.launch_paths[0]?.id;
+    const launch = (app === undefined ? undefined : appShortcutsOf(app)[0])?.launch ?? app?.launch_paths[0]?.id;
     if (app === undefined || launch === undefined) {
       this.toast(`Cannot open: ${appName} has nothing to open`);
       return;
@@ -737,17 +1235,34 @@ export class DesktopStore {
     for (const window of windows) await this.closeWindow(window.id);
   }
 
-  /** The page came back into sight or went out of it. Back in sight, the shell's word is read again, since a
-   *  phone's page sleeps while hidden and the pushes of the time away may never have arrived. */
+  /** The page came back into sight or went out of it. Back in sight, the socket is made live at once (reopened,
+   *  or checked if it reads as open) and the shell's word is read again, since the pushes of the time away may
+   *  never have arrived. */
   onVisibilityChange(isVisible: boolean): void {
     if (!isVisible) {
       this.isHiddenSinceConnect = true;
       return;
     }
+    this.deps.socket.reviveNow();
     void this.refreshInventory();
   }
 
-  private async refreshInventory(): Promise<void> {
+  /** The socket held while the page was out of sight, so the shown page's own connections most likely did too: a
+   *  later reconnect is no reason to reload it. */
+  private takeLiveConfirmed(): void {
+    this.isHiddenSinceConnect = false;
+  }
+
+  private refreshInventory(): Promise<void> {
+    if (this.inventoryRefresh === null) {
+      this.inventoryRefresh = this.readInventoryAgain().finally(() => {
+        this.inventoryRefresh = null;
+      });
+    }
+    return this.inventoryRefresh;
+  }
+
+  private async readInventoryAgain(): Promise<void> {
     let inventory: Inventory;
     try {
       inventory = await this.deps.api.fetchInventory();
@@ -761,11 +1276,25 @@ export class DesktopStore {
     this.dispatch({ type: "workspace_name_updated", workspaceName: inventory.workspace_name });
     const own = inventory.clients.find((client) => client.id === this.deps.clientId);
     if (own !== undefined) this.takeShownHistory(own.shown_history);
+    this.isStartupReadFailed = false;
+    // A window that never got onto a desktop (the startup read failed, or there was none) gets onto one now, as the
+    // start would have put it, and a phone that could only land home provisionally lands.
+    if (this.state.activeDesktopId === null) {
+      const chosen = chooseInitialDesktopId(inventory.desktops, null, own?.active_desktop ?? null);
+      if (chosen !== null) await this.switchDesktop(chosen, "landing");
+    }
+    this.landPhone();
+  }
+
+  /** Schedule a redraw, telling the shown-theme listeners first when the shown theme changed. */
+  private redraw(): void {
+    this.noteShownTheme();
+    this.deps.redraw();
   }
 
   private notifyListeners(): void {
     for (const listener of this.listeners) listener();
-    this.deps.redraw();
+    this.redraw();
     this.reportDetachedWindows();
   }
 
@@ -786,7 +1315,40 @@ export class DesktopStore {
   setBackdropSize(size: PixelSize): void {
     if (size.width === this.backdrop.width && size.height === this.backdrop.height) return;
     this.backdrop = size;
+    this.scheduleViewportReport();
+    this.placeDeclaredWindows();
     this.notifyListeners();
+  }
+
+  /** Report the backdrop's size to the shell (the multiplayer spec, section 8.3), so a window viewing one of this
+   *  client's desktops can draw the layout at it. Only the desktop layout's: a phone's or a pulled-out window's
+   *  host is no desktop's backdrop. The first report goes as soon as the backdrop is measured and the arrival has
+   *  settled; a resize reports where it settles. */
+  private scheduleViewportReport(): void {
+    if (this.viewportReportTimer !== null) {
+      clearTimeout(this.viewportReportTimer);
+      this.viewportReportTimer = null;
+    }
+    if (!this.isArrivalSettled || this.isPhoneLayout() || this.soloWindowId !== null) return;
+    if (this.knownBackdrop() === null) return;
+    if (this.lastReportedViewport === null) {
+      this.reportViewport();
+      return;
+    }
+    this.viewportReportTimer = setTimeout(() => {
+      this.viewportReportTimer = null;
+      this.reportViewport();
+    }, VIEWPORT_REPORT_DEBOUNCE_MS);
+  }
+
+  private reportViewport(): void {
+    const size = this.backdrop;
+    const last = this.lastReportedViewport;
+    if (last !== null && last.width === size.width && last.height === size.height) return;
+    this.lastReportedViewport = size;
+    void this.deps.api.reportViewport(this.deps.clientId, size).catch((error: unknown) => {
+      console.warn("[si] could not report the backdrop size", error);
+    });
   }
 
   setThemeMetrics(metrics: ThemeMetrics, modes: RenderModes): void {
@@ -796,6 +1358,21 @@ export class DesktopStore {
     // The modes event always yields a new state, so the dispatch notifies and redraws.
     this.dispatch({ type: "render_modes_changed", modes });
     this.landPhone();
+    void this.leaveOthersDesktopOnPhone();
+    // A report waiting when the phone layout came must not go out; one that is due goes once it is gone.
+    this.scheduleViewportReport();
+  }
+
+  /** The phone layout never views (the multiplayer spec, section 8.3): a phone-width window whose active desktop
+   *  is somebody else's lands on the desktop it left for it, else the viewer's first own desktop, else the one the
+   *  shell seeds for a visitor with none; the letterbox and the way back go with the viewing. Nothing until a
+   *  heartbeat has said who the viewer is, and nothing on a desktop of their own. */
+  private async leaveOthersDesktopOnPhone(): Promise<void> {
+    const desktop = activeDesktop(this.state);
+    if (!this.isPhoneLayout() || desktop === null || getOwnIdentity() === null || this.isOwnDesktop(desktop)) return;
+    this.viewedViewport = null;
+    const target = await this.wayBackOrOwnDesktop();
+    if (target !== null && target !== this.state.activeDesktopId) await this.switchDesktop(target, "landing");
   }
 
   /** Resolves once the app list has landed, with the bootstrap's inventory read or the socket's first
@@ -812,6 +1389,7 @@ export class DesktopStore {
   async start(deepLink: DeepLink): Promise<void> {
     this.deps.socket.connect({
       onConnected: () => this.takeConnected(),
+      onLiveConfirmed: () => this.takeLiveConfirmed(),
       onAppsUpdated: (apps) => this.takeApps(apps),
       onDesktopsUpdated: (desktops) => this.takeDesktops(desktops),
       onPlacementsUpdated: (event) => this.takePlacementsUpdated(event),
@@ -824,25 +1402,52 @@ export class DesktopStore {
       },
       onUpdateNoticeChanged: (wire) =>
         this.dispatch({ type: "update_notice_changed", notice: wire === null ? null : noticeFromWire(wire) }),
+      onResourceGaugeChanged: (view) => {
+        applyResourceGauge(resourceGaugeFromWire(view), this.deps.redraw);
+        this.deps.redraw();
+      },
+      onThemesChanged: (catalog) => {
+        this.themeCatalogChanges += 1;
+        this.takeThemeCatalog(catalog);
+      },
+      onKeybindingsChanged: () => {
+        void refreshShellKeybindings();
+        this.pageDriver?.broadcastKeybindingsChanged();
+      },
       onLayoutOp: (event) => this.handleLayoutOp(event),
       onPresenceUpdated: (users) => this.takePresence(users),
+      onRosterUpdated: (participants) => this.takeRoster(participants),
+      // A client left (its socket closed, or its record was pruned) while its person may still be here on another:
+      // the listing is read again, so a ring their viewing window held is let go of.
+      onClientsUpdated: () => void this.refreshClients(),
+      onChatsActivity: (chats) => {
+        applyChatsActivity(chats);
+        this.deps.redraw();
+      },
+      onBubble: (bubble) => this.takeBubble(bubble),
     });
     void this.loadAvatarSelection();
+    void this.loadThemes();
     const entryPushesBefore = this.entryPushes;
     // The arrival comes first: it may seed a desktop for this user, which the inventory read then includes.
     let arrival: ClientArrival | null;
     try {
-      arrival = await this.deps.api.arriveClient(this.deps.clientId);
+      arrival = await this.deps.api.arrive();
     } catch (error) {
       console.warn("[si] the shell could not settle where this client lands", error);
       arrival = null;
     }
+    // The arrival wrote this client's record, which the backdrop size report (measured already, as a rule) needs.
+    this.isArrivalSettled = true;
+    this.scheduleViewportReport();
     let inventory: Inventory;
     try {
       inventory = await this.deps.api.fetchInventory();
     } catch (error) {
       console.warn("[si] could not read the inventory", error);
       this.toast(`Could not read the desktops and apps: ${(error as Error).message}`);
+      this.isStartupReadFailed = true;
+      this.landPhone();
       return;
     }
     // The apps before the desktops, so the first draw of a desktop's shortcuts already knows every app.
@@ -851,6 +1456,7 @@ export class DesktopStore {
     this.dispatch({ type: "desktops_updated", desktops: inventory.desktops });
     this.dispatch({ type: "workspace_name_updated", workspaceName: inventory.workspace_name });
     this.replacedDesktop = replacedDesktopOf(arrival);
+    this.clients = inventory.clients;
     const own = inventory.clients.find((client) => client.id === this.deps.clientId);
     this.takeFetchedEntries(own, entryPushesBefore);
     if (own !== undefined) {
@@ -868,7 +1474,10 @@ export class DesktopStore {
     // A phone never picks a desktop: its active one is only ever the one the shell assigns on arrival.
     const deepLinkDesktopId = this.isPhoneLayout() ? null : deepLink.desktopId;
     const chosen = chooseInitialDesktopId(inventory.desktops, soloDesktopId ?? deepLinkDesktopId, landing);
-    if (chosen === null) return;
+    if (chosen === null) {
+      this.landPhone();
+      return;
+    }
     await this.switchDesktop(chosen, "landing");
     this.landPhone();
     if (deepLink.open === null && deepLink.launch === null) return;
@@ -902,9 +1511,9 @@ export class DesktopStore {
    *  already names it. News heard on the new socket while the record was being read, or while the pending save is
    *  awaited, is newer than what this window had: the window follows it and only registers its connection here,
    *  since its desktop may still be the one the news moved the client off.
-   *  The layout is read again either way, for the ``placements_updated`` missed, and the record's entries and the
-   *  workspace's selection too, for the ``client_entries_changed`` and ``avatar_selection_changed`` missed (the
-   *  server resends the rest). */
+   *  The layout is read again either way, for the ``placements_updated`` missed, and the record's entries, the
+   *  workspace's selection, and the theme catalog too, for the ``client_entries_changed``,
+   *  ``avatar_selection_changed``, and ``themes_changed`` missed (the server resends the rest). */
   private async resyncAfterReconnect(): Promise<void> {
     let recorded: string | null = null;
     let isRecordedNewer = false;
@@ -928,6 +1537,7 @@ export class DesktopStore {
     }
     const heardAfterRead = this.desktopRevisionHeard;
     void this.loadAvatarSelection();
+    void this.loadThemes();
     // The desktop shown is read after the save: a follow of news heard meanwhile waits on it to move the window.
     await this.flushPendingSave();
     // News is counted from the record when it set what this window has heard, newer or reset.
@@ -955,13 +1565,378 @@ export class DesktopStore {
   }
 
   private takeApps(apps: readonly AppRecord[]): void {
+    const themingBefore = new Map(this.state.apps.map((app) => [app.name, app.theming]));
     this.dispatch({ type: "apps_updated", apps });
     this.markAppsLoaded();
+    for (const app of apps) {
+      const before = themingBefore.get(app.name);
+      if (before !== undefined && before !== app.theming) this.pageDriver?.resendTheme(app.name);
+    }
   }
 
+  /** Turn a themeable app's theming on or off; every client sends its pages the theme again when the app list says
+   *  so. */
+  async setAppTheming(app: string, isOn: boolean): Promise<void> {
+    await this.deps.api.setAppTheming(app, isOn);
+  }
+
+  /** Who is here changed: the clients are read again too, so a ring follows a viewer who left. */
   private takePresence(users: PresentUser[]): void {
     applyPresence(users);
+    this.redraw();
+    void this.refreshClients();
+  }
+
+  /** The bubbles up now, oldest first; the view stacks them upward over the tray. */
+  getBubbles(): BubbleStack {
+    return this.bubbles;
+  }
+
+  /** The tray entries hopping now: they just became connected, or just said something (the multiplayer spec,
+   *  sections 6.2 and 6.5). */
+  getHopping(): ReadonlySet<string> {
+    return this.hopping;
+  }
+
+  /** The roster the shell pushed: the entries that became connected since the last push hop; the first push with
+   *  anyone connected is an arrival of nobody. */
+  private takeRoster(participants: RosterParticipant[]): void {
+    const connected = new Set(participants.filter((entry) => entry.is_connected).map((entry) => entry.key));
+    const arrived = this.connectedKeys.size === 0 ? [] : [...connected].filter((key) => !this.connectedKeys.has(key));
+    this.connectedKeys = connected;
+    applyRoster(participants);
+    this.hop(arrived);
     this.deps.redraw();
+  }
+
+  /** The tray entries of ``keys`` hop for ``TRAY_HOP_MS``; a hop under way is restarted. */
+  private hop(keys: readonly string[]): void {
+    if (keys.length === 0) return;
+    this.hopping = new Set([...this.hopping, ...keys]);
+    if (this.hopTimer !== null) clearTimeout(this.hopTimer);
+    this.hopTimer = setTimeout(() => {
+      this.hopTimer = null;
+      this.hopping = new Set();
+      this.deps.redraw();
+    }, TRAY_HOP_MS);
+  }
+
+  /** Somebody just said something, or a chat notified the user: their entry hops, and when it is a notification
+   *  or mentions the viewer their bubble is raised or refreshed (S11) and the next timeout is armed. A bubble for
+   *  the chat the user is looking at says nothing they cannot already see, so it is not raised -- unless it
+   *  mentions the viewer, whose mark must not be missable. */
+  private takeBubble(bubble: BubbleWire): void {
+    this.hop([bubble.speaker]);
+    const viewer = getOwnParticipant();
+    const isRaised =
+      raisesBubble(bubble, viewer) && (isMentionOf(bubble, viewer) || !isChatOnScreen(this.state, bubble.chat_id));
+    if (isRaised) {
+      this.setBubbles(withBubble(this.bubbles, bubble, viewer, Date.now()));
+    } else {
+      this.deps.redraw();
+    }
+  }
+
+  /** Put a speaker's bubble away: it was dismissed, or clicked. */
+  dismissBubble(speaker: string): void {
+    this.setBubbles(withoutSpeaker(this.bubbles, speaker));
+  }
+
+  /** A bubble was clicked: the chat it was said in is shown with its composer focused, which puts it away along
+   *  with every other bubble pointing at that chat; when nothing can show the chat it stays, so a mention of the
+   *  viewer is not lost to a click that opened nothing. */
+  openBubble(speaker: string): void {
+    const bubble = this.bubbles.find((candidate) => candidate.speaker === speaker);
+    if (bubble === undefined) return;
+    // The chat would be shown on the viewed desktop; the bubble stays up for after the viewing.
+    if (this.refuseWhileViewing("open a chat")) return;
+    void this.showChat(bubble.chatId);
+  }
+
+  private setBubbles(next: BubbleStack): void {
+    this.bubbles = next;
+    this.armBubbleTimer();
+    this.deps.redraw();
+  }
+
+  /** Arm one timer for the next bubble to time out; none while every bubble up is a mention of the viewer. */
+  private armBubbleTimer(): void {
+    if (this.bubbleTimer !== null) {
+      clearTimeout(this.bubbleTimer);
+      this.bubbleTimer = null;
+    }
+    const expiry = nextExpiryOf(this.bubbles);
+    if (expiry === null) return;
+    this.bubbleTimer = setTimeout(
+      () => {
+        this.bubbleTimer = null;
+        this.setBubbles(withoutExpired(this.bubbles, Date.now()));
+      },
+      Math.max(0, expiry - Date.now()),
+    );
+  }
+
+  /** The clients as last read. */
+  getClients(): readonly ClientRecord[] {
+    return this.clients;
+  }
+
+  /** Read the clients again: a person's card opens on what they are looking at now. The listing overtakes the
+   *  moves heard before the read began; one heard while it was on its way is newer than the listing and stays. */
+  async refreshClients(): Promise<void> {
+    const heardBeforeRead = new Map(this.clientDesktopsHeard);
+    try {
+      this.clients = await this.deps.api.fetchClients();
+    } catch (error) {
+      console.warn("[si] could not read the client records", error);
+      return;
+    }
+    for (const [clientId, desktopId] of heardBeforeRead) {
+      if (this.clientDesktopsHeard.get(clientId) === desktopId) this.clientDesktopsHeard.delete(clientId);
+    }
+    this.deps.redraw();
+  }
+
+  /** The desktop a known client is on: the news heard since the clients were read, else what the read said. */
+  private desktopOfClient(client: ClientRecord): string | null {
+    return this.clientDesktopsHeard.get(client.id) ?? client.active_desktop;
+  }
+
+  /** The keys of the roster entries whose desktop some connected client of somebody else is viewing (the
+   *  multiplayer spec, section 8.3): the tray rings them in their colour. */
+  viewedOwnerKeys(): ReadonlySet<string> {
+    const roster = getRoster();
+    const keys = new Set<string>();
+    for (const client of this.clients) {
+      if (!client.is_connected) continue;
+      const desktopId = this.desktopOfClient(client);
+      const desktop = desktopId === null ? null : desktopById(this.state, desktopId);
+      const owner = desktop === null ? null : ownerEntryOf(desktop, roster);
+      if (owner !== null && !isClientOf(owner, client)) keys.add(owner.key);
+    }
+    return keys;
+  }
+
+  /** Whether the desktop is the viewer's own (section 8.1). */
+  isOwnDesktop(desktop: Desktop): boolean {
+    return isOwnDesktop(desktop, getOwnIdentity());
+  }
+
+  /** The viewer's own desktops, in the shell's order. */
+  ownDesktops(): Desktop[] {
+    return ownDesktops(this.state.desktops, getOwnIdentity());
+  }
+
+  /** The desktop this window is viewing: the active one, when it is not the viewer's own (section 8.3); null on
+   *  one of the viewer's own, and until a heartbeat has said who the viewer is, so a visitor's page does not wear
+   *  the viewing chrome on their own desktop while the first heartbeat is on its way. The phone layout never
+   *  views: it is on its way off somebody else's desktop (``leaveOthersDesktopOnPhone``) the moment it finds
+   *  itself there. */
+  viewedDesktop(): Desktop | null {
+    const desktop = activeDesktop(this.state);
+    if (desktop === null || getOwnIdentity() === null || this.isPhoneLayout()) return null;
+    return this.isOwnDesktop(desktop) ? null : desktop;
+  }
+
+  /** Start or stop the viewed desktop's fallback refresh, to match whether this window is viewing one. */
+  private syncViewingRefresh(): void {
+    const isViewing = this.viewedDesktop() !== null;
+    if (isViewing && this.viewingRefreshTimer === null) {
+      this.viewingRefreshTimer = setInterval(() => {
+        if (this.viewedDesktop() !== null) void this.refetchLayout();
+      }, VIEWING_REFRESH_INTERVAL_MS);
+    } else if (!isViewing && this.viewingRefreshTimer !== null) {
+      clearInterval(this.viewingRefreshTimer);
+      this.viewingRefreshTimer = null;
+    }
+  }
+
+  /** The first heartbeat has said who the viewer is (or who they are changed): until then the active desktop read
+   *  as the viewer's own, so a window that landed straight on somebody else's desktop re-reads its layout as the
+   *  owner's now (the multiplayer spec, section 8.3). */
+  takeViewerIdentityKnown(): void {
+    if (this.isPhoneLayout()) {
+      void this.leaveOthersDesktopOnPhone();
+    } else if (this.viewedDesktop() !== null) {
+      // An overview opened before the answer landed would keep its tiles outside the stage the viewing
+      // transforms, and the live-page layer could not lay their pages over them.
+      this.closeOverview();
+      void this.refetchLayout();
+    } else {
+      this.syncViewingRefresh();
+    }
+  }
+
+  /** Stop viewing: back to the desktop this window was on, else the viewer's first desktop, else the desktop the
+   *  shell seeds for a visitor who has none left. When none of those is somewhere else to go, the window stays and
+   *  a toast says why. */
+  async stopViewing(): Promise<void> {
+    const viewedId = this.state.activeDesktopId;
+    const target = await this.wayBackOrOwnDesktop();
+    if (target === null || target === viewedId) {
+      // A window that moved off while the shell was asked has left already: there is nothing to tell.
+      if (this.state.activeDesktopId !== viewedId) return;
+      this.toast(target === null ? STOP_VIEWING_UNANSWERED_NOTICE : STOP_VIEWING_NOWHERE_NOTICE);
+      return;
+    }
+    await this.switchDesktop(target);
+  }
+
+  isOverviewOpen(): boolean {
+    return this.isOverviewOpenNow;
+  }
+
+  /** Open the overview, unless this window is viewing somebody else's desktop (the multiplayer spec, section
+   *  8.3): the button is hidden then, and the keyboard's way in is refused here. */
+  openOverview(): void {
+    if (this.isOverviewOpenNow || this.viewedDesktop() !== null) return;
+    this.isOverviewOpenNow = true;
+    this.notifyListeners();
+  }
+
+  /** Close the overview and forget what it read and was confirming: every way out (Escape, the backdrop, any
+   *  desktop switch) comes through here, so the next open starts afresh. */
+  closeOverview(): void {
+    this.overviewLayouts.clear();
+    this.overviewLayoutReads.clear();
+    this.overviewDeletingId = null;
+    this.overviewRenamingId = null;
+    if (!this.isOverviewOpenNow) return;
+    this.isOverviewOpenNow = false;
+    this.notifyListeners();
+  }
+
+  toggleOverview(): void {
+    if (this.isOverviewOpenNow) this.closeOverview();
+    else this.openOverview();
+  }
+
+  /** A desktop's layout as this client keeps it: the active one's as held, another's read from the shell (the
+   *  overview's thumbnails draw every one of the viewer's desktops). */
+  async readLayoutOf(desktopId: string): Promise<Layout> {
+    if (desktopId === this.state.activeDesktopId && this.state.isLayoutLoaded) return this.state.layout;
+    return this.deps.api.fetchPlacements(desktopId, this.deps.clientId);
+  }
+
+  /** Read this client's layout of every desktop given that the open overview has not read yet, once each; the
+   *  active desktop's is the store's own. Nothing while the overview is closed. */
+  ensureOverviewLayouts(desktops: readonly Desktop[]): void {
+    if (!this.isOverviewOpenNow) return;
+    for (const desktop of desktops) {
+      if (desktop.id === this.state.activeDesktopId || this.overviewLayoutReads.has(desktop.id)) continue;
+      this.overviewLayoutReads.add(desktop.id);
+      void this.readLayoutOf(desktop.id)
+        .then((layout) => {
+          if (this.overviewLayoutReads.has(desktop.id)) this.overviewLayouts.set(desktop.id, layout);
+        })
+        .catch((error: unknown) => {
+          console.warn(`[si] could not read the layout of ${desktop.id} for the overview`, error);
+        })
+        .finally(() => this.deps.redraw());
+    }
+  }
+
+  /** A desktop's layout for the overview's thumbnail: the active one's as held, another's as read since the
+   *  overview opened, or null while its read is on its way. */
+  overviewLayoutOf(desktopId: string): Layout | null {
+    if (desktopId === this.state.activeDesktopId) return this.state.layout;
+    return this.overviewLayouts.get(desktopId) ?? null;
+  }
+
+  getOverviewDeletingId(): string | null {
+    return this.overviewDeletingId;
+  }
+
+  /** The desktop whose deletion the overview confirms in place, or null once it is confirmed or kept. */
+  setOverviewDeletingId(desktopId: string | null): void {
+    this.overviewDeletingId = desktopId;
+    this.deps.redraw();
+  }
+
+  getOverviewRenamingId(): string | null {
+    return this.overviewRenamingId;
+  }
+
+  /** The desktop whose name the overview edits in place (a double-click or the thumbnail menu's Rename row), or
+   *  null once the edit is committed or abandoned. */
+  setOverviewRenamingId(desktopId: string | null): void {
+    this.overviewRenamingId = desktopId;
+    this.deps.redraw();
+  }
+
+  /** The chrome that frames this page has said what it can do (``minds:embedder-capabilities``). */
+  setEmbedderPresent(isPresent: boolean): void {
+    this.isEmbedderPresent = isPresent;
+    this.deps.redraw();
+  }
+
+  /** Whether the tray draws its share button: only under a chrome that takes the share-settings message. */
+  getIsEmbedderPresent(): boolean {
+    return this.isEmbedderPresent;
+  }
+
+  /** Show a chat on this client, the way the Imbue Studio app's notifications do (``minds:focus-chat``): the apps
+   *  registered for that message put it on screen; the shell names no app. Once the chat is to be shown, every
+   *  bubble pointing at it is put away, whichever surface asked (a bubble's click, the agent card's rows): its
+   *  mentions are seen (the multiplayer spec, section 7.4). When nothing shows a chat the user is told and the
+   *  bubbles stay, a mention of the viewer among them until its chat opens. */
+  async showChat(chatId: string): Promise<boolean> {
+    if (!isEmbedderMessageHandled(this.state, FOCUS_CHAT_MESSAGE_TYPE)) {
+      this.toast(NO_CHAT_APP_REASON);
+      return false;
+    }
+    this.setBubbles(withoutChat(this.bubbles, chatId));
+    return this.deliverMessage({ type: FOCUS_CHAT_MESSAGE_TYPE, chatId }, SHELL_SENDER);
+  }
+
+  /** A click on a person's tray entry (the multiplayer spec, section 7.5): a mention of them is drafted through the
+   *  first launch path of the machine that takes one, pinned-first as a free-text row runs; with no such launch
+   *  path the user is told. */
+  async mentionPerson(handle: string): Promise<boolean> {
+    const [row] = mentionRowsOf(openableApps(this.state));
+    if (row === undefined) {
+      this.toast(NO_MENTION_APP_REASON);
+      return false;
+    }
+    return this.launchPinnedFirst(
+      row.app.name,
+      row.launchPath.id,
+      mentionParams(row.launchPath, `@${handle} `),
+      false,
+    );
+  }
+
+  /** A click on the agent's tray entry (the multiplayer spec, section 6.2): the avatar's pinned window on the
+   *  active desktop is put on screen on whatever chat it holds, never put away; with no such window the main chat
+   *  opens, through the primary text action with nothing to send. Refused while viewing somebody else's desktop,
+   *  whose pinned window is theirs. False when refused or when nothing opened. */
+  async openAgentChat(): Promise<boolean> {
+    if (this.refuseWhileViewing("show the agent's chat")) return false;
+    const pinned = avatarPinnedEntryOf(this.state);
+    if (pinned === null) return this.startWithText("");
+    this.showWindow(pinned.window.id);
+    return true;
+  }
+
+  /** A window's "Chat about this app" (the multiplayer spec, section 9.2): the window's app is named to the first
+   *  launch path of the machine that is about an app, whose page is put on screen by the show rule and laid out
+   *  beside the window; with no such launch path the user is told. False when nothing was shown. */
+  async openAppChat(windowId: string): Promise<boolean> {
+    if (this.refuseWhileViewing("open the chat about an app")) return false;
+    const found = findWindow(this.state, windowId);
+    const about = found === null ? undefined : appByName(this.state, found.window.app);
+    if (found === null || about === undefined) return false;
+    const launch = appChatLaunchOf(openableApps(this.state));
+    if (launch === null) {
+      this.toast(NO_APP_CHAT_REASON);
+      return false;
+    }
+    const params = appChatParams(launch.launchPath, about);
+    const shown = await this.launchAt(launch.app.name, launch.launchPath.id, params, {
+      kind: "show",
+      besideWindowId: windowId,
+    });
+    return shown !== null;
   }
 
   private async applyDeepLink(link: DeepLink): Promise<void> {
@@ -1028,19 +2003,79 @@ export class DesktopStore {
 
   private takeDesktops(desktops: readonly Desktop[]): void {
     const previous = this.state.activeDesktopId;
+    const wasViewing = this.viewedDesktop() !== null;
     this.desktopsRevision += 1;
     this.dispatch({ type: "desktops_updated", desktops });
-    if (this.state.activeDesktopId !== previous) {
-      // The active desktop was deleted and the reducer landed on the fallback: the window reports that landing as
-      // a move, as the page's own landing does, so the client's record names the desktop the user now sees.
-      this.cancelGesture();
-      this.reportMove("");
-      void this.refetchLayout();
+    // A window still on no desktop (the startup read failed, or there was none) gets onto one once a push brings
+    // some. The inventory is read first, for this client's record and history, which a push does not carry.
+    if (
+      this.state.activeDesktopId === null &&
+      desktops.length > 0 &&
+      (this.isStartupReadFailed || this.isLandingProvisional) &&
+      this.inventoryRefresh === null
+    ) {
+      void this.refreshInventory();
     }
+    if (this.state.activeDesktopId === previous) return;
+    // The active desktop was deleted and the reducer landed on the fallback (the first desktop listed).
+    this.cancelGesture();
+    if (wasViewing) void this.landAfterViewedDesktopDeleted();
+    else this.landOnFallback();
+  }
+
+  /** The window reports the reducer's landing as a move, as the page's own landing does, so the client's record
+   *  names the desktop the user now sees. */
+  private landOnFallback(): void {
+    this.reportMove("");
+    void this.refetchLayout();
+  }
+
+  /** The viewed desktop was deleted under this window (the multiplayer spec, section 8.3): the first desktop
+   *  listed, where the reducer landed, is as likely somebody else's, so the window lands on the way back when it
+   *  still exists, else on the viewer's first own desktop, else, for a visitor with no desktop of their own, on
+   *  the one the shell seeds when they arrive again. The overview, the letterbox, and the way back are cleared
+   *  with the viewing. */
+  private async landAfterViewedDesktopDeleted(): Promise<void> {
+    this.closeOverview();
+    this.viewedViewport = null;
+    const target = await this.wayBackOrOwnDesktop();
+    if (target === null || target === this.state.activeDesktopId) this.landOnFallback();
+    else await this.switchDesktop(target, "landing");
+  }
+
+  /** Where a window stops viewing lands: the desktop it left for the viewed one when it still exists, else the
+   *  viewer's first own desktop, else the desktop the shell seeds for a visitor with none when they arrive again;
+   *  null when there is nowhere to go. The way back is forgotten either way. */
+  private async wayBackOrOwnDesktop(): Promise<string | null> {
+    const back = this.returnDesktopId;
+    this.returnDesktopId = null;
+    if (back !== null && desktopById(this.state, back) !== null) return back;
+    return this.ownDesktops()[0]?.id ?? (await this.arriveAgain());
+  }
+
+  /** Arrive as the page did at its start: the shell seeds a desktop for a visitor who has none (contracts.md section
+   *  5.5) and says where the client lands; null when it could not. */
+  private async arriveAgain(): Promise<string | null> {
+    let arrival: ClientArrival;
+    try {
+      arrival = await this.deps.api.arrive();
+    } catch (error) {
+      console.warn("[si] the shell could not settle where this client lands", error);
+      return null;
+    }
+    if (arrival.created_desktop !== null) this.takeDesktop(arrival.created_desktop);
+    this.replacedDesktop = replacedDesktopOf(arrival);
+    return arrival.desktop_id;
   }
 
   private takePlacementsUpdated(event: PlacementsUpdatedEvent): void {
-    if (event.clientId !== this.deps.clientId || event.desktopId !== this.state.activeDesktopId) return;
+    if (event.desktopId !== this.state.activeDesktopId) return;
+    if (event.clientId !== this.deps.clientId) {
+      // Another client's layout is normally not this window's business; while this window is viewing the
+      // desktop, the owner's saves are exactly what it shows, so any client's save of it refreshes the view.
+      if (this.viewedDesktop() !== null) void this.refetchLayout();
+      return;
+    }
     if (this.saveIds.isOwn(event.saveId)) return;
     void this.refetchLayout();
   }
@@ -1049,7 +2084,15 @@ export class DesktopStore {
    *  window heard was overtaken by a later move on its way here, and the echo of a switch this window reported and
    *  has replaced since with another is followed by the later one's own echo. */
   private takeActiveDesktopChanged(event: ActiveDesktopChangedEvent): void {
-    if (event.clientId !== this.deps.clientId || !this.hearDesktopRevision(event.revision)) return;
+    // Every client's move is news for the tray's rings; only this client's moves this window.
+    this.clientDesktopsHeard.set(event.clientId, event.desktopId);
+    if (event.clientId !== this.deps.clientId) {
+      // A client the last read did not list connected since: read again, so whose it is is known.
+      if (this.clients.some((client) => client.id === event.clientId)) this.deps.redraw();
+      else void this.refreshClients();
+      return;
+    }
+    if (!this.hearDesktopRevision(event.revision)) return;
     if (event.reportId !== null && this.reportIds.isSuperseded(event.reportId)) return;
     // News naming the desktop shown still goes to switchDesktop: an earlier follow waiting on a save has yet to move
     // the window, and switchDesktop compares against the desktop only once that save is done.
@@ -1092,15 +2135,17 @@ export class DesktopStore {
   /** Hand ``text`` to the pinned window that takes a draft (plan section 4.7): its app's draft launch path runs
    *  into this client's view of that window with the text as the draft param, and the window is restored and
    *  raised; the app drafts the text into a composer and the page reports where it landed. False when no pinned
-   *  app on this desktop takes one, or the launch was refused. */
-  async draftIntoPinnedWindow(text: string): Promise<boolean> {
+   *  app on this desktop takes one, or the launch was refused. A text that is not about the window's page
+   *  (``isAboutPage`` false) is sent without it, so the app drafts it where such a text goes (the chat app: its
+   *  main chat) rather than into what the window shows. */
+  async draftIntoPinnedWindow(text: string, isAboutPage = true): Promise<boolean> {
     const target = draftTargetOf(this.state);
     if (target === null) return false;
     const launched = await this.launchAt(
       target.window.app,
       target.launchPath.id,
       freeTextParams(target.launchPath, text),
-      { kind: "window", windowId: target.window.id },
+      { kind: "window", windowId: target.window.id, sendsWindowPath: isAboutPage },
     );
     this.restoreWindow(target.window.id);
     return launched !== null;
@@ -1130,10 +2175,9 @@ export class DesktopStore {
   /** Ask the shell to deliver ``message`` to the apps registered for its type, telling the user why when it did not
    *  reach every one, or when a page it showed waits for a desktop window; answers whether it reached every app. */
   private async deliverMessage(message: EmbedderMessage, sender: string): Promise<boolean> {
-    const { type, ...payload } = message;
     let relay: MessageRelay;
     try {
-      relay = await this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
+      relay = await this.relayMessage(message, sender);
     } catch (error) {
       this.toast((error as Error).message);
       return false;
@@ -1144,11 +2188,80 @@ export class DesktopStore {
     return true;
   }
 
+  /** The relay itself; throws with the shell's detail when the message did not reach every app. An app that takes
+   *  the message may have the shell raise a window, which the shell does over the stored layout: a gesture still
+   *  waiting in the debounce (the raise of the window whose page was clicked) goes into the file first, or the
+   *  shell raises over a stack that already has that window on top, changes nothing, and the gesture then puts
+   *  the clicked window back in front of the one the message was for. */
+  private async relayMessage(message: EmbedderMessage, sender: string): Promise<MessageRelay> {
+    const { type, ...payload } = message;
+    await this.flushPendingSave();
+    return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
+  }
+
+  /** Send the apps registered for ``type`` a message of the shell's own. The shell puts what a ``show`` handler shows
+   *  for it on this client's screen as it does any window it opens or raises for this client (a new one where its
+   *  app says its windows first open, on top), so this places nothing itself. The shell names no app: whichever
+   *  registered the type takes the message. Nothing happens when none did, in a preview shell (whose backend refuses
+   *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
+   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing. */
+  async showRegisteredPage(type: string): Promise<void> {
+    if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
+    try {
+      await this.relayMessage({ type }, SHELL_SENDER);
+    } catch (error) {
+      console.warn(`[si] could not show the page registered for ${type}`, error);
+    }
+  }
+
+  /** The page of a window whose app declares ``fits_content_height`` said how tall its content is, in pixels, at
+   *  ``width``, the width it measured that at (``shell:content-height``): the window is drawn that tall plus its
+   *  chrome. A new height at the width the page measured the last one at is its content changing, which lets go a
+   *  height a person set; a new height at a new width is the same content rewrapped, as the window's width changed
+   *  or a scrollbar came or went, and leaves it. */
+  noteContentHeight(windowId: string, height: number, width: number): void {
+    if (!windowSettingsOf(this.state, windowId).fits_content_height) return;
+    const said = this.contentSizeByWindowId.get(windowId);
+    if (said !== undefined && said.width === width) {
+      if (said.height === height) return;
+      this.heightsSetByHand.delete(windowId);
+    }
+    this.contentSizeByWindowId.set(windowId, { width, height });
+    this.notifyListeners();
+  }
+
+  /** How much taller than its content area a fitted window's chrome is drawn, in whole pixels: its title bar, and
+   *  any frame a theme draws around the window. The page layer measures it after every redraw, so only a change
+   *  redraws, or each redraw would set off another. */
+  noteWindowChromeHeight(windowId: string, chromeHeight: number): void {
+    if (this.chromeHeightByWindowId.get(windowId) === chromeHeight) return;
+    this.chromeHeightByWindowId.set(windowId, chromeHeight);
+    this.notifyListeners();
+  }
+
+  private keepHeightSetByHand(windowId: string): void {
+    if (windowSettingsOf(this.state, windowId).fits_content_height) this.heightsSetByHand.add(windowId);
+  }
+
+  private forgetClosedWindowHeights(): void {
+    const windowIds = new Set([
+      ...this.contentSizeByWindowId.keys(),
+      ...this.chromeHeightByWindowId.keys(),
+      ...this.heightsSetByHand,
+    ]);
+    for (const windowId of windowIds) {
+      if (findWindow(this.state, windowId) !== null) continue;
+      this.contentSizeByWindowId.delete(windowId);
+      this.chromeHeightByWindowId.delete(windowId);
+      this.heightsSetByHand.delete(windowId);
+    }
+  }
+
   /** Open a link where it belongs in this workspace: a file in Files (``open:file``), a local URL on an
    *  app's ``<label>.localhost`` (or ``<name>.localhost``) host, or else at its registered backend port, as that app's
    *  window at its path, any other local URL in the workspace's browser
    *  (``open:url``), one of this workspace's app addresses (on its share domain too) as that app's window at its
-   *  path, an external link in the app registered for its kind (``open:web``, ``open:mailto``, ``open:tel``) or else
+   *  path, an external link in the app registered for its kind (``open:web``, ``open:mailto``, ``open:<scheme>``) or else
    *  outside the workspace. Another workspace's address is refused with a notice.
    *  ``workspaceHost`` is this page's own host, which says which workspace it is; ``senderApp`` is the app whose page
    *  asked, or null for the Imbue Studio chrome, and names the message it sends. */
@@ -1162,7 +2275,7 @@ export class DesktopStore {
         const apps = openableApps(this.state);
         const appWindow = windowAtLocalAppHost(apps, target.url) ?? windowAtBackendUrl(apps, target.url);
         if (appWindow !== null) {
-          await this.focusOrOpenWindowAt(appWindow.app.name, appWindow.path);
+          await this.openAppLink(appWindow.app, appWindow.path);
           return;
         }
         await this.deliverMessage({ type: OPEN_URL_MESSAGE, url: target.url }, senderApp ?? EMBEDDER_SENDER);
@@ -1174,7 +2287,7 @@ export class DesktopStore {
           this.toast(`Nothing in this workspace is at ${target.url}`);
           return;
         }
-        await this.focusOrOpenWindowAt(app.name, target.path);
+        await this.openAppLink(app, target.path);
         return;
       }
       case "other-workspace":
@@ -1190,18 +2303,52 @@ export class DesktopStore {
   }
 
   /** An external link goes to the app registered for its kind; with none, it opens outside the workspace at once,
-   *  still inside the click that asked for it (a browser opens a new tab only then). One the Imbue Studio chrome
-   *  handed over (``senderApp`` null) goes back to it however early: a chrome that hands external links over opens
-   *  them too, and opening it here as a popup would only send it back again. */
+   *  still inside the click that asked for it (a browser opens a new tab only then): through the Imbue Studio chrome
+   *  when it said it opens that kind of link, else as a popup; a custom-scheme link facing an older chrome, which
+   *  shows that popup as an empty window, opens from this page instead. One the
+   *  chrome handed over (``senderApp`` null) goes back to it however early: a chrome that hands a link over opens it
+   *  too, and opening it here would only send it back again. */
   private async openExternalLink(url: string, senderApp: string | null): Promise<void> {
     const type = externalLinkMessageType(url);
+    const capabilities = this.outsideLinkCapabilities;
+    const isCustomScheme = isCustomSchemeLink(url);
+    const doesEmbedderOpen =
+      capabilities.opensExternalLinks && (capabilities.opensCustomSchemeLinks || !isCustomScheme);
     if (isEmbedderMessageHandled(this.state, type)) {
       await this.deliverMessage({ type, url }, senderApp ?? EMBEDDER_SENDER);
-    } else if (this.canOpenLinksOutside || senderApp === null) {
+    } else if (doesEmbedderOpen || senderApp === null) {
       this.outsideLinks.openInEmbedder(url);
+    } else if (isCustomScheme && capabilities.opensExternalLinks) {
+      this.outsideLinks.launchInSystemApp(url);
     } else {
       this.outsideLinks.openInBrowser(url);
     }
+  }
+
+  /** A link to a page of ``app``. One at the app's pin page in a state of its own (a chat at ``/?chat=<id>``) goes
+   *  through the shell's ``show``, which raises a window already there, or points the app's window on that page or
+   *  its pinned window at it, rather than opening another; any other page is focused or opened. */
+  private async openAppLink(app: AppRecord, path: string): Promise<void> {
+    const pinPage = pinPageOfLink(app, path);
+    if (pinPage === null) {
+      await this.focusOrOpenWindowAt(app.name, path);
+      return;
+    }
+    await this.showAppPage(app.name, path, [pinPage]);
+  }
+
+  /** Put a page of ``app`` on this client's screen through the shell's ``show``: a window already there is raised,
+   *  else the app's window on one of the ``repoint`` pages (or its pinned window) is pointed at it, else one opens. */
+  async showAppPage(app: string, path: string, repoint: readonly string[]): Promise<void> {
+    await this.flushPendingSave();
+    let outcome: PageShowOutcome;
+    try {
+      outcome = await this.deps.api.showPage(this.deps.clientId, { app, path, repoint });
+    } catch (error) {
+      this.toast(`Could not open ${app}: ${(error as Error).message}`);
+      return;
+    }
+    if (outcome.hasNoDesktopWindow) this.toast(SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE);
   }
 
   /** Open a window of ``app`` at ``path``, raising one already there. A window there that this client has popped out
@@ -1226,6 +2373,7 @@ export class DesktopStore {
    *  following step moves the page there (a page's own report is the one thing the following never bounces back,
    *  and applying it that way would leave the page where it was). False when the shell refused. */
   async navigateOwnWindow(windowId: string, path: string): Promise<boolean> {
+    if (this.refuseWhileViewing("move a window to a page")) return false;
     const found = findWindow(this.state, windowId);
     if (found === null) return false;
     const title = effectiveWindowTitle(this.state, found.window, appByName(this.state, found.window.app));
@@ -1308,17 +2456,30 @@ export class DesktopStore {
     const window = pinnedWindowOf(this.state, app);
     if (window === null) return null;
     const look = entryLook(this.state, window, appByName(this.state, app));
-    return look === null ? null : { mode: look.mode, style: look.style, position: look.position };
+    if (look === null) return null;
+    return { mode: look.mode, style: look.style, position: look.position, is_window_shown: look.isWindowShown };
+  }
+
+  /** Whether this client lists a pinned window in its taskbar, or hid its entry by closing it. */
+  private isPinnedEntryShown(windowId: string): boolean {
+    const window = findWindow(this.state, windowId)?.window;
+    if (window === undefined) return true;
+    const look = entryLook(this.state, window, appByName(this.state, window.app));
+    return look === null || look.isWindowShown;
+  }
+
+  /** Write whether this client lists a pinned window in its taskbar. */
+  private setPinnedEntryShown(windowId: string, isShown: boolean): void {
+    const app = findWindow(this.state, windowId)?.window.app;
+    if (app === undefined) return;
+    const current = this.presentationOf(app);
+    if (current === null || current.is_window_shown === isShown) return;
+    void this.setEntryPresentation(app, { ...current, is_window_shown: isShown });
   }
 
   setEntryMode(app: string, mode: EntryMode): Promise<void> {
     const current = this.presentationOf(app);
     return current === null ? Promise.resolve() : this.setEntryPresentation(app, { ...current, mode });
-  }
-
-  setEntryStyle(app: string, style: PinStyle): Promise<void> {
-    const current = this.presentationOf(app);
-    return current === null ? Promise.resolve() : this.setEntryPresentation(app, { ...current, style });
   }
 
   /** Where a floating entry's box is right now, in backdrop pixels: the drag's rectangle while one moves it,
@@ -1373,6 +2534,10 @@ export class DesktopStore {
     const previous = this.state.activeDesktopId;
     if (previous === desktopId) return;
     this.cancelGesture();
+    this.closeOverview();
+    this.rememberReturnDesktop(previous, desktopId);
+    // The size the desktop left was arranged in says nothing about the next one; its own read brings its own.
+    this.viewedViewport = null;
     this.dispatch({ type: "desktop_activated", desktopId });
     switch (cause) {
       case "user":
@@ -1380,6 +2545,9 @@ export class DesktopStore {
         break;
       case "landing":
         this.reportMove("");
+        // Where a phone lands needs the desktop, not its layout, so a window other than the pinned chat (which is
+        // mounted with the desktop anyway) starts loading without waiting on the layout read.
+        this.landPhone();
         break;
       case "follow":
         this.reportFollowedDesktop();
@@ -1388,9 +2556,22 @@ export class DesktopStore {
     await this.refetchLayout();
   }
 
-  async createDesktop(name: string, color: string, glyph: number): Promise<void> {
+  /** Where a switch leaves the way back (the multiplayer spec, section 8.3): a switch onto one of the viewer's own
+   *  desktops ends any viewing, and a switch off one of their own onto somebody else's remembers it. */
+  private rememberReturnDesktop(previous: string | null, next: string): void {
+    const target = desktopById(this.state, next);
+    if (target === null || this.isOwnDesktop(target)) {
+      this.returnDesktopId = null;
+      return;
+    }
+    const from = previous === null ? null : desktopById(this.state, previous);
+    if (from !== null && this.isOwnDesktop(from)) this.returnDesktopId = previous;
+  }
+
+  /** Create a desktop and switch to it; the shell seeds it and makes it the viewer's own. */
+  async createDesktop(name: string): Promise<void> {
     try {
-      const created = await this.deps.api.createDesktop(name, color, glyph);
+      const created = await this.deps.api.createDesktop(name);
       // The broadcast may have landed first: upsert rather than append.
       this.takeDesktop(created);
       await this.switchDesktop(created.id);
@@ -1399,8 +2580,27 @@ export class DesktopStore {
     }
   }
 
-  async updateDesktopSettings(desktopId: string, name: string, color: string, glyph: number): Promise<void> {
-    this.takeDesktop(await this.deps.api.updateDesktopSettings(desktopId, name, color, glyph));
+  /** Create a desktop named the first free "Desktop N" (the overview's plus, the backdrop menu, the card). */
+  createNextDesktop(): Promise<void> {
+    return this.createDesktop(nextDesktopName(this.state.desktops));
+  }
+
+  async renameDesktop(desktopId: string, name: string): Promise<void> {
+    try {
+      this.takeDesktop(await this.deps.api.renameDesktop(desktopId, name));
+    } catch (error) {
+      this.toast(`Could not rename the desktop: ${(error as Error).message}`);
+    }
+  }
+
+  /** Put the viewer's own desktops in ``desktopIds``' order (every one of theirs, once); the shell's answer, every
+   *  desktop in its new order, is taken whole. */
+  async reorderDesktops(desktopIds: readonly string[]): Promise<void> {
+    try {
+      this.dispatch({ type: "desktops_updated", desktops: await this.deps.api.reorderDesktops(desktopIds) });
+    } catch (error) {
+      this.toast(`Could not reorder the desktops: ${(error as Error).message}`);
+    }
   }
 
   /** This user's deleted desktop and the one seeded in its place, while the notice about them is still owed. */
@@ -1410,16 +2610,131 @@ export class DesktopStore {
 
   dismissReplacedDesktopNotice(): void {
     this.replacedDesktop = null;
-    this.deps.redraw();
+    this.redraw();
   }
 
   async setDesktopWallpaper(desktopId: string, wallpaper: Wallpaper | null): Promise<void> {
+    if (this.refuseWhileViewing("change the wallpaper")) return;
     this.takeDesktop(await this.deps.api.setDesktopWallpaper(desktopId, wallpaper));
   }
 
-  /** Delete a desktop; the shell moves this client to the fallback and says so over the socket. */
+  /** The theme a desktop wears by its own choice; null wears the workspace's default. */
+  async setDesktopTheme(desktopId: string, theme: string | null): Promise<void> {
+    if (this.refuseWhileViewing("change the theme")) return;
+    this.takeDesktop(await this.deps.api.setDesktopTheme(desktopId, theme));
+  }
+
+  /** The workspace's default theme; null wears the standard one. Every window hears the new catalog over the
+   *  socket; this one takes the new default at once, so it shows even while the socket is down. With no catalog
+   *  read yet there is nothing to put the default in, so the catalog is read again. */
+  async setDefaultTheme(theme: string | null): Promise<void> {
+    await this.deps.api.setDefaultTheme(theme);
+    if (!this.hasThemeCatalog) {
+      await this.loadThemes();
+      return;
+    }
+    this.themeCatalogChanges += 1;
+    this.takeThemeCatalog({ ...this.themeCatalog, default: theme });
+  }
+
+  /** Read the workspace's themes again. */
+  async loadThemes(): Promise<void> {
+    if (this.themeReadRetryTimer !== null) clearTimeout(this.themeReadRetryTimer);
+    this.themeReadRetryTimer = null;
+    const change = ++this.themeCatalogChanges;
+    try {
+      const catalog = await this.deps.api.fetchThemes();
+      this.themeReadBackoff.reset();
+      if (change === this.themeCatalogChanges) this.takeThemeCatalog(catalog);
+    } catch (error) {
+      console.warn("[si] could not read the themes", error);
+      if (!this.hasThemeCatalog && change === this.themeCatalogChanges) {
+        this.themeReadRetryTimer = setTimeout(() => {
+          this.themeReadRetryTimer = null;
+          if (!this.hasThemeCatalog) void this.loadThemes();
+        }, this.themeReadBackoff.nextDelay());
+      }
+    }
+  }
+
+  private takeThemeCatalog(catalog: ThemeCatalog): void {
+    this.themeCatalog = catalog;
+    this.hasThemeCatalog = true;
+    this.redraw();
+  }
+
+  /** Whether `shownTheme()` names the theme this client should wear: the catalog has arrived and a desktop is on
+   *  screen. Before then it answers the standard look or the default, which is not yet known to be right. */
+  isShownThemeKnown(): boolean {
+    return this.hasThemeCatalog && activeDesktop(this.state) !== null;
+  }
+
+  /** Whether the workspace's themes have been read; until then `getThemeCatalog()` answers an empty catalog. */
+  isThemeCatalogKnown(): boolean {
+    return this.hasThemeCatalog;
+  }
+
+  getThemeCatalog(): ThemeCatalog {
+    return this.themeCatalog;
+  }
+
+  /** Show a theme choice on a desktop before it is saved: a theme id, or null for the workspace's default. */
+  previewDesktopTheme(desktopId: string, choice: string | null): void {
+    this.themePreview = { desktopId, choice };
+    this.redraw();
+  }
+
+  /** Go back to the desktop's saved theme. */
+  clearThemePreview(): void {
+    if (this.themePreview === null) return;
+    this.themePreview = null;
+    this.redraw();
+  }
+
+  /** The theme this client wears: the active desktop's (or the one previewed on it), resolved through the
+   *  workspace's default to an available theme, or the standard look. */
+  shownTheme(): ThemeRecord {
+    const desktop = activeDesktop(this.state);
+    const isPreviewed = desktop !== null && this.themePreview?.desktopId === desktop.id;
+    const choice = isPreviewed ? (this.themePreview?.choice ?? null) : (desktop?.theme ?? null);
+    return resolveDesktopTheme(this.themeCatalog, choice);
+  }
+
+  /** Hear the shown theme whenever it changes: another theme or revision, or a preview put on or taken off; and the
+   *  same theme again from each catalog that arrives, so a page whose stylesheet failed can put it back. A listener
+   *  hears the current one at once when it is known. */
+  onShownThemeChanged(listener: ShownThemeListener): () => void {
+    this.shownThemeListeners.add(listener);
+    if (this.lastShownTheme !== null) listener(this.lastShownTheme);
+    return () => void this.shownThemeListeners.delete(listener);
+  }
+
+  private noteShownTheme(): void {
+    if (!this.isShownThemeKnown()) return;
+    const desktop = activeDesktop(this.state);
+    const shown: ShownTheme = {
+      record: this.shownTheme(),
+      isPreview: desktop !== null && this.themePreview?.desktopId === desktop.id,
+    };
+    const last = this.lastShownTheme;
+    if (last !== null && last.record === shown.record && last.isPreview === shown.isPreview) return;
+    this.lastShownTheme = shown;
+    for (const listener of this.shownThemeListeners) listener(shown);
+  }
+
+  /** The title bar the shown theme draws (workspace-themes plan section 4.3). */
+  shownChrome(): ThemeChrome {
+    return chromeOf(this.shownTheme());
+  }
+
+  /** Delete a desktop; the shell moves this client to the fallback and says so over the socket. A refusal (the
+   *  last desktop) is told to the user. */
   async deleteDesktop(desktopId: string): Promise<void> {
-    await this.deps.api.deleteDesktop(desktopId);
+    try {
+      await this.deps.api.deleteDesktop(desktopId);
+    } catch (error) {
+      this.toast(`Could not delete the desktop: ${(error as Error).message}`);
+    }
   }
 
   private takeDesktop(desktop: Desktop): void {
@@ -1478,6 +2793,7 @@ export class DesktopStore {
     cell: GridCell,
     shown: readonly PlacedShortcut[],
   ): Promise<void> {
+    if (this.refuseWhileViewing("move a shortcut")) return;
     const desktop = activeDesktop(this.state);
     if (desktop === null) return;
     // What the room made moved, against the cells the shortcuts were already drawn in: a drop that moved
@@ -1517,6 +2833,7 @@ export class DesktopStore {
    *  only while the shell has said nothing of the desktops since: a broadcast in the meantime is the shell's word on
    *  whether it is still there, and stands. */
   async removeShortcut(app: string, launch: string): Promise<void> {
+    if (this.refuseWhileViewing("remove a shortcut")) return;
     const desktop = activeDesktop(this.state);
     if (desktop === null) return;
     const removed = findShortcut(desktop, app, launch);
@@ -1534,9 +2851,10 @@ export class DesktopStore {
     }
   }
 
-  /** Run a shortcut in its mode: focus raises the app's most recent window and opens only when there is none.
-   *  Before the apps are known (the inventory has not answered) the user is told to wait rather than that
-   *  the app is missing. */
+  /** Run a shortcut in its mode: focus raises the app's most recent window and runs the launch path only when there
+   *  is none, but always runs a one-window app's POST launch path into that window (``resolveLaunchRun``). Before
+   *  the apps are known (the inventory has not answered) the user is told to wait rather than that the app is
+   *  missing. */
   async runLaunch(app: string, launch: string, mode: ShortcutMode): Promise<void> {
     const run = resolveLaunchRun(this.state, app, launch, mode);
     switch (run.kind) {
@@ -1544,7 +2862,9 @@ export class DesktopStore {
         this.restoreWindow(run.windowId);
         return;
       case "open":
-        await this.launchAt(run.app, run.launch, {}, { kind: "new" });
+        // A focus shortcut whose window this client has never placed still has one on the desktop when another
+        // client opened it: the shell finds it at the launch path and raises it here rather than opening a second.
+        await this.launchAt(run.app, run.launch, {}, { kind: mode === "focus" ? "focus" : "new" });
         return;
       case "connecting":
         this.toast(STILL_CONNECTING_NOTICE);
@@ -1556,6 +2876,7 @@ export class DesktopStore {
   }
 
   runShortcut(shortcut: DesktopShortcut): Promise<void> {
+    if (this.refuseWhileViewing("run a shortcut")) return Promise.resolve();
     return this.runLaunch(shortcut.target.app, shortcut.target.launch, shortcut.mode);
   }
 
@@ -1571,18 +2892,21 @@ export class DesktopStore {
   }
 
   /** Run a launch-path row (launcher plan section 3.3): a GET launch path at its app's pin path raises the pinned
-   *  window on the active desktop and opens nothing; every other launches into a new window. */
+   *  window on the active desktop and opens nothing; a row of a one-window app launches into the window the
+   *  desktop already holds (whichever client opened it; the shell raises it here) and opens one only when there
+   *  is none; every other launches into a new window. */
   async runLaunchRow(appName: string, launchId: string): Promise<void> {
     const found = this.launchOf(appName, launchId);
     if (found === null) return;
-    if (launchRowKindOf(found.app, found.launchPath) === "focus") {
+    const kind = launchRowKindOf(found.app, found.launchPath);
+    if (kind === "focus") {
       const pinned = pinnedWindowOf(this.state, found.app.name);
       if (pinned !== null) {
         this.restoreWindow(pinned.id);
         return;
       }
     }
-    await this.launchAt(found.app.name, found.launchPath.id, {}, { kind: "new" });
+    await this.launchAt(found.app.name, found.launchPath.id, {}, { kind: kind === "one" ? "focus" : "new" });
   }
 
   /** Run a free-text row with ``text`` (launcher plan section 3.2, post-launch-paths plan section 4.1),
@@ -1590,7 +2914,32 @@ export class DesktopStore {
    *  of it (the page the launch answers is pure, so a linked window is safe too) and the window is restored and
    *  raised; otherwise the launch opens a new window. False when the text cannot go (a GET launch path over the
    *  path bound) or the shell refused, each told to the user. */
-  async runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
+  runFreeText(appName: string, launchId: string, text: string): Promise<boolean> {
+    return this.runFreeTextRow(appName, launchId, text, false);
+  }
+
+  /** ``runFreeText`` for the launcher's field, whose text stays in the field until this answers true: a launch
+   *  that fails before any app took it is asked again for up to ``LAUNCHER_SEND_BUDGET_MS``, and the user is told
+   *  only of the failure it ends on. One text is on its way at a time: false, with nothing sent, while another
+   *  is. */
+  async sendLauncherText(appName: string, launchId: string, text: string): Promise<boolean> {
+    if (this.isLauncherSendingNow) return false;
+    this.isLauncherSendingNow = true;
+    this.notifyListeners();
+    try {
+      return await this.runFreeTextRow(appName, launchId, text, true);
+    } finally {
+      this.isLauncherSendingNow = false;
+      this.notifyListeners();
+    }
+  }
+
+  private async runFreeTextRow(
+    appName: string,
+    launchId: string,
+    text: string,
+    isAskedUntilTaken: boolean,
+  ): Promise<boolean> {
     const found = this.launchOf(appName, launchId);
     if (found === null) return false;
     const disabledReason = textRowDisabledReason(found.launchPath, text);
@@ -1599,16 +2948,25 @@ export class DesktopStore {
       return false;
     }
     const params = freeTextParams(found.launchPath, text);
-    const pinned = pinnedWindowOf(this.state, found.app.name);
-    if (pinned !== null) {
-      const launched = await this.launchAt(found.app.name, found.launchPath.id, params, {
-        kind: "window",
-        windowId: pinned.id,
-      });
-      this.restoreWindow(pinned.id);
-      return launched !== null;
-    }
-    return (await this.launchAt(found.app.name, found.launchPath.id, params, { kind: "new" })) !== null;
+    return this.launchPinnedFirst(found.app.name, found.launchPath.id, params, isAskedUntilTaken);
+  }
+
+  /** Run a launch path with ``params`` into the app's pinned window on the active desktop when there is one (the
+   *  window restored and raised), else into a new window; asked again while no app has taken it when
+   *  ``isAskedUntilTaken`` (``launchAtUntilTaken``). Whether the shell accepted the launch. */
+  private async launchPinnedFirst(
+    appName: string,
+    launchId: string,
+    params: Record<string, string>,
+    isAskedUntilTaken: boolean,
+  ): Promise<boolean> {
+    const pinned = pinnedWindowOf(this.state, appName);
+    const target: LaunchTarget = pinned === null ? { kind: "new" } : { kind: "window", windowId: pinned.id };
+    const launched = isAskedUntilTaken
+      ? await this.launchAtUntilTaken(appName, launchId, params, target)
+      : await this.launchAt(appName, launchId, params, target);
+    if (pinned !== null) this.restoreWindow(pinned.id);
+    return launched !== null;
   }
 
   /** A page's ``shell:draft-text`` (element-reference-menu plan section 6): the text is drafted into the pinned
@@ -1672,14 +3030,22 @@ export class DesktopStore {
 
   /** A window the shell opened or answered for this client, applied at once; the phone shows it. */
   private takeOpened(desktopId: string, window: WindowRecord, isNew: boolean, isMinimized: boolean): void {
-    this.dispatch({ type: "window_opened_here", desktopId, window, isNew, isMinimized });
+    this.dispatch({
+      type: "window_opened_here",
+      desktopId,
+      window,
+      isNew,
+      isMinimized,
+      backdrop: this.knownBackdrop(),
+    });
     void this.refetchLayout();
     if (this.isPhoneLayout()) this.showOnPhone({ kind: "window", windowId: window.id });
   }
 
   /** Run a launch path through the shell's launch route (post-launch-paths plan section 5.3): the shell resolves the
-   *  page (built for a GET launch path, asked of the app for a POST one) and opens a window there or points the
-   *  named window at it. An opened or focused window is taken as an open is; a navigated one as this client's own
+   *  page (built for a GET launch path, asked of the app for a POST one) and opens a window there, points the
+   *  named window at it, or shows it by the show rule. An opened, focused, or shown window is taken as an open
+   *  is; a navigated one (the named window, or the pinned window a show pointed at the page) as this client's own
    *  navigation, so the page follows. Answers the window's id, or null when the shell refused (told to the user). */
   async launchAt(
     app: string,
@@ -1687,10 +3053,52 @@ export class DesktopStore {
     params: Readonly<Record<string, string>>,
     target: LaunchTarget,
   ): Promise<string | null> {
-    // A launch into a named window runs on that window's desktop; any other on the desktop an open goes to.
-    const named = target.kind === "window" ? findWindow(this.state, target.windowId) : null;
+    return this.settleLaunch(app, await this.attemptLaunch(app, launchId, params, target));
+  }
+
+  /** ``launchAt``, asked again while the launch fails before any app took it (``LaunchNotTakenError``), further
+   *  apart each time, until ``LAUNCHER_SEND_BUDGET_MS`` after the first ask; the user is told only of the failure
+   *  it ends on. */
+  private async launchAtUntilTaken(
+    app: string,
+    launchId: string,
+    params: Readonly<Record<string, string>>,
+    target: LaunchTarget,
+  ): Promise<string | null> {
+    const deadline = Date.now() + LAUNCHER_SEND_BUDGET_MS;
+    for (let asked = 0; ; asked += 1) {
+      const attempt = await this.attemptLaunch(app, launchId, params, target);
+      const remaining = deadline - Date.now();
+      const isAskedAgain = attempt.kind === "failed" && attempt.error instanceof LaunchNotTakenError && remaining > 0;
+      if (!isAskedAgain) return this.settleLaunch(app, attempt);
+      const wait = Math.min(LAUNCHER_SEND_FIRST_WAIT_MS * 2 ** asked, LAUNCHER_SEND_LONGEST_WAIT_MS, remaining);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+
+  /** The window a launch attempt came to, or null with the user told of a failure. */
+  private settleLaunch(app: string, attempt: LaunchAttempt): string | null {
+    if (attempt.kind === "failed") this.toast(`Could not open ${app}: ${attempt.error.message}`);
+    return attempt.kind === "launched" ? attempt.windowId : null;
+  }
+
+  private async attemptLaunch(
+    app: string,
+    launchId: string,
+    params: Readonly<Record<string, string>>,
+    target: LaunchTarget,
+  ): Promise<LaunchAttempt> {
+    if (this.refuseWhileViewing(`open ${app}`)) return { kind: "stood-down" };
+    // A launch into a named window runs on that window's desktop, a show beside one on that window's; any other on
+    // the desktop an open goes to.
+    const named =
+      target.kind === "window"
+        ? findWindow(this.state, target.windowId)
+        : target.kind === "show" && target.besideWindowId !== undefined
+          ? findWindow(this.state, target.besideWindowId)
+          : null;
     const desktopId = named?.desktop.id ?? this.openingDesktopId();
-    if (desktopId === null) return null;
+    if (desktopId === null) return { kind: "stood-down" };
     const isMinimized = this.isPhoneLayout();
     await this.flushPendingSave();
     let outcome: LaunchOutcome;
@@ -1704,15 +3112,18 @@ export class DesktopStore {
         isMinimized,
       });
     } catch (error) {
-      this.toast(`Could not open ${app}: ${(error as Error).message}`);
-      return null;
+      return { kind: "failed", error: error as Error };
     }
     if (target.kind === "window") {
       if (named !== null) this.applyOwnNavigation(named, outcome.window);
-      return outcome.window.id;
+      return { kind: "launched", windowId: outcome.window.id };
+    }
+    if (target.kind === "show") {
+      const shown = findWindow(this.state, outcome.window.id);
+      if (shown !== null && shown.window.path !== outcome.window.path) this.applyOwnNavigation(shown, outcome.window);
     }
     this.takeOpened(desktopId, outcome.window, outcome.isNew, isMinimized);
-    return outcome.window.id;
+    return { kind: "launched", windowId: outcome.window.id };
   }
 
   /** ``shell:open {path, ifPresent}`` from a page: a window of the posting window's own app, on its desktop. */
@@ -1727,6 +3138,7 @@ export class DesktopStore {
   }
 
   async closeWindow(windowId: string): Promise<void> {
+    if (this.refuseWhileViewing("close a window")) return;
     const found = findWindow(this.state, windowId);
     if (found === null) return;
     // The shell drops the window from this client's stored layout and stamps the rewrite, and the refetch
@@ -1752,7 +3164,7 @@ export class DesktopStore {
     const focused = this.isPhoneLayout() ? (shownWindowOf(this.state)?.id ?? null) : activeFocusedWindowId(this.state);
     if (focused === null) return;
     if (findWindow(this.state, focused)?.window.is_pinned === true) {
-      this.minimizeWindow(focused);
+      this.closePinnedWindowHere(focused);
       return;
     }
     this.pageDriver?.requestClose(focused);
@@ -1762,13 +3174,24 @@ export class DesktopStore {
   }
 
   /** What every human-facing Close does (the title bar's control, the two menus): close the window for everyone,
-   *  or, for a pinned window, which is never closed, minimize it, so the habit of reaching for the control holds. */
+   *  or, for a pinned window, which is never closed for everyone, close it for this client alone (minimized, and
+   *  its entry out of this client's bar until something shows it again), so the habit of reaching for the control
+   *  holds. */
   async closeOrMinimizeWindow(windowId: string): Promise<void> {
+    if (this.refuseWhileViewing("close a window")) return;
     if (findWindow(this.state, windowId)?.window.is_pinned === true) {
-      this.minimizeWindow(windowId);
+      this.closePinnedWindowHere(windowId);
       return;
     }
     await this.closeWindow(windowId);
+  }
+
+  /** Close a pinned window for this client: minimized, and its entry out of this client's bar (the shared window
+   *  is never closed; showing it again lists the entry back). The raw minimize, not ``minimizeWindow``, whose
+   *  relisting of a plain minimize would undo the very flag this writes. */
+  private closePinnedWindowHere(windowId: string): void {
+    this.dispatch({ type: "window_minimized", windowId });
+    this.setPinnedEntryShown(windowId, false);
   }
 
   /** Raise a window to the top of the stack, unless a move or resize of another window is in progress: the
@@ -1776,7 +3199,10 @@ export class DesktopStore {
    *  focus as the chrome window's focus comes back mid-drag) is not the user choosing that window. Dropped
    *  rather than deferred, since the gesture's end raises its own window again. */
   raiseWindow(windowId: string): void {
+    if (this.refuseWhileViewing("raise a window")) return;
     if (this.isAnotherWindowGestured(windowId)) return;
+    // Raising shows the window, so a pinned entry a close took out of the bar is listed back.
+    if (!this.isPinnedEntryShown(windowId)) this.setPinnedEntryShown(windowId, true);
     this.dispatch({ type: "window_raised", windowId });
   }
 
@@ -1787,11 +3213,16 @@ export class DesktopStore {
   }
 
   minimizeWindow(windowId: string): void {
+    if (this.refuseWhileViewing("minimize a window")) return;
+    // Minimizing is not closing: a pinned window whose entry a close took out of the bar, revealed again since
+    // (a launch, the shell's show op), is relisted here, so the minimize dims its entry instead of vanishing it.
+    if (!this.isPinnedEntryShown(windowId)) this.setPinnedEntryShown(windowId, true);
     this.dispatch({ type: "window_minimized", windowId });
   }
 
   /** Restore a minimized window (the taskbar's verb): raised; on a phone, shown. */
   restoreWindow(windowId: string): void {
+    if (this.refuseWhileViewing("restore a window")) return;
     if (this.isPhoneLayout()) {
       this.showOnPhone({ kind: "window", windowId });
       return;
@@ -1800,19 +3231,37 @@ export class DesktopStore {
   }
 
   setWindowState(windowId: string, state: WindowState): void {
+    if (this.refuseWhileViewing("resize a window")) return;
     this.dispatch({ type: "window_state_set", windowId, state });
   }
 
   /** Place a window at a fraction of the backdrop -- the size menu's halves and quarters, which no
-   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. */
+   *  window state stands for. Normal, shown and raised, as a drag that ends away from an edge leaves it. The height
+   *  it gives a window whose app fits it to its page is the person's own, as a resize's is. */
   setWindowFrame(windowId: string, frame: Frame): void {
     this.dispatch({ type: "window_frame_set", windowId, frame });
+    this.keepHeightSetByHand(windowId);
   }
 
+  /** Maximize a window, or bring a maximized one back to its kept frame. A window whose app declares it cannot
+   *  maximize never is, so for one this only brings it back, from whatever state its stored placement holds. */
   toggleMaximized(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
-    if (placement.state === "MAXIMIZED") this.dispatch({ type: "window_restored", windowId });
-    else this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    if (placement.state === "MAXIMIZED" || !windowSettingsOf(this.state, windowId).can_maximize) {
+      this.dispatch({ type: "window_restored", windowId });
+    } else {
+      this.dispatch({ type: "window_state_set", windowId, state: "MAXIMIZED" });
+    }
+  }
+
+  /** Fill the viewport with a window (the title bar's and the menu's "Fullscreen"), or bring a fullscreen window
+   *  back to its kept frame (the strip's "Exit fullscreen"). Immersive mode is the chrome's own layer and is left
+   *  as it is (the Screen spec, D13). */
+  toggleFullscreen(windowId: string): void {
+    if (this.refuseWhileViewing("resize a window")) return;
+    const placement = placementOf(this.state.layout, windowId);
+    if (placement.state === "FULLSCREEN") this.dispatch({ type: "window_restored", windowId });
+    else this.dispatch({ type: "window_state_set", windowId, state: "FULLSCREEN" });
   }
 
   /** Pull a window out into a desktop window of the embedder's own without a drag (the window menu's "Open in
@@ -1823,12 +3272,6 @@ export class DesktopStore {
     this.dispatch({ type: "window_detached", windowId });
     await this.flushPendingSave();
     this.showDetachedWindow(windowId);
-  }
-
-  /** Show the ghost of a pulled-out window again where it stood, after ``minimizeWindow`` hid it (the ghost's
-   *  "Hide"); the window itself stays in the chrome's desktop window. */
-  showWindowGhost(windowId: string): void {
-    this.dispatch({ type: "window_detached", windowId });
   }
 
   /** Raise (or reopen) the desktop window a pulled-out window is shown in, at the size the window renders here. */
@@ -1857,11 +3300,11 @@ export class DesktopStore {
     this.popOut.beginWindowDrag({ ...this.popOutRequestFor(windowId, rect), grabX: grab.x, grabY: grab.y });
   }
 
-  /** Bring a pulled-out window back to the desktop (``minds:reattach-window``, the ghost's "Bring back", the
-   *  entry's menu): shown and raised, at ``frame`` when a drop back onto the desktop named one. The window's own
-   *  desktop is shown first when the client has moved to another meanwhile (the chrome names a window, not a
-   *  desktop). Saved at once, and in a solo shell reported only once saved: the chrome closes that shell's
-   *  desktop window on the report, which would abort a save still on its way. */
+  /** Bring a pulled-out window back to the desktop (``minds:reattach-window``, the entry's menu): shown and
+   *  raised, at ``frame`` when a drop back onto the desktop named one. The window's own desktop is shown first
+   *  when the client has moved to another meanwhile (the chrome names a window, not a desktop). Saved at once,
+   *  and in a solo shell reported only once saved: the chrome closes that shell's desktop window on the report,
+   *  which would abort a save still on its way. */
   async reattachWindow(windowId: string, frame: Frame | null): Promise<void> {
     if (!this.isPopOutVerbOwn(windowId)) return;
     const found = findWindow(this.state, windowId);
@@ -1881,17 +3324,21 @@ export class DesktopStore {
     return this.soloWindowId === null || windowId === this.soloWindowId;
   }
 
-  /** A taskbar entry's click: for a pulled-out window, show its ghost again when the ghost is hidden, else its
-   *  own desktop window; otherwise restore and raise when minimized, minimize when focused, raise otherwise. */
+  /** A taskbar entry's click: minimize the focused window, else show it as ``showWindow`` does. */
   toggleTaskbarEntry(windowId: string): void {
+    if (activeFocusedWindowId(this.state) === windowId) this.minimizeWindow(windowId);
+    else this.showWindow(windowId);
+  }
+
+  /** Put a window on screen without ever putting it away: for a pulled-out window, its own desktop window; otherwise
+   *  restore and raise when minimized, raise otherwise. */
+  showWindow(windowId: string): void {
     const placement = placementOf(this.state.layout, windowId);
     if (placement.is_detached) {
-      if (placement.is_minimized) this.showWindowGhost(windowId);
-      else this.showDetachedWindow(windowId);
+      this.showDetachedWindow(windowId);
       return;
     }
     if (placement.is_minimized) this.restoreWindow(windowId);
-    else if (activeFocusedWindowId(this.state) === windowId) this.minimizeWindow(windowId);
     else this.raiseWindow(windowId);
   }
 
@@ -1905,6 +3352,9 @@ export class DesktopStore {
    *  meanwhile must not read the report as a move to follow). Answers whether the shell took the report (or had
    *  nothing to take); false when it refused. */
   async reportLocation(windowId: string, path: string, title: string): Promise<boolean> {
+    // A viewed window's location is its owner's to write: the report is refused quietly (a page reports on every
+    // load, which is nobody's gesture), and the page follows the stored path again.
+    if (this.viewedDesktop() !== null) return false;
     const found = findWindow(this.state, windowId);
     if (found === null) return false;
     const seen = effectiveWindow(this.state, found.window);
@@ -1931,8 +3381,9 @@ export class DesktopStore {
     }
   }
 
+  /** Open the launcher's menu; not while a text sent from its field is on its way, when no row can run. */
   openLauncher(): void {
-    if (this.isLauncherOpenNow) return;
+    if (this.isLauncherOpenNow || this.isLauncherSendingNow) return;
     this.isLauncherOpenNow = true;
     this.notifyListeners();
   }
@@ -1979,15 +3430,16 @@ export class DesktopStore {
     if (placement.state !== "NORMAL" && !gesture.isUnsnapped) {
       const distance = Math.hypot(pointer.x - gesture.startPointer.x, pointer.y - gesture.startPointer.y);
       if (distance < this.metrics.unsnapDistance) return;
-      // Un-snap: the kept frame's size hung under the pointer at the grab fraction, from here on a plain move.
+      // Un-snap: the kept frame's size, as tall as it is drawn once normal, hung under the pointer at the grab
+      // fraction, from here on a plain move.
       const grabFraction = (gesture.startPointer.x - gesture.startRect.x) / Math.max(gesture.startRect.width, 1);
       const grabOffsetY = (gesture.startPointer.y - gesture.startRect.y) / Math.max(this.backdrop.height, 1);
       const pointerFraction = {
         x: pointer.x / Math.max(this.backdrop.width, 1),
         y: pointer.y / Math.max(this.backdrop.height, 1),
       };
-      const frame = unsnapFrame(placement.frame, pointerFraction, grabFraction, grabOffsetY);
-      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.metrics);
+      const frame = unsnapFrame(this.keptFrameAsDrawn(placement), pointerFraction, grabFraction, grabOffsetY);
+      const unsnappedRect = fitFrameToBackdrop(frame, this.backdrop, this.fitMetricsOf(start.windowId));
       start = { ...gesture, startRect: unsnappedRect, startPointer: pointer, isUnsnapped: true };
       // The window the chrome would pull out is a different size now, held elsewhere.
       if (start.isWatched) this.announceWindowDrag(start.windowId, unsnappedRect, pointer);
@@ -1995,8 +3447,12 @@ export class DesktopStore {
     const delta = { x: pointer.x - start.startPointer.x, y: pointer.y - start.startPointer.y };
     const currentRect = movedRect(start.startRect, delta, this.backdrop, this.metrics);
     // While the chrome has the window out, no zone is offered; whether it is out is the chrome's word
-    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms.
-    const zone = start.isTearingOut ? null : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
+    // (``setTearOut``), since the pointer events here stop at the chrome window's edge on some platforms. A window
+    // that cannot maximize is never snapped either.
+    const zone =
+      start.isTearingOut || !windowSettingsOf(this.state, start.windowId).can_maximize
+        ? null
+        : snapZoneForRelease(pointer, this.backdrop, this.metrics.snapThreshold);
     this.gesture = { ...start, currentRect, zone };
   }
 
@@ -2034,11 +3490,13 @@ export class DesktopStore {
 
   beginWindowResize(windowId: string, edge: ResizeEdge): void {
     const placement = placementOf(this.state.layout, windowId);
-    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at.
+    // Resizing a snapped or maximized window first un-snaps it, at the rectangle it rendered at, whose height is
+    // the person's own from here: the gesture ends where it draws the window, never at its page's height.
     const startRect = this.renderedRect(placement);
     this.gesture = { kind: "resize", windowId, edge, startRect, currentRect: startRect };
     if (placement.state !== "NORMAL") {
       this.dispatch({ type: "window_frame_set", windowId, frame: frameFromPixels(startRect, this.backdrop) });
+      this.keepHeightSetByHand(windowId);
     } else {
       this.raiseWindow(windowId);
     }
@@ -2049,7 +3507,8 @@ export class DesktopStore {
   updateWindowResize(delta: PixelPoint): void {
     const gesture = this.gesture;
     if (gesture === null || gesture.kind !== "resize") return;
-    this.gesture = { ...gesture, currentRect: resizedRect(gesture.startRect, gesture.edge, delta, this.metrics) };
+    const currentRect = resizedRect(gesture.startRect, gesture.edge, delta, this.fitMetricsOf(gesture.windowId));
+    this.gesture = { ...gesture, currentRect };
   }
 
   endWindowResize(delta: PixelPoint): void {
@@ -2064,6 +3523,7 @@ export class DesktopStore {
       windowId: settled.windowId,
       frame: frameFromPixels(settled.currentRect, this.backdrop),
     });
+    if (settled.currentRect.height !== settled.startRect.height) this.keepHeightSetByHand(settled.windowId);
     this.notifyListeners();
   }
 
@@ -2116,11 +3576,11 @@ export class DesktopStore {
     return this.restingShortcuts();
   }
 
-  /** Where the shortcuts sit with nothing in the hand: their placement over the current grid. */
+  /** Where the drawn shortcuts sit with nothing in the hand: their placement over the current grid. */
   private restingShortcuts(): readonly PlacedShortcut[] {
     const desktop = activeDesktop(this.state);
     if (desktop === null) return [];
-    return placeShortcuts(desktop.shortcuts, this.gridDimensions());
+    return placeShortcuts(drawnShortcutsOf(this.state, desktop), this.gridDimensions());
   }
 
   /** The box of the cell a shortcut is placed in, or null when the desktop holds no such shortcut: what the
@@ -2217,6 +3677,9 @@ export class DesktopStore {
 
   private save(): Promise<void> {
     if (this.saveInFlight !== null) return this.saveInFlight.then(() => this.save());
+    // A viewed desktop's layout is the owner's, read-only: nothing a viewing window holds is this client's to
+    // save (the multiplayer spec, section 8.3), and the next refresh resets anything that slipped through.
+    if (this.viewedDesktop() !== null) return Promise.resolve();
     if (!isLayoutDirty(this.state) || !this.state.isLayoutLoaded || this.state.activeDesktopId === null) {
       return Promise.resolve();
     }
@@ -2249,23 +3712,39 @@ export class DesktopStore {
     return inFlight;
   }
 
-  /** Take the shell's layout of the active desktop when it differs from the one this window holds. */
+  /** Take the shell's layout of the active desktop when it differs from the one this window holds. While the
+   *  window is viewing a desktop that is not the viewer's own (the multiplayer spec, section 8.3), the layout
+   *  shown is the desktop owner's -- their windows as they have them -- rather than this client's own. */
   async refetchLayout(): Promise<void> {
+    this.syncViewingRefresh();
     const desktopId = this.state.activeDesktopId;
     if (desktopId === null) return;
     const sequence = ++this.layoutFetchSequence;
     let layout: Layout;
+    let viewport: PixelSize | null = null;
     try {
-      layout = await this.deps.api.fetchPlacements(desktopId, this.deps.clientId);
+      if (this.viewedDesktop() !== null) {
+        const owners = await this.deps.api.fetchOwnerPlacements(desktopId);
+        layout = owners.layout;
+        viewport = owners.viewport;
+      } else {
+        layout = await this.deps.api.fetchPlacements(desktopId, this.deps.clientId);
+      }
     } catch (error) {
       console.warn(`[si] could not fetch the layout of ${desktopId}`, error);
       return;
     }
     if (sequence !== this.layoutFetchSequence || desktopId !== this.state.activeDesktopId) return;
+    // The size the owner arranged the desktop in comes with every read of their layout, so it follows their
+    // window as the layout does; every branch below redraws, which lays the letterbox out at the new size.
+    this.viewedViewport = viewport;
     // An unchanged stamp says the placements file did not move (this window's own save, or a broadcast that
     // carried nothing new for it): only the client's window paths, which change without moving the stamp, are
-    // taken, and a gesture still waiting to be saved is kept rather than thrown away with a reload.
-    if (this.state.isLayoutLoaded && layout.updated_at === this.state.layout.updated_at) {
+    // taken, and a gesture still waiting to be saved is kept rather than thrown away with a reload. A viewed
+    // desktop's layout is reloaded whole on every answer instead: nothing this window holds of it is a gesture
+    // worth keeping, and whatever slipped past the guards is reset by the next poll.
+    const isViewing = this.viewedDesktop() !== null;
+    if (!isViewing && this.state.isLayoutLoaded && layout.updated_at === this.state.layout.updated_at) {
       this.layoutLoadsRevision += 1;
       if (isSameWindowPaths(layout.window_paths, this.state.layout.window_paths)) {
         // Nothing to take, but the pages still follow: the shell handing back the paths this window already
@@ -2325,11 +3804,22 @@ export class DesktopStore {
     void this.flushPendingSave();
   }
 
+  /** The move or resize of a window in progress, else null. */
+  windowGesture(): MoveGesture | ResizeGesture | null {
+    const gesture = this.gesture;
+    return gesture !== null && (gesture.kind === "move" || gesture.kind === "resize") ? gesture : null;
+  }
+
+  /** The window a drag is moving, else null. */
+  movingWindowId(): string | null {
+    const gesture = this.gesture;
+    return gesture !== null && gesture.kind === "move" ? gesture.windowId : null;
+  }
+
   /** The frame a placement renders at while a gesture moves or resizes it, else its own. */
   gestureRectFor(windowId: string): PixelRect | null {
-    const gesture = this.gesture;
-    if (gesture === null || gesture.kind === "shortcut" || gesture.kind === "floating-entry") return null;
-    if (gesture.windowId !== windowId) return null;
+    const gesture = this.windowGesture();
+    if (gesture === null || gesture.windowId !== windowId) return null;
     return gesture.currentRect;
   }
 
@@ -2345,7 +3835,7 @@ export class DesktopStore {
   snapPreviewRect(): PixelRect | null {
     const gesture = this.gesture;
     if (gesture === null || gesture.kind !== "move" || gesture.zone === null) return null;
-    return frameToPixels(frameForState(MAXIMIZED_FRAME, gesture.zone), this.backdrop);
+    return frameToPixels(snapFrame(gesture.zone), this.backdrop);
   }
 }
 

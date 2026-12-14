@@ -7,17 +7,20 @@
  * empty transcript (a message typed now is held until the agent lands); failed, it shows the
  * reason and a way to try again over the composer, so a message held through the failure is
  * back in it where it can be seen. The transcript takes over when creation completes. A
- * seeded chat (the Imbue Studio app's onboarding conversation, continued here) has a transcript from
+ * seeded chat (one opened on turns written before any agent joined it) has a transcript from
  * the start, so it renders as one through its wait for the first send and its create; only a
  * failed create shows the provisional screen.
  *
  * In the phone layout (``isCompact``) the model menu opens from a settings button at the
  * composer's left rather than the chip in the under-bar, and carries the Source view switch as
- * one of its rows; the under-bar keeps the connecting and fast-mode notices, and the switch while
- * the terminal face is up, since the composer and its button turn over with the chat face.
+ * one of its rows; the under-bar keeps the fast-mode notice, and the switch while the terminal
+ * face is up, since the composer and its button turn over with the chat face. What the agent is
+ * doing -- a send on its way or connecting, a turn running, closing or done -- is one status row
+ * at the end of the transcript, where the reply appears.
  */
 
 import m from "mithril";
+import { faceGutterInset } from "./participant-picture";
 import { isSlotClaimed } from "../slots";
 import {
   addMessageSentListener,
@@ -30,21 +33,29 @@ import {
   getEventsForChat,
   getEventCount,
   getFirstOffset,
+  getLastEventId,
   getRenderVersion,
   getTotalEventCount,
+  hasMoreAfter,
   isConversationNotFound,
+  isHistoryMissing,
   noteLoadedArrivals,
   removeMessageSentListener,
+  type ToolResultEvent,
+  isTranscriptLoaded,
 } from "../models/Response";
 import type { FillAction } from "../models/transcriptScroll/fillPlanner";
 import { createTranscriptScrollEngine } from "./transcript-scroll-engine";
 import { TranscriptScrollbar } from "./TranscriptScrollbar";
 import { connectToStream, disconnectFromStream, loadSnapshotWithStream } from "../models/StreamingMessage";
+import { shownReplyDraft } from "../models/ReplyDrafts";
+import { renderAssistantMessage } from "./message-renderers";
 import {
   addChatsUpdatedListener,
   getChatById,
   getProvisionalChat,
   hasReceivedChatList,
+  isRoomChat,
   launchChat,
   removeChatsUpdatedListener,
 } from "../models/Chats";
@@ -54,52 +65,73 @@ import { accountForFirstSend, openProviderChooser, whenAccountsReadyToChoose } f
 import { maybeApplyFastModeLimit } from "./fast-mode-limit";
 import { FastModeNotice } from "./FastModeNotice";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { TOUCH_MEDIA_QUERY } from "@imbue/workspace-ui/src/device_queries";
 import { EmptySlot } from "./EmptySlot";
 import { uploadFilesToComposer } from "../models/ComposerAttachments";
 import { MessageInput } from "./MessageInput";
 import { ModelProviderMenu } from "./ModelProviderMenu";
-import { ConnectingIndicator } from "./ConnectingIndicator";
 import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { chatFlipCard } from "./chat-flip";
 import { TerminalViewToggle } from "./TerminalViewToggle";
-import { buildAgentTerminalUrl, getTerminalUrl } from "../models/Chats";
+import { buildAgentTerminalUrl } from "../models/Chats";
+import { getShellHandshake, isChatOnScreen, reportChatOnScreenOnce } from "../shell";
 import {
-  buildConversationRows,
+  buildConversationView,
   MESSAGE_LIST_CLASS,
+  renderAgentTurnRow,
   renderTranscriptSegments,
   type RowDescriptor,
 } from "./conversation-rows";
-import { ActivityIndicator } from "./ActivityIndicator";
+import { ActivityIndicator, runningToolCall, turnStatusPlacement } from "./ActivityIndicator";
+import { authorOfTurn } from "./user-message-display";
+import { TurnDoneMark } from "./TurnDoneMark";
+import { LastMessageMark } from "./LastMessageMark";
+import type { AssistantMessageEvent, TranscriptEvent } from "../models/Response";
+import { getResentSendsKey, resentTurnsIn } from "../models/ResentSends";
+import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { renderQueuedMessages } from "./QueuedMessageView";
-import { renderOutgoingMessages } from "./OutgoingMessageView";
-import { renderHeldSends } from "./HeldSendView";
+import { closedPendingRun, renderOutgoingMessages, type PendingBubbleRun } from "./OutgoingMessageView";
+import { renderHeldSends, renderProvisionalHeldSends } from "./HeldSendView";
 import { HandoffFailedNotice } from "./HandoffFailedNotice";
+import { AgentWorkingReport } from "./AgentWorkingReport";
+import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
+import { ChatSuggestions } from "./ChatSuggestions";
+import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
+import { SuggestionLayer } from "./SuggestionLayer";
+import { InterruptedNotice } from "./InterruptedNotice";
 import { renderHandoffTailNode } from "./handoff-node";
 import { SwitchDialog } from "./SwitchDialog";
-import { hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
+import { CloudConnectionsDialog } from "./CloudConnectionsDialog";
+import { hasLandedLiveSwitch, hasOpenHandoffRequest, isTailTurnSettled, liveCompactionOf } from "./turn-grouping";
 import { closeRunningCompactionChips } from "./compaction-chips";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
 
 // The terminal output a page shows in place of a transcript: what mngr printed when a create
 // failed, or the tmux screen of an agent with no session. Shared so the two read the same.
+// The one quiet line an empty conversation shows while its chat starts, and once it is up.
+const STARTING_STATUS = "Starting your chat…";
+const READY_STATUS = "Your chat is ready.";
+// Claude deleted some of the chat's session files; an agent elsewhere can rebuild them from mngr's copy.
+const HISTORY_MISSING_NOTICE =
+  "Some of this chat's messages are no longer available. Ask an agent in another chat to restore them.";
+const EMPTY_CONVERSATION_STATUS_CLASS =
+  "message-list-status pointer-events-none absolute inset-x-0 top-1/3 text-center type-body text-content-subtle";
+
 const TERMINAL_OUTPUT_CLASS =
-  "text-sm bg-gray-900 text-gray-100 p-4 rounded-lg overflow-auto w-full max-h-96 font-mono";
+  "type-body type-literal bg-surface-inverse text-content-inverse p-4 rounded-md overflow-auto w-full max-h-96";
 
 function getChatTerminalUrl(chatId: string): string {
   // The ttyd dispatch script is invoked as `bash -c "$SCRIPT" <args...>` where
   // the first trailing arg becomes $0 (not $1). ``buildAgentTerminalUrl``
   // emits ``arg=_&arg=agent&arg=<name>`` so the dispatch lands ``agent`` in
   // ``$1`` and the name in ``$2``, mirroring the workdir deep-link pattern.
-  // When the agent isn't in the local cache yet, fall back to the bare
-  // base URL and let agent.sh attach to the ambient session.
+  // When the agent isn't in the local cache yet, the name is empty and
+  // agent.sh attaches to the ambient session. A window viewed on somebody
+  // else's desktop attaches as a viewer, as the terminal app's own wrapper does.
   const agentName = getChatById(chatId)?.active_agent.name;
-  if (!agentName) {
-    const baseUrl = getTerminalUrl();
-    const separator = baseUrl.includes("?") ? "&" : "?";
-    return `${baseUrl}${separator}arg=_&arg=agent`;
-  }
-  return buildAgentTerminalUrl(agentName);
+  return buildAgentTerminalUrl(agentName || null, getShellHandshake()?.isViewing === true);
 }
 
 /** The provisional record of a chat that is not an agent yet, or null once the app lists it
@@ -118,14 +150,79 @@ export function isSeededTranscriptShown(provisional: ProvisionalChat | null): bo
   return provisional !== null && provisional.is_seeded && provisional.phase !== "failed";
 }
 
+const NO_TOOL_RESULTS: Map<string, ToolResultEvent> = new Map();
+
+/** The chat's reply draft, while the window reaches the live end, or null when there is none to show. */
+function liveReplyDraft(chatId: string): AssistantMessageEvent | null {
+  return hasMoreAfter(chatId) ? null : shownReplyDraft(chatId, getLastEventId(chatId));
+}
+
+/** The agent's output past the transcript: a switch the transcript does not show yet (draining, or restarting in
+ *  place; once the summary request or the landed switch is on the stream the rows carry it), then the reply the agent is still writing,
+ *  while the window reaches the live end and no step is live to show it in. Not a row of its own: a draft changes a
+ *  few times a second, and a row would re-walk the whole held transcript on every change. `opensStretch`: the nodes
+ *  start a stretch of their own rather than carry on the last row's. */
+function renderAgentLiveTail(chatId: string, opensStretch: boolean, isReplyDraftInStep: boolean): m.Vnode[] {
+  const events = getEventsForChat(chatId);
+  const handoff = getChatById(chatId)?.handoff ?? null;
+  const handoffNode = renderHandoffTailNode(
+    chatId,
+    hasOpenHandoffRequest(events, handoff) || hasLandedLiveSwitch(events, handoff),
+  );
+  const draft = isReplyDraftInStep ? null : liveReplyDraft(chatId);
+  return [
+    ...(handoffNode === null ? [] : [handoffNode]),
+    ...(draft === null
+      ? []
+      : [renderAssistantMessage(draft, NO_TOOL_RESULTS, chatId, opensStretch && handoffNode === null)]),
+  ];
+}
+
+/** Whether the last row holds the live end of the transcript: the row is an open stretch of the agent's output, and
+ *  the held window reaches the live end, so no unloaded events lie between the two. */
+function isLiveTailInLastRow(chatId: string, rows: readonly RowDescriptor[]): boolean {
+  return !hasMoreAfter(chatId) && (rows[rows.length - 1]?.takesLiveTail ?? false);
+}
+
+/** Whether the call the agent is running shows as a running chip on the last row's line, which then says it in place
+ *  of the status row. */
+function isRunningCallInline(chatId: string, rows: readonly RowDescriptor[]): boolean {
+  const running = runningToolCall(chatId);
+  return (
+    running !== null &&
+    isLiveTailInLastRow(chatId, rows) &&
+    (rows[rows.length - 1]?.chipCallIds.has(running.tool_call_id) ?? false)
+  );
+}
+
+/** The run the pending sends carry on: that of the person whose turn is the last thing said above them (the last
+ *  row is their turn, the window reaches the live end, and no stretch of the agent's output is drawn after it), else
+ *  none. */
+function pendingRunAfterRows(chatId: string, rows: readonly RowDescriptor[], liveEnd: LiveEnd): PendingBubbleRun {
+  const turn = rows[rows.length - 1]?.speakerTurn ?? null;
+  if (turn === null || hasMoreAfter(chatId) || liveEnd.isAgentTurn) return closedPendingRun();
+  return { isOpen: true, author: authorOfTurn(turn) };
+}
+
+/** The live end drawn after the rows, and whether it is a stretch of the agent's output of its own. */
+interface LiveEnd {
+  readonly nodes: m.Children[];
+  readonly isAgentTurn: boolean;
+}
+
+/** The agent's nodes as a stretch of their own, or nothing when there are none. */
+function asAgentTurn(nodes: m.Children[]): m.Vnode[] {
+  return nodes.length === 0 ? [] : [renderAgentTurnRow("live-agent-turn", nodes)];
+}
+
 export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; isCompact?: boolean }> {
   let currentChatId: string | null = null;
   let panelElement: HTMLElement | null = null;
 
-  // Whether the page's frame is on screen. The shell keeps a minimized window's frame mounted
-  // and mithril redraws globally, so the component keeps running while hidden against an
-  // element collapsed to zero size; running scroll work then would corrupt the retained
-  // scroll position. The page feeds the shell's authoritative visibility in via the
+  // Whether the page's frame is laid out. The chat root keeps the frames of chats it is not
+  // showing mounted with `display: none` and mithril redraws globally, so the component keeps
+  // running while hidden against an element collapsed to zero size; running scroll work then
+  // would corrupt the retained scroll position. The page feeds the frame's layout in via the
   // ``isVisible`` attr (see isFrameRendered in shell.ts); the scroll hooks below skip
   // while it is false.
   // Defaults to true so the panel works before the first render sets it.
@@ -135,6 +232,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   // on the render version + idle flag), not on every scroll-driven redraw.
   let rowsCacheKey: string | null = null;
   let cachedRows: RowDescriptor[] = [];
+  // The layer of open suggestion pills over the transcript's end, which the scroll engine reads.
+  let suggestionLayerElement: HTMLElement | null = null;
+  // Whether the cached rows show the reply draft, in the step live at their tail.
+  let isReplyDraftInStep = false;
 
   // The scroll engine owns everything about scrolling: the FOLLOW /
   // USER_CONTROLLED state machine, anchor positioning, spacer sizing, the
@@ -143,6 +244,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   // (via the data source below) and renders the rows/spacers it asks for.
   const engine = createTranscriptScrollEngine({
     isVisible: () => panelVisible,
+    getEndOverlayEl: () => suggestionLayerElement,
+    // A touchscreen is where a soft keyboard opens over the composer.
+    isBottomKeptOnViewportResize: () => window.matchMedia(TOUCH_MEDIA_QUERY).matches,
     dataSource: {
       getRows: () => cachedRows,
       getWindowEventIds: () => getEventsForChat(currentChatId ?? "").map((event) => event.event_id),
@@ -329,18 +433,144 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   }
 
   /** A conversation with nothing in it yet -- being created, loading, or empty -- drawn as the
-   *  transcript's own empty list with no placeholder text, so a new chat is ready to type into
-   *  at once and moving between these states never changes the page. ``stateClass`` names the
-   *  state for tests and styles; ``nodes`` are messages already on their way (a send typed while
-   *  the chat is created), laid out where the transcript will put them. */
-  function renderEmptyConversation(stateClass: string, nodes: m.Children[]): m.Vnode {
-    return m("div", { class: `message-list-wrapper ${stateClass}` }, [m("div", { class: MESSAGE_LIST_CLASS }, nodes)]);
+   *  transcript's own empty list, so a new chat is ready to type into at once. ``stateClass`` names
+   *  the state for tests and styles; ``nodes`` are messages already on their way (a send typed while
+   *  the chat is created), laid out where the transcript will put them. ``status`` is one quiet line
+   *  over an empty list saying where the chat stands; it gives way to the first message. ``notice`` is a
+   *  strip above the list. */
+  function renderEmptyConversation(
+    stateClass: string,
+    nodes: m.Children[],
+    status: string | null = null,
+    notice: m.Children = null,
+  ): m.Vnode {
+    const isStatusShown = status !== null && nodes.length === 0;
+    return m("div", { class: `message-list-wrapper ${stateClass}` }, [
+      notice,
+      isStatusShown ? m("p", { class: EMPTY_CONVERSATION_STATUS_CLASS }, status) : null,
+      m("div", { class: MESSAGE_LIST_CLASS }, nodes),
+    ]);
   }
 
-  /** The page of a chat whose create is running. A message typed now waits for the agent to
-   *  land (see MessageInput). */
+  /** A conversation whose transcript is on its way: the shape of a few turns, faded in only once the
+   *  load has taken long enough to notice, so a quick switch shows nothing at all. */
+  function renderLoadingConversation(): m.Vnode {
+    return renderEmptyConversation("message-list-loading", [
+      m("div", { class: "message-list-skeleton", "aria-hidden": "true" }, [
+        m("div", { class: "message-list-skeleton-bar message-list-skeleton-bar--user" }),
+        m("div", { class: "message-list-skeleton-bar" }),
+        m("div", { class: "message-list-skeleton-bar message-list-skeleton-bar--short" }),
+      ]),
+    ]);
+  }
+
+  /** The page of a chat whose transcript is still loading: the starting line for the chat this page just
+   *  watched being created (its first load follows the create), the loading shape otherwise. */
+  function renderWhileLoading(chatId: string): m.Vnode {
+    if (chatId === lastStartingChatId) {
+      return renderEmptyConversation(
+        "message-list-loading",
+        withTurnStatus(chatId, renderOutgoingMessages(chatId)),
+        STARTING_STATUS,
+      );
+    }
+    return renderLoadingConversation();
+  }
+
+  /** The status row at the live end of the transcript (see ActivityIndicator), keyed like the rows beside it. */
+  /** Whether the backend reports the chat doing something the status row shows: an activity, a switch,
+   *  or a background task it waits on. */
+  function isAgentBusy(chatId: string): boolean {
+    const chat = getChatById(chatId);
+    if (chat === undefined) return false;
+    const agent = chat.active_agent;
+    return (
+      chat.handoff !== null ||
+      (agent.activity_state !== null && agent.activity_state !== "IDLE") ||
+      agent.background_tasks.length > 0
+    );
+  }
+
+  function renderTurnStatus(chatId: string, events: TranscriptEvent[]): m.Children {
+    return m(ActivityIndicator, { key: "turn-status", chatId, events });
+  }
+
+  /** The status row as list items, so a room contributes no hole to the keyed list: a room has no agent of its
+   *  own taking turns (the multiplayer spec, section 7.3). */
+  function turnStatusNodes(chatId: string, events: TranscriptEvent[]): m.Children[] {
+    return isRoomChat(chatId) ? [] : [renderTurnStatus(chatId, events)];
+  }
+
+  /** The status row as the last piece of a stretch of the agent's output, on its line: nothing in a room, or while
+   *  the row stands under the user's own sends instead. */
+  function stretchStatusNodes(chatId: string, events: TranscriptEvent[], isCallInline: boolean): m.Children[] {
+    if (isRoomChat(chatId) || turnStatusPlacement(chatId) === "after-sends") return [];
+    return [
+      m(ActivityIndicator, {
+        key: "turn-status",
+        chatId,
+        events,
+        isInStretch: true,
+        isRunningCallInline: isCallInline,
+      }),
+    ];
+  }
+
+  /** The live end of the transcript when the last row does not hold it (the transcript ends on a person's turn or on
+   *  a switch to another agent, or the window stops short of the live end): the agent's output past the transcript as
+   *  a stretch of its own, the status row on its line, or the status row alone under the last row. */
+  function renderLiveEndAfterRows(chatId: string, events: TranscriptEvent[], rows: readonly RowDescriptor[]): LiveEnd {
+    if (isLiveTailInLastRow(chatId, rows)) return { nodes: [], isAgentTurn: false };
+    const agentNodes = renderAgentLiveTail(chatId, true, isReplyDraftInStep);
+    if (agentNodes.length > 0) {
+      return { nodes: asAgentTurn([...agentNodes, ...stretchStatusNodes(chatId, events, false)]), isAgentTurn: true };
+    }
+    return {
+      nodes: turnStatusPlacement(chatId) === "after-sends" ? [] : turnStatusNodes(chatId, events),
+      isAgentTurn: false,
+    };
+  }
+
+  /** The sends not yet on the transcript, in the order they show: what the agent has queued, what the chat app
+   *  holds through a switch or for the agent a seeded chat's create lands as, then this page's own. Each one's
+   *  first bubble names its sender ("You" for the viewer's own) unless it carries on the run of the turn drawn
+   *  above. */
+  function renderPendingSends(chatId: string, run: PendingBubbleRun): m.Vnode[] {
+    return [
+      ...renderQueuedMessages(chatId, run),
+      ...renderHeldSends(chatId, run),
+      ...(provisionalRecord(chatId) === null ? [] : renderProvisionalHeldSends(chatId, run)),
+      ...renderOutgoingMessages(chatId, run),
+    ];
+  }
+
+  /** Messages already on their way to a chat with no transcript yet, with the row saying where they are. */
+  function withTurnStatus(chatId: string, nodes: m.Children[]): m.Children[] {
+    return nodes.length === 0 ? nodes : [...nodes, ...turnStatusNodes(chatId, [])];
+  }
+
+  // The chat this page last showed as being created: the transcript load that follows its create keeps the
+  // starting line up rather than flashing the loading shape between "starting" and "ready".
+  let lastStartingChatId: string | null = null;
+
+  /** The page of a chat whose create is running. A message typed now is held by the chat app until the
+   *  agent lands (see MessageInput), and shows from its record on any page. */
   function renderStarting(chatId: string): m.Vnode {
-    return renderEmptyConversation("message-list-creating", renderOutgoingMessages(chatId));
+    lastStartingChatId = chatId;
+    const run = closedPendingRun();
+    return renderEmptyConversation(
+      "message-list-creating",
+      withTurnStatus(chatId, [...renderProvisionalHeldSends(chatId, run), ...renderOutgoingMessages(chatId, run)]),
+      STARTING_STATUS,
+    );
+  }
+
+  /** The messages a failed create kept, above its reason: Try again sends them once the chat starts. */
+  function renderFailedCreateHeldSends(chatId: string): m.Vnode[] {
+    const held = renderProvisionalHeldSends(chatId);
+    return held.length === 0
+      ? []
+      : [m("div", { class: `${MESSAGE_LIST_CLASS} message-list-held-through-failure` }, held)];
   }
 
   /** The page of a chat that is not an agent yet, by its phase. */
@@ -361,9 +591,10 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       "div",
       { class: "message-list-create-failed flex flex-col items-center justify-center h-full gap-4 p-8" },
       [
-        m("p", { class: "type-heading text-primary" }, "This chat could not be started"),
+        ...renderFailedCreateHeldSends(chatId),
+        m("p", { class: "type-heading text-content" }, "This chat could not be started"),
         m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre-wrap` }, provisional.error ?? "mngr create failed"),
-        launchError !== null ? m("p", { class: "text-danger text-sm" }, launchError) : null,
+        launchError !== null ? m("p", { class: "text-content-danger type-body" }, launchError) : null,
         provisional.account_id !== ""
           ? m(
               Button,
@@ -436,6 +667,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     }
   }
 
+  /** Load the chat once. */
   function ensureChatLoaded(chatId: string, isStreamed: boolean): void {
     if (chatId === currentChatId) {
       return;
@@ -530,19 +762,19 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     }
 
     if (isConversationNotFound(chatId) && !isNotFoundSettled(chatId)) {
-      return renderEmptyConversation("message-list-loading", []);
+      return renderWhileLoading(chatId);
     }
     if (isConversationNotFound(chatId)) {
       fetchScreenCapture(chatId);
       return m("div", { class: "message-list-not-found flex flex-col items-center justify-center h-full gap-4 p-8" }, [
-        m("p", { class: "type-heading text-primary" }, "No conversation data"),
-        m("p", { class: "text-secondary" }, "This agent has no Claude session. It may have crashed on startup."),
+        m("p", { class: "type-heading text-content" }, "No conversation data"),
+        m("p", { class: "text-content-subtle" }, "This agent has no Claude session. It may have crashed on startup."),
         screenLoading
-          ? m("p", { class: "text-secondary" }, "Loading terminal output...")
+          ? m("p", { class: "text-content-subtle" }, "Loading terminal output...")
           : screenContent
             ? m("pre", { class: `${TERMINAL_OUTPUT_CLASS} whitespace-pre` }, screenContent)
             : screenError
-              ? m("p", { class: "text-secondary text-sm" }, `Could not capture terminal: ${screenError}`)
+              ? m("p", { class: "text-content-subtle type-body" }, `Could not capture terminal: ${screenError}`)
               : null,
       ]);
     }
@@ -556,10 +788,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const tailNodes =
       getEventCount(chatId) === 0
         ? [
-            renderHandoffTailNode(chatId, false),
-            ...renderQueuedMessages(chatId),
-            ...renderHeldSends(chatId),
-            ...renderOutgoingMessages(chatId),
+            ...asAgentTurn([renderHandoffTailNode(chatId, false)].filter((node) => node !== null)),
+            ...renderPendingSends(chatId, closedPendingRun()),
           ].filter((node) => node !== null)
         : [];
     const hasNothingToShow = getEventCount(chatId) === 0 && tailNodes.length === 0;
@@ -571,12 +801,12 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     // fall through to the empty state, which claims an answer it does not have.
     const load = getConversationLoadState(chatId);
     if (hasNothingToShow && load.phase === "loading") {
-      return renderEmptyConversation("message-list-loading", []);
+      return renderWhileLoading(chatId);
     }
 
     if (hasNothingToShow && load.error !== null) {
       return m("div", { class: "message-list-error flex flex-col items-center justify-center h-full gap-3" }, [
-        m("p", { class: "text-danger" }, `Error: ${load.error}`),
+        m("p", { class: "text-content-danger" }, `Error: ${load.error}`),
         m(Button, { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) }, "Refresh"),
       ]);
     }
@@ -590,28 +820,44 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     const failedReloadNotice =
       load.error === null
         ? null
-        : m(
-            "div",
-            { class: "message-list-stale-notice flex items-center gap-3 border-b border-default px-3 py-1.5" },
-            [
-              m("span", { class: "text-sm text-danger" }, `Couldn't refresh this conversation: ${load.error}`),
-              m(
-                Button,
-                { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
-                "Refresh",
-              ),
-            ],
-          );
+        : m("div", { class: "message-list-stale-notice flex items-center gap-3 border-b border-border px-3 py-1.5" }, [
+            m("span", { class: "type-body text-content-danger" }, `Couldn't refresh this conversation: ${load.error}`),
+            m(
+              Button,
+              { sm: true, extra: "message-list-reload", onclick: () => reloadAfterFailure(chatId) },
+              "Refresh",
+            ),
+          ]);
+
+    const historyMissingNotice = isHistoryMissing(chatId)
+      ? m(
+          "div",
+          {
+            class:
+              "message-list-history-missing sticky top-0 z-(--layer-floating) border-b border-border bg-surface px-3 py-1.5 type-body text-content-subtle",
+          },
+          HISTORY_MISSING_NOTICE,
+        )
+      : null;
 
     const events = getEventsForChat(chatId);
 
     if (events.length === 0) {
       if (tailNodes.length === 0) {
-        return renderEmptyConversation("message-list-empty", []);
+        // An empty chat can still be busy (a compaction, a switch, a background task): the status row
+        // says so in place of the ready line.
+        const nodes = isAgentBusy(chatId) ? turnStatusNodes(chatId, events) : [];
+        return renderEmptyConversation(
+          "message-list-empty",
+          nodes,
+          historyMissingNotice === null ? READY_STATUS : null,
+          historyMissingNotice,
+        );
       }
       return m("div", { class: "message-list-wrapper" }, [
         failedReloadNotice,
-        m("div", { class: MESSAGE_LIST_CLASS }, tailNodes),
+        historyMissingNotice,
+        m("div", { class: MESSAGE_LIST_CLASS }, [...tailNodes, ...turnStatusNodes(chatId, events)]),
       ]);
     }
 
@@ -633,14 +879,34 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     // render version (bumped on any data mutation) plus those two -- so a
     // scroll-only redraw reuses the cached rows.
     const renderKey =
-      `${chatId}|${getRenderVersion(chatId)}|${tailTurnSettled ? 1 : 0}|` +
+      `${chatId}|${getRenderVersion(chatId)}|${getResentSendsKey(chatId)}|${tailTurnSettled ? 1 : 0}|` +
       `${liveCompaction === null ? "-" : (liveCompaction.cause ?? "unknown")}`;
     if (renderKey !== rowsCacheKey) {
       // Both structure and decoration come from the transcript walk; there is no
       // side-channel enrichment. The same pipeline feeds the subagent view, so a
       // subagent's "View conversation" renders an identical progress timeline.
       if (liveCompaction === null) closeRunningCompactionChips();
-      cachedRows = buildConversationRows(chatId, events, tailTurnSettled, liveCompaction);
+      const view = buildConversationView(
+        chatId,
+        events,
+        tailTurnSettled,
+        liveCompaction,
+        resentTurnsIn(chatId, events),
+        () => liveReplyDraft(chatId),
+        () =>
+          hasMoreAfter(chatId)
+            ? []
+            : [
+                ...renderAgentLiveTail(chatId, false, isReplyDraftInStep),
+                ...stretchStatusNodes(chatId, getEventsForChat(chatId), isRunningCallInline(chatId, cachedRows)),
+              ],
+        // Nobody has answered a reply while the welcome comes in, which a page the chat list has not reached cannot
+        // tell from the chat's turn.
+        (eventIds) => (isWelcomeComingIn(chatId) ? null : answeredReplySuggestions(chatId, eventIds)),
+        (anchorEventId) => welcomeStaging(chatId, anchorEventId, isChatOnScreen()),
+      );
+      cachedRows = view.rows;
+      isReplyDraftInStep = view.isReplyDraftInStep;
       rowsCacheKey = renderKey;
     }
     const rows = cachedRows;
@@ -650,8 +916,11 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     // live), and -- in afterRender -- where the viewport sits. Rendered as
     // spacer / row-run / spacer via the shared segment renderer.
     const plan = engine.computeRenderPlan();
+    const isTurnStatusAfterSends = turnStatusPlacement(chatId) === "after-sends";
+    const liveEnd = renderLiveEndAfterRows(chatId, events, rows);
     return m("div", { class: "message-list-wrapper" }, [
       failedReloadNotice,
+      historyMissingNotice,
       // The queued-message group renders after the virtualized rows so it sits at
       // the live tail, below the last committed turn. It is a full snapshot from
       // the harness, replaced wholesale on each push.
@@ -661,17 +930,17 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
           { kind: "rows", startIndex: plan.startIndex, endIndex: plan.endIndex },
           { kind: "spacer", height: plan.bottomPadPx },
         ]),
-        // A switch the transcript does not show yet (draining, or restarting in place) gets its
-        // node here; once the summary request is on the stream the rows carry it. Spread rather
-        // than a hole: the list is keyed.
-        ...[renderHandoffTailNode(chatId, hasOpenHandoffRequest(events, chat?.handoff ?? null))].filter(
-          (node) => node !== null,
-        ),
-        ...renderQueuedMessages(chatId),
-        // The messages the chat app holds while the chat switches harness, then this page's
-        // own not-yet-delivered sends.
-        ...renderHeldSends(chatId),
-        ...renderOutgoingMessages(chatId),
+        // The agent's output past the transcript and the status row end the last row's stretch when
+        // that row is the agent's and ends the transcript; otherwise they follow it.
+        ...liveEnd.nodes,
+        // The latest turn's done mark once it has finished, and when the last message was; anything
+        // queued behind them follows, then the messages the chat app holds while the chat switches
+        // harness, then this page's own not-yet-delivered sends.
+        m(TurnDoneMark, { key: "turn-done", chatId, events }),
+        m(LastMessageMark, { key: "last-message", chatId, events }),
+        ...renderPendingSends(chatId, pendingRunAfterRows(chatId, rows, liveEnd)),
+        // The status row under the user's own send while it waits on the agent or opens the turn the row reports.
+        ...(isTurnStatusAfterSends ? turnStatusNodes(chatId, events) : []),
       ]),
     ]);
   }
@@ -708,12 +977,16 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
       // The terminal back face attaches to the agent's own tmux session, which a chat still being
       // created does not have: without a name the terminal dispatch attaches to whatever session
       // it finds, so the flip waits for the agent to register.
+      const isRoom = isRoomChat(chatId);
       const isListed = getChatById(chatId) !== undefined;
+      // On a phone a listed chat's tools button sits beside the composer, in the face gutter.
+      const isGutterHeld = isCompact && isListed;
       // The shell's live visibility for this frame, fed in by the page. Read
       // it before building content / running lifecycle hooks so the scroll hooks
       // (which read this closure variable) see the current value. Undefined for a
       // mount without a panel api -- treat that as visible.
       panelVisible = vnode.attrs.isVisible ?? true;
+      followFirstRunWelcome(chatId, isChatOnScreen());
 
       const content = isSlotClaimed("conversation-content") ? null : renderMessages(chatId);
 
@@ -743,20 +1016,16 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
             ? m(
                 "div",
                 {
-                  // z-50: design-system-exception -- a mid-layer overlay above
-                  // chat content but below the modal stack; the z scale has no
-                  // name for it.
+                  // On the overlay layer: above everything in the chat, the suggestions' floating layer
+                  // included; a modal opened later still stacks over it.
                   class:
-                    "chat-drop-overlay absolute inset-0 z-50 m-2 flex items-center justify-center rounded-lg " +
-                    "border-2 border-dashed border-accent bg-accent-light/70 pointer-events-none",
+                    "chat-drop-overlay absolute inset-0 z-overlay m-2 flex items-center justify-center rounded-md " +
+                    "border-2 border-dashed border-border-selected bg-surface-selected pointer-events-none",
                 },
                 m(
                   "div",
-                  {
-                    class:
-                      "chat-drop-overlay-label rounded-full border border-accent bg-surface px-4.5 py-2.5 " +
-                      "text-(length:--font-size-body) font-medium text-accent shadow-overlay",
-                  },
+                  // Shown only while files are dragged over the chat: a status, so the floating notice (a toast).
+                  { class: bannerClass("chat-drop-overlay-label", "neutral-bold", { floating: true }) },
                   "Drop files to attach",
                 ),
               )
@@ -778,18 +1047,33 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 m(
                   "main",
                   {
-                    class: `app-content transcript-scroll flex-1 overflow-y-auto bg-chat ${isCompact ? "px-4 py-4" : "px-6 py-6"}`,
+                    // A column, so the suggestion layer that ends it sits at its bottom edge under a short
+                    // transcript too. No padding at its end: what the transcript ends on brings its own margin,
+                    // which is all that stands between it and the footer's line or the first pill.
+                    class:
+                      "app-content transcript-scroll flex flex-1 flex-col overflow-y-auto bg-surface *:shrink-0 " +
+                      (isCompact ? "px-4 pt-4" : "px-6 pt-6"),
                     // Focusable so native keyboard scrolling (PageUp/Down, Home/End)
                     // works; the engine's listeners classify the input source.
                     tabindex: 0,
                     oncreate: (mainVnode: m.VnodeDOM) => {
                       engine.afterRender(mainVnode.dom as HTMLElement);
+                      reportChatOnScreenOnce(chatId, isTranscriptLoaded(chatId));
                     },
                     onupdate: (mainVnode: m.VnodeDOM) => {
                       engine.afterRender(mainVnode.dom as HTMLElement);
+                      reportChatOnScreenOnce(chatId, isTranscriptLoaded(chatId));
                     },
                   },
-                  content,
+                  [
+                    content,
+                    m(SuggestionLayer, {
+                      chatId,
+                      onElement: (element) => {
+                        suggestionLayerElement = element;
+                      },
+                    }),
+                  ],
                 ),
                 m(TranscriptScrollbar, { engine }),
                 // While the viewport is over a virtual end spacer (e.g. the scrollbar
@@ -803,34 +1087,33 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                         class:
                           "message-list-window-loading absolute inset-0 flex items-center justify-center p-6 pointer-events-none",
                       },
-                      m("p", { class: "text-secondary" }, "Loading messages..."),
+                      m("p", { class: "text-content-subtle" }, "Loading messages..."),
                     )
                   : null,
               ]),
               // Present for every chat, a create in flight included: a message typed while the
               // chat is being created is held and delivered when it lands.
-              m("footer", { class: `app-footer shrink-0 bg-chat ${isCompact ? "px-3" : "px-6"}` }, [
+              m("footer", { class: `app-footer shrink-0 bg-surface ${isCompact ? "px-4" : "px-6"}` }, [
                 m(EmptySlot, { name: "conversation-before-input" }),
                 // The switch dialog a provider choice opens (spec 5.1), and why a switch
                 // failed, with a retry on any account (spec 5.10).
                 m(SwitchDialog, { chatId }),
+                // What a permission card's review button asks first, while the account's own
+                // cloud connections are on offer.
+                m(CloudConnectionsDialog, { chatId }),
                 m(HandoffFailedNotice, { chatId }),
-                isConversationNotFound(chatId)
-                  ? null
-                  : m(ActivityIndicator, {
-                      chatId,
-                      events: getEventsForChat(chatId),
-                    }),
+                m(AgentWorkingReport, { chatId }),
+                m(ChatSuggestions, { chatId, isGutterHeld }),
+                m(InterruptedNotice, { chatId }),
                 m(MessageInput, {
                   chatId,
-                  leading:
-                    isCompact && isListed
-                      ? m(ModelProviderMenu, {
-                          chatId,
-                          isCompact: true,
-                          sourceView: { on: isFlipped, onToggle: toggleSourceView },
-                        })
-                      : undefined,
+                  leading: isGutterHeld
+                    ? m(ModelProviderMenu, {
+                        chatId,
+                        isCompact: true,
+                        sourceView: { on: isFlipped, onToggle: toggleSourceView },
+                      })
+                    : undefined,
                 }),
                 // The under-bar is a sibling of the whole flip card, not part of this face: on
                 // a face it would rotate away with the face its own switch turns, and the flip
@@ -845,7 +1128,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
           // on the composer and sits evenly in its own band.
           m(
             "div",
-            { class: `chat-under-bar shrink-0 bg-chat pb-2 ${isCompact ? "px-3" : "px-6"}` },
+            { class: `chat-under-bar shrink-0 bg-surface pb-2 ${isCompact ? "px-4" : "px-6"}` },
             m(
               "div",
               {
@@ -854,15 +1137,14 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 // whether or not anything in it has rendered yet, so the composer never moves;
                 // on a phone, where the chip is the settings button, only as tall as a notice in it.
                 class:
-                  `composer-under-bar relative mx-auto mt-1 flex w-full ${isCompact ? "" : "min-h-[30px]"} ` +
-                  "max-w-(--width-message-column) items-center gap-2",
+                  `composer-under-bar relative mx-auto mt-1 flex w-full ${isCompact ? "" : "min-h-control-sm"} ` +
+                  `max-w-(--width-message-column) items-center gap-2${faceGutterInset(isGutterHeld)}`,
               },
               [
                 // On a phone a chat with no agent yet still names its account here: it has no menu to open.
-                isCompact && isListed ? null : m(ModelProviderMenu, { chatId }),
-                m(ConnectingIndicator, { chatId }),
+                isGutterHeld ? null : m(ModelProviderMenu, { chatId }),
                 m(FastModeNotice, { chatId }),
-                !isListed || (isCompact && !isFlipped)
+                !isListed || isRoom || (isCompact && !isFlipped)
                   ? null
                   : m("div", { class: "composer-under-bar-actions ml-auto flex items-center gap-0.5" }, [
                       m(TerminalViewToggle, { on: isFlipped, onToggle: toggleSourceView }),

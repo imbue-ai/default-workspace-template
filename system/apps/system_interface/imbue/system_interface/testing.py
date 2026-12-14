@@ -31,15 +31,22 @@ import simple_websocket
 from app_manifest.registry_location import registry_path
 from flask import Flask
 from pydantic import Field
+from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
+from werkzeug.serving import LISTEN_QUEUE
+from workspace_backups.exports import BackupExports
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY
 from imbue.system_interface.app_context import SystemInterfaceState
 from imbue.system_interface.config import Config
 from imbue.system_interface.presence import PresenceStore
-from imbue.system_interface.presence import build_presence_sweep
+from imbue.system_interface.presence import build_presence_announcer
+from imbue.system_interface.presence import utc_now
 from imbue.system_interface.profiles import PROFILES_DIRECTORY_NAME
 from imbue.system_interface.profiles import ProfileResolver
+from imbue.system_interface.roster import RosterSource
+from imbue.system_interface.roster import RosterWatch
+from imbue.system_interface.roster import build_roster_announcer
 from imbue.system_interface.shell.app_lifecycle import IDLE_SWEEP_INTERVAL_SECONDS
 from imbue.system_interface.shell.app_lifecycle import NO_WINDOWS_GRACE_SECONDS
 from imbue.system_interface.shell.inventory import AppInventory
@@ -99,6 +106,7 @@ class FakeSupervisorServer:
     def __init__(self, socket_path: Path) -> None:
         self.socket_path = socket_path
         self.statename_by_program: dict[str, str] = {}
+        self.pid_by_program: dict[str, int] = {}
         # Lets tests assert on the sweep's RPC economy (e.g. that a registry
         # with no supervised rows makes no supervisord call at all).
         self.get_all_process_info_call_count = 0
@@ -119,9 +127,12 @@ class FakeSupervisorServer:
     # The dispatch protocol hands every RPC argument over as a marshallable
     # value, so the handlers take ``object`` and stringify -- exactly what the
     # wire delivers.
-    def _get_all_process_info(self) -> list[dict[str, str]]:
+    def _get_all_process_info(self) -> list[dict[str, str | int]]:
         self.get_all_process_info_call_count += 1
-        return [{"name": program, "statename": statename} for program, statename in self.statename_by_program.items()]
+        return [
+            {"name": program, "statename": statename, "pid": self.pid_by_program.get(program, 0)}
+            for program, statename in self.statename_by_program.items()
+        ]
 
     def _start_process(self, name: object, _wait: object) -> bool:
         program = str(name)
@@ -200,8 +211,9 @@ def build_test_state(
     directory by default); ``inventory`` substitutes an inventory built over a fake fetcher,
     and ``broadcaster`` the fan-out the inventory and the routes share. ``is_preview`` builds
     the preview shell, which refuses the verbs that would reach the live workspace. ``repo_root`` is
-    where the update notice reads its record and finds the update-self script (a fresh temp
-    directory by default, so no test reads the real workspace's). ``static_directory`` replaces the
+    where the update notice reads its record and finds the update-self script, and where the
+    workspace's themes are read from (a fresh temp directory by default, so no test reads the
+    real workspace's). ``static_directory`` replaces the
     package's built bundle directory (the frontend bundle and the bundled wallpapers) with one the
     test fills itself, and ``wallpaper_files_directory`` the directory the workspace's own wallpaper
     files are read from (one under the state directory by default). The avatar's catalog lives under
@@ -215,6 +227,7 @@ def build_test_state(
     is started, and a POST launch wakes a stopped app (off by default, so no test parks a port or starts a
     program by accident), with the grace period and idle sweep interval given. ``workspace_environ`` is the
     environment the workspace's name is read from (none by default, so no test reads the machine's mngr records).
+    The backup lease is kept under the state directory, so no test reads the machine's ``/run``.
     """
     state_directory = shell_state_directory if shell_state_directory is not None else _fresh_shell_state_directory()
     resolved_presence_directory = (
@@ -231,6 +244,7 @@ def build_test_state(
         )
     )
     presence = PresenceStore(directory=resolved_presence_directory)
+    resolved_repo_root = repo_root if repo_root is not None else _fresh_shell_state_directory()
     shell = build_shell_state(
         state_directory=state_directory,
         registry_path=registry_path(),
@@ -246,7 +260,7 @@ def build_test_state(
         background_tasks_root=background_tasks_root
         if background_tasks_root is not None
         else state_directory / "background-tasks",
-        repo_root=repo_root if repo_root is not None else _fresh_shell_state_directory(),
+        repo_root=resolved_repo_root,
         profiles=resolved_profiles,
         launch_poster=launch_poster,
         is_lifecycle_enabled=is_lifecycle_enabled,
@@ -254,18 +268,42 @@ def build_test_state(
         idle_sweep_interval_seconds=idle_sweep_interval_seconds,
     )
     resolved_static_directory = static_directory if static_directory is not None else DEFAULT_STATIC_DIRECTORY
+    workspace_name = workspace_name_source(
+        resolved_config.system_interface_workspace_name,
+        workspace_environ if workspace_environ is not None else {},
+    )
+    roster = RosterSource(
+        presence=presence,
+        profiles=resolved_profiles,
+        users=shell.users,
+        share_grants=shell.share_grants,
+        share_identities=shell.share_identities,
+        agent_grants=shell.agent_grants,
+        agent_last_seen_path=resolved_repo_root / AGENT_LAST_SEEN_FILE,
+        workspace_name=workspace_name,
+        avatar_selection=shell.avatar_selection,
+        workspace_color_path=shell.workspace_color.state_path,
+    )
+    roster_announcer = build_roster_announcer(roster, resolved_broadcaster, utc_now)
+    presence_announcer = build_presence_announcer(
+        presence, resolved_profiles, resolved_broadcaster, roster_announcer.announce
+    )
+    resolved_profiles.add_refresh_listener(presence_announcer.announce_connected)
     return SystemInterfaceState(
         config=resolved_config,
         shell=shell,
         is_preview=is_preview,
         static_directory=resolved_static_directory,
         presence=presence,
-        presence_sweep=build_presence_sweep(presence, resolved_profiles, resolved_broadcaster),
+        presence_announcer=presence_announcer,
         profiles=resolved_profiles,
-        workspace_name=workspace_name_source(
-            resolved_config.system_interface_workspace_name,
-            workspace_environ if workspace_environ is not None else {},
-        ),
+        roster=roster,
+        roster_announcer=roster_announcer,
+        roster_watch=RosterWatch(watched_paths=(), announce=roster_announcer.announce),
+        workspace_name=workspace_name,
+        backup_lease_path=state_directory / "backup-operation.lease",
+        # The scratch root is under the temp root, which in a workspace has less free space than an export needs.
+        backup_exports=BackupExports(scratch_root=state_directory / "backup-export", needed_free_bytes=1),
     )
 
 
@@ -296,9 +334,26 @@ def stand_in_app() -> Flask:
 
 
 def find_free_port() -> int:
+    """A loopback port nothing listens on. Free only until something else binds it: a server that must serve on a
+    port picked before it starts adopts a ``listening_loopback_socket`` instead."""
     with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+@contextmanager
+def listening_loopback_socket() -> Generator[socket.socket, None, None]:
+    """A socket listening on a loopback port the OS picks, held for the block.
+
+    For a server whose port must be known before it is built: the URLs of the apps it serves beside, its own
+    config. A port picked and given back (``find_free_port``) can be handed to any bind or connect in the process
+    before the server binds it, which then fails with "Address already in use"; this one is never free until the
+    block ends. The server adopts it through ``make_threaded_server_on``.
+    """
+    with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(LISTEN_QUEUE)
+        yield listener
 
 
 def can_bind_loopback_port(port: int) -> bool:
@@ -368,21 +423,35 @@ def serve_app(app: Flask) -> Generator[ServedApp, None, None]:
     is shut down on exit.
     """
     host = "127.0.0.1"
-    port = find_free_port()
-    server = make_threaded_server(host, port, app)
+    # Bound to port 0 by the server itself: a port picked first and given back could be taken before the bind.
+    server = make_threaded_server(host, 0, app)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        _wait_until_serving(host, port)
-        yield ServedApp(host, port)
+        _wait_until_serving(host, server.port)
+        yield ServedApp(host, server.port)
     finally:
         server.shutdown()
         thread.join(timeout=5.0)
 
 
+class HandshakeDrainingWebSocketClient(simple_websocket.Client):
+    """A ``simple_websocket`` client that also delivers frames read together with the handshake response.
+
+    ``simple_websocket.Client.handshake`` (1.1.0) stops at the first protocol event, the accept. Frames the
+    server sent right after accepting that arrive in the same socket read stay buffered in the protocol
+    state, and the reader thread only processes buffered events once more bytes arrive, so a server that
+    then goes quiet leaves them unread until ``receive`` times out.
+    """
+
+    def handshake(self) -> None:
+        super().handshake()
+        self.connected = self._handle_events()
+
+
 def open_ws(served: ServedApp, path: str, subprotocols: list[str] | None = None) -> simple_websocket.Client:
     """Open a WebSocket client against a ``ServedApp`` at ``path``."""
-    return simple_websocket.Client(f"{served.ws_url}{path}", subprotocols=subprotocols)
+    return HandshakeDrainingWebSocketClient(f"{served.ws_url}{path}", subprotocols=subprotocols)
 
 
 def close_ws(ws: simple_websocket.Client) -> None:

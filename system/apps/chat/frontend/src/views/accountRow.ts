@@ -17,6 +17,7 @@ import { deleteAccount, loadAccounts, renameAccount, setDefaultAccount } from ".
 import type { ProviderAccount } from "../models/Providers";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { isHandledByInputMethod } from "@imbue/workspace-ui/src/keybindings";
 import * as css from "./modelProviderMenuStyles";
 import { removeAccountDialog } from "./removeAccountDialog";
 
@@ -133,6 +134,7 @@ function renameField(opts: AccountRowOptions): m.Vnode {
       commitRename(state, row, opts.onChanged);
     },
     onkeydown: (event: KeyboardEvent) => {
+      if (isHandledByInputMethod(event)) return;
       if (event.key === "Enter") (event.target as HTMLInputElement).blur();
       else if (event.key === "Escape") endRename(state);
     },
@@ -169,14 +171,14 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
         m("span", { class: css.SUBMENU_ROW_NAME }, row.provider),
         m("span", { class: css.SUBMENU_ROW_SUB }, `(${row.harness_label})`),
         opts.badge !== undefined
-          ? m("span", { class: `account-row-badge ${css.NEXT_BADGE} ml-1 shrink-0 font-medium` }, opts.badge)
+          ? m("span", { class: `account-row-badge ${css.NEXT_BADGE} ml-1 shrink-0` }, opts.badge)
           : null,
       ],
     ),
     // Siblings of the row button rather than children -- buttons cannot nest -- each pinned
     // to its own offset from the right edge so none of the three ever displaces another.
     isCurrent
-      ? m("span", { class: css.SUBMENU_CHECK_PINNED }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+      ? m("span", { class: css.SUBMENU_CHECK_PINNED }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
       : null,
     m(
       "button",
@@ -205,7 +207,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
       },
       // Outlined always: the pinned class fills it in CSS, which keeps the stroke that `filled`
       // would drop and with it the size the glyph reads at.
-      m.trust(icon("star", { size: 13 })),
+      m.trust(icon("star", { size: 16 })),
     ),
     m(
       "button",
@@ -219,7 +221,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
           state.confirmingRemoval = row.id;
         },
       },
-      m.trust(icon("trash", { size: 13 })),
+      m.trust(icon("trash", { size: 16 })),
     ),
     m(
       "button",
@@ -233,7 +235,7 @@ export function accountRow(opts: AccountRowOptions): m.Vnode {
           beginRename(state, row);
         },
       },
-      m.trust(icon("edit", { size: 13 })),
+      m.trust(icon("edit", { size: 16 })),
     ),
     confirmingRemoval
       ? removeAccountDialog(

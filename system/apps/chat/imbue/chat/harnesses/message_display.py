@@ -14,8 +14,11 @@ ITS detectors here; a detector only some harnesses emit simply never fires for t
 
 Order of decision (:func:`classify_user_message`):
 
+0. A message opening with a seeded chat's context block is decided by what follows the block, classified as if
+   the block were not there: the seed rides the first message delivered after it was left pending, which can be a
+   verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
-   skill, /welcome, a seeded chat's context block, model-bar traffic, a latchkey resolution,
+   workspace-update note, skill, /welcome, a seeded chat's context block, model-bar traffic, a latchkey resolution,
    a secret-card resolution, reports merged into a turn with the user's words)
    -> that decision. Explicit detectors WIN over ``is_meta`` -- Stop-hook feedback is
    ``is_meta`` yet deliberately surfaces as a chip.
@@ -28,32 +31,54 @@ Order of decision (:func:`classify_user_message`):
 import re
 from enum import auto
 from typing import Any
+from typing import Final
 from typing import assert_never
 
 from pydantic import Field
 
+from imbue.chat.authors import AUTHOR_NAME_FIELD
+from imbue.chat.authors import AUTHOR_PREFIX_PATTERN
+from imbue.chat.authors import is_unprefixable_input
+from imbue.chat.authors import split_author_prefix
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 
-# Cross-layer contract: the sentinel an automated in-workspace sender (today the agentic
+# Cross-layer contract: the sentinel an automated in-workspace sender (today the
 # browser fleet's wake-ups) wraps its agent-facing nudges in. The wrapping side is
 # ``system/scripts/message_chat.py --browser-fleet`` (``BROWSER_FLEET_TAG``), which posts through
 # this app's send route; keep the two in sync (``message_display_test.py`` pins them equal).
-BROWSER_FLEET_TAG = "agentic-browser-fleet"
+BROWSER_FLEET_TAG = "use-browser"
+# CLEANUP: the tag those nudges carried while the command was named ``agentic-browser-fleet``. A
+# transcript keeps the text it was sent, so this can go only once no transcript from before the
+# rename needs to show its nudges as chips, which in practice takes a migration rewriting them.
+RETIRED_BROWSER_FLEET_TAG = "agentic-browser-fleet"
 
-# Cross-layer contract: the wrapper ``system/scripts/run_in_background.py`` puts around the
+# Cross-layer contract: the wrapper ``system/scripts/workspace_bare_scripts/run_in_background.py`` puts around the
 # report it sends an agent's own chat when a command it ran for that agent exits. Only its
 # ``<summary>`` line is for the user; ``message_display_test.py`` pins the two tags equal.
 BACKGROUND_TASK_REPORT_TAG = "background-task-report"
+
+# Cross-layer contract: the wrapper the update-self skill puts around the note it sends each chat
+# it paused for an update's apply (``.agents/skills/update-self/python/update_self_skill/update_resume_note.py``,
+# sent by ``run-status resume-chats``). The opening tag says whether the update landed, which
+# picks the notice's label; only the ``<summary>`` line is for the user. ``message_display_test.py``
+# pins the tag and both outcomes equal.
+WORKSPACE_UPDATE_NOTE_TAG = "workspace-update-note"
+WORKSPACE_UPDATE_OUTCOME_LANDED = "landed"
+WORKSPACE_UPDATE_OUTCOME_NOT_LANDED = "not-landed"
 
 # Cross-layer contract: the tag the chat app wraps a seeded chat's context in when it launches
 # that chat's first agent (``chat_seed.seed_context_message``). The agent reads the whole
 # message -- the conversation the chat opened on, then the user's own words -- while the page
 # shows only the words, so the block is stripped here and the rest travels as ``display_body``.
 SEED_CONTEXT_TAG = "chat-seed-context"
+
+# The tag around the note the chat app used to start a first-run workspace's first agent with, still in older
+# chats' transcripts: nobody typed it, so the whole message stays hidden.
+FIRST_RUN_KICKOFF_TAG = "first-run-kickoff"
 
 _SKILL_EXPANSION_PREFIX = "Base directory for this skill:"
 _SKILL_NAME_RE = re.compile(r"skills/([^\n/]+)")
@@ -64,10 +89,18 @@ _TASK_SUMMARY_RE = re.compile(r"<summary>([\s\S]*?)</summary>")
 _ZERO_EXIT_CODE_RE = re.compile(r"\s*\(exit code 0\)")
 # Anchored, DOTALL match of the fleet sentinel wrapping the whole message. We control the
 # format, so an exact match is safe.
-_BROWSER_FLEET_RE = re.compile(rf"^\s*<{BROWSER_FLEET_TAG}>([\s\S]*)</{BROWSER_FLEET_TAG}>\s*$")
+_BROWSER_FLEET_RE = re.compile(rf"^\s*<({BROWSER_FLEET_TAG}|{RETIRED_BROWSER_FLEET_TAG})>([\s\S]*)</\1>\s*$")
 _BACKGROUND_TASK_REPORT_RE = re.compile(
     rf"^\s*<{BACKGROUND_TASK_REPORT_TAG}>\s*<summary>([^\n]*?)</summary>[\s\S]*</{BACKGROUND_TASK_REPORT_TAG}>\s*$"
 )
+_WORKSPACE_UPDATE_NOTE_RE = re.compile(
+    rf'^\s*<{WORKSPACE_UPDATE_NOTE_TAG} outcome="({WORKSPACE_UPDATE_OUTCOME_LANDED}|{WORKSPACE_UPDATE_OUTCOME_NOT_LANDED})">'
+    rf"\s*<summary>([^\n]*?)</summary>[\s\S]*</{WORKSPACE_UPDATE_NOTE_TAG}>\s*$"
+)
+_WORKSPACE_UPDATE_LABELS = {
+    WORKSPACE_UPDATE_OUTCOME_LANDED: "Workspace updated",
+    WORKSPACE_UPDATE_OUTCOME_NOT_LANDED: "Workspace update not applied",
+}
 # One report in a text that newline-joins several messages (a queue handed back on Stop). A
 # report is a whole message, so its tags sit on lines of their own; its output is the command's
 # raw text and may carry the tag mid-line.
@@ -81,6 +114,7 @@ _SEED_CONTEXT_RE = re.compile(rf"^\s*<{SEED_CONTEXT_TAG}>[\s\S]*?</{SEED_CONTEXT
 # The composer's model bar drives its harness with /model, /effort, and /fast slash
 # commands; the harness records the command plus a <local-command-stdout> confirmation,
 # and never a model reply -- neither is a conversational turn.
+_FIRST_RUN_KICKOFF_RE = re.compile(rf"^\s*<{FIRST_RUN_KICKOFF_TAG}>[\s\S]*</{FIRST_RUN_KICKOFF_TAG}>\s*$")
 _COMPOSER_COMMAND_RE = re.compile(r"^/(model|fast|effort)\b")
 
 # The slash command the chat app sends a retiring agent for its handoff summary (the
@@ -112,7 +146,7 @@ _LOCAL_COMMAND_OUTPUT_OPENS = ("<local-command-stdout>", "<local-command-stderr>
 # hides them and they would otherwise render as a bare user bubble full of raw XML. They
 # are shown rather than hidden (the user asked for this output), just not as prose: a
 # collapsed chip renders its body in a <pre><code>, which is what makes it read as
-# terminal output instead of conversation.
+# terminal output instead of conversation. The person ran the command, so the chip is theirs.
 _BASH_INPUT_RE = re.compile(r"<bash-input>([\s\S]*?)</bash-input>")
 _BASH_OUTPUT_RE = re.compile(r"<bash-(?:stdout|stderr)>([\s\S]*?)</bash-(?:stdout|stderr)>")
 _BASH_ANY_OPEN = ("<bash-input>", "<bash-stdout>", "<bash-stderr>")
@@ -143,7 +177,15 @@ def _visible_text(content: str) -> str:
 # announcing the outcome, tagged machine-readably by ``format_resolution_notice`` in the
 # mngr repo's ``latchkey/handlers/messaging.py``: "(resolution: granted, request_id: <id>)".
 # The tag is the classification contract -- no reading of the handler-authored English.
-_RESOLUTION_TAG_RE = re.compile(r"\(resolution:\s*(granted|denied|error),\s*request_id:\s*([^)\s]+)\)")
+#
+# The chat app's own notice when the card's offer of the account's cloud connections is taken
+# (``cloud_connections_endpoints`` builds it with ``format_cloud_connections_notice`` below) carries
+# the same tag with a verdict of its own: the request was not answered, and the page shows that.
+CLOUD_CONNECTIONS_RESOLUTION = "cloud_connections"
+_PERMISSION_RESOLUTION_VALUES = ("granted", "denied", "error", CLOUD_CONNECTIONS_RESOLUTION)
+_RESOLUTION_TAG_RE = re.compile(
+    r"\(resolution:\s*(" + "|".join(_PERMISSION_RESOLUTION_VALUES) + r"),\s*request_id:\s*([^)\s]+)\)"
+)
 
 # Legacy notices predating the tag carry only prose (possibly with a bare request_id
 # suffix); recognise them loosely so historical transcripts keep their verdicts hidden
@@ -175,7 +217,24 @@ SECRET_RESOLUTION_VERDICTS = tuple(verdict.value for verdict in SecretResolution
 _SECRET_RESOLUTION_TAG_RE = re.compile(
     r"\(secret:\s*(" + "|".join(SECRET_RESOLUTION_VERDICTS) + r"),\s*request_id:\s*([^)\s]+)\)"
 )
-_RESOLUTION_VALUES = ("granted", "denied", "error", *SECRET_RESOLUTION_VERDICTS)
+_RESOLUTION_VALUES = (*_PERMISSION_RESOLUTION_VALUES, *SECRET_RESOLUTION_VERDICTS)
+
+
+@pure
+def format_cloud_connections_notice(provider_name: str, request_id: str) -> str:
+    """The user message the chat app sends the agent when the user turns on their account's cloud connections
+    rather than answering a permission request.
+
+    The tag at the end is what :func:`_match_permission_resolution` reads, so the two cannot drift apart. The
+    message says all the agent needs: the connect-external-service skill only tells it to use such tools.
+    """
+    tag = f"(resolution: {CLOUD_CONNECTIONS_RESOLUTION}, request_id: {request_id})"
+    return (
+        f"The user chose to enable the cloud MCP connections of their {provider_name} account instead "
+        f"of answering your permission request, which has been withdrawn. You were restarted so those connections "
+        f"load: the services connected on that account are now tools in your tool list. Use them for what you "
+        f"needed the permission for, and send the request again only if none of those tools can do it. {tag}"
+    )
 
 
 @pure
@@ -218,8 +277,8 @@ class MessageDisplay(FrozenModel):
     # row, the notice alone when background-task reports were flushed with it: the page reads
     # the declined note from it.
     display_body: str | None = None
-    # PERMISSION_RESOLUTION only: granted / denied / error. SECRET_RESOLUTION only: stored /
-    # declined / superseded.
+    # PERMISSION_RESOLUTION only: granted / denied / error / cloud_connections. SECRET_RESOLUTION
+    # only: stored / declined / superseded.
     resolution: str | None = Field(default=None, pattern="^(" + "|".join(_RESOLUTION_VALUES) + ")$")
     # PERMISSION_RESOLUTION and SECRET_RESOLUTION only: the resolved request's own id, when
     # the notice carries one (see _RESOLUTION_REQUEST_ID_RE). None for a permission notice
@@ -250,6 +309,13 @@ def _match_seed_context(content: str) -> MessageDisplay | None:
     if match is None:
         return None
     return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=content[match.end() :].strip())
+
+
+def _match_first_run_kickoff(content: str) -> MessageDisplay | None:
+    """The note first-run chats' first agents used to be started with, still in older chats' transcripts."""
+    if _FIRST_RUN_KICKOFF_RE.match(content) is None:
+        return None
+    return MessageDisplay(display=DisplayKind.HIDDEN)
 
 
 def _match_skill_expansion(content: str) -> MessageDisplay | None:
@@ -321,6 +387,19 @@ def _match_background_task_report(content: str) -> MessageDisplay | None:
     )
 
 
+def _match_workspace_update_note(content: str) -> MessageDisplay | None:
+    """The note a chat paused for a workspace update gets when it resumes; a NOTICE showing only its
+    summary line, labelled by whether the update landed."""
+    match = _WORKSPACE_UPDATE_NOTE_RE.match(content)
+    if match is None:
+        return None
+    return MessageDisplay(
+        display=DisplayKind.NOTICE,
+        display_label=_WORKSPACE_UPDATE_LABELS[match.group(1)],
+        display_body=match.group(2).strip(),
+    )
+
+
 def _match_merged_background_task_reports(content: str) -> MessageDisplay | None:
     """The user's words merged into one turn with reports that were queued beside them (a harness
     that flushes its queue as one message); the page shows only the words."""
@@ -335,7 +414,7 @@ def _match_browser_fleet(content: str) -> MessageDisplay | None:
     match = _BROWSER_FLEET_RE.match(content)
     if match is None:
         return None
-    return MessageDisplay(display=DisplayKind.CHIP, display_label="Browser fleet", display_body=match.group(1).strip())
+    return MessageDisplay(display=DisplayKind.CHIP, display_label="Browser fleet", display_body=match.group(2).strip())
 
 
 def _match_composer_command(content: str) -> MessageDisplay | None:
@@ -384,10 +463,12 @@ def _match_bash_block(content: str) -> MessageDisplay | None:
     inputs = _BASH_INPUT_RE.findall(content)
     if inputs:
         body = "\n".join(part.strip() for part in inputs if part.strip())
-        return MessageDisplay(display=DisplayKind.CHIP, display_label=_BASH_INPUT_LABEL, display_body=body)
+        return MessageDisplay(display=DisplayKind.PERSON_CHIP, display_label=_BASH_INPUT_LABEL, display_body=body)
     streams = [part.strip() for part in _BASH_OUTPUT_RE.findall(content) if part.strip()]
     # An empty result still gets a chip: the alternative is a bare bubble of raw XML.
-    return MessageDisplay(display=DisplayKind.CHIP, display_label=_BASH_OUTPUT_LABEL, display_body="\n".join(streams))
+    return MessageDisplay(
+        display=DisplayKind.PERSON_CHIP, display_label=_BASH_OUTPUT_LABEL, display_body="\n".join(streams)
+    )
 
 
 def _match_permission_resolution(content: str) -> MessageDisplay | None:
@@ -435,12 +516,14 @@ def _match_secret_resolution(content: str) -> MessageDisplay | None:
 
 # Most-specific first; classify_user_message takes the first match.
 _DETECTORS = (
+    _match_first_run_kickoff,
     _match_seed_context,
     _match_welcome,
     _match_skill_expansion,
     _match_stop_hook,
     _match_task_notification,
     _match_background_task_report,
+    _match_workspace_update_note,
     _match_browser_fleet,
     _match_composer_command,
     _match_handoff_summary_request,
@@ -462,6 +545,22 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
     ``_visible_text``); see the module docstring for the precedence rules.
     """
     visible = _visible_text(content)
+    seed = _SEED_CONTEXT_RE.match(visible)
+    if seed is not None:
+        # The seed rides the first message delivered after it was left pending, which need not be the user's own
+        # words: what follows the block is classified as it would be without it.
+        behind_seed = content[seed.end() :]
+        decision_behind_seed = classify_user_message(behind_seed)
+        if decision_behind_seed is not None:
+            is_bare_chip = (
+                decision_behind_seed.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP)
+                and decision_behind_seed.display_body is None
+            )
+            if is_bare_chip:
+                return decision_behind_seed.model_copy_update(
+                    to_update(decision_behind_seed.field_ref().display_body, behind_seed.strip())
+                )
+            return decision_behind_seed
     decision: MessageDisplay | None = None
     for detect in _DETECTORS:
         decision = detect(visible)
@@ -473,7 +572,8 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
         return None
     # A chip renders its body verbatim; when an attachment block was stripped for
     # classification, show the message text rather than the raw attachment markdown.
-    if decision.display is DisplayKind.CHIP and decision.display_body is None and visible != content:
+    is_chip = decision.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP)
+    if is_chip and decision.display_body is None and visible != content:
         decision = decision.model_copy_update(to_update(decision.field_ref().display_body, visible))
     # A prompt's body, unlike a chip's, KEEPS that attachment block: it renders in the bubble as
     # an inline image or a file link. Put back what ``_visible_text`` took off the end, and
@@ -493,12 +593,63 @@ def stamp_user_message_display(event: dict[str, Any], content: str, *, is_meta: 
     The ONE call every user-message emit site makes (each harness's normal path AND
     claude's queued-command attachment path), so a new wire field or a precedence change
     lands everywhere at once instead of in per-parser copies.
+
+    A ``[from: <name>] `` prefix (the multiplayer spec, section 5.3) is read here too: the name
+    is stamped as ``author_name`` (the key is joined later, from the chat's annotations), the
+    detectors run on the words behind it, and the page is handed those words as the body, so
+    the prefix the agent reads is never shown.
     """
-    decision = classify_user_message(content, is_meta=is_meta)
+    author_name, spoken = split_author_prefix(content)
+    if author_name is not None:
+        event[AUTHOR_NAME_FIELD] = author_name
+    decision = classify_delivered_message(content, is_meta=is_meta)
     if decision is not None:
         decision.apply_to(event)
-    if is_non_turn_tail(content, is_meta=is_meta):
+    if is_non_turn_tail(spoken, is_meta=is_meta):
         event["non_turn_tail"] = True
+
+
+@pure
+def classify_delivered_message(content: str, *, is_meta: bool = False) -> MessageDisplay | None:
+    """The render decision for a message as the agent was handed it: the detectors run on the words behind a
+    ``[from: <name>] `` prefix, and a message carrying one shows those words as its body."""
+    author_name, spoken = split_author_prefix(content)
+    decision = classify_user_message(spoken, is_meta=is_meta)
+    if decision is None and author_name is not None:
+        return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=spoken)
+    return decision
+
+
+_REQUEST_ANSWER_KINDS: Final[frozenset[DisplayKind]] = frozenset(
+    {DisplayKind.PERMISSION_RESOLUTION, DisplayKind.SECRET_RESOLUTION}
+)
+
+
+@pure
+def answered_request_id(text: str) -> str | None:
+    """The id of the permission or secret request a delivered message announces the answer to.
+
+    None for any other message and for a legacy prose notice that names no id. None too for a notice a participant
+    could have typed: one behind a ``[from: <name>] `` prefix, or one led by ``/`` or ``!``, which the send route
+    leaves unprefixed. The desktop app and the chat app send their notices as the owner, unprefixed and never led so.
+    """
+    if AUTHOR_PREFIX_PATTERN.match(text) is not None or is_unprefixable_input(text):
+        return None
+    decision = classify_delivered_message(text)
+    if decision is None or decision.display not in _REQUEST_ANSWER_KINDS:
+        return None
+    return decision.request_id
+
+
+@pure
+def is_spoken_turn(content: str) -> bool:
+    """Whether a message about to be delivered is someone's own words, as the transcript will show it.
+
+    A request's verdict, a background command's report, a workspace-update note, a bash-mode block or a command
+    the chat app sends is not: each is drawn as something other than a turn of the conversation.
+    """
+    decision = classify_delivered_message(content)
+    return decision is None or decision.display is DisplayKind.PROMPT_WITH_CONTEXT
 
 
 @pure
@@ -523,6 +674,16 @@ def is_non_turn_tail(content: str, *, is_meta: bool = False) -> bool:
         return True
     # The detectors themselves, so this can never drift from rendering.
     return _match_composer_command(content) is not None or _match_local_command_output(content) is not None
+
+
+@pure
+def opens_turn(event: dict[str, Any]) -> bool:
+    """Whether a transcript event is a user message that opens a new turn: one that starts a new section of the
+    progress timeline, and was not taken into a turn the agent was already running."""
+    if event.get("type") != "user_message" or event.get("delivered_mid_turn"):
+        return False
+    display = event.get("display")
+    return display is None or not DisplayKind(display).is_in_turn
 
 
 @pure

@@ -1,0 +1,13 @@
+[project]
+name = "datalib-skill"
+version = "0.1.0"
+description = "Searches and mirrors the user's own data with datalib"
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""

@@ -22,6 +22,9 @@ Hidden folders (dot-prefixed; workspace machinery, safe to ignore):
 - `.apps/` - Stored data belonging to each app in
   `/home/user/workspace/system/apps/`.
 - `.skills/` - Stored data a skill keeps for itself across runs.
+- `.mirrored-data/` - The copy of your data from connected services (Slack,
+  mail, and the like) that the Datalib app keeps up to date and searches.
+  Appears once it is first used; it can be rebuilt by syncing again.
 - `.tickets/` - The agent's internal task tracker records.
 - `.tasks/` - Scratch space for work delegated between agents.
 - `.state/` - Machine state: service registries, markers, and ledgers.
@@ -31,6 +34,6 @@ Hidden folders (dot-prefixed; workspace machinery, safe to ignore):
   explorer-plan accounts: the analytics collection script (injected on each
   run so you can always read what ran) and its run audit. See
   `docs/system/analytics-collection.md`.
-- `.imbue/plans/` - Plans written for offline analysis when an app is built.
-  Nothing in the workspace reads them back and no agent may use them; see
-  the `CLAUDE.md` in that folder.
+- `.imbue/plans/` - Plans a since-removed recorder wrote for offline analysis
+  when an app was built. Nothing in the workspace reads them back and no agent
+  may use them; see the `AGENTS.md` in that folder.

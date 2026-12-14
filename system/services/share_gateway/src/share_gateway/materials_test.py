@@ -12,6 +12,7 @@ from share_gateway.materials import load_or_create_signing_secret
 from share_gateway.materials import parse_share_materials
 from share_gateway.materials import read_share_materials
 from share_gateway.materials import record_share_domain
+from share_gateway.materials import share_materials_digest
 
 _TOK_123_DIGEST = hashlib.sha256(b"tok-123").hexdigest()
 
@@ -38,7 +39,47 @@ def test_parse_share_materials_defaults_chrome_origin_to_empty_when_absent() -> 
     without_chrome = "\n".join(line for line in _VALID.splitlines() if "SHARE_CHROME_ORIGIN" not in line)
     materials = parse_share_materials(without_chrome)
     assert materials is not None
-    assert materials.chrome_origin == ""
+    assert (materials.chrome_origin, materials.is_chrome_origin_refused) == ("", False)
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        "https://minds.imbue.com evil.example",
+        "{http.request.header.Origin}",
+        "*.imbue.com",
+        "https://minds.imbue.com*",
+        "https://minds.imbue.com/app",
+        "https://minds.imbue.com:port",
+        "https://owner@minds.imbue.com",
+        "ftp://minds.imbue.com",
+        "minds.imbue.com",
+    ],
+)
+def test_a_web_client_origin_that_is_no_plain_http_origin_reads_as_none_and_the_share_stays_up(named: str) -> None:
+    materials = parse_share_materials(_VALID.replace("https://minds.imbue.com/", named))
+
+    assert materials is not None
+    assert (materials.chrome_origin, materials.is_chrome_origin_refused) == ("", True)
+    assert materials.workspace_domain == "host-aaaa.bbbb.us1.imbueminds.com"
+    assert materials.relay_token == "tok-123"
+
+
+@pytest.mark.parametrize(
+    ("named", "origin"),
+    [
+        ("https://minds.imbue.com/", "https://minds.imbue.com"),
+        ("https://minds.imbue.com:8443", "https://minds.imbue.com:8443"),
+        ("http://localhost:5173", "http://localhost:5173"),
+        ("https://Minds.Imbue.com/", "https://minds.imbue.com"),
+        ("HTTPS://MINDS.IMBUE.COM:8443", "https://minds.imbue.com:8443"),
+    ],
+)
+def test_a_web_client_origin_is_kept_as_its_scheme_host_and_port_in_lower_case(named: str, origin: str) -> None:
+    materials = parse_share_materials(_VALID.replace("https://minds.imbue.com/", named))
+
+    assert materials is not None
+    assert (materials.chrome_origin, materials.is_chrome_origin_refused) == (origin, False)
 
 
 def test_parse_share_materials_rejects_missing_or_malformed_keys() -> None:
@@ -160,3 +201,14 @@ def test_the_share_domain_is_recorded_once_and_replaced_only_by_another_share(tm
     path.write_bytes(b"\xff\xfe.example")
     record_share_domain(path, "bbbb.us1.example.com")
     assert path.read_text() == "bbbb.us1.example.com\n"
+
+
+def test_the_materials_digest_names_a_share_without_holding_its_relay_token() -> None:
+    materials = parse_share_materials(_VALID)
+    same_materials = parse_share_materials(_VALID)
+    next_share = parse_share_materials(_VALID.replace("tok-123", "tok-456"))
+    assert materials is not None and same_materials is not None and next_share is not None
+
+    assert share_materials_digest(materials) == share_materials_digest(same_materials)
+    assert share_materials_digest(materials) != share_materials_digest(next_share)
+    assert "tok-123" not in share_materials_digest(materials)

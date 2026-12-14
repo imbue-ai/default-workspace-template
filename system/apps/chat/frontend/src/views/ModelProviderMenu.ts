@@ -8,7 +8,7 @@
  * chat's live `model_choice` pushed onto the chats store, and its account id resolved
  * against the account list. Which rows show is decided by the matched catalog option (effort
  * iff the model declares more than one; fast iff it supports it); the switch mode decides
- * whether they are interactive.
+ * whether a pick shows before the harness confirms it.
  *
  * The provider row is the one that always renders. A provider is a property of the ACCOUNT,
  * not of the model, so it survives all three of the states in which there is no model to show.
@@ -31,15 +31,20 @@
  * own: the phone's under-bar carries the switch only while the terminal face is up, to turn back.
  */
 
+import { switchKnobClass, switchTrackClass } from "@imbue/workspace-ui/src/components/Switch";
 import m from "mithril";
+import { tourTargetAttrs } from "@imbue/workspace-ui/src/app_contract";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
-import { getChatById, getProvisionalChat } from "../models/Chats";
+import { getChatById, getProvisionalChat, setLaunchChoice } from "../models/Chats";
+import type { ProvisionalChat } from "../models/Chats";
 import type { ChatSnapshot } from "../models/Chats";
 import type { CatalogModelOption, HarnessCatalog } from "../models/HarnessCatalog";
 import { effortInEffect, ensureHarnessCatalogs, getHarnessCatalog, startingEffort } from "../models/HarnessCatalog";
+import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import type { ChatFastModeState } from "../models/FastMode";
 import {
   FAST_MODES,
+  FAST_MODE_EXPLANATION,
   FAST_MODE_LABELS,
   ensureFastModeState,
   fastModeDetail,
@@ -83,10 +88,19 @@ import {
   isAccountSignedOut,
   openProviderChooser,
 } from "../models/Providers";
-import { beginSwitchTo, beginSwitchToAccountId, openSwitchDialog, takeBackSwitch } from "./SwitchDialog";
-import type { ProviderAccount } from "../models/Providers";
+import {
+  beginSwitchTo,
+  beginSwitchToAccountId,
+  launchAwaitingChatAsRoom,
+  openSwitchDialog,
+  switchToRoom,
+  takeBackSwitch,
+} from "./SwitchDialog";
+import type { ProviderAccount, ProviderChooserIntent } from "../models/Providers";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
+import { SegmentedControl } from "@imbue/workspace-ui/src/components/segmentedControl";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import {
   createMenu,
@@ -100,10 +114,7 @@ import { accountRow, emptyAccountRowState } from "./accountRow";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
 import * as css from "./modelProviderMenuStyles";
 import { createSlidingMenuTrack } from "./slidingMenuTrack";
-
-/** Shown on a read-only harness's rows. agy's `/model` is an interactive TUI with no
- *  scriptable form, so the menu cannot drive it -- and says where the user can. */
-const READ_ONLY_TOOLTIP = "To change the model or effort, run /model or /effort in the agent terminal.";
+import { FIELD_PART, MENU_ITEM_PART, MENU_SEPARATOR_PART } from "@imbue/workspace-ui/src/themes/parts";
 
 /** The effort to carry when switching to `option`: keep the current one if the new model declares
  *  it, else the effort the model starts at. */
@@ -115,17 +126,19 @@ function clampEffort(option: CatalogModelOption, currentEffort: string | null): 
 }
 
 /** The model a switch in progress is taking the chat to, as the chip reads it; null when the chat
- *  is not converging, the switch failed, or it picked no model, all of which leave the chip on the
- *  live choice. A failed switch still carries its pick, for the retry to rerun the model step from,
- *  but never applied it.
+ *  is not converging, the switch failed, or it is a rebind that picked no model, all of which leave the
+ *  chip on the live choice. A failed switch still carries its pick, for the retry to rerun the model step
+ *  from, but never applied it. A handoff that picked no model names its target harness: until it lands,
+ *  the live choice reads the agent the chat is leaving, then the successor's settings one write at a time.
  *
  *  Named from the target harness's catalog, and by its raw id for a harness whose option set is per
- *  agent (codex), which no catalog holds -- an id the user has not seen spelled that way, but the
+ *  agent (codex, antigravity), which no catalog holds -- an id the user has not seen spelled that way, but the
  *  model they picked, which is the point. */
 function convergingPickLabel(chat: ChatSnapshot): string | null {
   const converging = chat.handoff;
   const pick = converging?.model_pick ?? null;
-  if (converging === null || converging.phase === "failed" || pick === null) return null;
+  if (converging === null || converging.phase === "failed") return null;
+  if (pick === null) return converging.kind === "handoff" ? converging.target_label : null;
   const options = getHarnessCatalog(converging.target_harness)?.options ?? [];
   const option = options.find((each) => each.id === pick.model_id);
   return modelPickLabel(option?.label ?? pick.model_id, pick.effort, pick.fast);
@@ -134,21 +147,25 @@ function convergingPickLabel(chat: ChatSnapshot): string | null {
 /** Past this many rows, a query rather than a scroll is the way to a model. */
 const MODEL_SEARCH_CAP = 100;
 
-/** The slider's filled portion, deepening with effort. It stops at 40% lightness: darker than
- *  that reads as near-black rather than as a deep green. */
+/** The slider's filled portion, deepening with effort: from the success family's pale step toward its solid. */
 function effortFillColor(fraction: number): string {
-  return `hsl(152 39% ${Math.round(70 - 30 * fraction)}%)`;
+  return `color-mix(in oklab, var(--color-content-success) ${Math.round(40 + 60 * fraction)}%, var(--color-surface-success))`;
 }
 
-/** The chip with no provider signed in: it says so, and a press opens the provider chooser. */
-function notConnectedChip(onSignedIn?: (accountId: string) => void): m.Vnode {
+/** What the menu opens from, in every one of its states, is marked as the control the show-around tour's providers
+ *  card points at. */
+const MODEL_PICKER_TOUR_TARGET = tourTargetAttrs("model-picker");
+
+/** The chip with no provider signed in: it says so, and a press opens the provider chooser with ``intent``. */
+function notConnectedChip(intent: ProviderChooserIntent = {}): m.Vnode {
   return m(
     "button",
     {
       type: "button",
       class: `model-selector-not-connected ${css.TRIGGER}`,
+      ...MODEL_PICKER_TOUR_TARGET,
       ...hoverTooltipAttrs("Connect a model provider", "above"),
-      onclick: () => openProviderChooser(onSignedIn === undefined ? {} : { onSignedIn }),
+      onclick: () => openProviderChooser(intent),
     },
     "Not connected",
   );
@@ -156,21 +173,30 @@ function notConnectedChip(onSignedIn?: (accountId: string) => void): m.Vnode {
 
 /** The chip while what the row would say has not arrived: it keeps the row from reading empty. */
 function loadingChip(): m.Vnode {
-  return m("span", { class: `model-selector-loading ${css.PROVISIONAL_CHIP}` }, "Loading…");
+  return m(
+    "span",
+    { class: `model-selector-loading ${css.PROVISIONAL_CHIP}`, ...MODEL_PICKER_TOUR_TARGET },
+    "Loading…",
+  );
 }
 
-/** The chip for a chat with no agent yet: the account it starts on. With no agent there is no
- *  model to name or change. */
+/** The chip for a chat with no agent yet that cannot take a launch choice (a failed create, or no account to run
+ *  on): the account it starts on; a press opens the provider chooser, whose room row makes the chat a room instead
+ *  (the multiplayer spec, section 7.3). */
 function provisionalChip(chatId: string): m.Vnode {
   const provisional = getProvisionalChat(chatId);
   if (provisional === undefined || !areAccountsLoaded()) return loadingChip();
+  const intent: ProviderChooserIntent = { onRoomChosen: () => void launchAwaitingChatAsRoom(chatId) };
   const account = accountForFirstSend(provisional.account_id);
-  if (account === null) return notConnectedChip();
+  if (account === null) return notConnectedChip(intent);
   return m(
-    "span",
+    "button",
     {
-      class: `model-selector-provisional ${css.PROVISIONAL_CHIP}`,
-      ...hoverTooltipAttrs(`This chat starts on ${account.label}`, "above"),
+      type: "button",
+      class: `model-selector-provisional ${css.TRIGGER}`,
+      ...MODEL_PICKER_TOUR_TARGET,
+      ...hoverTooltipAttrs(`This chat starts on ${account.label}; press for a chat room instead`, "above"),
+      onclick: () => openProviderChooser(intent),
     },
     account.provider,
   );
@@ -193,8 +219,6 @@ export interface ModelProviderMenuAttrs {
 interface EffortControlOptions {
   efforts: readonly { level: string; in_picker: boolean }[];
   current: string | null;
-  interactive: boolean;
-  tooltip: string | null;
   onPick: (level: string) => void;
 }
 
@@ -211,6 +235,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   // opens (D2 -- so a subscription-tier change shows up live). `null` until the first fetch (or when
   // the harness is not dynamic). Codex has no static catalog, so these ARE the picker's model rows.
   let dynamicOptions: CatalogModelOption[] | null = null;
+  // The models a not-yet-launched chat's account offers, for a DYNAMIC harness, whose set is the
+  // account's: the pre-launch Model submenu asks the account, as the switch dialog does. `options` is null while
+  // a fetch is out with no models to show yet; a later fetch keeps a non-empty last answer on screen.
+  let launchOptions: { accountId: string; options: CatalogModelOption[] | null } | null = null;
+  // Whether this open of the menu has already asked for `launchOptions`, so a pointer crossing the
+  // Model row does not ask again; reset with the menu, like `offeredFetchedForOpen`.
+  let launchFetchedForOpen = false;
   // Whether this open of the menu has already fetched its offerable models: with hover-opened
   // submenus a pointer crossing the Model row would otherwise re-run a `pi --list-models` that
   // takes up to 15s. Fresh per open is what matters -- a /login between two opens still shows
@@ -263,6 +294,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       track.showSubmenu(null);
       modelQuery = "";
       offeredFetchedForOpen = false;
+      launchFetchedForOpen = false;
       // Warm the model list on the MENU's open rather than the submenu's: the fetch is the slow
       // part, and by the time a pointer has crossed the menu it is usually already back.
       if (viewedPickerIsFetched) warmOfferedModels(viewedChatId);
@@ -325,6 +357,30 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     }
   }
 
+  /** Fetch the models ``accountId`` offers, for a chat that has not launched on it yet; once per open.
+   *
+   *  Asked again on every open, because the account's first answer can be empty (agy's first listing
+   *  is waited on only so long) and a later one fuller. An empty last answer shows as loading while the
+   *  next fetch is out, rather than as no models. A failed fetch keeps the last answer. */
+  function warmLaunchOptions(accountId: string): void {
+    if (launchFetchedForOpen && launchOptions?.accountId === accountId) return;
+    launchFetchedForOpen = true;
+    if (launchOptions?.accountId !== accountId || launchOptions.options?.length === 0) {
+      launchOptions = { accountId, options: null };
+    }
+    fetchAccountModelOptions(accountId)
+      .then((options) => {
+        if (launchOptions?.accountId === accountId) launchOptions = { accountId, options };
+      })
+      .catch((error: unknown) => {
+        console.warn(`Failed to load the models of account ${accountId}`, error);
+        if (launchOptions?.accountId === accountId && launchOptions.options === null) {
+          launchOptions = { accountId, options: [] };
+        }
+      })
+      .finally(() => m.redraw());
+  }
+
   /** Load the chat's offerable models once per open. See `offeredFetchedForOpen`. */
   function warmOfferedModels(chatId: string): void {
     if (offeredFetchedForOpen) return;
@@ -365,7 +421,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
     // -- see 2 above); mid-drag from the position, which indexes `shown` by construction
     // because the input's own min/max are its bounds.
     const level = draggingEffortIndex === null ? (opts.current ?? shown[committed].level) : shown[position].level;
-    return m("div", { class: css.ROW_STATIC, ...hoverTooltipAttrs(opts.tooltip, "above") }, [
+    return m("div", { class: css.ROW_STATIC }, [
       m("span", { class: css.ROW_LABEL }, "Effort"),
       m("span", { class: css.ROW_VALUE_STATIC }, [
         m("span", { class: css.EFFORT_VALUE }, capitalizeEffort(level)),
@@ -397,11 +453,10 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             min: 0,
             max: shown.length - 1,
             step: 1,
-            disabled: !opts.interactive,
             value: position,
             style:
               `background: linear-gradient(to right, ${effortFillColor(pct / 100)} ${pct}%, ` +
-              `var(--color-fill-hover) ${pct}%)`,
+              `var(--color-border) ${pct}%)`,
             oninput: (event: Event) => {
               draggingEffortIndex = Number((event.target as HTMLInputElement).value);
             },
@@ -422,31 +477,20 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   function effortSegments(opts: EffortControlOptions): m.Children {
     const shown = opts.efforts.filter((effort) => effort.in_picker);
     if (shown.length < 2) return null;
-    return m("div", { class: css.EFFORT_SEGMENTS_ROW, ...hoverTooltipAttrs(opts.tooltip, "above") }, [
+    return m("div", { class: css.EFFORT_SEGMENTS_ROW }, [
       m("span", { class: css.ROW_LABEL }, "Effort"),
-      m(
-        "div",
-        { class: css.EFFORT_SEGMENTS, role: "radiogroup", "aria-label": "Reasoning effort" },
-        shown.map((effort) => {
-          const isCurrent = effort.level === opts.current;
-          return m(
-            "button",
-            {
-              type: "button",
-              key: effort.level,
-              role: "radio",
-              "aria-checked": isCurrent ? "true" : "false",
-              "data-effort-level": effort.level,
-              class: isCurrent ? css.EFFORT_SEGMENT_ON : css.EFFORT_SEGMENT,
-              disabled: !opts.interactive,
-              onclick: () => {
-                if (!isCurrent) opts.onPick(effort.level);
-              },
-            },
-            capitalizeEffort(effort.level),
-          );
-        }),
-      ),
+      m(SegmentedControl<string>, {
+        label: "Reasoning effort",
+        stretch: true,
+        size: "lg",
+        value: opts.current ?? "",
+        segments: shown.map((effort) => ({
+          value: effort.level,
+          label: capitalizeEffort(effort.level),
+          attrs: { "data-effort-level": effort.level },
+        })),
+        onSelect: opts.onPick,
+      }),
     ]);
   }
 
@@ -459,7 +503,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         type: "button",
         role: "switch",
         "aria-checked": sourceView.on ? "true" : "false",
-        class: menuRowClass({ extra: "text-primary" }),
+        class: menuRowClass({ extra: "text-content" }),
+        ...MENU_ITEM_PART,
         onclick: (event: MouseEvent) => {
           event.stopPropagation();
           menu.close();
@@ -470,8 +515,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, "Source view"),
         m(
           "span",
-          { class: `ml-auto ${css.switchClass("sm")} ${sourceView.on ? css.SWITCH_ON : css.SWITCH_OFF}` },
-          m("span", { class: css.switchKnobClass("sm", sourceView.on) }),
+          { class: `ml-auto ${switchTrackClass(sourceView.on)}` },
+          m("span", { class: switchKnobClass(sourceView.on) }),
         ),
       ],
     );
@@ -486,7 +531,8 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       "button",
       {
         type: "button",
-        class: menuRowClass({ extra: "text-primary" }),
+        class: menuRowClass({ extra: "text-content" }),
+        ...MENU_ITEM_PART,
         ...hoverTooltipAttrs(opts.tooltip, "above"),
         onclick: (event: MouseEvent) => {
           event.stopPropagation();
@@ -498,7 +544,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         m("span", { class: css.ROW_LABEL }, opts.label),
         m("span", { class: css.ROW_VALUE_STATIC }, [
           m("span", { class: "truncate" }, opts.value),
-          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 13 }))),
+          m("span", { class: css.ROW_CHEVRON }, m.trust(icon("chevron-right", { size: 16 }))),
         ]),
       ],
     );
@@ -563,13 +609,13 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                   // without it this row would read "Auto" while the row that opened the submenu,
                   // stating the same mode, reads "Auto (off now)".
                   isCurrent && mode === "auto" && state.is_switched
-                    ? m("span", { class: "ml-1.5 type-helper text-faint" }, "(off now)")
+                    ? m("span", { class: "ml-1.5 type-caption text-content-subtlest" }, "(off now)")
                     : null,
                 ]),
                 m("span", { class: css.FAST_ROW_DETAIL }, fastModeDetail(mode, limit)),
               ]),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -577,7 +623,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       ),
       // The shared menu's own rule, role and all: this submenu's content is free-form, so it
       // borrows the chrome instead of getting a `divider` row.
-      m("div", { role: "separator", class: menuDividerClass() }),
+      m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART }),
       state.mode === "auto"
         ? m("label", { class: css.FAST_LIMIT_ROW }, [
             "Turn off after",
@@ -589,6 +635,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                 min: 1,
                 step: 1,
                 class: inputClass({ extra: css.FAST_LIMIT_INPUT_EXTRA }),
+                ...FIELD_PART,
                 "aria-label": "Fast mode turn limit",
                 value: limitDraft ?? String(limit),
                 disabled: settings === null,
@@ -640,31 +687,23 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   }): m.Vnode {
     return m("div", { class: `${opts.markerClass} ${css.DEFAULT_ROW}` }, [
       m("span", { class: css.ROW_LABEL }, "New chats start with"),
-      m(
-        "div",
-        { class: css.DEFAULT_SEGMENTS, role: "radiogroup", "aria-label": opts.groupLabel },
-        opts.choices.map((choice) => {
-          const isSelected = opts.selected === choice.value;
-          return m(
-            "button",
-            {
-              type: "button",
-              key: choice.label,
-              role: "radio",
-              "aria-checked": isSelected ? "true" : "false",
-              ...choice.marker,
-              class: isSelected ? css.DEFAULT_SEGMENT_ON : css.DEFAULT_SEGMENT,
-              disabled: opts.selected === null,
-              onclick: () => {
-                const current = getChatSettings();
-                if (current === null || isSelected) return;
-                void opts.onPick(current, choice.value);
-              },
-            },
-            choice.label,
-          );
-        }),
-      ),
+      m(SegmentedControl<string>, {
+        label: opts.groupLabel,
+        extra: "ml-auto",
+        value: opts.selected === null ? "" : String(opts.selected),
+        segments: opts.choices.map((choice) => ({
+          value: String(choice.value),
+          label: choice.label,
+          disabled: opts.selected === null,
+          attrs: choice.marker,
+        })),
+        onSelect: (value) => {
+          const current = getChatSettings();
+          const choice = opts.choices.find((candidate) => String(candidate.value) === value);
+          if (current === null || choice === undefined) return;
+          void opts.onPick(current, choice.value);
+        },
+      }),
     ]);
   }
 
@@ -710,7 +749,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
             [
               m("span", { class: css.SUBMENU_ROW_NAME }, autocompactLabel(isEnabled)),
               isCurrent
-                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                 : null,
             ],
           );
@@ -718,10 +757,10 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       ),
       m(
         "p",
-        { class: "autocompact-help px-3 py-1.5 type-helper text-faint" },
+        { class: "autocompact-help px-3 py-1.5 type-caption text-content-subtlest" },
         "Saves ~50% by compacting right before the cache expires.",
       ),
-      m("div", { role: "separator", class: menuDividerClass() }),
+      m("div", { role: "separator", class: menuDividerClass(), ...MENU_SEPARATOR_PART }),
       newChatsDefaultRow({
         markerClass: "autocompact-default",
         groupLabel: "Auto-compact for new chats",
@@ -766,7 +805,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
   /** A row of the submenu that is still fetching its contents. */
   function loadingRow(): m.Vnode {
     return m("div", { class: `${css.SUBMENU_EMPTY} flex items-center gap-2` }, [
-      m("span", { class: "pv-spinner" }),
+      m("span", { class: "spinner spinner--sm" }),
       "Loading models...",
     ]);
   }
@@ -816,6 +855,22 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
               });
             }),
       ),
+      // A chat among the people here instead (the multiplayer spec, section 7.6); a room is one already.
+      chat !== undefined && chat.kind !== "room"
+        ? m(
+            "button",
+            {
+              type: "button",
+              class: `model-provider-menu-room ${css.SUBMENU_ADD}`,
+              ...hoverTooltipAttrs("Make this a chat among the people here, with no AI agent", "above"),
+              onclick: () => {
+                menu.close();
+                void switchToRoom(chatId);
+              },
+            },
+            "Chat room",
+          )
+        : null,
       m(
         "button",
         {
@@ -837,6 +892,109 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         "+ Add a provider",
       ),
     ];
+  }
+
+  /** The menu of a chat with no agent yet: the provider and model it starts on, which take effect as it
+   *  launches, or as its create lands. A failed create, or one with no account to run on, keeps the plain chip. */
+  function provisionalMenu(chatId: string, provisional: ProvisionalChat): m.Children {
+    const account = areAccountsLoaded() ? accountForFirstSend(provisional.account_id) : null;
+    if (provisional.phase === "failed" || account === null) return provisionalChip(chatId);
+    const catalog = getHarnessCatalog(account.harness);
+    const isDynamic = catalog?.picker_mode === "dynamic";
+    const launchModels = launchOptions?.accountId === account.id ? launchOptions.options : null;
+    // Until the account answers, a dynamic harness's catalog stands in: grok's binary list; none for codex or agy.
+    const options = ((isDynamic ? (launchModels ?? catalog?.options) : catalog?.options) ?? []).filter(
+      (option) => option.in_picker,
+    );
+    const isLoadingModels = isDynamic && launchModels === null && options.length === 0;
+    const picked = options.find((option) => option.id === provisional.model_pick?.model_id) ?? null;
+    // A dynamic harness's pick is named by its raw id until a list names it, as
+    // `convergingPickLabel` does: the pick comes with the chat, the list only once the submenu asks.
+    const pickLabel = picked?.label ?? (isDynamic ? provisional.model_pick?.model_id : undefined) ?? null;
+    const choose = (accountId: string, pick: ModelIdentity | null): void => {
+      menu.close();
+      setLaunchChoice(chatId, accountId, pick).catch((err: unknown) =>
+        console.error(`Could not choose how chat ${chatId} starts: ${String(err)}`),
+      );
+    };
+    const trigger = m(
+      "button",
+      {
+        type: "button",
+        class: `model-selector-trigger model-selector-provisional ${css.TRIGGER}`,
+        ...MODEL_PICKER_TOUR_TARGET,
+        ...menu.triggerAttrs(),
+        ...hoverTooltipAttrs(`This chat starts on ${account.label}. Change model or provider`, "above"),
+      },
+      m("span", pickLabel ?? account.provider),
+    );
+    if (!menu.isOpen()) return trigger;
+    const rows: MenuRow[] = [
+      {
+        kind: "submenu",
+        key: "providers",
+        label: "Provider",
+        value: account.provider,
+        sub: account.harness_label,
+        content: () =>
+          m(
+            "div",
+            { class: css.SUBMENU_SCROLL },
+            getAccounts().map((row) =>
+              accountRow({
+                row,
+                isCurrent: row.id === account.id,
+                isDefault: row.id === getDefaultAccountId(),
+                rowClass: row.id === account.id ? css.ACCOUNT_ROW_SELECTED : css.ACCOUNT_ROW,
+                onSelect: () => (row.id === account.id ? closeSubmenu() : choose(row.id, null)),
+                state: rowState,
+              }),
+            ),
+          ),
+      },
+      { kind: "divider" },
+      {
+        kind: "submenu",
+        key: "model",
+        label: "Model",
+        value: pickLabel ?? "Default",
+        truncateValue: "start",
+        maxHeight: css.MODEL_SUBMENU_MAX_HEIGHT,
+        onOpen: () => {
+          if (isDynamic) warmLaunchOptions(account.id);
+        },
+        ...(isLoadingModels
+          ? { content: () => loadingRow() }
+          : options.length === 0
+            ? { content: () => m("div", { class: css.SUBMENU_EMPTY }, "No models available.") }
+            : {}),
+        rows: () =>
+          options.map((option) => ({
+            kind: "action" as const,
+            key: `model-${option.id}`,
+            label: option.label,
+            trailing: option.id === picked?.id ? m.trust(icon("check", { size: 16 })) : undefined,
+            onSelect: () => choose(account.id, { model_id: option.id, effort: startingEffort(option), fast: false }),
+          })),
+      },
+      // An awaiting chat can start as a room instead (the multiplayer spec, section 7.3); one already being
+      // created is past choosing.
+      ...(provisional.phase !== "awaiting_first_send"
+        ? []
+        : [
+            { kind: "divider" } as MenuRow,
+            {
+              kind: "action",
+              key: "room",
+              label: "Chat room (no provider)",
+              onSelect: () => {
+                menu.close();
+                void launchAwaitingChatAsRoom(chatId);
+              },
+            } as MenuRow,
+          ]),
+    ];
+    return [trigger, menu.view(rows)];
   }
 
   /** The Model row's submenu: the models this account can actually use. */
@@ -863,9 +1021,10 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // it stays put while the list scrolls beneath it.
       hasSearchField
         ? m("div", { class: css.SEARCH_WRAP }, [
-            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 13 }))),
+            m("span", { class: css.SEARCH_ICON }, m.trust(icon("search", { size: 16 }))),
             m("input", {
               class: inputClass({ extra: css.SEARCH_INPUT_EXTRA }),
+              ...FIELD_PART,
               type: "text",
               placeholder: "Search models",
               value: modelQuery,
@@ -908,7 +1067,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                     // Front-truncated: an openrouter id is a path whose tail tells rows apart.
                     startTruncated(option.label),
                     isCurrent
-                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 13, strokeWidth: 2.5 })))
+                      ? m("span", { class: css.SUBMENU_CHECK }, m.trust(icon("check", { size: 16, strokeWidth: 2.5 })))
                       : null,
                   ],
                 );
@@ -943,7 +1102,10 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // loaded; the live choice may not have resolved (every harness passes through this
       // before its first model read, and opencode never leaves it); or the live model may
       // match no catalog option. Only the Model/Effort/Fast rows are suppressed.
-      if (chat === undefined) return provisionalChip(chatId);
+      if (chat === undefined) {
+        const provisional = getProvisionalChat(chatId);
+        return provisional === undefined ? loadingChip() : provisionalMenu(chatId, provisional);
+      }
       // A chat whose account was signed out runs on nothing until a provider is chosen for it, and
       // the composer's notice in its place says so and offers the choice: the model it last ran
       // stays out of the row rather than reading as current. A phone keeps its settings button.
@@ -958,21 +1120,20 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // No account to name and no model to show. With no provider signed in, say so; otherwise
       // the chip below stands in (its Provider row reads "No account") until the model arrives,
       // which for a chat whose agent is still connecting takes a while. A phone keeps its settings
-      // button, which is also its way to Source view and Stop agent.
-      if (account === null && matched === null && !isCompact) {
+      // button, which is also its way to Source view and Stop agent. A room runs on no account by
+      // design, so its chip names the room instead.
+      if (account === null && matched === null && !isCompact && chat.kind !== "room") {
         if (!areAccountsLoaded()) return loadingChip();
         if (getAccounts().length === 0) {
-          return notConnectedChip((accountId) => {
-            beginSwitchToAccountId(chatId, accountId);
-            m.redraw();
+          return notConnectedChip({
+            onSignedIn: (accountId) => {
+              beginSwitchToAccountId(chatId, accountId);
+              m.redraw();
+            },
           });
         }
       }
 
-      // opencode ships an empty catalog and a resolver that fails, so its every pick would
-      // 500. Read-only is the honest render -- a picker there offers a switch that cannot work.
-      const readOnly = catalog === null || catalog.switch_mode === "read_only";
-      const interactive = !readOnly && matched !== null;
       const optimistic = catalog?.switch_mode === "eager_then_reconcile";
       // What the agent recorded, which a switch diffs against; null while it runs at the default.
       const recordedEffort = choice?.identity.effort ?? null;
@@ -980,7 +1141,6 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       const currentEffort = effortInEffect(recordedEffort, matched);
       const currentFast = choice?.identity.fast ?? false;
       const shownEfforts = (matched?.efforts ?? []).filter((effort) => effort.in_picker);
-      const readOnlyTooltip = interactive ? null : READ_ONLY_TOOLTIP;
       const searchable = catalog?.picker_mode === "search";
       const dynamic = catalog?.picker_mode === "dynamic";
       viewedChatId = chatId;
@@ -1012,6 +1172,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
           type: "button",
           // A stable hook for the composer's own styles and for tests.
           class: `model-selector-trigger ${css.TRIGGER}`,
+          ...MODEL_PICKER_TOUR_TARGET,
           ...menu.triggerAttrs(),
           ...hoverTooltipAttrs("Change model or provider", "above"),
         },
@@ -1025,7 +1186,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
           : [
               // A dot joins the text parts; the bolt stands on the row's gap alone, since a glyph
               // is already read apart from the words.
-              m("span", matched?.label ?? account?.provider ?? "Model"),
+              m("span", matched?.label ?? account?.provider ?? (chat.kind === "room" ? "Chat room" : "Model")),
               shownEfforts.length > 1 && currentEffort !== null
                 ? [m("span", { class: css.TRIGGER_DOT }, "·"), m("span", capitalizeEffort(currentEffort))]
                 : null,
@@ -1039,11 +1200,15 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       // do not fit beside a phone's composer.
       const opener = isCompact
         ? m(
-            "button",
+            Button,
             {
-              type: "button",
-              class: `composer-settings-button ${css.SETTINGS_BUTTON}`,
+              variant: "ghost",
+              icon: true,
+              touch: true,
+              pressed: menu.isOpen(),
+              extra: "composer-settings-button",
               "data-composer-settings": "",
+              ...MODEL_PICKER_TOUR_TARGET,
               "aria-label": "Chat settings",
               ...menu.triggerAttrs(),
             },
@@ -1112,32 +1277,19 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
         });
         rows.push({ kind: "divider" });
         if (matched !== null) {
-          // A read-only harness gets a row that states the model and nothing more: no chevron,
-          // no list.
-          rows.push(
-            interactive
-              ? {
-                  kind: "submenu",
-                  key: "model",
-                  label: "Model",
-                  value: matched.label,
-                  truncateValue: "start",
-                  maxHeight: css.MODEL_SUBMENU_MAX_HEIGHT,
-                  onOpen: () => {
-                    if (searchable || dynamic) warmOfferedModels(chatId);
-                  },
-                  content: () =>
-                    modelSubmenu(chatId, sourceOptions, matched, currentIdentity, optimistic, searchable, dynamic),
-                }
-              : {
-                  kind: "value",
-                  key: "model",
-                  label: "Model",
-                  value: matched.label,
-                  truncateValue: "start",
-                  tooltip: readOnlyTooltip ?? undefined,
-                },
-          );
+          rows.push({
+            kind: "submenu",
+            key: "model",
+            label: "Model",
+            value: matched.label,
+            truncateValue: "start",
+            maxHeight: css.MODEL_SUBMENU_MAX_HEIGHT,
+            onOpen: () => {
+              if (searchable || dynamic) warmOfferedModels(chatId);
+            },
+            content: () =>
+              modelSubmenu(chatId, sourceOptions, matched, currentIdentity, optimistic, searchable, dynamic),
+          });
           rows.push({
             kind: "custom",
             key: "effort",
@@ -1145,8 +1297,6 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
               (isCompact ? effortSegments : effortRow)({
                 efforts: matched.efforts,
                 current: currentEffort,
-                interactive,
-                tooltip: readOnlyTooltip,
                 onPick: (level) => {
                   const next: ModelIdentity = { model_id: matched.id, effort: level, fast: currentFast };
                   setModelChoice(chatId, next, matched, changedAxes(currentIdentity, next), optimistic);
@@ -1154,37 +1304,24 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
               }),
           });
           if (matched.supports_fast) {
-            rows.push(
-              interactive
-                ? {
-                    kind: "submenu",
-                    key: "fast",
-                    label: "Fast mode",
-                    value: fastModeValue(chatId),
-                    content: () => fastModeSubmenu(chatId),
-                  }
-                : {
-                    kind: "value",
-                    key: "fast",
-                    label: "Fast mode",
-                    value: fastModeValue(chatId),
-                    tooltip: readOnlyTooltip ?? undefined,
-                  },
-            );
+            rows.push({
+              kind: "submenu",
+              key: "fast",
+              label: "Fast mode",
+              value: fastModeValue(chatId),
+              tooltip: FAST_MODE_EXPLANATION,
+              content: () => fastModeSubmenu(chatId),
+            });
           }
         }
         if (catalog?.supports_compaction === true) {
-          rows.push(
-            readOnly
-              ? { kind: "value", key: "autocompact", label: "Auto-compact", value: autocompactValue(chatId) }
-              : {
-                  kind: "submenu",
-                  key: "autocompact",
-                  label: "Auto-compact",
-                  value: autocompactValue(chatId),
-                  content: () => autocompactSubmenu(chatId),
-                },
-          );
+          rows.push({
+            kind: "submenu",
+            key: "autocompact",
+            label: "Auto-compact",
+            value: autocompactValue(chatId),
+            content: () => autocompactSubmenu(chatId),
+          });
         }
       }
       if (isCompact && sourceView !== null) {

@@ -57,6 +57,14 @@ class AntigravityActivityTracker(HarnessActivityTracker):
     def _current_extra(self) -> tuple[Any, ...]:
         return (self._tail_message_type == "assistant_message" and self._tail_has_answer_text,)
 
+    def _is_tail_mid_turn_signal(self) -> bool:
+        """Also when the tail is an ``assistant_message`` with no answer text: agy's planner step before a tool
+        call, which ``derive`` reads as a turn still running and which no ``active`` marker covers."""
+        tail_is_final = bool(self._extra[0]) if self._extra else False
+        return super()._is_tail_mid_turn_signal() or (
+            self._last_event_type == "assistant_message" and not tail_is_final
+        )
+
     def _derive_working(
         self, *, lifecycle_state: str, is_active_marker_present: bool, process_started_at: float | None
     ) -> ActivityState:
@@ -68,7 +76,7 @@ class AntigravityActivityTracker(HarnessActivityTracker):
         # inputs are passed even though the shared base has already applied that gate, so the
         # two harnesses' derivations stay literally comparable.
         return derive(
-            # NOT resolve_is_agent_running: that folds the marker into liveness, and agy's
+            # NOT resolve_is_turn_in_flight: that folds the marker into liveness, and agy's
             # marker is absent for the whole of every tool call (its statusLine reports only
             # idle/thinking), so it would force IDLE mid-chain. agy's dot is decided by the
             # transcript alone; ``is_active_marker_present`` is deliberately unused here --

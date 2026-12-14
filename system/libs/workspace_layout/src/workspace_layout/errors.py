@@ -1,3 +1,7 @@
+from imbue.app_sdk.errors import InvalidIdentityHeaderError as InvalidIdentityHeaderError
+from imbue.app_sdk.errors import InvalidIdentityValueError as InvalidIdentityValueError
+
+
 class WorkspaceLayoutError(Exception):
     """Base error for everything in the workspace_layout library."""
 

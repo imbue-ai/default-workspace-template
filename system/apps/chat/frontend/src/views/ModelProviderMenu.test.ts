@@ -17,13 +17,26 @@ vi.hoisted(() => {
     setTimeout(() => cb(0), 0) as unknown as number) as typeof globalThis.requestAnimationFrame;
 });
 
-const agentState: { agent: ChatSnapshot | null; provisional: { account_id: string } | undefined } = {
+const agentState: {
+  agent: ChatSnapshot | null;
+  provisional: { account_id: string; phase?: string; model_pick?: unknown } | undefined;
+  mainChatId: string | null;
+} = {
   agent: null,
   provisional: undefined,
+  mainChatId: null,
 };
+// Every launch choice made for a chat with no agent yet, as (chat id, account id, pick).
+const launchChoices: [string, string, unknown][] = [];
 vi.mock("../models/Chats", () => ({
+  addHeldSendFailedListener: () => undefined,
   getChatById: () => agentState.agent ?? undefined,
+  getMainChatId: () => agentState.mainChatId,
   getProvisionalChat: () => agentState.provisional,
+  setLaunchChoice: (chatId: string, accountId: string, pick: unknown) => {
+    launchChoices.push([chatId, accountId, pick]);
+    return Promise.resolve();
+  },
 }));
 
 const catalogState: { catalog: unknown } = { catalog: null };
@@ -128,8 +141,10 @@ const providerState: { accounts: unknown[]; defaultId: string | null; isLoaded: 
   defaultId: null,
   isLoaded: true,
 };
-// Every time something opened the provider chooser, with whether it asked to hear of the sign-in.
-const chooserOpens: { hasOnSignedIn: boolean }[] = [];
+// Every time something opened the provider chooser, with whether it asked to hear of the sign-in and whether it
+// offered a room; the last intent is kept so a test can pick the room.
+const chooserOpens: { hasOnSignedIn: boolean; hasOnRoomChosen: boolean }[] = [];
+let lastChooserIntent: { onRoomChosen?: () => void } = {};
 // Every pin or unpin the star asked the server for, as (account id, pinned) pairs.
 const pins: [string, boolean][] = [];
 vi.mock("../models/Providers", () => ({
@@ -145,8 +160,13 @@ vi.mock("../models/Providers", () => ({
   areAccountsLoaded: () => providerState.isLoaded,
   isAccountSignedOut: (id?: string | null) =>
     !!id && providerState.isLoaded && !providerState.accounts.some((a) => (a as { id: string }).id === id),
-  openProviderChooser: (intent: { onSignedIn?: unknown } = {}) =>
-    chooserOpens.push({ hasOnSignedIn: intent.onSignedIn !== undefined }),
+  openProviderChooser: (intent: { onSignedIn?: unknown; onRoomChosen?: () => void } = {}) => {
+    lastChooserIntent = intent;
+    chooserOpens.push({
+      hasOnSignedIn: intent.onSignedIn !== undefined,
+      hasOnRoomChosen: intent.onRoomChosen !== undefined,
+    });
+  },
   deleteAccount: () => Promise.resolve(),
   renameAccount: () => Promise.resolve(),
   loadAccounts: () => Promise.resolve(),
@@ -163,15 +183,18 @@ vi.mock("../shell", () => ({
 // armed card's Model row reopens it. Both recorded by account id.
 const begun: string[] = [];
 const reopened: string[] = [];
+const roomSwitches: string[] = [];
+// The chats awaiting their first send that were launched as rooms, by chat id.
+const roomLaunches: string[] = [];
 vi.mock("./SwitchDialog", async (importOriginal) => ({
   takeBackSwitch: (await importOriginal<typeof import("./SwitchDialog")>()).takeBackSwitch,
   beginSwitchTo: (_chatId: string, account: { id: string }) => begun.push(account.id),
   openSwitchDialog: (_chatId: string, account: { id: string }) => reopened.push(account.id),
+  switchToRoom: (chatId: string) => Promise.resolve(roomSwitches.push(chatId)),
+  launchAwaitingChatAsRoom: (chatId: string) => Promise.resolve(roomLaunches.push(chatId)),
 }));
 
 import m from "mithril";
-
-import { hoverTooltipText } from "@imbue/workspace-ui/src/testing/tooltip";
 
 import type { ChatSnapshot } from "../models/Chats";
 import { chatSnapshotFixture, handoffStateFixture, rebindStateFixture } from "../models/chatSnapshotFixture";
@@ -230,6 +253,14 @@ const LOW_MEDIUM_HIGH = [
   { level: "medium", in_picker: true },
   { level: "high", in_picker: true },
 ];
+// A model of a harness with no catalog, which only an account's own answer names.
+const NEON = {
+  ...OPUS,
+  id: "gemini-4-neon",
+  label: "Gemini 4 Neon",
+  efforts: LOW_MEDIUM_HIGH,
+  default_effort: "high",
+};
 const ACCOUNT = {
   id: "acct-1",
   lane: "anthropic",
@@ -286,8 +317,12 @@ beforeEach(() => {
   providerState.defaultId = null;
   providerState.isLoaded = true;
   chooserOpens.length = 0;
+  lastChooserIntent = {};
+  roomLaunches.length = 0;
   agentState.provisional = undefined;
   agentState.agent = chatSnapshotFixture("a1", { active_agent: { harness: "claude", account_id: "acct-1" } });
+  agentState.mainChatId = null;
+  roomSwitches.length = 0;
   catalogState.catalog = catalogOf();
   settingsState.choice = { identity: { model_id: "opus", effort: null, fast: false }, matched: OPUS, pending: null };
   providerState.accounts = [ACCOUNT];
@@ -306,12 +341,131 @@ describe("the combo card", () => {
     expect(ROOT().querySelector(".model-selector-loading")?.textContent).toBe("Loading…");
   });
 
-  it("names the account a chat with no agent yet starts on, with no menu to open", () => {
+  it("names the account a chat with no agent yet starts on, and lets its model be chosen before it runs", () => {
     agentState.agent = null;
-    agentState.provisional = { account_id: "" };
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({
+      options: [OPUS, { ...OPUS, id: "sonnet", label: "Sonnet", efforts: LOW_MEDIUM_HIGH, default_effort: "medium" }],
+    });
+    launchChoices.length = 0;
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("Anthropic");
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    clickSubmenuRow("Sonnet");
+
+    // At the model's own starting effort: a harness refuses a model that has efforts picked without one.
+    expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "sonnet", effort: "medium", fast: false }]]);
+  });
+
+  it("asks the account for the models a chat with no agent yet can start on, when its harness has no catalog", async () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    const request = vi.spyOn(m, "request").mockResolvedValue({ models: null, options: [NEON] });
+    launchChoices.length = 0;
+    render();
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    expect(screenText()).toContain("Loading models...");
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+    clickSubmenuRow("Gemini 4 Neon");
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: expect.stringContaining("/api/accounts/:accountId/model-options"),
+        params: { accountId: "acct-1" },
+      }),
+    );
+    expect(launchChoices).toEqual([["a1", "acct-1", { model_id: "gemini-4-neon", effort: "high", fast: false }]]);
+  });
+
+  it("asks the account again on the next open when its first answer did not come", async () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    let answerSecondAsk: (value: unknown) => void = () => {};
+    vi.spyOn(m, "request")
+      .mockRejectedValueOnce(new Error("agy is still listing"))
+      .mockReturnValueOnce(new Promise((resolve) => (answerSecondAsk = resolve)));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    render();
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("No models available.");
+    });
+
+    click(".model-selector-trigger");
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    render();
+    expect(screenText()).toContain("Loading models...");
+    expect(screenText()).not.toContain("No models available.");
+
+    answerSecondAsk({ models: null, options: [NEON] });
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+  });
+
+  it("offers a dynamic harness's catalog to a chat with no agent yet until its account answers", async () => {
+    agentState.agent = null;
+    agentState.provisional = {
+      account_id: "",
+      phase: "creating",
+      model_pick: { model_id: "opus", effort: null, fast: false },
+    };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [OPUS] });
+    let answerAsk: (value: unknown) => void = () => {};
+    vi.spyOn(m, "request").mockReturnValueOnce(new Promise((resolve) => (answerAsk = resolve)));
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("Opus");
+
+    click(".model-selector-trigger");
+    click('[data-menu-row="model"]');
+    render();
+    expect(screenText()).not.toContain("Loading models...");
+    expect(screenText()).toContain("Opus");
+
+    answerAsk({ models: null, options: [NEON] });
+    await vi.waitFor(() => {
+      render();
+      expect(screenText()).toContain("Gemini 4 Neon");
+    });
+  });
+
+  it("names a new chat's picked model by its id before its account's models have loaded, when its harness has no catalog", () => {
+    agentState.agent = null;
+    agentState.provisional = {
+      account_id: "",
+      phase: "creating",
+      model_pick: { model_id: "gemini-4-neon", effort: "high", fast: false },
+    };
+    catalogState.catalog = catalogOf({ picker_mode: "dynamic", options: [] });
+    render();
+    expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("gemini-4-neon");
+  });
+
+  it("keeps the plain chip for a chat whose create failed", () => {
+    agentState.agent = null;
+    agentState.provisional = { account_id: "", phase: "failed", model_pick: null };
     render();
     expect(ROOT().querySelector(".model-selector-provisional")?.textContent).toBe("Anthropic");
     expect(ROOT().querySelector(".model-selector-trigger")).toBeNull();
+    // With an account signed in the first send launches on it, so this press is the one way to the room row.
+    click(".model-selector-provisional");
+    expect(chooserOpens).toEqual([{ hasOnSignedIn: false, hasOnRoomChosen: true }]);
+    lastChooserIntent.onRoomChosen?.();
+    expect(roomLaunches).toEqual(["a1"]);
   });
 
   it("says a chat with no agent yet is not connected when no provider is signed in, and opens the chooser", () => {
@@ -321,7 +475,7 @@ describe("the combo card", () => {
     render();
     expect(screenText()).toContain("Not connected");
     click(".model-selector-not-connected");
-    expect(chooserOpens).toEqual([{ hasOnSignedIn: false }]);
+    expect(chooserOpens).toEqual([{ hasOnSignedIn: false, hasOnRoomChosen: true }]);
   });
 
   it("does not call a chat not connected before the account list has loaded", () => {
@@ -346,7 +500,7 @@ describe("the combo card", () => {
     render();
     expect(screenText()).toContain("Not connected");
     click(".model-selector-not-connected");
-    expect(chooserOpens).toEqual([{ hasOnSignedIn: true }]);
+    expect(chooserOpens).toEqual([{ hasOnSignedIn: true, hasOnRoomChosen: false }]);
   });
 
   it("keeps a chip under a running chat that names no account while providers are signed in", () => {
@@ -357,6 +511,27 @@ describe("the combo card", () => {
     expect(ROOT().querySelector(".model-selector-trigger")?.textContent).toContain("Model");
     click(".model-selector-trigger");
     expect(screenText()).toContain("No account");
+  });
+
+  it("marks the chip, in each of its states, as the control the tour's providers card points at", () => {
+    const tourTargetOf = (selector: string): string | null | undefined =>
+      ROOT().querySelector(selector)?.getAttribute("data-tour-target");
+    render();
+    expect(tourTargetOf(".model-selector-trigger")).toBe("model-picker");
+    m.render(ROOT(), m(ModelProviderMenu as never, { chatId: "a1", isCompact: true }));
+    expect(tourTargetOf("[data-composer-settings]")).toBe("model-picker");
+    agentState.agent = null;
+    render();
+    expect(tourTargetOf(".model-selector-loading")).toBe("model-picker");
+    agentState.provisional = { account_id: "", phase: "creating", model_pick: null };
+    render();
+    expect(tourTargetOf(".model-selector-trigger.model-selector-provisional")).toBe("model-picker");
+    agentState.provisional = { account_id: "", phase: "failed", model_pick: null };
+    render();
+    expect(tourTargetOf(".model-selector-provisional")).toBe("model-picker");
+    providerState.accounts = [];
+    render();
+    expect(tourTargetOf(".model-selector-not-connected")).toBe("model-picker");
   });
 
   it("shows the model on the trigger, and opens the card on click", () => {
@@ -394,43 +569,6 @@ describe("the combo card", () => {
     render();
     expect(ROOT().querySelector(".model-selector-trigger")?.textContent).toContain("next");
     setPendingAccount("a1", null);
-  });
-
-  it("renders a read-only harness without an effort control", () => {
-    // agy: its `/model` is an interactive TUI with no scriptable form, so a picker there
-    // offers a switch that cannot work.
-    const withEffort = {
-      ...OPUS,
-      efforts: [
-        { level: "low", in_picker: true },
-        { level: "high", in_picker: true },
-      ],
-    };
-    catalogState.catalog = catalogOf({ switch_mode: "read_only", options: [withEffort] });
-    settingsState.choice = {
-      identity: { model_id: "opus", effort: "low", fast: false },
-      matched: withEffort,
-      pending: null,
-    };
-    render();
-    click(".model-selector-trigger");
-    expect(document.querySelector<HTMLInputElement>('input[type="range"]')?.disabled).toBe(true);
-  });
-
-  it("stops explaining a read-only harness once its catalog says the model can be switched", () => {
-    vi.useFakeTimers();
-    catalogState.catalog = catalogOf({ switch_mode: "read_only" });
-    render();
-    click(".model-selector-trigger");
-    const modelRow = document.querySelector<HTMLElement>('[data-menu-row="model"]')!;
-    expect(hoverTooltipText(modelRow)).toContain("run /model or /effort");
-
-    catalogState.catalog = catalogOf();
-    render();
-    // The read-only value row gives way to the interactive submenu row; whatever element
-    // stands in the slot now must explain nothing.
-    const switched = document.querySelector<HTMLElement>('[data-menu-row="model"]')!;
-    expect(hoverTooltipText(switched)).toBeNull();
   });
 
   it("renders an effort slider only when there is more than one stop", () => {
@@ -656,12 +794,12 @@ describe("the combo card", () => {
     // the menu itself arms nothing and closes so the dialog has the screen.
     providerState.accounts = [
       ACCOUNT,
-      { ...ACCOUNT, id: "acct-2", provider: "Google", harness: "antigravity", label: "Google (Antigravity CLI)" },
+      { ...ACCOUNT, id: "acct-2", provider: "Gemini", harness: "antigravity", label: "Gemini (Antigravity CLI)" },
     ];
     render();
     click(".model-selector-trigger");
     click('[data-menu-row="providers"]');
-    const rows = [...document.querySelectorAll("button")].filter((b) => (b.textContent ?? "").includes("Google"));
+    const rows = [...document.querySelectorAll("button")].filter((b) => (b.textContent ?? "").includes("Gemini"));
     expect(rows).toHaveLength(1);
     rows[0].dispatchEvent(new MouseEvent("click", { bubbles: true }));
     render();
@@ -679,7 +817,7 @@ describe("the combo card", () => {
     click('[data-menu-row="providers"]');
     const flyout = document.querySelector('[data-menu-part="submenu"]');
     const badged = [...(flyout?.querySelectorAll("button") ?? [])].find((b) =>
-      (b.textContent ?? "").includes("Google"),
+      (b.textContent ?? "").includes("Gemini"),
     );
     expect(badged?.querySelector(".account-row-badge")?.textContent).toBe("next");
     badged?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -699,6 +837,21 @@ describe("the combo card", () => {
     expect(getPendingAccountId("a1")).toBeNull();
     expect(document.querySelector('[data-menu-part="submenu"]')).toBeNull();
     expect(started).toEqual([]);
+  });
+
+  it("offers to make the chat a room from the Provider submenu, the main chat included", () => {
+    render();
+    click(".model-selector-trigger");
+    click('[data-menu-row="providers"]');
+    clickSubmenuRow("Chat room");
+    expect(roomSwitches).toEqual(["a1"]);
+    expect(document.querySelector('[data-menu-part="menu"]')).toBeNull();
+
+    agentState.mainChatId = "a1";
+    render();
+    click(".model-selector-trigger");
+    click('[data-menu-row="providers"]');
+    expect(document.querySelector(".model-provider-menu-room")).not.toBeNull();
   });
 
   it("hands an account on the chat's own harness to the dialog too, now that a chat can change account in place", () => {
@@ -722,10 +875,10 @@ describe("the combo card", () => {
     const google = {
       ...ACCOUNT,
       id: "acct-2",
-      provider: "Google",
+      provider: "Gemini",
       harness: "antigravity",
       harness_label: "Antigravity CLI",
-      label: "Google (Antigravity CLI)",
+      label: "Gemini (Antigravity CLI)",
     };
     providerState.accounts = [ACCOUNT, google];
     // The current agent's model offers both rows, so their absence below is the armed switch
@@ -755,7 +908,7 @@ describe("the combo card", () => {
     expect(ROOT().textContent).toContain("next");
     expect(ROOT().textContent).not.toContain("Opus");
     click(".model-selector-trigger");
-    expect(document.querySelector('[data-menu-row="providers"]')?.textContent).toContain("Google");
+    expect(document.querySelector('[data-menu-row="providers"]')?.textContent).toContain("Gemini");
     expect(document.querySelector('[data-menu-row="providers"]')?.textContent).toContain("next message");
     expect(document.querySelector('[data-menu-row="model"]')?.textContent).toContain("Gemini · High");
     // The current agent's effort and fast rows are not the target's: they are not offered.
@@ -908,15 +1061,28 @@ describe("the combo card", () => {
     expect(ROOT().textContent).not.toContain("next");
   });
 
+  it("names a handoff's target harness, not the model the chat is leaving, when it picked no model", () => {
+    // Until the switch lands, the live choice is the retiring agent's model, then the successor's
+    // settings one write at a time (the model with no effort, then the effort).
+    agentState.agent = chatSnapshotFixture("a1", {
+      active_agent: { harness: "claude", account_id: "acct-1" },
+      handoff: handoffStateFixture({ phase: "switching", held_sends: [] }),
+    });
+    render();
+    expect(ROOT().textContent).toContain("Codex");
+    expect(ROOT().textContent).not.toContain("Opus");
+    expect(ROOT().textContent).not.toContain("next");
+  });
+
   it("stars the default account and pins another on a press of its star", () => {
-    providerState.accounts = [ACCOUNT, { ...ACCOUNT, id: "acct-2", provider: "Google", harness: "antigravity" }];
+    providerState.accounts = [ACCOUNT, { ...ACCOUNT, id: "acct-2", provider: "Gemini", harness: "antigravity" }];
     providerState.defaultId = "acct-1";
     render();
     click(".model-selector-trigger");
     click('[data-menu-row="providers"]');
     const pinned = document.querySelector('[aria-label="Stop opening new chats on Anthropic by default"]');
     expect(pinned?.getAttribute("aria-pressed")).toBe("true");
-    const other = document.querySelector<HTMLElement>('[aria-label="Open new chats on Google by default"]');
+    const other = document.querySelector<HTMLElement>('[aria-label="Open new chats on Gemini by default"]');
     expect(other?.getAttribute("aria-pressed")).toBe("false");
     other?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(pins).toEqual([["acct-2", true]]);
@@ -981,6 +1147,9 @@ describe("the combo card", () => {
     if (row === null) throw new Error("no fast row");
     expect(row.textContent).toContain("Fast mode");
     expect(row.textContent).toContain("Auto (off now)");
+    expect(row.getAttribute("data-hover-tooltip")).toBe(
+      "Fast mode makes the model reply faster. It's the same model, just as smart, only quicker. It costs more to run, so turn it on when speed matters and leave it off otherwise.",
+    );
     expect(document.querySelector(".fast-limit-input")).toBeNull();
 
     click('[data-menu-row="fast"]');
@@ -1175,6 +1344,8 @@ describe("the combo card", () => {
     expect(submenu.querySelector(".autocompact-help")?.textContent).toBe(
       "Saves ~50% by compacting right before the cache expires.",
     );
+    // The rule above "New chats start with" is the menu's own separator part, which themes dress.
+    expect(submenu.querySelector('[role="separator"]')?.getAttribute("data-part")).toBe("menu-separator");
 
     click('[data-autocompact="on"]');
     expect(autocompactWrites).toEqual([]);
@@ -1256,30 +1427,6 @@ describe("the combo card", () => {
     chatSettingsState.settings = { ...DEFAULT_CHAT_SETTINGS, autocompact_default: false };
     click('[data-menu-row="autocompact"]');
     expect(document.querySelector('[data-autocompact="off"]')?.getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("states auto-compact on a read-only harness without a submenu to open", () => {
-    catalogState.catalog = catalogOf({ switch_mode: "read_only", supports_compaction: true });
-    autocompactState.state = { is_enabled: false };
-    render();
-    click(".model-selector-trigger");
-    const row = document.querySelector<HTMLElement>('[data-menu-row="autocompact"]');
-    if (row === null) throw new Error("no auto-compact row");
-    expect(row.textContent).toContain("Off");
-    expect(row.querySelector("svg")).toBeNull();
-    click('[data-menu-row="autocompact"]');
-    expect(document.querySelector('[data-menu-part="submenu"]')).toBeNull();
-  });
-
-  it("gives a read-only harness no model list to open", () => {
-    // agy's `/model` is an interactive TUI with no scriptable form. A chevron on that row
-    // would be a promise the card cannot keep.
-    catalogState.catalog = catalogOf({ switch_mode: "read_only" });
-    render();
-    click(".model-selector-trigger");
-    expect(document.querySelector('[data-menu-row="model"]')?.querySelector("svg")).toBeNull();
-    click('[data-menu-row="model"]');
-    expect(document.querySelector('[data-menu-part="submenu"]')).toBeNull();
   });
 
   it("survives a dynamic harness with no static options", () => {

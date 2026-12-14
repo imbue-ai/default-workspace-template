@@ -10,9 +10,15 @@
  * ``WireShapeError`` rather than read as an empty one: an empty desktop list would be believed.
  */
 
-export type WindowState = "NORMAL" | "SNAPPED_LEFT" | "SNAPPED_RIGHT" | "MAXIMIZED";
+export type WindowState = "NORMAL" | "SNAPPED_LEFT" | "SNAPPED_RIGHT" | "MAXIMIZED" | "FULLSCREEN";
 
-export const WINDOW_STATES: readonly WindowState[] = ["NORMAL", "SNAPPED_LEFT", "SNAPPED_RIGHT", "MAXIMIZED"];
+export const WINDOW_STATES: readonly WindowState[] = [
+  "NORMAL",
+  "SNAPPED_LEFT",
+  "SNAPPED_RIGHT",
+  "MAXIMIZED",
+  "FULLSCREEN",
+];
 
 export type ShortcutMode = "focus" | "new";
 
@@ -28,6 +34,39 @@ export type PinStyle = "plain" | "avatar";
 
 /** Where one client shows a pinned entry: in the taskbar, or floating above the windows. */
 export type EntryMode = "bar" | "floating";
+
+/** The title bar over an app's windows: the standard one, a compact one for a small panel beside the work, or a
+ *  preview frame's, in the frame's pale warning colour. */
+export type TitleBarStyle = "standard" | "compact" | "preview";
+
+/** Where a window of an app first shows for a client that has not placed it: along the cascade, or in the
+ *  backdrop's bottom-left corner. */
+export type WindowOpensAt = "cascade" | "bottom_left";
+
+/** How the shell draws an app's windows and what a person may do with them: the manifest's ``[window]`` table
+ *  (desktop contracts.md section 2). Each setting stands on its own. */
+export interface WindowSettings {
+  readonly title_bar: TitleBarStyle;
+  /** Whether a person may maximize, snap, or make fullscreen the app's windows. */
+  readonly can_maximize: boolean;
+  /** Whether the page sets its window's height, by saying how tall its content is (``shell:content-height``). */
+  readonly fits_content_height: boolean;
+  readonly opens_at: WindowOpensAt;
+  /** The width in CSS pixels a window of the app first shows at; null for the cascade's. */
+  readonly open_width: number | null;
+  /** The height in CSS pixels a window of the app first shows at; null for the cascade's. */
+  readonly open_height: number | null;
+}
+
+/** The standard window's settings: what an app that declares no ``[window]`` table gets. */
+export const STANDARD_WINDOW_SETTINGS: WindowSettings = {
+  title_bar: "standard",
+  can_maximize: true,
+  fits_content_height: false,
+  opens_at: "cascade",
+  open_width: null,
+  open_height: null,
+};
 
 /** A window's rectangle in fractions of the backdrop, wholly inside the unit square. */
 export interface Frame {
@@ -74,11 +113,17 @@ export interface WindowRecord {
 export interface Desktop {
   readonly id: string;
   readonly name: string;
+  /** Kept in the record and drawn nowhere since the desktops phase (the multiplayer spec, S7). */
   readonly color: string;
   readonly glyph: number;
   readonly wallpaper: Wallpaper | null;
+  /** The theme the desktop wears by its own choice (the theme chooser); null wears the workspace's default. */
+  readonly theme: string | null;
   readonly shortcuts: readonly DesktopShortcut[];
   readonly windows: readonly WindowRecord[];
+  /** Whose desktop it is by convention (the multiplayer spec, section 8.1): a participant key, or null for the
+   *  workspace owner's. */
+  readonly owner: string | null;
 }
 
 export interface Placement {
@@ -87,7 +132,7 @@ export interface Placement {
   readonly state: WindowState;
   readonly is_minimized: boolean;
   /** Whether the window is pulled out into a desktop window of the embedding chrome's own (the pull-out-window
-   *  spec): drawn as a ghost at its frame here, its page shown elsewhere. Orthogonal to the state; a file
+   *  spec): not drawn here, its page shown elsewhere. Orthogonal to the state; a file
    *  without the key reads as attached. */
   readonly is_detached: boolean;
 }
@@ -112,6 +157,21 @@ export const EMPTY_LAYOUT: Layout = Object.freeze({
   window_paths: Object.freeze({}),
 });
 
+/** A client's backdrop area in CSS pixels: the box its frames are fractions of (the multiplayer spec, section
+ *  8.3). */
+export interface Viewport {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The desktop as its owner last arranged it: their client's layout, and the backdrop size that client reported
+ *  (null when none wrote a layout, or the one that did never reported a size), which a viewing window draws the
+ *  layout at. */
+export interface OwnerLayout {
+  readonly layout: Layout;
+  readonly viewport: Viewport | null;
+}
+
 /** How the shell runs a launch path: opens a window at the path, or posts to it for the path of the page to open
  *  (post-launch-paths plan section 3.1). */
 export type LaunchPathMethod = "GET" | "POST";
@@ -130,6 +190,17 @@ export interface LaunchPath {
   /** The param the shell fills with text to be drafted rather than sent (a free-text row too, and what the avatar
    *  dialog's draft goes through); null for none. */
   readonly draft_param: string | null;
+  /** The param the shell fills with a mention of the person whose tray entry was clicked (the multiplayer spec,
+   *  section 7.5); never a launcher row; null for none. */
+  readonly mention_param: string | null;
+  /** The params the shell fills with the name and display name of the app whose window's "Chat about this app"
+   *  button was pressed (the multiplayer spec, section 9.2); never a launcher row; null for none. */
+  readonly app_params: AppParams | null;
+}
+
+export interface AppParams {
+  readonly name: string;
+  readonly display_name: string;
 }
 
 export interface DefaultShortcut {
@@ -165,20 +236,38 @@ export interface AppRecord {
   readonly label: string;
   readonly url: string;
   readonly internal: boolean;
+  /** Whether the app is part of the workspace itself rather than one built on it. */
+  readonly system: boolean;
   readonly program: string;
   readonly critical: boolean;
   /** Whether the shell stops the app's program once no window shows it (the stop-when-no-windows spec). */
   readonly stop_when_no_windows: boolean;
+  /** Whether the app's pages listen to the microphone, which the shell then delegates to their frames. */
+  readonly uses_microphone: boolean;
   /** The app's launch paths; the shell synthesizes ``open`` at ``/`` for an app declaring none. */
   readonly launch_paths: readonly LaunchPath[];
-  readonly default_shortcut: DefaultShortcut | null;
+  /** The shortcuts a new desktop is seeded with, as the app declares them; none for an app that leaves the choice to
+   *  the shell. */
+  readonly default_shortcuts: readonly DefaultShortcut[];
   readonly launcher_rank: number | null;
   readonly pin: AppPin | null;
+  readonly window: WindowSettings;
   /** The messages the app takes, from the Imbue Studio chrome or from other apps' pages, which the shell relays. */
   readonly message_handlers: readonly MessageHandler[];
   readonly is_running: boolean;
   /** The app's address on the domain the workspace was last shared under, or null when it never was. */
   readonly share_url: string | null;
+  /** Where the app's Theming submenu stands (docs/system/themeable-apps.md): on or off for a themeable app,
+   *  unthemed for an app that can be made themeable, null for an app that wears the theme itself or is not themed. */
+  readonly theming: AppTheming | null;
+}
+
+export type AppTheming = "on" | "off" | "unthemed";
+
+const APP_THEMINGS: readonly AppTheming[] = ["on", "off", "unthemed"];
+
+function parseAppTheming(raw: unknown): AppTheming | null {
+  return APP_THEMINGS.find((theming) => theming === raw) ?? null;
 }
 
 /** Where a client keeps a floating entry: the top-left corner of its box, in fractions of the backdrop. */
@@ -192,6 +281,8 @@ export interface EntryPresentation {
   readonly mode: EntryMode;
   readonly style: PinStyle;
   readonly position: FloatingPosition | null;
+  /** Whether this client lists the pinned window in its taskbar; false after the client closed it. */
+  readonly is_window_shown: boolean;
 }
 
 export interface ClientRecord {
@@ -207,24 +298,36 @@ export interface ClientRecord {
   /** Counts the moves of the client's stored desktop and the reports the shell redirected off a deleted desktop:
    *  orders what a window hears of its desktop. */
   readonly desktop_revision: number;
+  /** Who the client last arrived as (the multiplayer spec's participant key); null for a record from before the
+   *  key was kept. */
+  readonly participant: string | null;
+  /** The windows of its active desktop its layout does not minimize, top of the stack first: what the client is
+   *  looking at. */
+  readonly shown: readonly string[];
+  /** The backdrop size the client's desktop layout last reported; null for one that never has (a phone, a
+   *  pulled-out window, or an older shell). */
+  readonly viewport: Viewport | null;
 }
 
 /** The ``shown_history`` entry that stands for the phone's home grid rather than a window. */
 export const SHOWN_HOME = "home";
 
-/** What the shell answers when this client's page arrives (contracts.md section 5.5): where it lands, the desktop
- *  seeded for a first-time user, and the name of the user's earlier desktop when it had been deleted meanwhile. */
+/** What the shell answers when a page arrives (contracts.md section 5.5): the client the page's browser is for
+ *  whoever is signed in, where that client lands, the desktop seeded for a first-time user, and the name of the
+ *  user's earlier desktop when it had been deleted meanwhile. */
 export interface ClientArrival {
+  readonly client_id: string;
   readonly desktop_id: string | null;
   readonly created_desktop: Desktop | null;
   readonly replaced_desktop_name: string | null;
 }
 
 /** One app's part of the answer to a message every app took (contracts.md section 5.6), as far as a page reads it:
- *  for a page shown, whether the client has only pop-outs open, so the page waits on its desktop for a desktop
- *  window (false for a posted message). */
+ *  for a page shown, the window that shows it, and whether the client has only pop-outs open, so the page waits
+ *  on its desktop for a desktop window (null and false for a posted message). */
 export interface MessageDelivery {
   readonly app: string;
+  readonly window_id: string | null;
   readonly has_no_desktop_window: boolean;
 }
 
@@ -260,6 +363,56 @@ export interface PresentUser {
   readonly owner: boolean;
   readonly first_seen: string;
   readonly last_seen: string;
+}
+
+/** What a roster entry is (the multiplayer spec, section 4.1). */
+export type ParticipantKind = "person" | "invited" | "visiting_agent" | "workspace_agent";
+
+/** One entry of the roster (the multiplayer spec, section 4.2): everyone who may be here, as the shell lists them. */
+export interface RosterParticipant {
+  readonly key: string;
+  readonly kind: ParticipantKind;
+  readonly display_name: string;
+  readonly profile_picture_url: string | null;
+  readonly email: string | null;
+  /** What they are mentioned by, without the ``@``. */
+  readonly handle: string;
+  /** The colour they are drawn in, as ``#RRGGBB``. */
+  readonly color: string;
+  readonly is_owner: boolean;
+  readonly is_connected: boolean;
+  /** When they were last here (ISO 8601), when ever. */
+  readonly last_seen: string | null;
+  /** When their newest page last saw keyboard or pointer input (ISO 8601), when it reports it. */
+  readonly last_input_at: string | null;
+  /** Whether a domain grant admits them rather than a grant naming them (the multiplayer spec, section 4.2). */
+  readonly is_admitted_by_domain: boolean;
+}
+
+/** What a chat is doing, as the chat app reports it for the agent's card (the multiplayer spec, section 6.4). */
+export type ChatActivityStatus = "working" | "background" | "idle" | "attention" | "stopped" | "error";
+
+export interface ChatActivity {
+  readonly chat_id: string;
+  readonly title: string;
+  readonly status: ChatActivityStatus;
+  readonly kind: "agent" | "room";
+}
+
+/** What a ``bubble`` push carries: a message somebody sent, or a chat's notification to the user. */
+export const BUBBLE_KINDS = ["message", "notification"] as const;
+export type BubbleKind = (typeof BUBBLE_KINDS)[number];
+
+/** A ``bubble`` push as the shell sends it (the multiplayer spec, section 6.5): what somebody just said, or what a
+ *  chat just notified the user of. */
+export interface BubbleWire {
+  readonly speaker: string;
+  readonly chat_id: string;
+  readonly chat_title: string;
+  readonly text: string;
+  readonly message_id: string;
+  readonly mentions: readonly string[];
+  readonly kind: BubbleKind;
 }
 
 /** What the avatar's image says about the machine (pinned-taskbar-entries plan section 4.6). */
@@ -401,8 +554,10 @@ export function parseDesktop(raw: unknown): Desktop {
     color: asString(record.color, "desktop.color"),
     glyph: asNumber(record.glyph, "desktop.glyph"),
     wallpaper: parseWallpaper(record.wallpaper),
+    theme: asOptionalString(record.theme, "desktop.theme"),
     shortcuts: asArray(record.shortcuts, "desktop.shortcuts").map(parseShortcut),
     windows: asArray(record.windows, "desktop.windows").map(parseWindow),
+    owner: asOptionalString(record.owner, "desktop.owner"),
   };
 }
 
@@ -443,6 +598,18 @@ export function parseLayout(raw: unknown): Layout {
   };
 }
 
+/** A viewport as a client record or the owner-layout answer carries it; absent (an older shell) reads as none. */
+function parseViewport(raw: unknown): Viewport | null {
+  if (raw === undefined || raw === null) return null;
+  const record = asObject(raw, "viewport");
+  return { width: asNumber(record.width, "viewport.width"), height: asNumber(record.height, "viewport.height") };
+}
+
+/** The ``?of=owner`` placements answer: a layout with the chosen client's viewport beside it. */
+export function parseOwnerLayout(raw: unknown): OwnerLayout {
+  return { layout: parseLayout(raw), viewport: parseViewport(asObject(raw, "layout").viewport) };
+}
+
 function parsePresets(raw: unknown): Record<string, string> {
   if (raw === undefined || raw === null) return {};
   const record = asObject(raw, "launch_path.presets");
@@ -462,11 +629,21 @@ function parseLaunchPath(raw: unknown): LaunchPath {
     presets: parsePresets(record.presets),
     text_param: asOptionalString(record.text_param, "launch_path.text_param"),
     draft_param: asOptionalString(record.draft_param, "launch_path.draft_param"),
+    mention_param: asOptionalString(record.mention_param, "launch_path.mention_param"),
+    app_params: parseAppParams(record.app_params),
   };
 }
 
-function parseDefaultShortcut(raw: unknown): DefaultShortcut | null {
-  if (raw === null || raw === undefined) return null;
+function parseAppParams(raw: unknown): AppParams | null {
+  if (raw === undefined || raw === null) return null;
+  const record = asObject(raw, "launch_path.app_params");
+  return {
+    name: asString(record.name, "launch_path.app_params.name"),
+    display_name: asString(record.display_name, "launch_path.app_params.display_name"),
+  };
+}
+
+function parseDefaultShortcut(raw: unknown): DefaultShortcut {
   const record = asObject(raw, "default_shortcut");
   return {
     launch: asString(record.launch, "default_shortcut.launch"),
@@ -482,6 +659,19 @@ function parsePin(raw: unknown): AppPin | null {
     style: asOneOf(record.style, ["plain", "avatar"], "pin.style"),
     scope: asOneOf(record.scope, ["linked", "independent"], "pin.scope"),
     default_mode: asOneOf(record.default_mode, ["bar", "floating"], "pin.default_mode"),
+  };
+}
+
+function parseWindowSettings(raw: unknown): WindowSettings {
+  if (raw === undefined) return STANDARD_WINDOW_SETTINGS;
+  const record = asObject(raw, "app.window");
+  return {
+    title_bar: asOneOf(record.title_bar, ["standard", "compact", "preview"], "app.window.title_bar"),
+    can_maximize: asBoolean(record.can_maximize, "app.window.can_maximize"),
+    fits_content_height: asBoolean(record.fits_content_height, "app.window.fits_content_height"),
+    opens_at: asOneOf(record.opens_at, ["cascade", "bottom_left"], "app.window.opens_at"),
+    open_width: record.open_width === null ? null : asNumber(record.open_width, "app.window.open_width"),
+    open_height: record.open_height === null ? null : asNumber(record.open_height, "app.window.open_height"),
   };
 }
 
@@ -505,16 +695,20 @@ export function parseAppRecord(raw: unknown): AppRecord {
     label: typeof record.label === "string" ? record.label : "",
     url: asString(record.url, "app.url"),
     internal: record.internal === true,
+    system: record.system === true,
     program: typeof record.program === "string" ? record.program : "",
     critical: record.critical === true,
     stop_when_no_windows: record.stop_when_no_windows === true,
+    uses_microphone: record.uses_microphone === true,
     launch_paths: asArray(record.launch_paths ?? [], "app.launch_paths").map(parseLaunchPath),
-    default_shortcut: parseDefaultShortcut(record.default_shortcut),
+    default_shortcuts: asArray(record.default_shortcuts ?? [], "app.default_shortcuts").map(parseDefaultShortcut),
     launcher_rank: typeof rank === "number" && Number.isFinite(rank) ? rank : null,
     pin: parsePin(record.pin),
+    window: parseWindowSettings(record.window),
     message_handlers: asArray(record.message_handlers ?? [], "app.message_handlers").map(parseMessageHandler),
     is_running: record.is_running === true,
     share_url: typeof record.share_url === "string" && record.share_url !== "" ? record.share_url : null,
+    theming: parseAppTheming(record.theming),
   };
 }
 
@@ -538,6 +732,7 @@ export function parseEntryPresentation(raw: unknown): EntryPresentation {
     mode: asOneOf(record.mode, ["bar", "floating"], "entry.mode"),
     style: asOneOf(record.style, ["plain", "avatar"], "entry.style"),
     position: parseFloatingPosition(record.position),
+    is_window_shown: record.is_window_shown !== false,
   };
 }
 
@@ -560,6 +755,11 @@ export function parseClientRecord(raw: unknown): ClientRecord {
       asString(entry, `client.shown_history[${index}]`),
     ),
     desktop_revision: asNumber(record.desktop_revision ?? 0, "client.desktop_revision"),
+    participant: asOptionalString(record.participant, "client.participant"),
+    shown: asArray(record.shown ?? [], "client.shown").map((entry, index) =>
+      asString(entry, `client.shown[${index}]`),
+    ),
+    viewport: parseViewport(record.viewport),
   };
 }
 
@@ -621,6 +821,7 @@ export function parseAvatarCatalog(raw: unknown): AvatarCatalog {
 export function parseClientArrival(raw: unknown): ClientArrival {
   const record = asObject(raw, "arrival");
   return {
+    client_id: asString(record.client_id, "arrival.client_id"),
     desktop_id: asOptionalString(record.desktop_id, "arrival.desktop_id"),
     created_desktop:
       record.created_desktop === null || record.created_desktop === undefined
@@ -628,6 +829,11 @@ export function parseClientArrival(raw: unknown): ClientArrival {
         : parseDesktop(record.created_desktop),
     replaced_desktop_name: asOptionalString(record.replaced_desktop_name, "arrival.replaced_desktop_name"),
   };
+}
+
+/** The client a browser is for whoever is signed in, as the lookup route answers it (contracts.md section 5.5). */
+export function parseBrowserClient(raw: unknown): string {
+  return asString(asObject(raw, "browser client").client_id, "browser client.client_id");
 }
 
 export function parseInventory(raw: unknown): Inventory {
@@ -649,6 +855,7 @@ function parseMessageDelivery(raw: unknown): MessageDelivery {
   const record = asObject(raw, "message delivery");
   return {
     app: asString(record.app, "message delivery.app"),
+    window_id: typeof record.window_id === "string" && record.window_id !== "" ? record.window_id : null,
     has_no_desktop_window: asBoolean(record.has_no_desktop_window ?? false, "message delivery.has_no_desktop_window"),
   };
 }
@@ -663,6 +870,70 @@ export function parseWallpaperListing(raw: unknown): WallpaperListing {
     kind: asOneOf(record.kind, ["bundled", "file"], "wallpaper.kind"),
     name: asString(record.name, "wallpaper.name"),
     url: asString(record.url, "wallpaper.url"),
+  };
+}
+
+const PARTICIPANT_KINDS: readonly ParticipantKind[] = ["person", "invited", "visiting_agent", "workspace_agent"];
+const CHAT_ACTIVITY_STATUSES: readonly ChatActivityStatus[] = [
+  "working",
+  "background",
+  "idle",
+  "attention",
+  "stopped",
+  "error",
+];
+
+function parseRosterParticipant(raw: unknown): RosterParticipant {
+  const record = asObject(raw, "participant");
+  return {
+    key: asString(record.key, "participant.key"),
+    kind: asOneOf(record.kind, PARTICIPANT_KINDS, "participant.kind"),
+    display_name: asString(record.display_name, "participant.display_name"),
+    profile_picture_url: asOptionalString(record.profile_picture_url, "participant.profile_picture_url"),
+    email: asOptionalString(record.email, "participant.email"),
+    handle: asString(record.handle, "participant.handle"),
+    color: asString(record.color, "participant.color"),
+    is_owner: asBoolean(record.is_owner, "participant.is_owner"),
+    is_connected: asBoolean(record.is_connected, "participant.is_connected"),
+    last_seen: asOptionalString(record.last_seen, "participant.last_seen"),
+    last_input_at: asOptionalString(record.last_input_at, "participant.last_input_at"),
+    is_admitted_by_domain: asBoolean(record.is_admitted_by_domain, "participant.is_admitted_by_domain"),
+  };
+}
+
+/** The ``roster_updated`` push's participants, in roster order. */
+export function parseRoster(raw: unknown): RosterParticipant[] {
+  return asArray(raw, "participants").map(parseRosterParticipant);
+}
+
+function parseChatActivity(raw: unknown): ChatActivity {
+  const record = asObject(raw, "chat activity");
+  return {
+    chat_id: asString(record.chat_id, "chat.chat_id"),
+    title: asString(record.title, "chat.title"),
+    status: asOneOf(record.status, CHAT_ACTIVITY_STATUSES, "chat.status"),
+    kind: asOneOf(record.kind, ["agent", "room"], "chat.kind"),
+  };
+}
+
+/** The ``chats_activity`` push's chats, in the chat app's order. */
+export function parseChatsActivity(raw: unknown): ChatActivity[] {
+  return asArray(raw, "chats").map(parseChatActivity);
+}
+
+/** A ``bubble`` push. */
+export function parseBubble(raw: unknown): BubbleWire {
+  const record = asObject(raw, "bubble");
+  return {
+    speaker: asString(record.speaker, "bubble.speaker"),
+    chat_id: asString(record.chat_id, "bubble.chat_id"),
+    chat_title: asString(record.chat_title, "bubble.chat_title"),
+    text: asString(record.text, "bubble.text"),
+    message_id: asString(record.message_id, "bubble.message_id"),
+    mentions: asArray(record.mentions ?? [], "bubble.mentions").map((mention, index) =>
+      asString(mention, `bubble.mentions[${index}]`),
+    ),
+    kind: asOneOf(record.kind, BUBBLE_KINDS, "bubble.kind"),
   };
 }
 

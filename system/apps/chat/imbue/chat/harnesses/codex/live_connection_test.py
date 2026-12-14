@@ -22,8 +22,10 @@ from typing import Any
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.harnesses.codex.ledger import MessageState
 from imbue.chat.harnesses.codex.live_connection import CodexLiveConnection
+from imbue.chat.harnesses.codex.model import SubscribedCodexClient
 from imbue.chat.harnesses.codex.model import open_subscribed_codex_client
 from imbue.chat.harnesses.model import read_model_identity
+from imbue.chat.harnesses.session_watcher import StreamedReply
 from imbue.mngr_codex.app_server_client import CodexAppServerClient
 from imbue.mngr_codex.app_server_client import ThreadInfo
 from imbue.mngr_codex.app_server_client import TransportClosedError
@@ -70,6 +72,11 @@ def _bound_client(transport: _LocalTransport) -> CodexAppServerClient:
     return client
 
 
+def _opened(client: CodexAppServerClient) -> SubscribedCodexClient:
+    """``client`` as the opener hands it over, with zero-length open steps."""
+    return SubscribedCodexClient(client=client, connect_seconds=0.0, initialize_seconds=0.0, thread_resume_seconds=0.0)
+
+
 def _wait_until(predicate: Any, timeout: float = 3.0) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -87,7 +94,7 @@ def test_build_pumps_a_notification_into_the_ledger_and_stops(tmp_path: Path) ->
         on_queue_snapshot=lambda snapshot: None,
         on_user_turn=lambda event: None,
         model_state_path=tmp_path / "model.json",
-        open_client=lambda _: client,
+        open_client=lambda _: _opened(client),
     )
     assert connection is not None
     assert connection.is_alive
@@ -121,7 +128,7 @@ def test_reader_carries_a_committed_user_message_through_to_delivered(tmp_path: 
         on_queue_snapshot=lambda snapshot: None,
         on_user_turn=user_turns.append,
         model_state_path=tmp_path / "model.json",
-        open_client=lambda _: client,
+        open_client=lambda _: _opened(client),
     )
     assert connection is not None
     client_id = connection.ledger.send("hello")
@@ -151,8 +158,36 @@ def test_reader_carries_a_committed_user_message_through_to_delivered(tmp_path: 
     connection.stop()
 
 
+def test_reader_keeps_the_reply_streamed_on_the_agents_thread_only(tmp_path: Path) -> None:
+    transport = _LocalTransport()
+    client = _bound_client(transport)
+    connection = CodexLiveConnection.build(
+        tmp_path,
+        on_queue_snapshot=lambda snapshot: None,
+        on_user_turn=lambda event: None,
+        model_state_path=tmp_path / "model.json",
+        open_client=lambda _: _opened(client),
+    )
+    assert connection is not None
+    assert connection.read_streamed_reply() is None
+
+    for thread_id, delta in (("thread-1", "Tides "), ("thread-other", "not this"), ("thread-1", "rise")):
+        transport.push(
+            {
+                "jsonrpc": "2.0",
+                "method": "item/agentMessage/delta",
+                "params": {"threadId": thread_id, "itemId": "msg-1", "delta": delta},
+            }
+        )
+
+    assert _wait_until(
+        lambda: connection.read_streamed_reply() == StreamedReply(message_id="msg-1", text="Tides rise")
+    )
+    connection.stop()
+
+
 def test_build_returns_none_when_the_daemon_is_not_reachable(tmp_path: Path) -> None:
-    def _boom(_: Path) -> CodexAppServerClient:
+    def _boom(_: Path) -> SubscribedCodexClient:
         raise OSError("no socket")
 
     connection = CodexLiveConnection.build(
@@ -173,12 +208,13 @@ def test_reader_marks_not_alive_when_the_transport_closes(tmp_path: Path) -> Non
         on_queue_snapshot=lambda snapshot: None,
         on_user_turn=lambda event: None,
         model_state_path=tmp_path / "model.json",
-        open_client=lambda _: client,
+        open_client=lambda _: _opened(client),
     )
     assert connection is not None
     # The daemon dies: the next reader poll sees a closed transport and the connection goes not-alive.
     transport.closed = True
     assert _wait_until(lambda: not connection.is_alive)
+    assert connection.end_reason == "transport closed"
     connection.stop()
 
 
@@ -207,7 +243,7 @@ def test_build_caches_the_account_model_list(tmp_path: Path) -> None:
         on_queue_snapshot=lambda snapshot: None,
         on_user_turn=lambda event: None,
         model_state_path=tmp_path / "model.json",
-        open_client=lambda _: client,
+        open_client=lambda _: _opened(client),
     )
     assert connection is not None
     assert [model.model for model in connection.codex_models] == ["gpt-5.6-sol"]
@@ -229,7 +265,7 @@ def test_build_seeds_model_state_from_the_resume_thread_info(tmp_path: Path) -> 
         on_queue_snapshot=lambda snapshot: None,
         on_user_turn=lambda event: None,
         model_state_path=state_path,
-        open_client=lambda _: client,
+        open_client=lambda _: _opened(client),
     )
     assert connection is not None
     identity = read_model_identity(state_path)

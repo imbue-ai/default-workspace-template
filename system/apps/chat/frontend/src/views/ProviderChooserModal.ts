@@ -9,7 +9,7 @@
  *
  * What each mode renders:
  *
- *   chooser    the lane rows
+ *   chooser    the lane rows, or as the first run's "Add another AI" the lanes as tiles (`laneTile.ts`)
  *   relay      "Finish in your browser": the desktop app opened the page and relays its callback
  *   menu       a lane's method, plus "Other ways to sign in" under it
  *   steps      one browser method, as the numbered 1-2 sequence
@@ -22,6 +22,10 @@
  * a way in that needs no relay. Those ways stay one click away while the browser is out, and after
  * a sign-in fails, so a browser that never comes back is never a dead end.
  *
+ * A chrome that said beforehand that it relays no sign-in (Imbue Studio in a browser) is asked
+ * nothing: the chooser goes straight to a way in that needs no relay, and opens that sign-in's
+ * page itself (`openPendingTab`).
+ *
  * Two shapes worth knowing about:
  *
  *   * there is no `Runs on <harness>` picker -- provider -> harness is fixed in V1, so the
@@ -30,13 +34,13 @@
  *     shows a code you carry to the browser rather than taking one back, so its step 2 is a
  *     code plus a Copy button.
  *
- * Which of the three shapes a method uses comes from the server, so nothing here knows what a
- * harness is.
+ * Which shape a method uses comes from the server, so nothing here knows what a harness is.
  */
 
 import m from "mithril";
+import { peopleGlyph } from "../glyphs";
 
-import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { Button, buttonClass, buttonPartAttrs } from "@imbue/workspace-ui/src/components/Button";
 import { icon, spinnerIcon, warningIcon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_OVERLAY_CLASS } from "@imbue/workspace-ui/src/components/Modal";
@@ -46,6 +50,7 @@ import { renderMarkdown } from "../markdown";
 import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
 import * as css from "./providerSignInStyles";
+import { laneTile } from "./laneTile";
 import type { Lane, LaneMethod, UnpickableReason } from "../models/Providers";
 import {
   abortFlow,
@@ -57,34 +62,127 @@ import {
   getLanes,
   getUnpickableAccount,
   isPickingAccount,
-  loadAccounts,
+  isRoomChoiceOffered,
+  pickRoom,
+  loadLanesAndAccountsWithRetry,
   pickAccount,
+  requestLanes,
   takeChooserAccountId,
-  loadLanes,
+  takeChooserLaneId,
+  takeChooserSignInTab,
   startFlow,
   submitCode,
   submitKey,
 } from "../models/Providers";
-import { requestProviderRelay } from "../models/providerRelay";
+import { FIELD_PART, partAttrs } from "@imbue/workspace-ui/src/themes/parts";
+import {
+  type PendingTab,
+  type RelayAnswer,
+  isProviderRelayDeclined,
+  requestProviderRelay,
+} from "../models/providerRelay";
 
 export interface ProviderChooserModalAttrs {
   onDismiss: () => void;
+  /** Opened from the first run's provider page: a white card over the page's cream wash, in place of the workspace's
+   *  look. With an account connected there, its lane list is the page's "Add another AI". */
+  isFirstRun?: boolean;
 }
 
+/** The lane list's title when the first run's provider page opens it to connect one more: the page lists the
+ *  accounts, so the dialog lists the lanes alone, under `MULTIPLE_SUBSCRIPTIONS_LINE`. */
+export const ADD_ANOTHER_AI_TITLE = "Add another AI";
+export const MULTIPLE_SUBSCRIPTIONS_LINE =
+  "Studio supports multiple subscriptions — even from the same provider. You can seamlessly switch between " +
+  "providers mid-conversation.";
+
 type Mode = "chooser" | "relay" | "menu" | "steps" | "apiKey";
+
+/** How starting a sign-in and handing its page to the desktop app ended. */
+type HandOff = "relaying" | "not_relaying" | "stood_down";
 
 /** The paste step's label: a relayed sign-in finishes by itself, and neither side can tell in
  *  advance whether the browser will end on a code instead. */
 export const PASTE_STEP_LABEL = "If the page shows a code, paste it here";
+
+/** How many sign-ins in a row may draw a callback port that is taken before the chooser stops
+ *  asking the desktop app and signs in without it. */
+export const MAX_SIGN_IN_PORT_DRAWS = 3;
+
+/** Open a blank tab now, for a page whose address comes later; null when the browser refuses one. A browser
+ *  opens a tab only while the click that asked for it still counts, and a sign-in's page is known seconds later. */
+export function openPendingTab(view: Pick<Window, "open">): PendingTab | null {
+  const tab = view.open("", "_blank");
+  if (tab === null) return null;
+  // The sign-in's page is another site's, which gets no handle on this one.
+  tab.opener = null;
+  return {
+    show: (url) => tab.location.replace(url),
+    close: () => tab.close(),
+  };
+}
+
+function isPaste(candidate: LaneMethod): boolean {
+  return candidate.shape === "paste";
+}
+
+/** The way into a lane that needs no relay and no pasted key, for a browser-only sign-in that
+ *  nothing will relay; null when the lane has none. */
+function relaylessFallback(candidate: Lane): LaneMethod | null {
+  return candidate.methods.find((each) => each.shape !== "browser" && !isPaste(each)) ?? null;
+}
+
+/** The method a sign-in asked for starts with: a browser-only one that nothing will relay would only be started
+ *  to be thrown away for the lane's fallback, so it goes straight to that. */
+function methodToStart(lane: Lane, requested: LaneMethod, isNothingRelaying: boolean): LaneMethod {
+  return requested.shape === "browser" && isNothingRelaying ? (relaylessFallback(lane) ?? requested) : requested;
+}
+
+/** The tab for the page of a sign-in the chooser is about to be opened on (`ProviderChooserIntent.signInTab`),
+ *  opened by the click that opens the chooser: the chooser loads its lanes before it starts that sign-in, by when
+ *  the click no longer counts. Null under a chrome that relays, and for a sign-in that has no page. */
+export function openSignInTab(lane: Lane, requested: LaneMethod = lane.methods[0]): PendingTab | null {
+  if (!isProviderRelayDeclined() || isPaste(methodToStart(lane, requested, true))) return null;
+  return openPendingTab(window);
+}
+
+/** `openSignInTab` for signing an account in again; null while the account or its lane is not loaded. */
+export function openReauthTab(accountId: string): PendingTab | null {
+  const account = getAccounts().find((candidate) => candidate.id === accountId);
+  const lane = account === undefined ? undefined : getLanes().find((candidate) => candidate.id === account.lane);
+  if (account === undefined || lane === undefined) return null;
+  return openSignInTab(
+    lane,
+    lane.methods.find((candidate) => candidate.id === account.reauth_method),
+  );
+}
+
+/** Ask for the lanes `openReauthTab` goes by, ahead of its click: a page loads them only with a chooser, and the
+ *  click that opens its first one must already know the account's. Nothing under a chrome that relays, where that
+ *  click opens no tab. Idempotent, for the view that draws the click's control. */
+export function prepareReauthTab(): void {
+  if (isProviderRelayDeclined()) requestLanes();
+}
+
+/** The loopback port a sign-in page's `redirect_uri` calls back to, or null when it names none. */
+function callbackPort(relayUrl: string): string | null {
+  try {
+    const redirect = new URL(relayUrl).searchParams.get("redirect_uri");
+    return redirect === null ? null : new URL(redirect).port;
+  } catch {
+    return null;
+  }
+}
 
 /** The chooser's last scroll offset, so a drill-in and back lands where you were. The
  *  chooser's DOM unmounts while a sign-in is up, so this outlives it at module scope. */
 let savedScroll = 0;
 
 /** The word beside an account the chooser refuses, and the style it reads in: only the one the
- *  caller is leaving because it failed is bad news. */
+ *  caller is leaving because it failed or its plan ran out is bad news. */
 const UNPICKABLE_NOTES: Record<UnpickableReason, { text: string; class: string }> = {
   failing: { text: "Not working", class: css.ACCOUNT_FAILING_NOTE },
+  limited: { text: "Limit reached", class: css.ACCOUNT_FAILING_NOTE },
   current: { text: "Current", class: css.ACCOUNT_NEUTRAL_NOTE },
 };
 
@@ -113,12 +211,13 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   let awaitingVerdict = false;
   // The page is being handed to the desktop app, which has yet to answer.
   let isOpeningBrowser = false;
-  // Set once no desktop app answered a relay, so this chooser stops offering sign-ins that need one.
+  // Set once the desktop app cannot relay, or no callback port the sign-ins draw comes free, so
+  // this chooser stops offering sign-ins that need a relay.
   let isRelayUnavailable = false;
   // Bumped by every `begin`, so a request that has been superseded can tell and stand down.
   let generation = 0;
   // Bumped by every ask to the desktop app. The ack has one slot, so a newer ask settles an older
-  // one as false, which is not the desktop app's answer.
+  // one as unavailable, which is not the desktop app's answer.
   let relayAsk = 0;
   // Why the chooser moved the user to another way of signing in, shown above it.
   let notice: string | null = null;
@@ -143,30 +242,26 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     clearFlow();
   }
 
-  function isPaste(candidate: LaneMethod): boolean {
-    return candidate.shape === "paste";
+  /** Whether nothing will relay a sign-in: the chrome said beforehand that it relays none, or answered so, or no
+   *  callback port came free. */
+  function isNothingRelaying(): boolean {
+    return isRelayUnavailable || isProviderRelayDeclined();
   }
 
   /** A lane's methods this page can offer: a browser-only sign-in needs a relay. */
   function offeredMethods(candidate: Lane): LaneMethod[] {
-    return candidate.methods.filter((each) => !(isRelayUnavailable && each.shape === "browser"));
+    return candidate.methods.filter((each) => !(isNothingRelaying() && each.shape === "browser"));
   }
 
-  /** The way into a lane that needs no relay and no pasted key, for a browser-only sign-in that
-   *  nothing will relay; null when the lane has none. */
-  function relaylessFallback(candidate: Lane): LaneMethod | null {
-    return offeredMethods(candidate).find((each) => each.shape !== "browser" && !isPaste(each)) ?? null;
-  }
-
-  /** Hand a started flow's page to the desktop app; whether it is relaying, or null when a newer
-   *  ask took its place before it was answered. */
-  async function relay(url: string, flowId: string): Promise<boolean | null> {
+  /** Hand a started flow's page to the desktop app; its answer, or null when a newer ask took its
+   *  place before it was answered. */
+  async function relay(url: string, flowId: string): Promise<RelayAnswer | null> {
     relayAsk += 1;
     const ask = relayAsk;
-    const isRelaying = await requestProviderRelay(url, flowId);
+    const answer = await requestProviderRelay(url, flowId);
     if (ask !== relayAsk) return null;
-    if (!isRelaying) isRelayUnavailable = true;
-    return isRelaying;
+    if (answer === "unavailable") isRelayUnavailable = true;
+    return answer;
   }
 
   async function copyToClipboard(value: string, kind: "link" | "code"): Promise<void> {
@@ -185,16 +280,75 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     m.redraw();
   }
 
+  /** Start the chosen sign-in and hand its page to the desktop app. Claude's CLI draws its callback
+   *  port at random, so when something on the user's machine already answers on the one it drew,
+   *  starting the sign-in again draws a fresh one, up to `MAX_SIGN_IN_PORT_DRAWS` ports in all.
+   *  Whether the desktop app is relaying the sign-in, or `stood_down` when `begin` must stop: a
+   *  newer attempt took over, or the user left the lane. */
+  async function startAndHandToDesktop(
+    chosen: Lane,
+    chosenMethod: LaneMethod,
+    options: { accountId?: string; isRelaySkipped?: boolean },
+    attempt: number,
+  ): Promise<HandOff> {
+    const takenPorts = new Set<string>();
+    for (let portDraw = 1; ; portDraw += 1) {
+      const isLive = await startFlow(chosen.id, chosenMethod.id, options.accountId);
+      // A start a newer one overtook (here, or in a chooser opened since this one closed) has
+      // nothing left of its own to hand over or end.
+      if (attempt !== generation || !isLive) return "stood_down";
+      // Back and Close clear the lane without superseding this attempt, and the sign-in just
+      // started is then nobody's.
+      if (lane !== chosen) {
+        abortFlow();
+        return "stood_down";
+      }
+      const started = getFlow();
+      if (started === null || started.relay_url === null || isNothingRelaying() || options.isRelaySkipped)
+        return "not_relaying";
+      const port = callbackPort(started.relay_url);
+      // A CLI that listens on a fixed port (codex) lands on the taken one again; asking again is futile.
+      if (port !== null && takenPorts.has(port)) {
+        isRelayUnavailable = true;
+        return "not_relaying";
+      }
+      isOpeningBrowser = true;
+      m.redraw();
+      const answer = await relay(started.relay_url, started.flow_id);
+      if (attempt !== generation) return "stood_down";
+      isOpeningBrowser = false;
+      if (lane !== chosen) return "stood_down";
+      if (answer === "port_taken") {
+        if (port !== null) takenPorts.add(port);
+        if (portDraw < MAX_SIGN_IN_PORT_DRAWS) continue;
+        isRelayUnavailable = true;
+      }
+      return answer === "relaying" ? "relaying" : "not_relaying";
+    }
+  }
+
   /** Open a lane's method. `fromChooser` decides where back goes. */
   async function begin(
     chosen: Lane,
     requested: LaneMethod,
-    options: { fromChooser: boolean; accountId?: string; notice?: string; isRelaySkipped?: boolean },
+    options: {
+      fromChooser: boolean;
+      accountId?: string;
+      notice?: string;
+      isRelaySkipped?: boolean;
+      /** Set by a click that asks for the sign-in, which is when the browser lets a tab be opened. */
+      isFromClick?: boolean;
+      /** The tab the click that opened the chooser on this sign-in opened for its page. */
+      signInTab?: PendingTab | null;
+    },
   ): Promise<void> {
-    // A browser-only sign-in nothing will relay would only be started to be thrown away for the
-    // fallback below, so it goes straight to that.
-    const chosenMethod =
-      requested.shape === "browser" && isRelayUnavailable ? (relaylessFallback(chosen) ?? requested) : requested;
+    const chosenMethod = methodToStart(chosen, requested, isNothingRelaying());
+    // Under a chrome that relays nothing, nobody else opens the sign-in's page for the user.
+    const ownTab =
+      options.signInTab ??
+      (options.isFromClick === true && isProviderRelayDeclined() && !isPaste(chosenMethod)
+        ? openPendingTab(window)
+        : null);
     lane = chosen;
     method = chosenMethod;
     cameFromChooser = options.fromChooser;
@@ -224,33 +378,38 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const attempt = generation;
     m.redraw();
     let fallback: LaneMethod | null = null;
+    let pageUrl: string | null = null;
     try {
-      await startFlow(chosen.id, chosenMethod.id, options.accountId);
-      if (attempt !== generation) return;
-      const started = getFlow();
-      if (started !== null && started.relay_url !== null && !isRelayUnavailable && !options.isRelaySkipped) {
-        isOpeningBrowser = true;
-        m.redraw();
-        const isRelaying = await relay(started.relay_url, started.flow_id);
-        if (attempt !== generation) return;
-        isOpeningBrowser = false;
-        if (isRelaying === true) mode = "relay";
-      }
-      if (mode !== "relay" && chosenMethod.shape === "browser") {
+      const handOff = await startAndHandToDesktop(chosen, chosenMethod, options, attempt);
+      if (handOff === "stood_down") return;
+      if (handOff === "relaying") {
+        mode = "relay";
+      } else if (chosenMethod.shape === "browser") {
         // This sign-in cannot finish without the relay, so it gives way to one that can.
         fallback = relaylessFallback(chosen);
+      } else {
+        pageUrl = getFlow()?.url ?? null;
       }
     } catch (e) {
       if (attempt !== generation) return;
       error = errorText(e);
     } finally {
+      if (ownTab !== null) {
+        if (pageUrl !== null && attempt === generation) {
+          ownTab.show(pageUrl);
+          // Opening the page is the first step, and it is taken.
+          activeStep = 2;
+        } else {
+          ownTab.close();
+        }
+      }
       if (attempt === generation) {
         busy = false;
         m.redraw();
       }
     }
     if (fallback !== null && attempt === generation) {
-      await begin(chosen, fallback, options);
+      await begin(chosen, fallback, { ...options, signInTab: null });
     }
   }
 
@@ -291,12 +450,13 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   }
 
   /** Offer this lane's ways in that need no relay: the code steps for the live Claude sign-in,
-   *  whose pasted code the CLI still takes, or a fresh sign-in that is not handed to the desktop app. */
-  function signInAnotherWay(current: Lane, why: string | null = null): void {
+   *  whose pasted code the CLI still takes, or a fresh sign-in that is not handed to the desktop app. `why` is
+   *  shown above them when the chooser moved the user there itself. */
+  function signInAnotherWay(current: Lane, options: { why?: string; isFromClick?: boolean } = {}): void {
     const flow = getFlow();
     if (flow !== null && flow.status.state === "pending" && flow.shape === "url_then_code") {
       mode = "menu";
-      notice = why;
+      notice = options.why ?? null;
       m.redraw();
       return;
     }
@@ -304,8 +464,9 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     void begin(current, manual, {
       fromChooser: true,
       accountId: reauthAccountId ?? undefined,
-      notice: why ?? undefined,
+      notice: options.why,
       isRelaySkipped: true,
+      isFromClick: options.isFromClick,
     });
   }
 
@@ -348,6 +509,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  function pickLane(candidate: Lane): void {
+    begin(candidate, candidate.methods[0], { fromChooser: true, isFromClick: true });
+  }
+
   /** IntroChooserModal's ChooserRow. */
   function laneRow(candidate: Lane): m.Vnode {
     return m(
@@ -360,7 +525,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         // Attributes rather than copy or tailwind classes: it drives this dialog from another
         // repo, so anything it keys on must survive a wording change or a re-port.
         "data-e2e": `lane-${candidate.id}`,
-        onclick: () => begin(candidate, candidate.methods[0], { fromChooser: true }),
+        onclick: () => pickLane(candidate),
       },
       [
         m("span", { class: css.CHOOSER_ROW_MARK }, m.trust(providerMark(candidate.id, 30))),
@@ -370,7 +535,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           // where one would be -- the row simply sits shorter than its neighbours.
           candidate.subtitle === "" ? null : m("span", { class: css.CHOOSER_ROW_BODY }, candidate.subtitle),
         ]),
-        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+        m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
       ],
     );
   }
@@ -380,8 +545,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     busy = true;
     error = null;
     try {
-      await loadLanes();
-      await loadAccounts();
+      await loadLanesAndAccountsWithRetry();
     } catch (e) {
       error = (e as Error).message || "Could not reach the workspace.";
     } finally {
@@ -390,7 +554,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     }
   }
 
-  function renderChooser(): m.Children {
+  function renderChooser(isAddingAnother: boolean): m.Children {
     // A failed load leaves no lanes and no way to ask again, so the spinner is forever.
     if (error !== null && !areLanesLoaded()) {
       return [
@@ -398,11 +562,28 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         m(
           "div",
           { class: css.FOOTER_ROW },
-          m(Button, { variant: "primary", disabled: busy, onclick: () => void load() }, "Try again"),
+          m(
+            Button,
+            { variant: "primary", disabled: busy, "data-e2e": "retry-providers", onclick: () => void load() },
+            "Try again",
+          ),
         ),
       ];
     }
     if (!areLanesLoaded()) return statusScreen("pending", "Loading providers...", null);
+    if (isAddingAnother) {
+      return [
+        m("p", { class: css.LEAD }, MULTIPLE_SUBSCRIPTIONS_LINE),
+        // Tiles, not rows, so on a laptop's window every lane fits the dialog without a scroll.
+        m(
+          "div",
+          { class: css.LANE_TILE_GRID },
+          getLanes().map((candidate) =>
+            laneTile(candidate, { "data-e2e": `lane-${candidate.id}`, onclick: () => pickLane(candidate) }),
+          ),
+        ),
+      ];
+    }
     // Signed-in accounts lead: what you already have is the answer to "can I chat?", so it
     // must not hide below the fold of a long provider list. Both section headers exist only
     // once there IS a signed-in section -- a first-run user sees the bare provider list,
@@ -412,10 +593,36 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       signedIn,
       // Removing an account can fail -- a row with no folder, a store that will not write --
       // and without this the row simply stays put with no explanation.
-      error !== null ? m("p", { class: `${css.HINT} text-red-600` }, error) : null,
+      error !== null ? m("p", { class: css.HINT_ERROR }, error) : null,
       signedIn !== null ? m("div", { class: `${css.SECTION_LABEL} mt-6` }, "Add more") : null,
       m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
+      roomRow(),
     ];
+  }
+
+  /** "Chat room (no provider)": the last row when the chooser was opened for a chat awaiting its first send, which
+   *  then becomes a room among the workspace's people instead of a chat with an agent (section 7.3). Last, under
+   *  the providers: the chooser's job is signing in, and a room is the way out of that, not the point of it. */
+  function roomRow(): m.Children {
+    if (!isRoomChoiceOffered()) return null;
+    return m("div", { class: `${css.ROW_STACK} mt-6` }, [
+      // The pickable row anchors the pick target's stretched after-box; without it the box would cover the dialog.
+      m("div", { class: css.ACCOUNT_ROW_PICKABLE }, [
+        m(
+          "button",
+          {
+            type: "button",
+            class: css.ACCOUNT_PICK,
+            "data-e2e": "pick-room",
+            onclick: () => pickRoom(),
+          },
+          [
+            m("span", { class: "flex w-6 shrink-0 items-center justify-center text-content-subtle" }, peopleGlyph(20)),
+            m("span", { class: `${css.OPTION_ROW_NAME} min-w-0 flex-1 truncate` }, "Chat room (no provider)"),
+          ],
+        ),
+      ]),
+    ]);
   }
 
   /** A signed-in account is a STATE, not a place to navigate to, so the row reads as a listed
@@ -492,7 +699,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           sm: true,
           extra: css.ACCOUNT_ACTION,
           title: "Sign in again, keeping this account and every chat on it",
-          onclick: () => void reauthenticate(account.id, account.lane, account.reauth_method),
+          onclick: () => void reauthenticate(account.id, account.lane, account.reauth_method, { isFromClick: true }),
         },
         "Sign in again",
       ),
@@ -508,7 +715,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirmingDelete = account.id;
           },
         },
-        m.trust(icon("trash", { size: 15 })),
+        m.trust(icon("trash", { size: 16 })),
       ),
     ];
   }
@@ -520,7 +727,8 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       m(
         "a",
         {
-          class: buttonClass("primary", { block: true, extra: "gap-[7px]" }),
+          class: buttonClass("primary", { block: true, iconEnd: true }),
+          ...buttonPartAttrs("primary", false),
           href: url,
           target: "_blank",
           rel: "noopener noreferrer",
@@ -528,7 +736,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             activeStep = 2;
           },
         },
-        [m("span", label), m.trust(icon("external-link", { size: 15 }))],
+        [m("span", label), m.trust(icon("external-link", { size: 16 }))],
       ),
       m("p", { class: css.HINT }, [
         "Didn't open? ",
@@ -550,6 +758,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       m("div", { class: css.FIELD_ROW }, [
         m("input", {
           class: inputClass({ mono: true, extra: "flex-1" }),
+          ...FIELD_PART,
           type: "text",
           value: codeInput,
           // No placeholder. It read as an instruction about the code's SHAPE, and the shape
@@ -605,6 +814,14 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     ]);
   }
 
+  /** Step 2 when the page gives no code: approving it there is the whole step. */
+  function approveStep(): m.Vnode {
+    return stepBlock(2, true, [
+      stepLabel("2", "Approve the sign-in on that page"),
+      m("p", { class: css.HINT }, "Waiting for you to finish in the browser..."),
+    ]);
+  }
+
   /** The browser sequence for one method. */
   function stepsBody(current: Lane, currentMethod: LaneMethod): m.Children {
     const flow = getFlow();
@@ -612,11 +829,17 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const lead =
       flow.shape === "code_then_wait"
         ? `Use your ${current.provider_name} account. Open the page below and enter the code we show you.`
-        : `Use your ${current.provider_name} account. Approve access in your browser, and if it gives you a code, paste it below.`;
+        : flow.shape === "url_then_wait"
+          ? `Use your ${current.provider_name} account. Open the page below and approve the sign-in.`
+          : `Use your ${current.provider_name} account. Approve access in your browser, and if it gives you a code, paste it below.`;
     return [
       m("p", { class: css.LEAD }, currentMethod.description || lead),
       flow.url !== null ? openLinkStep(flow.url, `Open ${current.provider_name} sign-in page`) : null,
-      flow.shape === "code_then_wait" ? showCodeStep(flow.code) : pasteCodeStep(),
+      flow.shape === "code_then_wait"
+        ? showCodeStep(flow.code)
+        : flow.shape === "url_then_wait"
+          ? approveStep()
+          : pasteCodeStep(),
     ];
   }
 
@@ -631,9 +854,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const keyField = m("div", { class: css.FIELD_ROW }, [
       m("input", {
         class: inputClass({ mono: true, extra: "flex-1" }),
+        ...FIELD_PART,
         type: "password",
         value: keyInput,
-        placeholder: withPicker ? (selected?.hint ?? "Paste your key") : (selected?.hint ?? "sk-..."),
+        placeholder: selected?.hint || method?.key_hint || "Paste your key",
         spellcheck: false,
         autocomplete: "off",
         "data-1p-ignore": "",
@@ -762,6 +986,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       begin(current, candidate, {
                         fromChooser: false,
                         accountId: reauthAccountId ?? undefined,
+                        isFromClick: true,
                       }),
                   },
                   [
@@ -769,7 +994,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       m("span", { class: css.OPTION_ROW_NAME }, candidate.label),
                       m("span", { class: css.OPTION_ROW_DESC }, candidate.description),
                     ]),
-                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 18 }))),
+                    m("span", { class: css.CHEVRON }, m.trust(icon("chevron-right", { size: 20 }))),
                   ],
                 ),
               ),
@@ -795,8 +1020,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             "data-e2e": "open-sign-in-again",
             onclick: () => {
               if (flow === null || flow.relay_url === null) return;
-              void relay(flow.relay_url, flow.flow_id).then((isRelaying) => {
-                if (isRelaying === null) return;
+              void relay(flow.relay_url, flow.flow_id).then((answer) => {
+                if (answer === null) return;
+                // Try again reuses the flow's port, so a taken one is not drawn afresh here.
+                if (answer === "port_taken") isRelayUnavailable = true;
                 // The user may have gone back, closed the chooser, or finished meanwhile.
                 const live = getFlow();
                 const isStillWaiting =
@@ -804,8 +1031,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                   live !== null &&
                   live.flow_id === flow.flow_id &&
                   live.status.state === "pending";
-                if (!isRelaying && isStillWaiting)
-                  signInAnotherWay(current, "Imbue Studio couldn't open the sign-in page. Sign in here instead:");
+                if (answer !== "relaying" && isStillWaiting)
+                  signInAnotherWay(current, {
+                    why: "Imbue Studio couldn't open the sign-in page. Sign in here instead:",
+                  });
               });
             },
           },
@@ -814,7 +1043,11 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         hasOtherWays(current)
           ? m(
               Button,
-              { variant: "secondary", "data-e2e": "sign-in-another-way", onclick: () => signInAnotherWay(current) },
+              {
+                variant: "secondary",
+                "data-e2e": "sign-in-another-way",
+                onclick: () => signInAnotherWay(current, { isFromClick: true }),
+              },
               "Try another way",
             )
           : null,
@@ -823,11 +1056,19 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   }
 
   /** Sign in to this account again, into the folder it already has, the way it signed in before. */
-  async function reauthenticate(accountId: string, laneId: string, methodId: string): Promise<void> {
+  async function reauthenticate(
+    accountId: string,
+    laneId: string,
+    methodId: string,
+    tab: { isFromClick?: boolean; signInTab?: PendingTab | null },
+  ): Promise<void> {
     const owner = getLanes().find((candidate) => candidate.id === laneId);
-    if (owner === undefined) return;
+    if (owner === undefined) {
+      tab.signInTab?.close();
+      return;
+    }
     const reauthMethod = owner.methods.find((candidate) => candidate.id === methodId) ?? owner.methods[0];
-    await begin(owner, reauthMethod, { fromChooser: true, accountId });
+    await begin(owner, reauthMethod, { fromChooser: true, accountId, ...tab });
   }
 
   return {
@@ -836,14 +1077,27 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // Opened ON an account rather than to add one: a dead-account notice, or a provider
       // card whose credential expired. Land on that account's sign-in, not the lane list.
       const accountId = takeChooserAccountId();
-      if (accountId === null) return;
-      const account = getAccounts().find((candidate) => candidate.id === accountId);
-      if (account !== undefined) await reauthenticate(account.id, account.lane, account.reauth_method);
+      const laneId = takeChooserLaneId();
+      // The lanes have loaded since the click that opened the chooser, which a browser no longer counts: the tab
+      // for the sign-in's page is the one that click opened, if it opened one.
+      const signInTab = takeChooserSignInTab();
+      if (accountId !== null) {
+        const account = getAccounts().find((candidate) => candidate.id === accountId);
+        if (account === undefined) signInTab?.close();
+        else await reauthenticate(account.id, account.lane, account.reauth_method, { signInTab });
+        return;
+      }
+      const requested = laneId === null ? undefined : getLanes().find((candidate) => candidate.id === laneId);
+      if (requested === undefined) signInTab?.close();
+      else await begin(requested, requested.methods[0], { fromChooser: true, signInTab });
     },
 
     onremove() {
       // A modal closed mid-flow must not leave a CLI waiting on a browser tab that is gone.
       abortFlow();
+      // A sign-in still starting has no flow to end yet. With no lane it stands down when it lands: it ends that
+      // sign-in and closes the tab it opened.
+      lane = null;
     },
 
     view(vnode) {
@@ -866,18 +1120,21 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // A resolved flow wins: `isSuccess` / `isFailed` are tested before this, so holding
       // for the verdict cannot outlive the verdict.
       const isPending = current !== null && (busy || awaitingVerdict);
+      const isAddingAnother = vnode.attrs.isFirstRun === true && getAccounts().length > 0;
 
       const title = isSuccess
         ? "Signed in"
         : current === null
-          ? "Pick your AI provider"
+          ? isAddingAnother
+            ? ADD_ANOTHER_AI_TITLE
+            : "Pick your AI provider"
           : mode === "apiKey" && current.key_providers.length > 1
             ? "Sign in with API key"
             : `Sign in to ${current.provider_name}`;
 
       let body: m.Children;
       if (current === null) {
-        body = renderChooser();
+        body = renderChooser(isAddingAnother);
       } else if (isSuccess) {
         body = statusScreen(
           "success",
@@ -901,7 +1158,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                     variant: "secondary",
                     disabled: busy,
                     "data-e2e": "sign-in-another-way",
-                    onclick: () => signInAnotherWay(current),
+                    onclick: () => signInAnotherWay(current, { isFromClick: true }),
                   },
                   "Try another way",
                 )
@@ -915,6 +1172,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                   void begin(current, method ?? current.methods[0], {
                     fromChooser: cameFromChooser,
                     accountId: reauthAccountId ?? undefined,
+                    isFromClick: true,
                   }),
               },
               "Try again",
@@ -941,7 +1199,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         body = method === null ? null : stepsBody(current, method);
       }
 
-      // Which of the four heights this screen gets -- the width is one value for all of them.
+      // Which height this screen gets -- the width is one value for all of them.
       // A verdict is a sentence and gets the shallow ceiling; the lane list is the tallest
       // thing the flow shows. The body then sizes to its content within that, so a two-line
       // confirmation is a two-line panel rather than the tallest screen's height filled out
@@ -951,25 +1209,30 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       // credential can take well under a second, and collapsing to the short status panel and
       // straight back up reads as a flinch. A settled verdict -- signed in, or failed -- is a
       // screen the user will sit on, so that one takes the height it deserves.
-      const settledScreen: "status" | "menu" | "form" | "chooser" =
-        current === null ? "chooser" : mode === "menu" ? "menu" : "form";
-      const screen: "status" | "menu" | "form" | "chooser" = isPending
+      const settledScreen: css.PanelScreen =
+        current === null ? (isAddingAnother ? "laneTiles" : "chooser") : mode === "menu" ? "menu" : "form";
+      const screen: css.PanelScreen = isPending
         ? settledScreen
         : isSuccess || error !== null
           ? "status"
           : settledScreen;
-      // The entry screen keeps a floor: the flow always returns there, and a panel that shrinks
-      // under the pointer on the way back reads as something having gone wrong.
+      // The lane rows keep a floor: the flow always returns there, and a panel that shrinks
+      // under the pointer on the way back reads as something having gone wrong. Add another
+      // AI's tiles have none, which would only pad them with white space.
       const bodyClass = css.panelBody(screen);
 
       return m(
         "div",
-        // The standard modal scrim, stacked at --z-overlay like every other dialog.
+        // The standard modal scrim, stacked at --layer-overlay like every other dialog.
         // Dismissal keys off mouse DOWN, via the shared helper, because a click fires
         // wherever the press ENDED: selecting the device code or the several-hundred
         // character sign-in URL and releasing past the dialog's edge would otherwise read
         // as "close this" and abort the flow the code was being copied out of.
-        { class: MODAL_OVERLAY_CLASS, ...backdropDismissAttrs(onClose) },
+        {
+          class:
+            vnode.attrs.isFirstRun === true ? `${MODAL_OVERLAY_CLASS} ${css.FIRST_RUN_DIALOG}` : MODAL_OVERLAY_CLASS,
+          ...backdropDismissAttrs(onClose),
+        },
         [
           m(
             "div",
@@ -979,9 +1242,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
               "aria-modal": "true",
               "aria-label": "Pick your AI provider",
               "data-e2e": "provider-chooser",
+              ...partAttrs("dialog"),
             },
             m("div", { class: css.PANEL }, [
-              m("div", { class: css.HEADER }, [
+              m("div", { class: css.HEADER, ...partAttrs("dialog-header") }, [
                 current !== null
                   ? m(
                       Button,
@@ -989,7 +1253,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       m.trust(icon("chevron-left", { size: 16 })),
                     )
                   : null,
-                m("h2", { class: css.TITLE }, title),
+                m("h2", { class: css.TITLE, ...partAttrs("dialog-title") }, title),
                 // Which harness this connection will run on. Not a picker: provider ->
                 // harness is fixed in V1, so there is nothing to choose -- but it is still the
                 // fact you want before you hand over a credential, so the header states it.

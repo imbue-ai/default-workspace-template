@@ -11,15 +11,12 @@ from typing import assert_never
 from app_manifest.manifest import ShortcutMode
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import request
 from flask import send_file
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import Field
-from workspace_layout.answers import ClientView
 from workspace_layout.answers import ContextAnswer
 from workspace_layout.answers import DesktopOpAnswer
 from workspace_layout.answers import DesktopsListing
@@ -80,30 +77,37 @@ from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import Frame
 from workspace_layout.records import GridCell
 from workspace_layout.records import ShortcutTarget
+from workspace_layout.records import Viewport
 from workspace_layout.records import Wallpaper
 from workspace_layout.records import Window
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.app_context import get_state
+from imbue.system_interface.presence import utc_now
+from imbue.system_interface.shell.api_models import BrowserClientResponse
 from imbue.system_interface.shell.api_models import ClientArrivalResponse
 from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import LaunchResponse
+from imbue.system_interface.shell.api_models import OwnerLayoutView
 from imbue.system_interface.shell.api_models import PlacementsSavedResponse
 from imbue.system_interface.shell.api_models import WindowOpenedResponse
 from imbue.system_interface.shell.client_activity import summarize_client_activity
+from imbue.system_interface.shell.clients import client_id_of_browser
 from imbue.system_interface.shell.clients import client_view
-from imbue.system_interface.shell.data_types import ClientArrivalOutcome
-from imbue.system_interface.shell.data_types import ClientDesktopView
+from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import LaunchRequest
+from imbue.system_interface.shell.data_types import PageShowRequest
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
 from imbue.system_interface.shell.data_types import WindowLocationReport
 from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.data_types import desktop_layout_view
 from imbue.system_interface.shell.data_types import effective_launch_paths
-from imbue.system_interface.shell.desktop_document import choose_show_target
+from imbue.system_interface.shell.desktop_document import backdrop_frame_of
 from imbue.system_interface.shell.desktop_document import default_launch_path_id
 from imbue.system_interface.shell.desktop_document import effective_placements
 from imbue.system_interface.shell.desktop_document import find_window_at
@@ -128,6 +132,8 @@ from imbue.system_interface.shell.errors import NoRequesterWindowError
 from imbue.system_interface.shell.errors import WallpaperNotFoundError
 from imbue.system_interface.shell.errors import WindowNotFoundError
 from imbue.system_interface.shell.errors import WindowPoppedOutError
+from imbue.system_interface.shell.ownership import owners_clients_newest_first
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
@@ -136,6 +142,8 @@ from imbue.system_interface.shell.route_helpers import request_identity
 from imbue.system_interface.shell.route_helpers import require_client
 from imbue.system_interface.shell.route_helpers import resolve_client
 from imbue.system_interface.shell.state import ShellState
+from imbue.system_interface.shell.theme_routes import ThemeChoiceRequest
+from imbue.system_interface.shell.theme_routes import require_available_theme
 from imbue.system_interface.shell.wallpapers import BUNDLED_WALLPAPERS_DIRNAME
 from imbue.system_interface.shell.wallpapers import WALLPAPER_ROUTE_PREFIX
 from imbue.system_interface.shell.wallpapers import WallpaperDirectories
@@ -145,19 +153,29 @@ from imbue.system_interface.shell.wallpapers import resolve_wallpaper_file
 
 
 class DesktopMetadataRequest(FrozenModel):
-    """The body of desktop create."""
+    """The body of desktop create: the name, and the colour and glyph the record keeps though the page no longer
+    draws or sends them (the multiplayer spec, section 8.1); an agent may still choose them, and the shell picks
+    them when they are absent."""
 
     name: str = Field(description="The display name")
-    color: str = Field(description="'#RRGGBB'")
-    glyph: int = Field(description="The glyph index")
+    color: str | None = Field(default=None, description="'#RRGGBB'; absent takes the chosen glyph's colour")
+    glyph: int | None = Field(default=None, description="The glyph index; absent takes the next free glyph")
 
 
 class DesktopSettingsRequest(FrozenModel):
-    """The body of desktop settings."""
+    """The body of desktop settings: the name, and the colour and glyph the record keeps though the page no longer
+    draws or sends them (the multiplayer spec, section 8.1); absent, each stays as written."""
 
     name: str = Field(description="The display name")
-    color: str = Field(description="'#RRGGBB'")
-    glyph: int = Field(description="The glyph index")
+    color: str | None = Field(default=None, description="'#RRGGBB'; absent keeps the colour as written")
+    glyph: int | None = Field(default=None, description="The glyph index; absent keeps the glyph as written")
+
+
+class DesktopOrderRequest(FrozenModel):
+    """The body of ``POST /api/desktops/order`` (the multiplayer spec, section 8.2): the requester's own desktops in
+    the order they are to be listed in."""
+
+    desktop_ids: tuple[DesktopId, ...] = Field(description="Every desktop of the requester's, once each, in order")
 
 
 class DesktopWallpaperRequest(FrozenModel):
@@ -193,7 +211,7 @@ def _shell() -> ShellState:
     return get_state().shell
 
 
-def _wallpaper_directories() -> WallpaperDirectories:
+def wallpaper_directories() -> WallpaperDirectories:
     return WallpaperDirectories(
         bundled=get_state().static_directory / BUNDLED_WALLPAPERS_DIRNAME, files=_shell().wallpaper_files_directory
     )
@@ -207,7 +225,7 @@ def _validated_target(shell: ShellState, target: ShortcutTarget) -> ShortcutTarg
 
 def _existing_wallpaper(wallpaper: Wallpaper | None) -> Wallpaper | None:
     """The wallpaper reference when an image file backs it (or None for the default); a 404 otherwise."""
-    if wallpaper is not None and resolve_wallpaper_file(wallpaper, _wallpaper_directories()) is None:
+    if wallpaper is not None and resolve_wallpaper_file(wallpaper, wallpaper_directories()) is None:
         raise WallpaperNotFoundError(f"No {wallpaper.kind.value} wallpaper named {str(wallpaper.name)!r}")
     return wallpaper
 
@@ -222,15 +240,16 @@ def list_desktops() -> ResponseReturnValue:
 
 
 def create_desktop() -> ResponseReturnValue:
-    """Add a desktop with a name, a colour, and a glyph."""
+    """Add a desktop with a name, owned by the requester (none for the workspace owner's); its colour and glyph are
+    the shell's to pick unless given."""
     body = parse_request_body(DesktopMetadataRequest)
     shell = _shell()
-    desktop = shell.create_desktop(body.name, body.color, body.glyph)
+    desktop = shell.create_desktop(body.name, body.color, body.glyph, request_identity())
     return model_response(shell.desktop_view(desktop), HTTP_CREATED)
 
 
 def update_desktop_settings(desktop_id: str) -> ResponseReturnValue:
-    """Rename a desktop or change its colour or glyph."""
+    """Rename a desktop (and change its colour or glyph, when a caller still sends them)."""
     body = parse_request_body(DesktopSettingsRequest)
     shell = _shell()
     desktop = shell.desktops.update_settings(desktop_id, body.name, body.color, body.glyph)
@@ -238,11 +257,29 @@ def update_desktop_settings(desktop_id: str) -> ResponseReturnValue:
     return model_response(shell.desktop_view(desktop))
 
 
+def reorder_desktops() -> ResponseReturnValue:
+    """Put the requester's own desktops in the order given (every one of theirs, once each); the other desktops keep
+    their places. The order is how every listing and ``desktops_updated`` lists them."""
+    body = parse_request_body(DesktopOrderRequest)
+    shell = _shell()
+    reordered = shell.reorder_desktops(body.desktop_ids, request_identity())
+    return model_response(DesktopsListing(desktops=tuple(shell.desktop_views(reordered))))
+
+
 def set_desktop_wallpaper(desktop_id: str) -> ResponseReturnValue:
     """Set a desktop's wallpaper to a bundled or uploaded image, or back to the default."""
     body = parse_request_body(DesktopWallpaperRequest)
     shell = _shell()
     desktop = shell.desktops.set_wallpaper(desktop_id, _existing_wallpaper(body.wallpaper))
+    shell.broadcast_desktops_updated()
+    return model_response(shell.desktop_view(desktop))
+
+
+def set_desktop_theme(desktop_id: str) -> ResponseReturnValue:
+    """Set the theme one desktop wears, and answer the desktop; null wears the workspace's default."""
+    body = parse_request_body(ThemeChoiceRequest)
+    shell = _shell()
+    desktop = shell.desktops.set_theme(desktop_id, require_available_theme(shell.themes.load(), body.theme))
     shell.broadcast_desktops_updated()
     return model_response(shell.desktop_view(desktop))
 
@@ -288,7 +325,7 @@ def open_window(desktop_id: str) -> ResponseReturnValue:
     """Open a window of an app at a path on a desktop, or answer the one already at that path; 201 when it is new."""
     body = parse_request_body(WindowOpenRequest)
     shell = _shell()
-    outcome = shell.open_window(desktop_id, body)
+    outcome = shell.open_window(desktop_id, body, None)
     return model_response(
         WindowOpenedResponse(
             window=shell.window_view(outcome.window),
@@ -323,6 +360,17 @@ def launch(desktop_id: str) -> ResponseReturnValue:
     )
 
 
+def show_page(client_id: str) -> ResponseReturnValue:
+    """``POST /api/clients/<client_id>/show``: the ``show`` op (section 8) for a client's own page, which cannot reach
+    the loopback op route, answered as the op answers it."""
+    body = parse_request_body(PageShowRequest)
+    shell = _shell()
+    arguments = ShowArgs(
+        app=body.app, path=body.path, showing=body.showing, repoint=body.repoint, client=ClientId(client_id)
+    )
+    return _show(shell, arguments, _resolve_target(shell, arguments, None), None)
+
+
 # Section 5.4: placements
 
 
@@ -334,10 +382,35 @@ def _layout_view(shell: ShellState, desktop: Desktop, client_id: ClientId) -> De
 
 
 def get_placements(desktop_id: str) -> ResponseReturnValue:
-    """Where one client (``?client=``) has placed a desktop's windows: frames, order, minimized and popped-out state."""
-    client_id = ClientId(request.args.get("client", ""))
+    """Where one client (``?client=``) has placed a desktop's windows: frames, order, minimized and popped-out
+    state. With ``?of=owner``, the desktop as its owner last arranged it instead (the multiplayer spec, section
+    8.3): the layout of the owner's most recently seen client that has written one, which is what a window viewing
+    a desktop that is not the viewer's own shows."""
     shell = _shell()
-    return model_response(_layout_view(shell, shell.get_desktop(desktop_id), client_id))
+    desktop = shell.get_desktop(desktop_id)
+    # The owner view names no client: a viewing window asks for the desktop's owner's layout, not its own.
+    if request.args.get("of") == "owner":
+        return model_response(_owner_layout_view(shell, desktop))
+    client_id = ClientId(request.args.get("client", ""))
+    return model_response(_layout_view(shell, desktop, client_id))
+
+
+def _owner_layout_view(shell: ShellState, desktop: Desktop) -> OwnerLayoutView:
+    """The desktop as its owner last arranged it: the newest-seen client of the desktop's owner with a written
+    layout, with the backdrop size that client reported; with none written, the defaults every client starts from
+    (each window minimized) and no size."""
+    owner_key = get_state().roster.owner_key(utc_now())
+    for client in owners_clients_newest_first(desktop, owner_key, shell.clients.list_clients()):
+        view = _layout_view(shell, desktop, client.id)
+        if view.updated_at is not None:
+            return _owner_layout_of(view, client.viewport)
+    return _owner_layout_of(_layout_view(shell, desktop, ClientId("nobody")), None)
+
+
+@pure
+def _owner_layout_of(view: DesktopLayoutView, viewport: Viewport | None) -> OwnerLayoutView:
+    """A client's layout view with the backdrop size that client reported beside it."""
+    return OwnerLayoutView.model_validate({**dict(view), "viewport": viewport})
 
 
 def save_placements(desktop_id: str) -> ResponseReturnValue:
@@ -357,29 +430,39 @@ def save_placements(desktop_id: str) -> ResponseReturnValue:
 # Section 5.5: the arrival, wallpapers, and the inventory document
 
 
-def arrival_answer(shell: ShellState, outcome: ClientArrivalOutcome | None) -> ClientArrivalResponse:
-    """The answer of ``POST /api/clients/<client_id>/arrive`` (desktop contracts.md section 5.5); None (no desktop
-    yet) answers three nulls."""
-    if outcome is None:
-        return ClientArrivalResponse(desktop_id=None, created_desktop=None, replaced_desktop_name=None)
+def arrival_answer(shell: ShellState, outcome: BrowserArrivalOutcome) -> ClientArrivalResponse:
+    """The answer of ``POST /api/browsers/<browser_id>/arrive`` (desktop contracts.md section 5.5); no landing (no
+    desktop yet) answers the client and three nulls."""
+    landing = outcome.landing
+    if landing is None:
+        return ClientArrivalResponse(
+            client_id=str(outcome.client_id), desktop_id=None, created_desktop=None, replaced_desktop_name=None
+        )
     return ClientArrivalResponse(
-        desktop_id=str(outcome.desktop_id),
-        created_desktop=(
-            shell.desktop_view(outcome.created_desktop) if outcome.created_desktop is not None else None
-        ),
-        replaced_desktop_name=outcome.replaced_desktop_name,
+        client_id=str(outcome.client_id),
+        desktop_id=str(landing.desktop_id),
+        created_desktop=(shell.desktop_view(landing.created_desktop) if landing.created_desktop is not None else None),
+        replaced_desktop_name=landing.replaced_desktop_name,
     )
 
 
-def arrive_client(client_id: str) -> ResponseReturnValue:
-    """A shell page has loaded for ``client_id``: settle the desktop it lands on from the requester's identity."""
+def arrive_browser(browser_id: str) -> ResponseReturnValue:
+    """A shell page has loaded in the browser ``browser_id``: name the client it is for the requester, and settle
+    the desktop that client lands on."""
     shell = _shell()
-    return model_response(arrival_answer(shell, shell.arrive_client(ClientId(client_id), request_identity())))
+    return model_response(arrival_answer(shell, shell.arrive_browser(BrowserId(browser_id), request_identity())))
+
+
+def client_of_browser(browser_id: str) -> ResponseReturnValue:
+    """The client the browser ``browser_id`` is for the requester. It reads and writes nothing, so a page can learn
+    its client while the shell's state cannot be written and its arrival fails."""
+    client_id = client_id_of_browser(BrowserId(browser_id), request_identity())
+    return model_response(BrowserClientResponse(client_id=str(client_id)))
 
 
 def list_wallpapers_route() -> ResponseReturnValue:
     """The wallpapers a desktop can wear: the bundled ones and the images in the workspace's wallpaper folder."""
-    return model_response(WallpapersListing(wallpapers=tuple(list_wallpapers(_wallpaper_directories()))))
+    return model_response(WallpapersListing(wallpapers=tuple(list_wallpapers(wallpaper_directories()))))
 
 
 def serve_wallpaper(kind: str, name: str) -> ResponseReturnValue:
@@ -389,7 +472,7 @@ def serve_wallpaper(kind: str, name: str) -> ResponseReturnValue:
     except ValueError as e:
         logger.debug("Refused a wallpaper request for kind {!r} and name {!r}: {}", kind, name, e)
         return detail_response(f"No wallpaper of kind {kind!r} named {name!r}", HTTP_NOT_FOUND)
-    path = resolve_wallpaper_file(wallpaper, _wallpaper_directories())
+    path = resolve_wallpaper_file(wallpaper, wallpaper_directories())
     if path is None:
         return detail_response(f"No {wallpaper.kind.value} wallpaper named {str(wallpaper.name)!r}", HTTP_NOT_FOUND)
     return send_file(path)
@@ -408,16 +491,8 @@ def _with_active_desktop(record: ClientRecord, active: DesktopId | None) -> Clie
 
 
 @pure
-def resolved_client_view(record: ClientRecord, is_connected: bool, desktops: Sequence[Desktop]) -> ClientView:
-    """The ``client`` object of desktop contracts.md section 5.5 with its desktop settled by the rule of section 4.3:
-    the stored one when a desktop of that id exists, else the first desktop (a stored id nothing holds any more,
-    or a view a version-1 clients file recorded, never reaches a reader)."""
-    return client_view(_with_active_desktop(record, resolve_active_desktop(record, desktops)), is_connected)
-
-
-@pure
 def _popped_out_windows(desktop: Desktop, layout: DesktopLayout) -> tuple[PoppedOutWindow, ...]:
-    """The client's popped-out windows of one desktop, each with whether the user hid its ghost."""
+    """The client's popped-out windows of one desktop, each with whether it is also minimized."""
     return tuple(
         PoppedOutWindow(window_id=placement.window_id, desktop_id=desktop.id, is_ghost_hidden=placement.is_minimized)
         for placement in effective_placements(layout, desktop)
@@ -425,12 +500,10 @@ def _popped_out_windows(desktop: Desktop, layout: DesktopLayout) -> tuple[Popped
     )
 
 
-def inventory_document(shell: ShellState) -> InventoryDocument:
-    """The one document of desktop contracts.md section 5.5: whether a preview shell answered, the workspace's name,
-    every desktop, every app, and every known client with ``shown``, the windows of its active desktop that its layout
-    does not minimize, and ``popped_out``, the windows its layouts of every desktop say it popped out into their own
-    windows."""
-    desktops = shell.list_desktops()
+def inventory_clients(shell: ShellState, desktops: Sequence[Desktop]) -> list[InventoryClient]:
+    """Every known client with ``shown``, the windows of its active desktop that its layout does not minimize, and
+    ``popped_out``, the windows its layouts of every desktop say it popped out into their own windows: the client
+    objects of the inventory document and the clients listing alike."""
     connected = shell.broadcaster.connected_client_ids()
     clients: list[InventoryClient] = []
     for record in shell.clients.list_clients():
@@ -446,12 +519,19 @@ def inventory_document(shell: ShellState) -> InventoryDocument:
             popped_out.extend(_popped_out_windows(desktop, layout))
         view = client_view(_with_active_desktop(record, active), str(record.id) in connected)
         clients.append(InventoryClient.model_validate({**dict(view), "shown": shown, "popped_out": tuple(popped_out)}))
+    return clients
+
+
+def inventory_document(shell: ShellState) -> InventoryDocument:
+    """The one document of desktop contracts.md section 5.5: whether a preview shell answered, the workspace's name,
+    every desktop, every app, and every known client as ``inventory_clients`` answers them."""
+    desktops = shell.list_desktops()
     return InventoryDocument(
         is_preview=get_state().is_preview,
         workspace_name=get_state().workspace_name.resolve(),
         desktops=tuple(shell.desktop_views(desktops)),
         apps=tuple(shell.inventory.views()),
-        clients=tuple(clients),
+        clients=tuple(inventory_clients(shell, desktops)),
     )
 
 
@@ -459,6 +539,9 @@ def register_desktop_routes(application: Flask) -> None:
     """Register the desktop interface's routes on ``application`` (the error handlers are the shell's)."""
     application.add_url_rule(DESKTOPS_ROUTE, view_func=list_desktops, methods=["GET"], endpoint="list_desktops")
     application.add_url_rule(DESKTOPS_ROUTE, view_func=create_desktop, methods=["POST"], endpoint="create_desktop")
+    application.add_url_rule(
+        f"{DESKTOPS_ROUTE}/order", view_func=reorder_desktops, methods=["POST"], endpoint="reorder_desktops"
+    )
     application.add_url_rule(
         "/api/desktops/<desktop_id>/settings",
         view_func=update_desktop_settings,
@@ -470,6 +553,9 @@ def register_desktop_routes(application: Flask) -> None:
         view_func=set_desktop_wallpaper,
         methods=["POST"],
         endpoint="set_desktop_wallpaper",
+    )
+    application.add_url_rule(
+        "/api/desktops/<desktop_id>/theme", view_func=set_desktop_theme, methods=["POST"], endpoint="set_desktop_theme"
     )
     application.add_url_rule(
         "/api/desktops/<desktop_id>/delete", view_func=delete_desktop, methods=["POST"], endpoint="delete_desktop"
@@ -499,6 +585,9 @@ def register_desktop_routes(application: Flask) -> None:
         "/api/desktops/<desktop_id>/launch", view_func=launch, methods=["POST"], endpoint="launch"
     )
     application.add_url_rule(
+        "/api/clients/<client_id>/show", view_func=show_page, methods=["POST"], endpoint="show_page"
+    )
+    application.add_url_rule(
         "/api/desktops/<desktop_id>/windows/<window_id>/close",
         view_func=close_window,
         methods=["POST"],
@@ -517,7 +606,10 @@ def register_desktop_routes(application: Flask) -> None:
         "/api/placements/<desktop_id>", view_func=save_placements, methods=["POST"], endpoint="save_placements"
     )
     application.add_url_rule(
-        "/api/clients/<client_id>/arrive", view_func=arrive_client, methods=["POST"], endpoint="arrive_client"
+        "/api/browsers/<browser_id>/arrive", view_func=arrive_browser, methods=["POST"], endpoint="arrive_browser"
+    )
+    application.add_url_rule(
+        "/api/browsers/<browser_id>/client", view_func=client_of_browser, methods=["GET"], endpoint="client_of_browser"
     )
     application.add_url_rule(
         "/api/wallpapers", view_func=list_wallpapers_route, methods=["GET"], endpoint="list_wallpapers_route"
@@ -723,7 +815,7 @@ def _open_unplaced(shell: ShellState, arguments: OpenArgs, requester: OpRequeste
     else:
         raise LayoutOpError("there is no desktop to open on yet")
     target = _open_target(shell, arguments, None, None)
-    outcome = shell.open_window_unplaced(desktop.id, target.app, target.path, arguments.if_present)
+    outcome = shell.open_window_unplaced(desktop.id, target.app, target.path, arguments.if_present, requester)
     logger.info(
         "layout op=open requester={} desktop={} client=none args={}", requester, desktop.id, _logged(arguments)
     )
@@ -845,10 +937,21 @@ def _move_placement(
 @pure
 def _minimize_edit(window_id: WindowId, is_detached: bool) -> _LayoutEdit:
     """The edit ``minimize`` makes. A pulled-out window it takes out of sight comes back onto the desktop minimized,
-    since minimizing it where it stands would only hide its ghost and leave its own window up."""
+    since minimizing it where it stands would leave its own window up."""
     if is_detached:
         return lambda current: with_window_minimized_on_desktop(current, window_id)
     return lambda current: with_window_minimized(current, window_id)
+
+
+def _state_edit(shell: ShellState, window: Window, state: WindowState) -> _LayoutEdit:
+    """The edit that snaps, maximizes, or fills the screen with a window. Raises LayoutOpError for a window whose app
+    declares ``can_maximize = false`` (desktop contracts.md section 10)."""
+    if not shell.is_window_maximizable(window):
+        raise LayoutOpError(
+            f"window {window.id} cannot be maximized, snapped, or made fullscreen: its app {str(window.app)!r} "
+            "declares can_maximize = false; place it at a frame instead"
+        )
+    return lambda current: with_window_state(current, window.id, state)
 
 
 def _op_window(
@@ -888,7 +991,7 @@ def _op_window(
                 target,
                 window.id,
                 is_detached,
-                lambda current: with_window_state(current, window.id, WindowState.MAXIMIZED),
+                _state_edit(shell, window, WindowState.MAXIMIZED),
                 arguments.force,
             )
         case LayoutOp.CLOSE:
@@ -900,14 +1003,13 @@ def _op_window(
             assert_never(op)
 
 
-@pure
-def _place_edit(arguments: PlaceArgs, window_id: WindowId) -> _LayoutEdit:
+def _place_edit(shell: ShellState, arguments: PlaceArgs, window: Window) -> _LayoutEdit:
     state = arguments.state
     frame = arguments.frame
     if state is not None:
-        return lambda current: with_window_state(current, window_id, state)
+        return _state_edit(shell, window, state)
     if frame is not None:
-        return lambda current: with_window_frame(current, window_id, frame)
+        return lambda current: with_window_frame(current, window.id, frame)
     raise LayoutOpError("place takes a state or a frame")
 
 
@@ -915,7 +1017,7 @@ def _place(
     shell: ShellState, arguments: PlaceArgs, target: _DesktopOpTarget, requester: OpRequester | None
 ) -> tuple[WindowId, _PopOutNotes]:
     window = _named_window(shell, target, arguments.window, requester).window
-    edit = _place_edit(arguments, window.id)
+    edit = _place_edit(shell, arguments, window)
     is_detached = _is_detached(shell, target, window.id)
     return window.id, _move_placement(shell, LayoutOp.PLACE, target, window.id, is_detached, edit, arguments.force)
 
@@ -960,14 +1062,6 @@ def _navigate(
     return named.window.id
 
 
-def _client_desktop_view(shell: ShellState, desktop: Desktop, client_id: ClientId) -> ClientDesktopView:
-    return ClientDesktopView(
-        desktop=desktop,
-        layout=shell.read_desktop_layout(desktop, client_id),
-        seen_windows=shell.windows_for_client(desktop, client_id),
-    )
-
-
 class ShowResult(FrozenModel):
     """What a ``show`` did: the client and desktop the page is on, the window showing it, and which way it went."""
 
@@ -980,6 +1074,9 @@ class ShowResult(FrozenModel):
     has_no_desktop_window: bool = Field(
         description="The client's only open windows are pop-outs, so the page shown on the desktop waits for a "
         "desktop window to open"
+    )
+    raised_at: WindowPath | None = Field(
+        description="For a raise, the path the raised window was at as the client sees it; None otherwise"
     )
 
 
@@ -994,36 +1091,28 @@ def _show_page(
 ) -> ShowResult:
     """Put the path of the app on the target client's screen, choosing the window by the rule ``choose_show_target``
     spells."""
-    shell.require_app_entry(str(app))
     client_id = target.client_id
-    others = [
-        _client_desktop_view(shell, desktop, client_id)
-        for desktop in shell.list_desktops()
-        if desktop.id != target.desktop.id
-    ]
-    choice = choose_show_target(
-        _client_desktop_view(shell, target.desktop, client_id), others, app, path, showing, repoint
+    shown = shell.show_window(
+        client_id,
+        target.desktop,
+        app,
+        path,
+        showing=showing,
+        repoint=repoint,
+        is_every_desktop_searched=True,
+        is_minimized=False,
+        requester=requester,
     )
-    desktop = shell.get_desktop(choice.desktop_id)
-    is_raised_in_own_window = False
-    if choice.window is None:
-        request = WindowOpenRequest(app=app, path=path, client_id=client_id, if_present=IfPresent.NEW)
-        window_id = shell.open_window(desktop.id, request).window.id
-    else:
-        window_id = choice.window.id
-        if choice.outcome is not ShowOutcome.RAISED:
-            # As a ``navigate`` does: an independent window moves for this client alone, a linked one for everyone.
-            shell.report_window_location(desktop.id, window_id, client_id, path, choice.window.title)
-        is_raised_in_own_window = placement_of(shell.read_desktop_layout(desktop, client_id), window_id).is_detached
-        if not is_raised_in_own_window:
-            shell.edit_desktop_layout(desktop, client_id, lambda current: with_window_raised(current, window_id))
+    desktop = shown.desktop
     # Switched after the raise, so the layout the client fetches on arriving already has the window on top; a window
     # raised in its own window leaves the client where ``args.desktop`` put it.
-    if not is_raised_in_own_window and desktop.id != target.desktop.id:
+    if not shown.is_raised_in_own_window and desktop.id != target.desktop.id:
         shell.set_client_active_desktop(client_id, desktop.id)
     else:
         _switch_as_asked(shell, target)
-    _announce_window_op(shell, LayoutOp.SHOW, window_id, client_id, requester, is_detached=is_raised_in_own_window)
+    _announce_window_op(
+        shell, LayoutOp.SHOW, shown.window_id, client_id, requester, is_detached=shown.is_raised_in_own_window
+    )
     logger.info(
         "layout op={} requester={} desktop={} client={} app={} path={} shown={}",
         LayoutOp.SHOW,
@@ -1032,14 +1121,15 @@ def _show_page(
         client_id,
         app,
         path,
-        choice.outcome.value,
+        shown.outcome.value,
     )
     return ShowResult(
         shown_on=_DesktopOpTarget(client_id=client_id, desktop=desktop),
-        window_id=window_id,
-        outcome=choice.outcome,
-        is_raised_in_own_window=is_raised_in_own_window,
-        has_no_desktop_window=not is_raised_in_own_window and _has_no_desktop_window(shell, client_id),
+        window_id=shown.window_id,
+        outcome=shown.outcome,
+        is_raised_in_own_window=shown.is_raised_in_own_window,
+        has_no_desktop_window=not shown.is_raised_in_own_window and _has_no_desktop_window(shell, client_id),
+        raised_at=shown.raised_at,
     )
 
 
@@ -1070,14 +1160,20 @@ def show_page_for_client(
     showing: Sequence[WindowPath],
     client_id: ClientId,
     requester: OpRequester,
+    is_reloaded_when_raised: bool,
 ) -> ShowResult:
     """The ``show`` op as a message handler's delivery runs it (desktop contracts.md section 5.6): a page of the
-    declaring app, for the client whose page sent the message, on that client's active desktop, repointing nothing.
+    declaring app, for the client whose page sent the message, on that client's active desktop, repointing nothing;
+    a window it raises at ``page`` itself (not at a ``showing`` page) is refreshed on that client when the handler
+    asks for it.
 
     Raises the op's own errors (a ShellError) when the page cannot be shown.
     """
     target = _resolve_target(shell, OpTarget(client=client_id), requester)
-    return _show_page(shell, app, page, set(showing), set(), target, requester)
+    result = _show_page(shell, app, page, set(showing), set(), target, requester)
+    if is_reloaded_when_raised and result.raised_at == page:
+        _announce_window_refresh(shell, result.window_id, client_id, requester)
+    return result
 
 
 def _beside_anchor(
@@ -1137,7 +1233,7 @@ def _pair_beside(shell: ShellState, target: _DesktopOpTarget, anchor: Window | N
     # snapshot the op started from is one window short.
     desktop = shell.get_desktop(target.desktop.id)
     placement = placement_of(shell.read_desktop_layout(desktop, target.client_id), anchor.id)
-    standing = frame_for_state(placement.frame, placement.state)
+    standing = backdrop_frame_of(frame_for_state(placement.frame, placement.state))
     kept, opened = paired_frames(standing)
     is_anchor_hidden = placement.is_minimized or placement.is_detached
     shell.edit_desktop_layout(
@@ -1176,7 +1272,7 @@ def _open(
     if found is not None and _is_detached_while_connected(shell, target.client_id, is_found_detached):
         _raise_in_own_window(shell, found.id, target.client_id, requester)
         return found.id, _PopOutNotes(is_raised_in_own_window=True)
-    window_id = shell.open_window(target.desktop.id, request).window.id
+    window_id = shell.open_window(target.desktop.id, request, requester).window.id
     _pair_beside(shell, target, anchor, window_id)
     _switch_as_asked(shell, target)
     if not arguments.minimized:
@@ -1312,13 +1408,20 @@ def _refresh_window(
 ) -> ResponseReturnValue:
     """The transient one-window ``refresh``: the window's page on the target client."""
     window = _named_window(shell, target, arguments.window, requester).window
+    _announce_window_refresh(shell, window.id, target.client_id, requester)
+    return _transient_answer(target.client_id)
+
+
+def _announce_window_refresh(
+    shell: ShellState, window_id: WindowId, client_id: ClientId, requester: OpRequester | None
+) -> None:
+    """Tell the client's pages to reload the window's page."""
     shell.broadcaster.broadcast_layout_op(
         LayoutOpMessage(
             op=LayoutOp.REFRESH,
-            args=LayoutOpMessageArgs(window=window.id),
+            args=LayoutOpMessageArgs(window=window_id),
             requester=requester_spelling(requester),
-            target_client_id=target.client_id,
+            target_client_id=client_id,
         )
     )
-    logger.info("layout op=refresh requester={} window={} client={}", requester, window.id, target.client_id)
-    return _transient_answer(target.client_id)
+    logger.info("layout op=refresh requester={} window={} client={}", requester, window_id, client_id)

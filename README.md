@@ -13,9 +13,9 @@ you'll want to make:
 
 1. an "app" - something you can open as a tab and interact with
 2. a "skill" - teaches your agent how to do work you care about. A skill that
-   is automatically run on a schedule is called an "automation" (the
-   machinery that runs them lives in `system/libs/automations/`; the weekly
-   Caretaker is the built-in example)
+   is automatically run on a schedule is called an "automation": a routine
+   (see `routines/` and the Routines app; the nightly Caretaker is the
+   built-in example)
 3. some "data" - documents, images, notes, or data created by your apps and
    skills
 4. some "customizations" - changes to any of the above. Everything in Imbue Studio
@@ -24,10 +24,12 @@ you'll want to make:
 ## What's here
 
 - `apps/` - Everything you can open as a tab: the built-in apps (chat, the
-  terminal, Files, the browser, Memory & disk) and the apps your agent builds for you. (A shortcut
+  terminal, Files, the browser, System Monitor) and the apps your agent builds for you. (A shortcut
   to `system/apps/`.)
 - `skills/` - Everything your agent knows how to do: the built-in skills and
   the ones it has learned for you. (A shortcut to `.agents/skills/`.)
+- `routines/` - Everything that runs on a schedule, one file each; the
+  Routines app shows them. (A shortcut to `system/routines/`.)
 - `data/` - Your workspace's data: documents and project folders, files
   you've uploaded, your agent's memories, and each app's stored data.
 - `docs/` - Guides to this workspace: what it is, how it works, and a history
@@ -39,7 +41,10 @@ you'll want to make:
 A few housekeeping files live alongside them:
 
 - `README.md` - This file.
-- `CLAUDE.md` - The standing instructions your agent follows.
+- `AGENTS.md` - The standing instructions your agent follows. `CLAUDE.md`
+  loads it and adds a few Claude-only notes.
+- `CHANGELOG.md` and `UNABRIDGED_CHANGELOG.md` - What each release of the
+  workspace changed, in summary and in full.
 - `pyproject.toml` and `uv.lock` - The Python project definition; the tooling
   requires them at the top level.
 

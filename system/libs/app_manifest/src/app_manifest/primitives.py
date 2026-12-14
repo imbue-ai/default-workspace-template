@@ -1,15 +1,20 @@
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Final, Self
+from typing import Any
+from typing import Final
+from typing import Self
 from urllib.parse import quote
 
+from pydantic import GetCoreSchemaHandler
+from pydantic_core import CoreSchema
+from pydantic_core import core_schema
+
+from app_manifest.errors import InvalidManifestValueError
+from app_manifest.errors import PageTemplateFieldError
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
-from pydantic import GetCoreSchemaHandler
-from pydantic_core import CoreSchema, core_schema
-
-from app_manifest.errors import InvalidManifestValueError, PageTemplateFieldError
 
 # The app-name rule is the registration script's rule (system/scripts/forward_port.py,
 # ``validate_service_name``): the name becomes the leading label of the app's origin
@@ -18,14 +23,17 @@ APP_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9_]+(?:-[a-z0-9_]
 MAX_APP_NAME_LENGTH: Final[int] = 32
 # ``localhost`` and ``auth`` are origin labels. The rest are the first label of every
 # standalone supervisord program with a hyphen in its name (``share-gateway``,
-# ``owner-exec``, ``vm-exec-register``, ``host-backup``, ``env-converge``,
-# ``agent-observer``; ``app`` stays reserved from the retired ``app-watcher``): an app
-# named after one would claim that program as its ``<name>-<role>`` sidecar.
+# ``host-backup``, ``env-converge``, ``agent-observer``; ``app``, ``owner`` and ``vm``
+# stay reserved from the retired ``app-watcher``, ``owner-exec`` and
+# ``vm-exec-register``): an app named after one would claim that program as its
+# ``<name>-<role>`` sidecar.
 # ``system/test_app_manifests.py`` keeps this set in step with
 # ``system/supervisord.conf``. ``github`` is the one it cannot see: ``github-sync`` is
 # only written once GitHub sync is enabled.
+# ``machine`` is the row of the machine origin, which the workspace's boot writes
+# (``forward_port.register_machine_origin``) and the share gateway admits the owner alone to.
 RESERVED_APP_NAMES: Final[frozenset[str]] = frozenset(
-    {"localhost", "auth", "share", "app", "owner", "vm", "host", "env", "github", "agent"}
+    {"localhost", "auth", "share", "app", "owner", "vm", "host", "env", "github", "agent", "machine"}
 )
 RESERVED_APP_NAME_PREFIXES: Final[tuple[str, ...]] = ("host-", "agent-")
 
@@ -42,9 +50,7 @@ MAX_LAUNCH_PATH_LENGTH: Final[int] = 2048
 _LAUNCH_PATH_FORBIDDEN_CHARACTERS: Final[frozenset[str]] = frozenset({"?", "#"})
 _LAUNCH_PATH_SAFE_CHARACTERS: Final[str] = "/-._~!$&'()*+,;=:@"
 
-PRIORITY_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"^[a-z0-9_]+(?:-[a-z0-9_]+)*$"
-)
+PRIORITY_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9_]+(?:-[a-z0-9_]+)*$")
 
 ICON_SUFFIX: Final[str] = ".svg"
 
@@ -80,10 +86,7 @@ def is_name_conflict(candidate_title: str, taken_names: Iterable[str]) -> bool:
     near-duplicates ("build" beside "Build") that would only confuse.
     """
     candidate_key = canonical_name_from_title(candidate_title).casefold()
-    return any(
-        canonical_name_from_title(name).casefold() == candidate_key
-        for name in taken_names
-    )
+    return any(canonical_name_from_title(name).casefold() == candidate_key for name in taken_names)
 
 
 @pure
@@ -114,12 +117,28 @@ class AppName(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+# An app part's name, as a theme selects it: ``data-part="<app>.<part>"`` (the workspace-themes plan, section 7).
+APP_PART_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9-]{0,47}$")
+
+
+class AppPartName(str):
+    """The name of an element an app lets themes style, unique within the app."""
+
+    def __new__(cls, value: str) -> Self:
+        if APP_PART_NAME_PATTERN.fullmatch(value) is None:
+            raise InvalidManifestValueError(
+                f"app part name {value!r} must be lowercase letters, digits, and dashes, starting with a letter, "
+                "at most 48 characters"
+            )
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class DisplayName(str):
@@ -135,12 +154,8 @@ class DisplayName(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class SecretFileName(str):
@@ -154,12 +169,8 @@ class SecretFileName(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class EnvVarName(str):
@@ -173,12 +184,8 @@ class EnvVarName(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class LaunchPathId(str):
@@ -192,12 +199,8 @@ class LaunchPathId(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 @pure
@@ -236,12 +239,8 @@ class AppDescription(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class LaunchPathValue(str):
@@ -254,12 +253,45 @@ class LaunchPathValue(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+# Where a message for one chat is sent (``chat_message_path``; desktop-interface contracts.md section 2): a launch
+# path, but for the one segment that stands for the chat.
+CHAT_ID_PLACEHOLDER: Final[str] = "{chat_id}"
+# What stands in for the placeholder while the rest of the path is held to the launch path rule.
+_CHAT_ID_STAND_IN: Final[str] = "chat_id"
+
+
+class ChatMessagePath(str):
+    """A path under an app's origin that takes a message for one chat: a launch path with the placeholder
+    ``{chat_id}`` as exactly one of its segments."""
+
+    def __new__(cls, value: str) -> Self:
+        if value.split("/").count(CHAT_ID_PLACEHOLDER) != 1 or value.count(CHAT_ID_PLACEHOLDER) != 1:
+            raise InvalidManifestValueError(
+                f"invalid chat message path {value!r}: exactly one segment is the placeholder {CHAT_ID_PLACEHOLDER!r}"
+            )
+        problem = _describe_launch_path_problem(value.replace(CHAT_ID_PLACEHOLDER, _CHAT_ID_STAND_IN))
+        if problem is not None:
+            raise InvalidManifestValueError(
+                f"invalid chat message path {value!r}: but for its placeholder it is a launch path, which is rooted, "
+                "has no query string or fragment, and holds nothing a URL would escape"
+            )
+        return super().__new__(cls, value)
+
+    def for_chat(self, chat_id: str) -> str:
+        """The path for the chat ``chat_id``, whose id is percent-encoded whole, so it stays the one segment."""
+        segment = quote(chat_id, safe="")
+        # Whatever sends the request would take a dot segment out of the path, and its neighbour with it.
+        if segment in (".", ".."):
+            segment = segment.replace(".", "%2E")
+        return self.replace(CHAT_ID_PLACEHOLDER, segment)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 # A message type an app may handle (desktop-interface contracts.md section 2): a lowercase prefix, a colon, and a
@@ -286,12 +318,43 @@ class MessageType(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+# A keybinding action id: the key a person's chosen chords are stored under in the profile files, so it is the
+# ``workspace_profile`` library's id rule (``APP_OR_ACTION_ID_RE``), and stable across releases.
+KEYBINDING_ACTION_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+MAX_KEYBINDING_ACTION_LABEL_LENGTH: Final[int] = 80
+
+
+class KeybindingActionId(str):
+    """The id of a keybinding action an app declares: lowercase, starts alphanumeric, at most 64 characters."""
+
+    def __new__(cls, value: str) -> Self:
+        if not KEYBINDING_ACTION_ID_PATTERN.fullmatch(value):
+            raise InvalidManifestValueError(
+                f"invalid keybinding action id {value!r}: ids match ^[a-z0-9][a-z0-9_-]{{0,63}}$"
+            )
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
+
+
+class KeybindingActionLabel(str):
+    """What a keybinding action does, as the Keyboard shortcuts dialog shows it: one line, at most 80 characters."""
+
+    def __new__(cls, value: str) -> Self:
+        problem = _describe_one_line_problem(value, "keybinding label", MAX_KEYBINDING_ACTION_LABEL_LENGTH)
+        if problem is not None:
+            raise InvalidManifestValueError(problem)
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 # A page template (a ``show`` message handler's page and each of its ``showing`` pages; desktop-interface
@@ -338,12 +401,8 @@ class PageTemplate(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 @pure
@@ -382,18 +441,12 @@ class PriorityName(str):
 
     def __new__(cls, value: str) -> Self:
         if not PRIORITY_NAME_PATTERN.fullmatch(value):
-            raise InvalidManifestValueError(
-                f"invalid priority {value!r}: expected a band name such as 'user'"
-            )
+            raise InvalidManifestValueError(f"invalid priority {value!r}: expected a band name such as 'user'")
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class LaunchParamName(NonEmptyStr):
@@ -406,18 +459,12 @@ class ProgramName(NonEmptyStr):
 
     def __new__(cls, value: str) -> Self:
         if not value or any(character.isspace() for character in value):
-            raise InvalidManifestValueError(
-                f"invalid program {value!r}: must be a non-empty name without whitespace"
-            )
+            raise InvalidManifestValueError(f"invalid program {value!r}: must be a non-empty name without whitespace")
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class PreviewName(str):
@@ -425,18 +472,12 @@ class PreviewName(str):
 
     def __new__(cls, value: str) -> Self:
         if not PREVIEW_NAME_PATTERN.fullmatch(value):
-            raise InvalidManifestValueError(
-                f"invalid preview name {value!r}: names match ^[a-z][a-z0-9_-]{{0,31}}$"
-            )
+            raise InvalidManifestValueError(f"invalid preview name {value!r}: names match ^[a-z][a-z0-9_-]{{0,31}}$")
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class AppUrl(NonEmptyStr):
@@ -449,22 +490,14 @@ class IconPath(str):
     def __new__(cls, value: str) -> Self:
         path = Path(value)
         if not value or path.is_absolute():
-            raise InvalidManifestValueError(
-                f"invalid icon {value!r}: must be a path relative to the manifest"
-            )
+            raise InvalidManifestValueError(f"invalid icon {value!r}: must be a path relative to the manifest")
         if path.suffix.lower() != ICON_SUFFIX:
-            raise InvalidManifestValueError(
-                f"invalid icon {value!r}: must be an {ICON_SUFFIX} file"
-            )
+            raise InvalidManifestValueError(f"invalid icon {value!r}: must be an {ICON_SUFFIX} file")
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 # A reference names one literal artifact, so a path that could match many is refused
@@ -533,12 +566,8 @@ class RepoRelativePath(str):
         return _describe_repo_relative_path_problem(value, "path")
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())
 
 
 class ReferencePath(RepoRelativePath):
@@ -589,9 +618,5 @@ class ReferenceNote(str):
         return super().__new__(cls, value)
 
     @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> CoreSchema:
-        return core_schema.no_info_after_validator_function(
-            cls, core_schema.str_schema()
-        )
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return core_schema.no_info_after_validator_function(cls, core_schema.str_schema())

@@ -1,6 +1,7 @@
 """Client records: ``clients.json`` (desktop contracts.md section 4.3), the active desktop, the last-seen stamp, and the
-signed-in user, per browser context."""
+signed-in user, per client: one person's view in one browser."""
 
+import uuid
 from collections.abc import Callable
 from collections.abc import Collection
 from collections.abc import Mapping
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
+from app_manifest.manifest import EntryMode
 from app_manifest.primitives import AppName
 from loguru import logger
 from pydantic import Field
@@ -18,11 +20,16 @@ from pydantic import ValidationError
 from workspace_layout.answers import ClientView
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import EntryPresentation
+from workspace_layout.records import Viewport
 
+from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
+from imbue.app_sdk.identity import participant_key_of
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
@@ -30,6 +37,7 @@ from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.data_types import ClientReportOutcome
 from imbue.system_interface.shell.data_types import ClientStateReport
 from imbue.system_interface.shell.errors import ClientNotFoundError
+from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import PageId
 from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 from imbue.system_interface.shell.state_files import parse_versioned_document
@@ -37,15 +45,25 @@ from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
 CLIENTS_FILENAME: Final[str] = "clients.json"
-CLIENTS_FILE_VERSION: Final[int] = 2
+CLIENTS_FILE_VERSION: Final[int] = 3
 # The tabbed shell's file: each client carried ``device_kind`` and ``active_view`` beside ``active_desktop``.
 # CLEANUP: drop ``_LEGACY_CLIENTS_FILE_VERSION``, ``_fold_legacy_client``, ``_folded_if_legacy`` (reading the
-# file straight through ``parse_versioned_document``), and clients_test's version-one test around late October
-# 2026, once every workspace has written a version-2 clients.json (the first write after this release does).
+# file through ``_folded_if_floating_default`` alone), and clients_test's version-one test around late October
+# 2026, once every workspace has written a version-2 or later clients.json (the first write after this release does).
 _LEGACY_CLIENTS_FILE_VERSION: Final[int] = 1
+# The file from when pinned entries floated by default: dragging one saved its whole presentation, the default
+# floating mode included, so a stored mode there is no sign the user chose it.
+# CLEANUP: drop ``_FLOATING_DEFAULT_CLIENTS_FILE_VERSION``, ``_in_taskbar_client``, ``_folded_if_floating_default``,
+# and clients_test's version-two test around early January 2027, once every workspace has written a version-3
+# clients.json (the first write after this release does).
+_FLOATING_DEFAULT_CLIENTS_FILE_VERSION: Final[int] = 2
 
 # A client unseen for this long is dropped, together with every layout it owns.
 CLIENT_RETENTION: Final[timedelta] = timedelta(days=90)
+
+# The namespace of the ids the shell makes for a browser's clients other than the owner's. A different value would
+# make every such client a new one, with none of its layouts.
+_BROWSER_CLIENT_NAMESPACE: Final[uuid.UUID] = uuid.UUID("ceab5443-c104-4f7f-a220-fb32bf360f03")
 
 # The entry a client's shown history records for its home grid, beside the window ids it records for its windows.
 SHOWN_HOME_ENTRY: Final[str] = "home"
@@ -58,7 +76,10 @@ class _StoredClient(FrozenModel):
 
     active_desktop: DesktopId | None = Field(default=None, description="The desktop the client is on")
     last_seen: datetime = Field(description="When the client last arrived or reported")
-    user_id: UserId | None = Field(default=None, description="The signed-in visitor the client last arrived as")
+    user_id: UserId | None = Field(default=None, description="The visiting user whose client it is")
+    participant: ParticipantKey | None = Field(
+        default=None, description="Who the client last arrived as; None for a record from before the key was kept"
+    )
     entries: dict[str, EntryPresentation] = Field(
         default_factory=dict, description="The client's presentation of each pinned entry, by app name"
     )
@@ -73,6 +94,9 @@ class _StoredClient(FrozenModel):
     desktop_moved_by: PageId | None = Field(
         default=None,
         description="The page whose report wrote the current desktop revision; None when an op or an arrival did",
+    )
+    viewport: Viewport | None = Field(
+        default=None, description="The backdrop size the client's desktop layout last reported; None until it has"
     )
 
 
@@ -102,10 +126,30 @@ def _record_of(client_id: ClientId, stored: _StoredClient) -> ClientRecord:
         active_desktop=stored.active_desktop,
         last_seen=stored.last_seen,
         user_id=stored.user_id,
+        participant=stored.participant,
         entries=stored.entries,
         shown_history=stored.shown_history,
         desktop_revision=stored.desktop_revision,
+        viewport=stored.viewport,
     )
+
+
+@pure
+def client_id_of_participant(browser_id: BrowserId, participant: ParticipantKey) -> ClientId:
+    """The client a browser is for a participant other than the workspace's owner: an id of that pair's own, the
+    same every time."""
+    return ClientId(str(uuid.uuid5(_BROWSER_CLIENT_NAMESPACE, f"{participant}/{browser_id}")))
+
+
+@pure
+def client_id_of_browser(browser_id: BrowserId, identity: RequestIdentity) -> ClientId:
+    """The client a browser is for the requester (desktop contracts.md section 1). One browser can hold several
+    people's sessions over time (the accounts of one Imbue Studio, a web browser its user switches accounts in), and
+    a client record is one person's view, so each person gets a client of their own there. The owner's is the
+    browser's id itself, under either of the owner's keys, so a workspace keeps its clients when it is first shared."""
+    if is_owner_participant(identity):
+        return ClientId(str(browser_id))
+    return client_id_of_participant(browser_id, participant_key_of(identity))
 
 
 @pure
@@ -132,8 +176,39 @@ def _folded_if_legacy(raw: dict[str, Any] | None) -> dict[str, Any] | None:
     if raw is None or raw.get("version") != _LEGACY_CLIENTS_FILE_VERSION or not isinstance(raw.get("clients"), dict):
         return raw
     return {
-        "version": CLIENTS_FILE_VERSION,
+        "version": _FLOATING_DEFAULT_CLIENTS_FILE_VERSION,
         "clients": {client_id: _fold_legacy_client(entry) for client_id, entry in raw["clients"].items()},
+    }
+
+
+@pure
+def _in_taskbar_client(entry: Any) -> Any:
+    """A version-2 entry as version 3 reads it: every pinned entry in the taskbar with no floating position."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("entries"), dict):
+        return entry
+    return {
+        **entry,
+        "entries": {
+            app: {**presentation, "mode": EntryMode.BAR.value, "position": None}
+            if isinstance(presentation, dict)
+            else presentation
+            for app, presentation in entry["entries"].items()
+        },
+    }
+
+
+@pure
+def _folded_if_floating_default(raw: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A version-2 document as a version-3 one, entry by entry; any other document (or none) as it is."""
+    if (
+        raw is None
+        or raw.get("version") != _FLOATING_DEFAULT_CLIENTS_FILE_VERSION
+        or not isinstance(raw.get("clients"), dict)
+    ):
+        return raw
+    return {
+        "version": CLIENTS_FILE_VERSION,
+        "clients": {client_id: _in_taskbar_client(entry) for client_id, entry in raw["clients"].items()},
     }
 
 
@@ -171,7 +246,10 @@ class ClientStore(MutableModel):
 
     def _read_unlocked(self) -> ClientsDocument:
         document = parse_versioned_document(
-            _folded_if_legacy(read_json_object(self._path())), ClientsDocument, CLIENTS_FILE_VERSION, self._path()
+            _folded_if_floating_default(_folded_if_legacy(read_json_object(self._path()))),
+            ClientsDocument,
+            CLIENTS_FILE_VERSION,
+            self._path(),
         )
         return document if document is not None else ClientsDocument(version=CLIENTS_FILE_VERSION, clients={})
 
@@ -214,8 +292,10 @@ class ClientStore(MutableModel):
                     active_desktop=report.active_desktop,
                     last_seen=stamped,
                     user_id=previous.user_id if previous is not None else None,
+                    participant=previous.participant if previous is not None else None,
                     entries=previous.entries if previous is not None else {},
                     shown_history=previous.shown_history if previous is not None else (),
+                    viewport=previous.viewport if previous is not None else None,
                 ),
                 is_revised_regardless=is_redirected,
                 mover=report.page_id,
@@ -241,9 +321,15 @@ class ClientStore(MutableModel):
         )
 
     def record_arrival(
-        self, client_id: ClientId, user_id: UserId | None, desktop_id: DesktopId, now: datetime
+        self,
+        client_id: ClientId,
+        user_id: UserId | None,
+        participant: ParticipantKey,
+        desktop_id: DesktopId,
+        now: datetime,
     ) -> ClientReportOutcome:
-        """Record a client's arrival (the shell page loading): the user it arrived as and the desktop it lands on."""
+        """Record a client's arrival (the shell page loading): the user it arrived as, the participant key it
+        arrived under, and the desktop it lands on."""
         stamped = now.astimezone(timezone.utc)
         return self._store_client(
             client_id,
@@ -251,8 +337,10 @@ class ClientStore(MutableModel):
                 active_desktop=desktop_id,
                 last_seen=stamped,
                 user_id=user_id,
+                participant=participant,
                 entries=previous.entries if previous is not None else {},
                 shown_history=previous.shown_history if previous is not None else (),
+                viewport=previous.viewport if previous is not None else None,
             ),
             is_revised_regardless=False,
             mover=None,
@@ -327,6 +415,33 @@ class ClientStore(MutableModel):
                 to_update(previous.field_ref().last_seen, stamped),
             ),
         )
+
+    def set_viewport(self, client_id: ClientId, viewport: Viewport, now: datetime) -> ClientRecord:
+        """Store the backdrop size a recorded client's desktop layout reported; raises ClientNotFoundError."""
+        stamped = now.astimezone(timezone.utc)
+        return self._update_recorded_client(
+            client_id,
+            lambda previous: previous.model_copy_update(
+                to_update(previous.field_ref().viewport, viewport),
+                to_update(previous.field_ref().last_seen, stamped),
+            ),
+        )
+
+    def move_client(self, previous_id: ClientId, current_id: ClientId) -> bool:
+        """Store the record of ``previous_id`` under ``current_id``, and answer whether it moved: a record already
+        under ``current_id`` stays, and the one under ``previous_id`` is dropped. Raises ClientNotFoundError when
+        there is none under ``previous_id``."""
+        with STATE_FILES_LOCK:
+            document = self._read_unlocked()
+            previous = document.clients.get(str(previous_id))
+            if previous is None:
+                raise ClientNotFoundError(f"No client record for {previous_id!r}")
+            is_moved = str(current_id) not in document.clients
+            clients = {client_id: stored for client_id, stored in document.clients.items() if client_id != previous_id}
+            if is_moved:
+                clients[str(current_id)] = previous
+            self._write_unlocked(document.model_copy_update(to_update(document.field_ref().clients, clients)))
+        return is_moved
 
     def drop_windows(self, window_ids: Collection[WindowId]) -> None:
         """Drop closed windows from every client's shown history; writes only when a history named one."""

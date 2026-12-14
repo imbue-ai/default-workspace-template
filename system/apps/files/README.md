@@ -21,17 +21,19 @@ both offer the verbs `sources.py` names. For either:
 
 - a folder, or a file's `?view` / `?edit` page, is the frontend's `index.html`
   with the path's page data filled in (base64 JSON in `#index-data`: a folder's
-  entries, or whether the file is small and reads as text), and `?json` is that
-  data alone;
-- a file's plain GET is its bytes (a `Range` honoured), and `?zip` a folder as a
-  zip, written as it is sent (linked folders are not followed, and what can't be
-  read is left out);
+  entries, or whether the file is small and reads as text and its size in bytes,
+  which its page shows without asking again), and `?json` is that data alone;
+- a file's plain GET is its bytes (a `Range` honoured), `?download` the same
+  bytes saved under the file's name, and `?zip` a folder as a zip, written as
+  it is sent (linked folders are not followed, and what can't be read is left
+  out);
 - PUT writes a file (creating the folders above it, writing through a symlink to
   its file, and keeping a written-over file's mode), swapped in whole so an upload
   cut short leaves the old file; MKCOL makes a folder; MOVE renames, never over
   something already there; DELETE removes;
 - a path that isn't there is answered with `404.html` when a page was asked for
-  (the request accepts `text/html`), and in plain words otherwise.
+  (the request accepts `text/html` and is not a `?json`, `?zip`, or `?download`),
+  and in plain words otherwise.
 
 A computer's file server has no MOVE, and a folder there is not offered as a zip,
 so those are refused, as is a MOVE from the workspace onto a computer. Each name
@@ -47,17 +49,42 @@ holds (`minds-file-server-read-<device id>:<path>`, and `-write-` beside it when
 changes are allowed; a computer whose Imbue Studio predates per-device grants
 names no device id); `connections.py` reads them per device, notes whether Imbue
 Studio keeps a synced copy at `~/synced_folders/<device id>/<path>` (two-way with
-write access, one-way with read), and, since the workspace learns nothing from
-the sync itself, compares the copy's names with the computer's to say when a copy
-has fallen behind. Files does not ask for new shares: the user makes them in
-Imbue Studio on their computer. A computer that grants per device serves its
+write access, one-way with read), and asks Imbue Studio on each computer how its
+syncs stand (`/minds-api-proxy/api/v1/agents/<MNGR_AGENT_ID>/folder-syncs`, which
+the workspace's per-agent baseline permission covers). Each share carries the
+part of Studio's record of its sync that Files shows (state, failure message,
+progress), checked as it arrives; a copy whose computer did not answer, or
+answered in a shape Files does not read, is listed with no record, which reads
+as "can't check". Because the server asks, not the viewer's browser, this works
+the same in Imbue Studio, a plain browser, a phone, or a share link.
+
+A page reads `/__files/api/connections` every 3 seconds while a sync is
+carrying something across and every 15 otherwise, only while the window is on
+screen, and again at once when it comes to the front or the shell shows it.
+Each time it also lists again the folders on screen (the open one, and each
+column's), so a file added to a live share on the computer shows without
+leaving the folder. Workspace folders on screen, a synced copy among them, are
+also checked every 2 seconds through `GET /__files/api/stamps?path=...`, one
+stat a folder answering a stamp that moves when anything in it is added,
+removed or renamed; a folder is listed again only when its stamp moved, so a
+file a sync brings in shows within a couple of seconds.
+The server's `connections_cache.py` answers every ask for 2 seconds after a
+read, so however many windows ask, the computers are asked at most that often,
+and with no window on screen they are not asked at all. A read asks each
+computer for its grants (`permissions/self`) and its syncs, both answered from
+memory on the computer, and probes only the shares it has not seen before
+(and, on a computer answering again after it did not, those that did not
+answer), so a quiet listing costs two short requests per computer. A computer
+that does not answer (asleep, Studio closed) has the shares it last granted
+listed as unreachable, and its copies' syncs as unknown, rather than failing
+the listing. A computer that grants per device serves its
 files under its id (`/minds-api-proxy/api/v1/files/<device id><path>`, which is
 what its grants match); one that predates that serves them with no id
 (`/minds-api-proxy/api/v1/files<path>`). Either way the device also goes in the
 `X-Latchkey-Device` header, which routes the request to it.
 
 `/__files/api/schema` is the OpenAPI document of the app's routes, built from its
-url map (`system/libs/app_schema`); the manifest's `api_schema_path`, which the
+url map (the app SDK, `imbue.app_sdk`); the manifest's `api_schema_path`, which the
 visiting-agent primer links. The server's route table says what each route
 exchanges: the connections listing answers the `Connections` model and refuses
 with `{"detail": ...}`; the file routes serve files of any kind, so they are
@@ -69,7 +96,11 @@ declared schemaless with what they answer (`?json` page data included).
 one package of the npm workspace at `system/package.json`. Its vite build writes
 `static/` (gitignored), which the server serves under `/__files/assets/`: the
 files there are named by their content, so a browser keeps them, while
-`index.html`, which names this build's, is read afresh for every page. Everything
+`index.html`, which names this build's, is read afresh for every page. The PDF
+view and the markdown view are each a chunk of their own, and the viewer each
+one's frame runs (and PDF.js's worker) is built as a self-contained classic
+script beside it; PDF.js's runtime files keep their names under `pdfjs/` and are
+revalidated. Everything
 after the page goes over the server's HTTP API, which
 `frontend/src/models/server.ts` wraps.
 
@@ -79,14 +110,26 @@ button, and the view options), and the folder. The sidebar lists Shortcuts
 and folder shared from the user's computers, each drawn with the folder views'
 own folder or page icon and a small badge over its corner for how it reaches
 the workspace (a chain: linked, read live from
-the computer; circular arrows: synced, a copy kept here), and its own entry
+the computer; circular arrows: synced, a copy kept here, turning while the
+copy is being made or a change carried across), and its own entry
 wears the same badge wherever a folder view lists it. After the label come
 marks only when there is something to say: a "Read-only" word badge, a filled
-orange disc when a synced copy has not caught up, and a struck-through laptop
-when its computer is not answering. The row's tooltip says, without repeating
+orange disc when Imbue Studio says a sync stopped. A sync Studio has switched
+on but isn't running (mostly for a moment, as Studio starts) gets no mark, and
+its tooltip says it isn't syncing right now. (A sync switched off in Studio is
+not listed as one: its folder shows as a live share.) A share whose computer is
+not answering is greyed out, icon and all. Inside a copy, a stopped sync says so above the
+entries (with Studio's reason), and an empty copy that is syncing says how far
+along it is. The row's tooltip says, without repeating
 the name, how it reaches the workspace and how it stands. A synced share opens
-at its copy, the others live. With nothing shared, the section says to share
-from Imbue Studio. Something dragged in from the computer onto a share's row
+at its copy, the others live. Where Imbue Studio frames the workspace (it says
+`opensLocalFiles` with `minds:embedder-capabilities`, which the shell passes on
+in each window's handshake), the list ends in "Manage connected files": it
+sends `minds:open-local-files`, and Studio opens its Permissions pane at Local
+files, where the user shares files and folders, stops sharing them, or turns
+syncing on; coming back to the window reads the list again. A plain browser, a
+phone or a share visit never shows it; with nothing shared, the section there
+says to share from Imbue Studio. Something dragged in from the computer onto a share's row
 uploads into that share, as onto any folder. The sidebar's width is dragged from
 its edge (double-click puts it back) and kept with the other preferences. Jumping to a sidebar row starts the
 column view afresh there; drilling down into a folder that happens to be a
@@ -108,6 +151,10 @@ shared by every window.
   ahead of the workspace's own element-menu rows; right-click on a folder's
   background offers New Folder, New File, Upload Files, and Upload Folder,
   which the + button offers too.
+- Download, here and on a file's page, loads the file's `?download` (a folder's
+  `?zip`) in a hidden frame (`workspace_ui`'s `startDownload`), so the request
+  carries the workspace's session inside Imbue Studio; what the server says
+  instead of sending the file shows as a toast.
 - Files dragged in from outside upload into the folder under the pointer (a
   folder's tile or row, a column, a shortcut, a path segment) or else the folder
   on show, folders included; entries dragged onto a folder move into it, except
@@ -116,10 +163,10 @@ shared by every window.
   show their progress in a panel at the bottom right, which goes away a moment
   after the last one lands and stays up when one failed.
 
-Under 700px of the frame's own width the window lays itself out for a phone:
-the sidebar floats over the folder from a button at the toolbar's start, there
-is no column view, one tap opens, and every
-entry carries a "..." button with its menu.
+Under 520px of the frame's own width the window lays itself out for a phone:
+the sidebar floats over the folder from a button at the toolbar's start, one
+tap opens, and every entry carries a "..." button with its menu. The column
+view needs more room beside the sidebar, and is offered only from 700px.
 
 ## Opening a folder or a file
 
@@ -138,16 +185,77 @@ its own, and Edit its `?edit` page, each through the app contract's `shell:open`
 with `ifPresent: "focus"`, so a window already on that page is raised instead of
 a second one opening. Outside the workspace the page opens in place. A file's
 window is for that file alone and is closed when done with: it offers no way
-back to the folder, and deleting the file leaves it saying so. A view page draws images, video, audio, and PDFs in the browser's own
-viewers and text as text; an edit page is a text editor that saves with Save or
-Cmd/Ctrl+S. Both offer Download, Rename, Copy Path, and Delete, and a view page
-of text an Edit icon beside Download.
+back to the folder, and deleting the file leaves it saying so. A view page draws images, video, and audio in the browser's own
+viewers, a PDF with PDF.js and markdown formatted (both below), and text as text; an image zooms around the pointer with a pinch (on a
+trackpad, or two fingers on a touch screen) or Ctrl+scroll, and moves by
+dragging while zoomed, never past its own edges (`views/ZoomableImage.ts`, with
+`@panzoom/panzoom`'s own gestures). An edit page is a text editor
+that saves with Save or Cmd/Ctrl+S. Both offer Download, Rename, Copy Path, and
+Delete, and a view page of text an Edit icon beside Download.
 
 `frontend/public/404.html` is Files' own "not found" page, copied into the
 build as-is and served, with status 404, for every page asked for that does not
 exist. Nothing is filled in there, so the page reads the path asked for from its
 own address, names it, links the nearest folder above it that exists (asking each
 folder's `?json`), and posts the location beacon, titled after the missing name.
+
+A PDF's view page draws it with PDF.js (`frontend/src/pdf/`, whose code loads only
+when such a page opens): every page scrolled through, each drawn as it comes into
+view, with its text selectable and its links live, under a bar with the page in
+view (a field to jump to another), the page count, and the zoom (out, fit to width,
+in); a pinch or Ctrl+scroll zooms around the pointer, as on an image. A link within
+the document moves within it, and a link out of it is followed as any link in the
+page is (the app contract's link rule). PDF.js parses bytes nobody vouches for, and
+the Files origin can change the whole workspace, so PDF.js runs in a viewer frame
+(`frontend/src/viewerFrame/`): sandboxed with `allow-scripts` alone, which has no
+origin, under a policy that reaches no network (`viewerFrame/frameDocument.ts`, with
+what PDF.js adds in `pdf/framePolicy.ts`), and never runs a PDF's own JavaScript.
+The frame's bootstrap is handed one end of a message channel the moment it says it
+is listening, while the frame can hold nothing but the document the page gave it;
+the viewer's code comes on that channel, and from then on the viewer and the page
+talk on it alone (`viewerFrame/ViewerFrame.ts`). It dies with the frame's document,
+so a document that took the viewer's place could neither ask the page for anything
+nor be sent anything; and the bootstrap takes no drop, which would load in the
+viewer's place. The
+page alone talks to the server (`session.ts`): it reads the file in ranges
+(`ranges.ts`: its length from the first answer's `Content-Range`, each later range
+of that same version, by `If-Range`), so a large PDF's first page shows without
+the whole file being fetched, and hands the frame, by message (`protocol.ts`), the
+viewer's code, PDF.js's worker, and each of PDF.js's own files it asks for: its
+character maps, standard fonts, and image decoders, which the build ships under
+`static/pdfjs/` with their licences. A PDF that cannot be shown (damaged, protected
+by a password, or not readable from the server) says so and offers Download. The
+browser's own PDF viewer is not used: Chromium does not run it in a sandboxed
+frame, and every Files page sits in two, Imbue Studio's and the shell's.
+
+A markdown file's view page (`.md` or `.markdown`, once the server says it reads as
+text) draws it formatted, as GitHub draws a README (`frontend/src/markdown/`, whose
+code loads only when such a page opens): headings, emphasis, lists and task lists,
+tables, quotes, code blocks (not highlighted), front matter shown as written above
+the document, and the HTML a file carries once DOMPurify has taken out anything
+that runs, restyles the viewer, or sends a form, and the address off every link
+but an HTML one (an SVG link, or an image map's, would take the frame itself
+elsewhere when clicked). It wears the page's theme: the
+page reads the theme's values off its own root and hands them over, and again
+whenever the page puts on another theme (`theme.ts`). A link within the document
+moves within it (a heading's id is GitHub's, `user-content-<slug>`); a link to a
+file or folder, by a path relative to the file, an absolute path, or a `file:` URL,
+opens that file's view page, at the heading it names; any other link is followed
+as any link in the page is (the app contract's link rule). A markdown file is text
+nobody vouches for, and drawing it means turning it into HTML, so it is drawn in a
+viewer frame as a PDF is: the page reads the text, as it does for any text file,
+hands it over by message (`protocol.ts`), and resolves every link the frame hands
+back itself (`references.ts`), one name of its path at a time: a name that decodes
+to hold a slash, a dot name, or an empty one before the last would name another
+place once written back into an address (`//host` is another host), so it leads
+nowhere. The frame cannot read a picture either, so the page
+reads each one the file shows that Files serves (by a path relative to the file, an
+absolute path, or a `file:` URL; only a name that is a picture's, at most 20 MB of
+one, four at a time and each within a minute, and none once a document's have
+passed 256 MB: `pictures.ts`) and hands over its bytes, asked for once however many places show
+it; a picture on the web is not fetched, and it, like one that is missing or too
+large, shows its description and why it isn't shown in its place. The Edit icon opens the text in the editor, as for
+any text file, and Done there shows it formatted again.
 
 ## Opening a linked file or folder
 
@@ -158,14 +266,17 @@ it, such as a chat's link to an absolute path). The shell shows the path's
 `?view` page in a Files window: a file's view page, or, for a folder, the folder
 itself, since Files reads `?view` on a folder as the folder. A window already on
 that file or folder, as `/a/b`, `/a/b/`, or `/a/b/?view`, is raised instead of
-opening another.
+opening another. A window on a file's view page is also reloaded
+(`reload_when_raised`), so a file rewritten under the same name shows its new
+content; a folder's window is only raised, since it keeps itself current.
 
 ## Tests
 
 `system/test_app_manifests.py` checks the manifest against the program line, and
 `system/test_supervisord_layout.py` the program block. `src/files_app/server_test.py`
 drives the Files server over a temporary folder and an in-memory gateway
-(`testing.py`'s `FakeComputer` answers as a computer's file server does). The
+(`testing.py`'s `FakeComputer` answers as a computer's file server does, and as
+its Studio does), and `connections_cache_test.py` the cache over it. The
 frontend's own vitest suites sit beside its sources (`npm test` at `system/`).
 `test_files_app.py` (marked `browser`) runs the Files server over a temporary
 folder (`conftest.py`, with the shares stubbed) and drives the app in Chromium:
@@ -174,3 +285,18 @@ by drop, the sidebar's rows and resizing, the phone layout, and the file
 pages. The shell's
 `test_e2e.py` runs the Files server to check that files open in workspace
 windows.
+
+`test_files_pdf.py` (marked `browser`) opens PDFs written by the test: every page
+drawn with its text and the page count, jumping and zooming, drawing inside a frame
+with the shell's sandbox list, the PDF frame's lack of an origin and of the network,
+links within and out of a document, the character maps reaching the frame through
+the page, a damaged PDF and a password-protected one, and a large PDF whose first
+page shows after under half of it is read.
+
+`test_files_markdown.py` (marked `browser`) opens markdown files written by the
+test: a document drawn formatted, Edit showing its text and Done showing it drawn
+again, the markdown frame's lack of an origin and of the network, a file's own
+script never running, links within a document, to another file's heading, and out
+of the document to the shell, the frame wearing the page's theme as it changes, and
+the workspace's pictures drawn while one from the web, and one missing, say why
+they are not.

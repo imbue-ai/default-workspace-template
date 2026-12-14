@@ -15,14 +15,18 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 
+from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.chat_seed import FIRST_RUN_WELCOME
+from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.signed_in import SignedIn
+from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.server import create_application
 from imbue.chat.state import ChatAppState
 from imbue.chat.testing import FakePexpectProcess
@@ -76,7 +80,16 @@ def test_lanes_carry_every_key_the_chooser_reads() -> None:
         }
         assert lane["harness_label"], "the sign-in header has nothing to name the harness with"
         for method in lane["methods"]:
-            assert set(method) == {"id", "label", "description", "signup_url", "note", "shape", "is_primary"}
+            assert set(method) == {
+                "id",
+                "label",
+                "description",
+                "signup_url",
+                "key_hint",
+                "note",
+                "shape",
+                "is_primary",
+            }
         for key_provider in lane["key_providers"]:
             assert set(key_provider) == {"provider_id", "display", "env_var", "hint"}
 
@@ -89,6 +102,16 @@ def test_exactly_one_method_per_lane_is_primary() -> None:
         assert [m["is_primary"] for m in lane["methods"]].count(True) == 1
 
 
+def test_a_key_paste_says_what_a_key_looks_like_and_no_other_method_does() -> None:
+    with _client() as client:
+        lanes = client.get("/api/lanes").get_json()["lanes"]
+    hints = {(lane["id"], method["id"]): method["key_hint"] for lane in lanes for method in lane["methods"]}
+    assert hints[("google", "api_key")] == "AIza... or AQ..."
+    assert hints[("anthropic", "api_key")] == "sk-ant-..."
+    assert hints[("google", "oauth")] == ""
+    assert hints[("openai", "chatgpt")] == ""
+
+
 def test_accounts_carry_every_key_the_picker_reads() -> None:
     account_id, _ = mint_account_dir()
     commit_account(account_id, "anthropic", "Anthropic")
@@ -96,7 +119,7 @@ def test_accounts_carry_every_key_the_picker_reads() -> None:
         response = client.get("/api/accounts")
     assert response.status_code == 200
     payload = response.get_json()
-    assert set(payload) == {"accounts", "mru", "default"}
+    assert set(payload) == {"accounts", "mru", "default", "is_first_run_provider_step_pending"}
     (row,) = payload["accounts"]
     # `label` is the composed string for anything showing one; `provider` / `harness_label` /
     # `seq` are its parts, which the combo card renders at different sizes on one row.
@@ -110,6 +133,7 @@ def test_accounts_carry_every_key_the_picker_reads() -> None:
         "name",
         "label",
         "reauth_method",
+        "signed_in_at",
     }
     assert row["provider"] == "Anthropic"
     assert row["harness_label"] == "Claude Code"
@@ -122,7 +146,7 @@ def test_pinning_and_unpinning_the_default_through_the_row_route() -> None:
     first_id, _ = mint_account_dir()
     commit_account(first_id, "anthropic", "Anthropic")
     second_id, _ = mint_account_dir()
-    commit_account(second_id, "google", "Google")
+    commit_account(second_id, "google", "Gemini")
     with _client() as client:
         assert client.patch(f"/api/accounts/{first_id}", json={"is_default": True}).status_code == 200
         assert client.get("/api/accounts").get_json()["default"] == first_id
@@ -274,6 +298,36 @@ def test_a_key_paste_mints_an_account_and_lists_it(tmp_path: Path) -> None:
     assert len(read_index().accounts) == 1
 
 
+def _paste_key(client: FlaskClient, lane_id: str, api_key: str) -> str:
+    started = client.post("/api/accounts", json={"lane_id": lane_id, "method_id": "api_key"})
+    submitted = client.post(f"/api/accounts/flow/{started.get_json()['flow_id']}", json={"api_key": api_key})
+    assert submitted.get_json()["state"] == "ok"
+    return submitted.get_json()["account_id"]
+
+
+def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_is_listed_as_the_default(
+    tmp_path: Path,
+) -> None:
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    service = AuthFlowService.create(
+        home=None,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
+    )
+    with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=service)) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+
+        first = _paste_key(client, "anthropic", "sk-ant-xyz")
+        second = _paste_key(client, "openai", "sk-openai-123")
+        listed = client.get("/api/accounts").get_json()
+
+    assert listed["is_first_run_provider_step_pending"] is True
+    assert listed["default"] == first
+    assert listed["mru"] == second
+
+
 def test_aborting_a_flow_leaves_no_account_behind(tmp_path: Path) -> None:
     with _client(_signed_in_service(tmp_path)) as client:
         flow_id = client.post("/api/accounts", json={"lane_id": "opencode-go", "method_id": "api_key"}).get_json()[
@@ -307,6 +361,22 @@ def test_a_key_provider_the_lane_does_not_have_is_refused(tmp_path: Path) -> Non
             json={"api_key": "sk-test", "key_provider": "not-a-real-provider"},
         )
     assert response.status_code == 400
+
+
+def test_a_malformed_gemini_key_is_refused_with_why_and_the_same_flow_takes_a_corrected_one(tmp_path: Path) -> None:
+    with _client(_signed_in_service(tmp_path)) as client:
+        flow_id = client.post("/api/accounts", json={"lane_id": "google", "method_id": "api_key"}).get_json()[
+            "flow_id"
+        ]
+        refused = client.post(f"/api/accounts/flow/{flow_id}", json={"api_key": "AIza with spaces"})
+        corrected = client.post(f"/api/accounts/flow/{flow_id}", json={"api_key": " AIzaSyD-test-key-e04f "})
+
+    assert refused.status_code == 400
+    assert "not a Gemini API key" in refused.get_json()["detail"]
+    assert corrected.status_code == 200
+    assert corrected.get_json()["state"] == "ok"
+    (account,) = read_index().accounts
+    assert (account_dir(account.id) / "gemini_api_key").read_text() == "AIzaSyD-test-key-e04f\n"
 
 
 def test_a_null_name_clears_rather_than_naming_the_account_None() -> None:
@@ -375,19 +445,6 @@ def test_account_model_options_offers_the_catalog_for_a_static_harness_and_the_a
         assert [option["id"] for option in offered.get_json()["options"]] == ["gpt-6-astra"]
 
         assert client.get("/api/accounts/acct-nope/model-options").status_code == 404
-
-
-def test_account_model_options_offers_nothing_for_a_harness_whose_model_the_chat_cannot_switch(
-    tmp_path: Path,
-) -> None:
-    """Antigravity's model is changed from its terminal, so the dialog is offered no pick it could not apply."""
-    agy_id, _ = mint_account_dir()
-    commit_account(agy_id, "google", "Google")
-    manager = AgentManager.build(WebSocketBroadcaster(), mngr_binary="/bin/true")
-    with _client_for(build_test_state(agent_manager=manager)) as client:
-        answered = client.get(f"/api/accounts/{agy_id}/model-options")
-        assert answered.status_code == 200
-        assert answered.get_json() == {"models": None, "options": []}
 
 
 # the relayed browser callback
@@ -476,6 +533,11 @@ def test_an_api_key_account_signs_in_again_with_a_key() -> None:
     codex_key_id, codex_key_dir = mint_account_dir()
     commit_account(codex_key_id, "openai", "OpenAI")
     (codex_key_dir / "auth.json").write_text('{"auth_mode": "apikey", "OPENAI_API_KEY": "sk-proj-7d2a"}')
+    google_id, _ = mint_account_dir()
+    commit_account(google_id, "google", "Gemini")
+    gemini_key_id, gemini_key_dir = mint_account_dir()
+    commit_account(gemini_key_id, "google", "Gemini")
+    write_gemini_api_key(gemini_key_dir, "AIzaSyD-test-key-a31c", None)
 
     with _client() as client:
         rows = client.get("/api/accounts").get_json()["accounts"]
@@ -484,4 +546,6 @@ def test_an_api_key_account_signs_in_again_with_a_key() -> None:
         subscription_id: "subscription",
         key_id: "api_key",
         codex_key_id: "api_key",
+        google_id: "oauth",
+        gemini_key_id: "api_key",
     }

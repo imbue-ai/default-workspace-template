@@ -84,7 +84,7 @@ Commands:
   ready [-a X] [-T X] [--include-steps|--only-steps]   List open/in-progress tickets with deps resolved
   blocked [-a X] [-T X] [--include-steps|--only-steps]   List open/in-progress tickets with unresolved deps
   closed [--limit=N] [-a X] [-T X] [--include-steps|--only-steps]   List recently closed tickets
-  steps [--agent=X] [--status=X] [--all-agents]   List this agent's open step records
+  steps [--agent=X] [--status=X] [--all-agents]   List the open step records of this agent's scope
   show <id>                Display ticket (renders ## Children for regular sub-tickets and ## Steps for step children)
   add-note <id> [text]     Append timestamped note (or pipe via stdin)
   super <cmd> [args]       Bypass plugins, run built-in command directly

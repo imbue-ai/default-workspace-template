@@ -4,18 +4,21 @@ The wrapper sets its own memory-shedding band from a named service key, then
 execs the service command with its args untouched. We verify the exec + arg
 forwarding end to end via a subprocess with a fake command that records what it
 was run with, and -- on a host with a writable ``/proc/self/oom_score_adj`` --
-that the band is actually applied and survives the exec.
+that the band is actually applied and survives the exec. That a program waits
+out the first-page hold between its tag and its exec is checked in process.
 """
 
 from __future__ import annotations
 
-import configparser
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from oom_priority import bands
+import oom_tag_service
+import pytest
+from oom_priority import bands, first_page_hold
+from oom_priority.supervisord_testing import supervisord_commands
 
 _SCRIPT = Path(__file__).parent / "oom_tag_service.py"
 _SUPERVISORD_CONF = Path(__file__).resolve().parents[3] / "supervisord.conf"
@@ -27,32 +30,9 @@ _HAS_WRITABLE_PROC_OOM = os.access(_PROC_OOM, os.W_OK)
 _USER_SERVICE_KEY = "user"
 
 
-def _command_by_supervisord_program() -> dict[str, str]:
-    """Every program / event listener the workspace defines, and its command.
-
-    supervisord's config is an ini file, so ``configparser`` reads it directly:
-    that skips the file's prose comments (which mention the wrapper by name
-    without invoking it) and folds continuation lines, both of which a
-    line-by-line scan has to special-case. Interpolation is off because
-    supervisord's own ``%(ENV_x)s`` syntax is not configparser's.
-
-    Programs live one per file under ``supervisord.conf.d/``, so the main config
-    declares none of them. ``configparser`` does not follow supervisord's
-    ``[include]``, so the drop-ins are read after it (``system/test_supervisord_layout.py``
-    pins that directory as the one the include glob names). Reading only the main
-    config would leave the band checks below asserting over nothing at all while
-    appearing to pass, which is exactly the silent gap they exist to close.
-    """
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read(_SUPERVISORD_CONF)
-    parser.read(
-        sorted((_SUPERVISORD_CONF.parent / "supervisord.conf.d").glob("*.conf"))
-    )
-    return {
-        section.partition(":")[2]: parser[section].get("command", "")
-        for section in parser.sections()
-        if section.startswith(("program:", "eventlistener:"))
-    }
+def _supervised_commands() -> dict[str, str]:
+    """Every program and event listener the workspace defines, and its command."""
+    return supervisord_commands(_SUPERVISORD_CONF, ("program", "eventlistener"))
 
 
 def _service_key_of(command: str) -> str | None:
@@ -120,6 +100,33 @@ def test_missing_command_exits_nonzero_with_usage(tmp_path: Path) -> None:
     assert "usage:" in result.stderr
 
 
+def test_a_program_waits_out_the_first_page_hold_once_tagged_and_before_its_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The wrapper cannot be pointed at a mark other than the machine's own, and its
+    # exec would replace this process, so what it does to the machine is recorded
+    # in place of being done.
+    steps: list[tuple[str, object]] = []
+    monkeypatch.setattr(sys, "argv", [str(_SCRIPT), "files", "fake-service", "--flag"])
+    monkeypatch.setattr(
+        bands, "set_oom_score_adj", lambda pid, adj: steps.append(("tag", adj))
+    )
+    monkeypatch.setattr(
+        first_page_hold,
+        "wait_out_first_page_hold",
+        lambda service_key: steps.append(("wait", service_key)),
+    )
+    monkeypatch.setattr(os, "execvp", lambda file, args: steps.append(("exec", args)))
+
+    oom_tag_service.main()
+
+    assert steps == [
+        ("tag", bands.SERVICE_BANDS["files"]),
+        ("wait", "files"),
+        ("exec", ["fake-service", "--flag"]),
+    ]
+
+
 def test_every_service_key_in_supervisord_conf_has_a_band() -> None:
     # A built-in service whose key is missing from SERVICE_BANDS silently falls
     # back to USER_SERVICE (200) -- which sits ABOVE every built-in, so it would
@@ -128,15 +135,39 @@ def test_every_service_key_in_supervisord_conf_has_a_band() -> None:
     # miss for months (this is what happened to `xvfb`). Catch it here instead.
     keys = [
         key
-        for key in (_service_key_of(command) for command in _command_by_supervisord_program().values())
+        for key in (
+            _service_key_of(command) for command in _supervised_commands().values()
+        )
         if key is not None
     ]
     assert keys, f"no oom_tag_service.py invocations found in {_SUPERVISORD_CONF}"
-    unbanded = sorted({key for key in keys if key not in bands.SERVICE_BANDS})
+    unbanded = sorted({key for key in keys if bands.tag_key_band(key) is None})
     assert not unbanded, (
-        f"supervisord.conf passes service keys with no SERVICE_BANDS entry: {unbanded}. "
-        "Add each to SERVICE_BANDS (or pass 'user' if it really is user-created)."
+        f"supervisord.conf passes service keys with no band: {unbanded}. "
+        "Add each to SERVICE_BANDS, or to _NON_SERVICE_PROGRAM_BANDS under its program name "
+        "(or pass 'user' if it really is user-created)."
     )
+
+
+def test_every_first_page_service_key_is_one_a_supervisord_program_passes() -> None:
+    # A first-page program whose key the hold does not know is held back like any
+    # other: it waits for its own port until the mark runs out, and supervisord
+    # reports it as running all the while.
+    keys = {_service_key_of(command) for command in _supervised_commands().values()}
+    unused = sorted(first_page_hold.FIRST_PAGE_SERVICE_KEYS - keys)
+    assert not unused, (
+        f"no program in supervisord.conf passes these first-page service keys: {unused}. "
+        "Name in FIRST_PAGE_SERVICE_KEYS the keys the share gateway, the shell and the chat app pass."
+    )
+
+
+def test_a_tag_key_resolves_through_the_service_bands_then_the_program_bands() -> None:
+    assert (
+        bands.tag_key_band("system_interface")
+        == bands.SERVICE_BANDS["system_interface"]
+    )
+    assert bands.tag_key_band("screen-neko") == bands.SCREEN_STACK
+    assert bands.tag_key_band("no-such-program") is None
 
 
 def test_every_built_in_supervisord_program_has_an_explicit_band() -> None:
@@ -155,7 +186,7 @@ def test_every_built_in_supervisord_program_has_an_explicit_band() -> None:
     # into a workspace). For those the fallback is not an oversight: the wrapper
     # and the backstop then independently agree on USER_SERVICE, and a user's own
     # app belongs above every built-in, not inside their map.
-    command_by_program = _command_by_supervisord_program()
+    command_by_program = _supervised_commands()
     assert command_by_program, f"no program sections found in {_SUPERVISORD_CONF}"
     implicit = sorted(
         {

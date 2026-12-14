@@ -5,10 +5,15 @@ description = "The chat app: live conversations with mngr-managed agents, served
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    # The account index's models and reader, and the runners behind chat titles and reply suggestions.
+    "ai-integration",
     "app-manifest",
-    "app-schema",
+    "imbue-app-sdk",
     "chat-background-tasks",
+    "onboarding-activity",
     "concurrency-group",
+    # Tells a write the full disk refused apart from other failures, and the line the user is told.
+    "disk-headroom",
     "flask>=3.0",
     "flask-sock>=0.7",
     "httpx>=0.27",
@@ -19,23 +24,30 @@ dependencies = [
     "imbue-mngr-pi-coding",
     "imbue-mngr-opencode",
     "imbue-mngr-antigravity",
+    "imbue-mngr-grok",
     "imbue-mngr-autocompact",
+    # The latchkey gateway's address, credentials and headers, read from the environment mngr injects.
+    "latchkey-access",
     "oom-priority",
     "pexpect>=4.9",
     "pydantic-settings>=2.13.1",
     "pyte>=0.8",
     "simple-websocket>=1.0",
+    # Resolves account-keyed settings (keybindings) for a request identity.
+    "workspace-profile",
     "tk-command-parsing",
     "tomlkit>=0.12",
     "watchdog>=4.0",
     "werkzeug>=3.0",
+    # Serves the workspace's themes from this app's own origin (docs/system/blueprint/workspace-themes/).
+    "workspace-themes",
     "workspace-layout",
 ]
 license = {text = "FCL-1.0-MIT"}
 
 [dependency-groups]
 dev = [
-    "app-schema[testing]",
+    "imbue-app-sdk[testing]",
     "playwright>=1.40",
     "pytest-playwright>=0.4",
     "pytest>=9.0",
@@ -54,34 +66,37 @@ dev = [
     # The shell, for the two-process fixture the e2e suite and the system tests boot (the
     # chat is framed by the shell, so a chat page can only be driven through it).
     "system-interface",
+    # The Onboarding checklist app, which the e2e suite serves beside the shell and the chat.
+    "onboarding-checklist",
+    # The stdlib-only scripts whose copies of this package's wire constants the tests pin.
+    "workspace-scripts",
+    "update-self-skill",
     "ruff~=0.12.8",
     # Used by check_no_type_errors in test_ratchets.py. Pinned to the version the source was
     # last verified clean against (see the system interface's pyproject).
-    "ty==0.0.85",
+    "ty==0.0.87",
 ]
 
 [project.scripts]
 chat-app = "imbue.chat.main:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build]
-artifacts = [
-    "imbue/chat/static/**",
-]
-
-[tool.hatch.build.targets.wheel]
-packages = ["imbue"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
+required_plugins = ["pytest-workspace-env"]
 timeout_func_only = true
+# Same tmp_path retention as the root config, which says why.
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 markers = [
     "acceptance: marks tests as requiring network access, Modal credentials, etc. These are required to pass in CI",
     "browser: marks tests that drive a browser",
     "frontend: marks tests that read an app's frontend source",
     "real_claude: marks tests that run the real claude binary",
+    "real_codex: marks tests that run the real codex binary",
+    "real_pi: marks tests that run the real pi binary",
     "flaky: marks tests as known-flaky (retried by offload with a separate retry count)",
 ]
 junit_family = "xunit1"
@@ -93,11 +108,11 @@ addopts = [
   "--durations=20",
   "--timeout=10",
   "--timeout-method=signal",
-  # The `browser` and `real_claude` tests are skipped by default. A later `-m` on the
-  # command line replaces this one: `-m ''` runs everything (as CI does), and `-m browser`
+  # The `browser`, `real_claude`, `real_codex` and `real_pi` tests are skipped by default. A later
+  # `-m` on the command line replaces this one: `-m ''` runs everything (as CI does), and `-m browser`
   # runs only the browser tests. A run of only some of the tests needs `--no-cov`, or it
   # fails the coverage floor below.
-  "-m", "not browser and not real_claude",
+  "-m", "not browser and not real_claude and not real_codex and not real_pi",
 ]
 
 [tool.coverage.run]
@@ -114,7 +129,7 @@ omit = [
 default-flags=["report"]
 default-flags-tui=["report"]
 default-flags-ide=["report"]
-format-command="uv run ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
+format-command="uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
 
 # Makes this directory ty's project (test_no_type_errors runs ty from here). ty
 # skips a pyproject.toml with no [tool.ty] table and keeps searching upward, so
@@ -156,9 +171,14 @@ fail_under = 75
 
 [tool.coverage.paths]
 # Coverage data measured inside the workspace image on Modal (the
-# test-offload CI job) records the sandbox's paths; map them back so
+# test-offload CI job) records the sandbox's resolved paths (its
+# /home/user is a symlink to /mngr-vol/home); map them back so
 # the runner can combine the batches and enforce the floor above.
 source = [
     ".",
-    "/home/user/workspace/system/apps/chat/",
+    "/mngr-vol/home/workspace/system/apps/chat/",
 ]
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "imbue.chat"

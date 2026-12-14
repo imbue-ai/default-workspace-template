@@ -14,17 +14,20 @@ import json
 from pathlib import Path
 from typing import Final
 
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
+from ai_integration.account_index import NumberedAccount
+from ai_integration.account_index import numbered_provider
+from ai_integration.agy_exec import read_agy_gemini_api_key
 from flask import Flask
 from flask import Response
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import StrictBool
 
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts
 from imbue.chat.harnesses.auth_flows import FlowError
 from imbue.chat.harnesses.auth_flows import FlowShape
@@ -41,9 +44,6 @@ from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.lanes import LaneNotFoundError
 from imbue.chat.harnesses.lanes import PasteMethod
 from imbue.chat.harnesses.lanes import get_lane
-from imbue.chat.harnesses.lanes import numbered_provider
-from imbue.chat.harnesses.model import SwitchMode
-from imbue.chat.harnesses.registry import get_catalog
 from imbue.chat.harnesses.registry import list_account_options
 from imbue.chat.identity import forbid_unless_owner
 from imbue.chat.models import ModelOptionsResponse
@@ -65,8 +65,13 @@ class SignInMethodRow(FrozenModel):
     label: str = Field(description="The method's name on its button")
     description: str = Field(description="What the method asks of the user, in a line")
     signup_url: str = Field(description="Where to get a key for a paste method; '' for the others")
+    key_hint: str = Field(
+        description="What a key looks like, for a paste method's field on a lane without key providers; '' for the others"
+    )
     note: str = Field(description="A note shown beside an app-server method; '' for the others")
-    shape: FlowShape = Field(description="What the dialog renders for the flow: a link and a code, a code, or a paste")
+    shape: FlowShape = Field(
+        description="What the dialog renders for the flow: a link and a code, a link to approve, a code, or a paste"
+    )
     is_primary: bool = Field(description="Whether this is the lane's first, recommended method")
 
 
@@ -111,6 +116,9 @@ class AccountRow(FrozenModel):
     name: str = Field(description="The user's own name for the account; '' for none")
     label: str = Field(description="The provider, the harness and the number as one string")
     reauth_method: str = Field(description="The method 'Sign in again' runs for the account")
+    signed_in_at: str | None = Field(
+        description="When the account last finished a sign-in (ISO 8601), or null for one signed in before this was kept"
+    )
 
 
 class AccountsResponse(FrozenModel):
@@ -119,6 +127,9 @@ class AccountsResponse(FrozenModel):
     accounts: tuple[AccountRow, ...] = Field(description="Every signed-in account, in index order")
     mru: str | None = Field(description="The account the newest chat was created on, if any")
     default: str | None = Field(description="The account the user pinned for new chats, if any")
+    is_first_run_provider_step_pending: bool = Field(
+        default=False, description="Whether the first run's provider page is still owed to the workspace's owner"
+    )
 
 
 class StartFlowRequest(FrozenModel):
@@ -186,6 +197,7 @@ def list_lanes() -> Response:
                     label=method.label,
                     description=method.description,
                     signup_url=method.signup_url if isinstance(method, PasteMethod) else "",
+                    key_hint=method.key_hint if isinstance(method, PasteMethod) else "",
                     note=method.note if isinstance(method, AppServerMethod) else "",
                     shape=flow_shape(method),
                     is_primary=index == 0,
@@ -210,27 +222,62 @@ def list_accounts() -> Response:
     """
     index = accounts.read_index()
     # An account on a lane this build no longer has is left out rather than a 500, so the user
-    # can still see and delete their other accounts (``harness_for`` logs it).
-    rows = tuple(
-        AccountRow(
-            id=numbered.account.id,
-            lane=numbered.account.lane,
-            harness=numbered.harness,
-            # The number rides `provider` rather than `label` alone. Every surface that shows an
-            # account renders the provider and the harness as two spans at different sizes, so a
-            # number that lives only in the composed string is a number nothing displays -- which
-            # is exactly how two "Anthropic (Claude Code)" rows ended up indistinguishable. The
-            # composed label serves anything showing one string.
-            provider=numbered_provider(numbered.display, numbered.number),
-            harness_label=HARNESS_LABEL[numbered.harness],
-            seq=numbered.number,
-            name=numbered.account.name,
-            label=numbered.label,
-            reauth_method=_reauth_method_id(numbered.account, numbered.harness),
+    # can still see and delete their other accounts.
+    rows = tuple(_account_row(numbered) for numbered in accounts.number_accounts(index.accounts))
+    return model_response(
+        AccountsResponse(
+            accounts=rows,
+            mru=index.mru,
+            default=index.default_account,
+            is_first_run_provider_step_pending=get_state().agent_manager.is_first_run_provider_step_pending(),
         )
-        for numbered in accounts.number_accounts(index.accounts)
     )
-    return model_response(AccountsResponse(accounts=rows, mru=index.mru, default=index.default_account))
+
+
+def _account_row(numbered: NumberedAccount) -> AccountRow:
+    harness = HarnessType(numbered.harness)
+    return AccountRow(
+        id=numbered.account.id,
+        lane=numbered.account.lane,
+        harness=harness,
+        # The number rides `provider` rather than `label` alone. Every surface that shows an
+        # account renders the provider and the harness as two spans at different sizes, so a
+        # number that lives only in the composed string is a number nothing displays -- which
+        # is exactly how two "Anthropic (Claude Code)" rows ended up indistinguishable. The
+        # composed label serves anything showing one string.
+        provider=numbered_provider(numbered.display, numbered.number),
+        harness_label=HARNESS_LABEL[harness],
+        seq=numbered.number,
+        name=numbered.account.name,
+        label=numbered.label,
+        reauth_method=_reauth_method_id(numbered.account, harness),
+        signed_in_at=accounts.read_signed_in_at(numbered.account.id),
+    )
+
+
+class FirstRunProviderStepResponse(FrozenModel):
+    """Response from GET /api/first-run/provider-step."""
+
+    is_pending: bool = Field(
+        description="Whether the first run's provider page is still owed to the workspace's owner"
+    )
+
+
+def read_first_run_provider_step() -> Response:
+    """``GET /api/first-run/provider-step``: whether the first run's provider page is still owed, which the shell
+    asks as it serves its own page (the manifest's ``first_run_provider_step_path``)."""
+    return model_response(
+        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.is_first_run_provider_step_pending())
+    )
+
+
+def finish_first_run_provider_step() -> Response:
+    """``POST /api/first-run/provider-step/done``: the owner pressed Skip or Next on the first run's provider page."""
+    refusal = forbid_unless_owner()
+    if refusal is not None:
+        return refusal
+    get_state().agent_manager.finish_first_run_provider_step()
+    return model_response(OkResponse())
 
 
 def _reauth_method_id(account: accounts.Account, harness: HarnessType) -> str:
@@ -247,6 +294,8 @@ def _reauth_method_id(account: accounts.Account, harness: HarnessType) -> str:
             )
         case HarnessType.CODEX:
             is_key = _codex_auth_mode(folder) == "apikey"
+        case HarnessType.ANTIGRAVITY:
+            is_key = read_agy_gemini_api_key(folder) is not None
         case _:
             is_key = False
     if is_key:
@@ -273,9 +322,9 @@ def account_model_options(account_id: str) -> Response:
     """The models a switch onto ``account_id`` can pick from: the switch dialog's offer for a handoff or a rebind.
 
     The account-level twin of the per-chat ``/model-options``. A static harness offers its whole
-    catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex)
-    has no catalog to offer, so the account's own codex is asked for it. A harness whose model the
-    chat app cannot switch offers nothing (``options`` empty).
+    catalog (``models`` and ``options`` both null). A harness whose set is account-derived (codex,
+    antigravity, grok) asks the account's own codex, agy or grok for it; grok's catalog stands in
+    when its account has no list.
 
     The question is put to the ACCOUNT, never to some other account's agent: the two accounts of one
     provider can be on different subscriptions and genuinely offer different models, so an answer
@@ -289,8 +338,6 @@ def account_model_options(account_id: str) -> Response:
     harness = accounts.harness_for(account)
     if harness is None:
         return _error_response(f"Account {account_id} is on a lane this build does not have", status_code=404)
-    if get_catalog(harness).switch_mode is SwitchMode.READ_ONLY:
-        return model_response(ModelOptionsResponse(models=None, options=()))
     options = list_account_options(harness, accounts.account_dir(account_id))
     return model_response(ModelOptionsResponse(models=None, options=options))
 
@@ -423,6 +470,8 @@ ROUTE_TABLE: Final[RouteTable] = {
         request_model=UpdateAccountRequest, response_model=OkResponse
     ),
     ("GET", "/api/accounts/{account_id}/model-options"): RouteModels(response_model=ModelOptionsResponse),
+    ("GET", "/api/first-run/provider-step"): RouteModels(response_model=FirstRunProviderStepResponse),
+    ("POST", "/api/first-run/provider-step/done"): RouteModels(response_model=OkResponse),
 }
 
 
@@ -443,4 +492,8 @@ def register_routes(application: Flask) -> None:
     application.add_url_rule("/api/accounts/<account_id>", view_func=update_account, methods=["PATCH"])
     application.add_url_rule(
         "/api/accounts/<account_id>/model-options", view_func=account_model_options, methods=["GET"]
+    )
+    application.add_url_rule("/api/first-run/provider-step", view_func=read_first_run_provider_step, methods=["GET"])
+    application.add_url_rule(
+        "/api/first-run/provider-step/done", view_func=finish_first_run_provider_step, methods=["POST"]
     )

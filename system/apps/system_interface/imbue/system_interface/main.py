@@ -5,10 +5,16 @@ import signal
 from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
+from typing import Final
 
+from app_manifest.primitives import AppUrl
+from app_manifest.registry import register_app
 from app_manifest.registry_location import registry_path
 from flask import Flask
 from loguru import logger
+from share_grants.agent_grants import AGENT_LAST_SEEN_FILE
+from workspace_themes.fonts import DesignFontFetcher
+from workspace_themes.fonts import FONT_CACHE_DIRECTORY
 
 from imbue.system_interface.app_announcements import AppAnnouncementWriter
 from imbue.system_interface.app_announcements import announcements_path_from_environment
@@ -18,16 +24,27 @@ from imbue.system_interface.config import Config
 from imbue.system_interface.config import load_config
 from imbue.system_interface.presence import DEFAULT_PRESENCE_DIRECTORY
 from imbue.system_interface.presence import PresenceStore
-from imbue.system_interface.presence import build_presence_sweep
+from imbue.system_interface.presence import build_presence_announcer
+from imbue.system_interface.presence import utc_now
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.profiles import PROFILES_DIRECTORY_NAME
 from imbue.system_interface.profiles import ProfileResolver
+from imbue.system_interface.roster import RosterSource
+from imbue.system_interface.roster import RosterWatch
+from imbue.system_interface.roster import build_roster_announcer
 from imbue.system_interface.server import create_application
+from imbue.system_interface.shell.resource_gauge import GatewayResourceNotifier
 from imbue.system_interface.shell.state import build_shell_state
 from imbue.system_interface.shell.state_files import DEFAULT_STATE_DIRECTORY
+from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 from imbue.system_interface.workspace_name import workspace_name_source
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 from imbue.system_interface.wsgi import make_threaded_server
+
+# The shell's manifest, relative to the repo root every supervised program runs from.
+# ``test_app_manifests.py`` reads this constant from the source to check the program registers
+# with this manifest.
+MANIFEST_PATH: Final[Path] = Path("system/apps/system_interface/app.toml")
 
 
 def _exit_on_signal(signum: int, frame: FrameType | None) -> None:
@@ -81,20 +98,50 @@ def build_production_state(
     )
     presence = PresenceStore(directory=presence_directory)
     app_announcement_writer = None if is_preview else build_app_announcement_writer()
+    shell = build_shell_state(
+        state_directory=state_directory,
+        registry_path=registry_path(),
+        broadcaster=broadcaster,
+        profiles=profiles,
+        on_registry_read=app_announcement_writer.announce if app_announcement_writer is not None else None,
+        is_lifecycle_enabled=not is_preview,
+        resource_notifier=None if is_preview else GatewayResourceNotifier(environ=dict(os.environ)),
+    )
+    workspace_name = workspace_name_source(config.system_interface_workspace_name, os.environ)
+    roster = RosterSource(
+        presence=presence,
+        profiles=profiles,
+        users=shell.users,
+        share_grants=shell.share_grants,
+        share_identities=shell.share_identities,
+        agent_grants=shell.agent_grants,
+        agent_last_seen_path=WORKSPACE_ROOT_DIRECTORY / AGENT_LAST_SEEN_FILE,
+        workspace_name=workspace_name,
+        avatar_selection=shell.avatar_selection,
+        workspace_color_path=shell.workspace_color.state_path,
+    )
+    roster_announcer = build_roster_announcer(roster, broadcaster, utc_now)
+    presence_announcer = build_presence_announcer(presence, profiles, broadcaster, roster_announcer.announce)
+    profiles.add_refresh_listener(presence_announcer.announce_connected)
     return SystemInterfaceState(
         config=config,
-        shell=build_shell_state(
-            state_directory=state_directory,
-            registry_path=registry_path(),
-            broadcaster=broadcaster,
-            profiles=profiles,
-            on_registry_read=app_announcement_writer.announce if app_announcement_writer is not None else None,
-            is_lifecycle_enabled=not is_preview,
-        ),
+        shell=shell,
         presence=presence,
-        presence_sweep=build_presence_sweep(presence, profiles, broadcaster),
+        presence_announcer=presence_announcer,
         profiles=profiles,
-        workspace_name=workspace_name_source(config.system_interface_workspace_name, os.environ),
+        roster=roster,
+        roster_announcer=roster_announcer,
+        roster_watch=RosterWatch(
+            watched_paths=(
+                shell.share_grants.share_grants_path,
+                shell.share_identities.share_identities_path,
+                shell.agent_grants.agent_grants_path,
+                roster.agent_last_seen_path,
+                roster.workspace_color_path,
+            ),
+            announce=roster_announcer.announce,
+        ),
+        workspace_name=workspace_name,
         is_preview=is_preview,
     )
 
@@ -131,7 +178,17 @@ def main() -> None:
     # they are started; ``build_application`` only constructs, so tests that build an app never
     # start them.
     state.shell.start()
-    state.presence_sweep.start()
+    state.presence_announcer.start()
+    state.roster_watch.start()
+    # The shell fetches the workspace's fonts for every app, which only serve what it keeps (workspace_themes.fonts).
+    # The directory is under the working directory, where the font route of each app reads it.
+    font_fetcher = DesignFontFetcher(Path.cwd() / FONT_CACHE_DIRECTORY)
+    font_fetcher.start()
+    atexit.register(font_fetcher.stop)
+    # A shell that was restarted under a backup's download left the download's scratch space behind. A preview
+    # runs beside the live shell, whose download it must not disturb.
+    if not state.is_preview:
+        state.backup_exports.remove_leftovers()
 
     # Tear down the broadcaster, the inventory, and the lifecycle manager (which lets go of
     # every parked port) on exit. ``atexit`` covers a normal return; the signal handlers cover
@@ -149,6 +206,8 @@ def main() -> None:
         config.system_interface_port,
         application,
     )
+    if not args.preview:
+        register_app(MANIFEST_PATH, AppUrl(f"http://localhost:{config.system_interface_port}"))
     server.serve_forever()
 
 

@@ -16,6 +16,9 @@ from env_converge.converge import (
     capture_unless_fresh_rootfs,
     read_overlay_paths,
     read_pinned_snapshot_timestamp,
+    run_unit_scripts,
+    uv_tools_to_replay,
+    workspace_app_package_names,
 )
 from env_converge.data_types import (
     AptState,
@@ -43,7 +46,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-# ---------------------------------------------------------------------------
 # Record round-trips
 
 
@@ -109,7 +111,6 @@ def test_rootfs_stamp_round_trip(tmp_path: Path) -> None:
     assert stamp.read_text() == first_id
 
 
-# ---------------------------------------------------------------------------
 # Overlay
 
 
@@ -167,7 +168,6 @@ def test_apply_overlay_entry_is_idempotent(tmp_path: Path) -> None:
     assert (rootfs_dir / "state.txt").read_text() == "written through the symlink"
 
 
-# ---------------------------------------------------------------------------
 # Pinned timestamp + upgrade deltas
 
 
@@ -184,7 +184,6 @@ def test_compute_version_deltas() -> None:
     assert deltas == {"curl": "7.88.1 -> 8.0.0", "git": "(absent) -> 2.45.0"}
 
 
-# ---------------------------------------------------------------------------
 # Fresh-rootfs capture guard (the record must survive to be replayed)
 
 
@@ -243,7 +242,6 @@ def test_read_record_snapshot_reads_present_sources_and_leaves_absent_none(
     assert snapshot.cargo_state is None
 
 
-# ---------------------------------------------------------------------------
 # Preserving recorded entries the replay could not install
 
 
@@ -345,7 +343,6 @@ def test_merge_missing_recorded_cargo_captured_default_toolchain_wins() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
 # Per-entry fallback when a batched install fails
 
 
@@ -445,3 +442,120 @@ def test_install_missing_with_nothing_missing_runs_nothing(
     assert installed == []
     assert unavailable == []
     assert not log_path.exists()
+
+
+def _write_app_package(workspace_dir: Path, package: str, pyproject_text: str) -> None:
+    app_dir = workspace_dir / "system" / "apps" / package
+    app_dir.mkdir(parents=True)
+    (app_dir / "pyproject.toml").write_text(pyproject_text)
+
+
+def test_a_recorded_tool_named_like_a_workspace_app_is_never_replayed(
+    tmp_path: Path,
+) -> None:
+    # A record captured before apps stopped being uv tools still lists them. The package
+    # index's project of the same name is unrelated (system-monitor 0.1.0 exists there), so
+    # replaying one onto a fresh rootfs would install a stranger's package as root.
+    workspace_dir = tmp_path / "workspace"
+    _write_app_package(
+        workspace_dir, "system_monitor", '[project]\nname = "system-monitor"\n'
+    )
+    _write_app_package(workspace_dir, "files", '[project]\nname = "Files_App"\n')
+    _write_app_package(workspace_dir, "broken", "[project\n")
+    recorded = {
+        "system-monitor": "0.1.0",
+        "files-app": "0.1.0",
+        "yt-dlp": "2026.7.1",
+        "ruff": "0.6.0",
+    }
+
+    to_replay = uv_tools_to_replay(
+        recorded, {"ruff"}, workspace_app_package_names(workspace_dir)
+    )
+
+    assert to_replay == ["yt-dlp"]
+
+
+def test_workspace_app_package_names_reads_each_apps_project_name(
+    tmp_path: Path,
+) -> None:
+    workspace_dir = tmp_path / "workspace"
+    _write_app_package(workspace_dir, "chat", '[project]\nname = "chat"\n')
+    _write_app_package(workspace_dir, "routines", '[project]\nname = "routines.app"\n')
+    _write_app_package(workspace_dir, "nameless", "[project]\n")
+
+    assert workspace_app_package_names(workspace_dir) == {"chat", "routines-app"}
+    assert workspace_app_package_names(tmp_path / "no-workspace") == frozenset()
+
+
+# Units an app carries
+
+
+def _write_unit(directory: Path, name: str, ran_log: Path, exit_code: int = 0) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / name).write_text(
+        f'#!/usr/bin/env bash\necho "{name}" >> "{ran_log}"\nexit {exit_code}\n'
+    )
+
+
+def test_an_apps_units_run_with_the_workspaces_own_in_one_lexical_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path / "host"))
+    workspace = tmp_path / "workspace"
+    ran_log = tmp_path / "ran.log"
+    own_units = workspace / "system" / "scripts" / "env.d"
+    _write_unit(own_units, "1100-secret-scanners.sh", ran_log)
+    _write_unit(own_units, "2500-late.sh", ran_log)
+    _write_unit(
+        workspace / "system" / "apps" / "notes" / "env.d",
+        "2100-notes-poppler.sh",
+        ran_log,
+    )
+    _write_unit(
+        workspace / "system" / "apps" / "digest" / "env.d",
+        "2050-digest-fonts.sh",
+        ran_log,
+    )
+    (workspace / "system" / "apps" / "notes" / "env.d" / "README.md").write_text(
+        "not a unit\n"
+    )
+
+    results = run_unit_scripts(workspace, tmp_path / "overlay")
+
+    expected_order = [
+        "1100-secret-scanners.sh",
+        "2050-digest-fonts.sh",
+        "2100-notes-poppler.sh",
+        "2500-late.sh",
+    ]
+    assert ran_log.read_text().splitlines() == expected_order
+    assert [result.unit_name for result in results] == expected_order
+    assert all(result.exit_code == 0 for result in results)
+
+
+def test_an_apps_failing_unit_does_not_stop_the_units_after_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path / "host"))
+    workspace = tmp_path / "workspace"
+    ran_log = tmp_path / "ran.log"
+    _write_unit(
+        workspace / "system" / "apps" / "notes" / "env.d",
+        "2100-notes-broken.sh",
+        ran_log,
+        exit_code=3,
+    )
+    _write_unit(workspace / "system" / "scripts" / "env.d", "2200-after.sh", ran_log)
+
+    results = run_unit_scripts(workspace, tmp_path / "overlay")
+
+    assert [(result.unit_name, result.exit_code) for result in results] == [
+        ("2100-notes-broken.sh", 3),
+        ("2200-after.sh", 0),
+    ]
+    assert ran_log.read_text().splitlines() == ["2100-notes-broken.sh", "2200-after.sh"]
+
+
+def test_a_workspace_with_no_units_anywhere_runs_nothing(tmp_path: Path) -> None:
+    assert run_unit_scripts(tmp_path / "workspace", tmp_path / "overlay") == []

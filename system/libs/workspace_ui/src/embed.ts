@@ -29,20 +29,58 @@ import * as embedContract from "@minds/embed-contract";
 // not know at its validator.
 export const PERMISSION_RESOLUTIONS: "minds:permission-resolutions" =
   "PERMISSION_RESOLUTIONS" in embedContract ? embedContract.PERMISSION_RESOLUTIONS : "minds:permission-resolutions";
-// Workspace -> embedder: open the Imbue Studio shell's Share tab focused on one app.
-// Payload: { serviceName }.
+// Workspace -> embedder: open the Imbue Studio shell's Share tab, focused on one app when it names one.
+// Payload: { serviceName?, coachMark? }. ``coachMark`` (contract v19) asks the chrome to point a coach mark at one
+// control of the tab, and is sent only to an embedder that said ``showsCoachMarks`` with EMBEDDER_CAPABILITIES.
 export const OPEN_SHARE_SETTINGS: "minds:open-share-settings" =
   "OPEN_SHARE_SETTINGS" in embedContract ? embedContract.OPEN_SHARE_SETTINGS : "minds:open-share-settings";
+/** The controls of the chrome's Share tab an OPEN_SHARE_SETTINGS can ask for a coach mark at. */
+export type ShareSettingsCoachMark = "mobile-access";
 // Embedder -> workspace: the user opened a chat's notification in the Imbue
 // Studio shell; show that chat. Payload: { chatId } (the chat's id, which is its
 // first agent's id). No page handles it here: the shell relays it to the app
 // whose manifest registers the type.
 const FOCUS_CHAT: "minds:focus-chat" = "FOCUS_CHAT" in embedContract ? embedContract.FOCUS_CHAT : "minds:focus-chat";
-// Workspace -> embedder: this page's endpoint is listening. Payload: {}. The
+// Workspace -> embedder: this page's endpoint is listening. Payload:
+// { opensLinks, opensCustomSchemeLinks, reportsChatOnScreen, reportsProviderChooserOnScreen } (see
+// ReadyAnnouncement). The
 // embedder holds a focus-chat ask until it arrives, rather than guessing when
 // a freshly-mounted frame's page is live.
 export const WORKSPACE_READY: "minds:workspace-ready" =
   "WORKSPACE_READY" in embedContract ? embedContract.WORKSPACE_READY : "minds:workspace-ready";
+// Workspace -> embedder (contract v15): this chat's transcript is drawn in a window the user can see. Payload:
+// { chatId }. The Imbue Studio creation page keeps its wash over a new workspace until the welcome chat says this.
+export const CHAT_ON_SCREEN: "minds:chat-on-screen" =
+  "CHAT_ON_SCREEN" in embedContract ? embedContract.CHAT_ON_SCREEN : "minds:chat-on-screen";
+// Workspace -> embedder (contract v16): the chat list's provider chooser is drawn in a window the user can see.
+// Payload: {}. Accounts are the workspace's, so it names no chat; the Imbue Studio creation page lifts its wash over a
+// new workspace with nothing signed in on it, without waiting for the welcome chat.
+export const PROVIDER_CHOOSER_ON_SCREEN: "minds:provider-chooser-on-screen" =
+  "PROVIDER_CHOOSER_ON_SCREEN" in embedContract
+    ? embedContract.PROVIDER_CHOOSER_ON_SCREEN
+    : "minds:provider-chooser-on-screen";
+// Whether the vendored contract lets a FOCUS_CHAT without a chatId through (v16, the contract that also defines
+// PROVIDER_CHOOSER_ON_SCREEN). An older one drops that message before any handler sees it, so the chat root could not
+// be raised on entry; the shell promises reportsProviderChooserOnScreen, which covers taking that message, only when
+// this holds.
+export const IS_CHAT_ROOT_FOCUS_ACCEPTED: boolean = "PROVIDER_CHOOSER_ON_SCREEN" in embedContract;
+// Workspace -> embedder (contract v17): whether the first run's provider page covers the workspace. Payload:
+// { isPending }. While it does the chrome stays in the first run's cream; when it ends, a chrome that announced
+// `washesFirstRunExit` grows the workspace's color over the window, whole after FIRST_RUN_EXIT_COVER_MS, and the
+// workspace takes its page down then, under the color.
+export const FIRST_RUN_PROVIDER_STEP: "minds:first-run-provider-step" =
+  "FIRST_RUN_PROVIDER_STEP" in embedContract ? embedContract.FIRST_RUN_PROVIDER_STEP : "minds:first-run-provider-step";
+// The contract's own value where it has one; a chrome that announces `washesFirstRunExit` ships it.
+export const FIRST_RUN_EXIT_COVER_MS: number =
+  "FIRST_RUN_EXIT_COVER_MS" in embedContract ? embedContract.FIRST_RUN_EXIT_COVER_MS : 560;
+// Embedder -> workspace: the user picked a new workspace colour (docs/system/blueprint/design-system-rollout/); the
+// shell rereads the primary agent's colour label and every page recolours. Payload: { hex }, worn at once and then
+// confirmed against the label, which has the last word. A contract that predates it drops the message, and the shell
+// still reads the label when it starts.
+export const WORKSPACE_COLOR: "minds:workspace-color" =
+  "WORKSPACE_COLOR" in embedContract ? embedContract.WORKSPACE_COLOR : "minds:workspace-color";
+// Whether the vendored contract lets WORKSPACE_COLOR through: an older one drops it before any handler sees it.
+export const IS_WORKSPACE_COLOR_DELIVERED: boolean = "WORKSPACE_COLOR" in embedContract;
 // The pull-out window set (contract v6, the pull-out-window spec), probed the same way.
 // Workspace -> embedder: show one pulled-out window in a desktop window of the chrome's own, opened
 // if it has none. Payload: { windowId, title, width, height } (the window's rendered size in CSS px).
@@ -61,7 +99,12 @@ export const WINDOW_DRAG_ENDED: "minds:window-drag-ended" =
 // Payload: { windows: [{ windowId, title }] }.
 export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
-// Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut }.
+// Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
+// opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
+// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors? }: whether it takes OPEN_EXTERNAL, custom-scheme
+// links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
+// OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of it, and
+// whether it answers LOCATE_CHROME_ANCHOR (contract v21).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -85,19 +128,64 @@ export const PROVIDER_SIGN_IN_END: "minds:provider-sign-in-end" =
 // Embedder -> workspace (contract v8, the workspace link routing plan): a popup (or an external page replacing a
 // frame) a page of this workspace asked for, which Imbue Studio turned away from a window of its own; the workspace
 // opens it where it belongs. Payload: { url }. Sent only to a workspace that announced ``opensLinks`` with
-// WORKSPACE_READY.
+// WORKSPACE_READY, and a custom-scheme URL (contract v10) only to one that announced ``opensCustomSchemeLinks`` too.
 export const OPEN_LINK: "minds:open-link" = "OPEN_LINK" in embedContract ? embedContract.OPEN_LINK : "minds:open-link";
-// Workspace -> embedder (contract v8): open an external web, mailto or tel link outside the workspace, which no app of
-// it takes. Payload: { url }. Sent only to an embedder that said ``opensExternalLinks`` with EMBEDDER_CAPABILITIES, or
-// for an external link that embedder handed over with OPEN_LINK.
+// Workspace -> embedder (contract v8): open an external web, mailto, tel or (contract v10) custom-scheme link outside
+// the workspace, which no app of it takes. Payload: { url }. Sent only to an embedder that said ``opensExternalLinks``
+// with EMBEDDER_CAPABILITIES (and, for a custom-scheme link, ``opensCustomSchemeLinks``), or for an external link that
+// embedder handed over with OPEN_LINK.
 export const OPEN_EXTERNAL: "minds:open-external" =
   "OPEN_EXTERNAL" in embedContract ? embedContract.OPEN_EXTERNAL : "minds:open-external";
+// Workspace -> embedder: ring one of the Imbue Studio chrome's own controls while the
+// workspace's tour talks about it, or clear the ring. Payload: { anchor }, one of the
+// chrome's anchor names ("share", "help", ...) or null. Fire-and-forget; a chrome that does
+// not know the type ignores it, and the tour's words never depend on the ring.
+export const HIGHLIGHT_CHROME: "minds:highlight-chrome" =
+  "HIGHLIGHT_CHROME" in embedContract ? embedContract.HIGHLIGHT_CHROME : "minds:highlight-chrome";
+// Workspace -> embedder (contract v21): ask where one of the chrome's own controls is drawn, so that a tour card about
+// it can stand under it. Payload: { anchor }. Sent only to an embedder that said ``locatesChromeAnchors`` with
+// EMBEDDER_CAPABILITIES.
+export const LOCATE_CHROME_ANCHOR: "minds:locate-chrome-anchor" =
+  "LOCATE_CHROME_ANCHOR" in embedContract ? embedContract.LOCATE_CHROME_ANCHOR : "minds:locate-chrome-anchor";
+// Embedder -> workspace (contract v21): where the control a LOCATE_CHROME_ANCHOR asked about is drawn. Payload:
+// { anchor, box }, the box in CSS px of this page's viewport (the chrome's bar is above it, so its top is negative),
+// or null when the chrome does not show the control.
+export const CHROME_ANCHOR_BOX: "minds:chrome-anchor-box" =
+  "CHROME_ANCHOR_BOX" in embedContract ? embedContract.CHROME_ANCHOR_BOX : "minds:chrome-anchor-box";
+// Whether the vendored contract lets CHROME_ANCHOR_BOX through: an older one drops it before any handler sees it, so
+// the shell asks nothing it could not hear the answer to.
+export const IS_CHROME_ANCHOR_BOX_DELIVERED: boolean = "CHROME_ANCHOR_BOX" in embedContract;
+
+// Workspace -> embedder (contract v11): open the chrome's settings for the files shared from the user's computer
+// (its Permissions pane, at Local files). Payload: {}. Sent only to an embedder that said ``opensLocalFiles`` with
+// EMBEDDER_CAPABILITIES.
+export const OPEN_LOCAL_FILES: "minds:open-local-files" =
+  "OPEN_LOCAL_FILES" in embedContract ? embedContract.OPEN_LOCAL_FILES : "minds:open-local-files";
+// Workspace -> embedder (contract v18): open the chrome's workspace settings at one of their groups. Payload:
+// { group? }, a group's name ("suggestions"); absent, or one the chrome does not know, opens General. Sent only to
+// an embedder that said ``opensWorkspaceSettings`` with EMBEDDER_CAPABILITIES.
+export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings" =
+  "OPEN_WORKSPACE_SETTINGS" in embedContract ? embedContract.OPEN_WORKSPACE_SETTINGS : "minds:open-workspace-settings";
+
+// The immersive-mode pair (contract v12, the Screen integration spec section 5), probed the same way.
+// Workspace -> embedder: take the app window Fullscreen-API fullscreen with the keyboard locked for this window
+// (``on: true``), or give it back. Payload: { windowId, on }. Sent only to an embedder that said ``immersive`` with
+// EMBEDDER_CAPABILITIES, and from a user gesture when entering.
+export const IMMERSIVE_REQUEST: "minds:immersive-request" =
+  "IMMERSIVE_REQUEST" in embedContract ? embedContract.IMMERSIVE_REQUEST : "minds:immersive-request";
+// Embedder -> workspace: immersive mode is now on or off, by a request or on the chrome's own (the user held
+// Escape, the OS left fullscreen). Payload: { on, keyboardLocked, error? }.
+export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
+  "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
 
 type EmbedderMessageHandler = (message: ContractMessage) => void;
 
 // Every embedder->workspace type the contract defines: the endpoint dispatches
 // only the types it is handed a handler for, and each of these reaches its own
-// handler and then the observer.
+// handler and then the observer. A type outside this list the endpoint drops
+// (the contract's tolerant policy), so an app message the chrome posts beside
+// the contract's own (a notification's destination, `minds:show-routine`, say)
+// never reaches the observer: the shell's relay.ts hands those on itself.
 const EMBEDDER_TO_WORKSPACE_TYPES: readonly string[] = [
   CLOSE_ACTIVE_TAB,
   OPEN_AI_KEYS_ACK,
@@ -108,6 +196,9 @@ const EMBEDDER_TO_WORKSPACE_TYPES: readonly string[] = [
   TEAR_OUT,
   PROVIDER_SIGN_IN_ACK,
   OPEN_LINK,
+  IMMERSIVE_CHANGED,
+  WORKSPACE_COLOR,
+  CHROME_ANCHOR_BOX,
 ];
 
 // One replaceable handler per embedder->workspace type, registered by the
@@ -155,23 +246,52 @@ export function setEmbedderMessageHandler(type: string, handler: EmbedderMessage
   handlerByType[type] = handler;
 }
 
-/** Observe every embedder->workspace message, whatever its type, after its
- * type's own handler (replaces any prior observer). */
+/** Observe every embedder->workspace message of a type the contract defines,
+ * after its type's own handler (replaces any prior observer). */
 export function setEmbedderMessageObserver(observer: EmbedderMessageHandler): void {
   getEndpoint();
   messageObserver = observer;
+}
+
+/** Whether `type` is an embedder->workspace type the contract defines, which the
+ * endpoint dispatches (and the observer sees); any other type from the chrome
+ * the endpoint drops. */
+export function isContractEmbedderMessageType(type: string): boolean {
+  return EMBEDDER_TO_WORKSPACE_TYPES.includes(type);
 }
 
 /** What a page says it handles when it announces itself ready. */
 export interface ReadyAnnouncement {
   /** Whether it opens the links Imbue Studio hands it with OPEN_LINK. */
   readonly opensLinks: boolean;
+  /** Whether it takes custom-scheme links (``slack:``, ``vscode:``) among them. */
+  readonly opensCustomSchemeLinks: boolean;
+  /** Whether a chat of this workspace reports itself with CHAT_ON_SCREEN once it is drawn. */
+  readonly reportsChatOnScreen: boolean;
+  /** Whether the chat list reports its provider chooser with PROVIDER_CHOOSER_ON_SCREEN once it is drawn (and so
+   * opens it on a workspace with nothing signed in before any chat exists). */
+  readonly reportsProviderChooserOnScreen: boolean;
 }
 
 /** Tell the embedder this page is listening, so it can send what it held, and what it handles.
  * Called once per load, after the handlers that the held messages need. */
 export function announceReadyToEmbedder(announcement: ReadyAnnouncement): void {
-  sendToEmbedder(WORKSPACE_READY, { opensLinks: announcement.opensLinks });
+  sendToEmbedder(WORKSPACE_READY, {
+    opensLinks: announcement.opensLinks,
+    opensCustomSchemeLinks: announcement.opensCustomSchemeLinks,
+    reportsChatOnScreen: announcement.reportsChatOnScreen,
+    reportsProviderChooserOnScreen: announcement.reportsProviderChooserOnScreen,
+  });
+}
+
+/** Tell the embedder this chat's transcript is drawn in a window the user can see. */
+export function reportChatOnScreen(chatId: string): void {
+  sendToEmbedder(CHAT_ON_SCREEN, { chatId });
+}
+
+/** Tell the embedder the chat list's provider chooser is drawn in a window the user can see. */
+export function reportProviderChooserOnScreen(): void {
+  sendToEmbedder(PROVIDER_CHOOSER_ON_SCREEN, {});
 }
 
 /** Clear the handler for one embedder->workspace type. */

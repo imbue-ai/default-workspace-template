@@ -1,6 +1,6 @@
 """A chat waiting on a background task, end to end: the real runner, the real chat app, the real CLI.
 
-``system/scripts/run_in_background.py`` runs a command detached, writes its marker into the chat's
+``system/scripts/workspace_bare_scripts/run_in_background.py`` runs a command detached, writes its marker into the chat's
 directory, and delivers the report through ``message_chat.py`` to the chat app, which sends it on to
 the agent. Here the chat app is served the way a workspace serves it (``running_workspace``: real
 routes and a real state poller, over a recording messenger in place of ``mngr message``), so the
@@ -34,10 +34,9 @@ from imbue.chat.testing import make_chat_agent_entry
 from imbue.chat.testing import running_workspace
 from imbue.chat.testing import seed_agent_state
 from imbue.mngr.utils.polling import wait_for
-from imbue.system_interface.testing import find_free_port
 
 _REPO_ROOT = Path(__file__).resolve().parents[5]
-_RUNNER = _REPO_ROOT / "system" / "scripts" / "run_in_background.py"
+_RUNNER = _REPO_ROOT / "system" / "scripts" / "workspace_bare_scripts" / "run_in_background.py"
 _CLI = _REPO_ROOT / "system" / "scripts" / "background_tasks.py"
 _REPORT_TAG = "<background-task-report>"
 _SUCCESSOR_ID = "agent-5ecc5ecc5ecc5ecc5ecc5ecc5ecc5ecc"
@@ -50,8 +49,6 @@ def _waiting_workspace(tmp_path: Path, messenger: RecordingMngrMessenger) -> Gen
     """The served workspace with its fixture chat between turns, its markers under ``tmp_path``, and its poller on."""
     with running_workspace(
         tmp_path,
-        find_free_port(),
-        find_free_port(),
         additional_agents=((_SUCCESSOR_ID, "Chat-successor"),),
         messenger=messenger,
         background_tasks_root=tmp_path / "background_tasks",

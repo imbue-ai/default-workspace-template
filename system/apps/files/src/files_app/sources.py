@@ -33,15 +33,27 @@ class EntryRecord(FrozenModel):
 class FolderData(FrozenModel):
     kind: Literal["folder"] = "folder"
     entries: tuple[EntryRecord, ...]
+    # The folder's stamp (see ``FolderStamps``) as it was just before it was read, so a page that asks for it again
+    # knows whether what it shows is still current; None where there is none to take, as on a computer.
+    stamp: str | None = None
 
 
 class FileData(FrozenModel):
     kind: Literal["file"] = "file"
     # Whether the file is small and reads as text, so its page offers to edit it.
     is_text: bool
+    # Its size in bytes, which its page shows; None for what is not a file that can be read (a link to nothing).
+    size: int | None
 
 
 PageData = FolderData | FileData
+
+
+class FolderStamps(FrozenModel):
+    """Where each asked-for folder stands, keyed by the path asked: a stamp that moves when anything in it is added,
+    removed or renamed, or None for a path that is not a folder."""
+
+    stamps: dict[str, str | None]
 
 
 class FileSource(Protocol):

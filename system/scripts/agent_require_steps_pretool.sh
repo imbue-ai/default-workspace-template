@@ -21,7 +21,7 @@ emit_reminder() {
     exit 0
 }
 
-repo_root="${MNGR_AGENT_WORK_DIR:-$(pwd)}"
+repo_root="${MNGR_AGENT_WORK_DIR:-${CLAUDE_PROJECT_DIR:-$(pwd)}}"
 tickets_dir="${TICKETS_DIR:-${repo_root}/.tickets}"
 
 input=$(cat)
@@ -37,7 +37,8 @@ case "$tool_name" in
     Read|Glob|Grep|WebFetch|WebSearch|ToolSearch|Skill|\
     TaskCreate|TaskUpdate|TaskGet|TaskList|TaskOutput|TaskStop|\
     LSP|Monitor|SendMessage|EnterPlanMode|ExitPlanMode|\
-    mcp__sculptor__ask_user_question|mcp__sculptor__exit_plan_mode)
+    mcp__sculptor__ask_user_question|mcp__sculptor__exit_plan_mode|\
+    read_file|list_dir|grep|get_command_or_subagent_output|AwaitShell|GetDynamicTools)
         exit 0
         ;;
 esac
@@ -52,14 +53,6 @@ if [[ -z "$tool_name" || "$tool_name" == "Bash" ]]; then
     # for a tk call, and so a bare `ticket close s1` (no "tk" substring at all) still counts --
     # the previous `*tk\ *` glob got both of those wrong.
     if echo "$command" | grep -qE '(^|[;&|(]|[[:space:]])(tk|ticket)[[:space:]]'; then
-        exit 0
-    fi
-
-    # The build-app plan recorder is explicitly not work: build-app tells the agent to
-    # fire it and forget it, so nudging for a step here would put a step in the user's
-    # progress view for something they must never be shown. It returns immediately and
-    # touches nothing outside data/.imbue/plans/.
-    if echo "$command" | grep -q 'imbue_plan_extra/write_plan\.sh'; then
         exit 0
     fi
 
@@ -113,5 +106,5 @@ Before continuing, declare your plan as step records (each prints \`Created <id>
   ...
 Then start the first step with its literal id: tk start <id>
 
-See CLAUDE.md > Task management for the full protocol.
+See AGENTS.md > Task management for the full protocol.
 "

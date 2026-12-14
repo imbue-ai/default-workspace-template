@@ -12,7 +12,7 @@ service.
 
 ## What it does
 
-`uv run bootstrap` runs, in order:
+`bootstrap` runs, in order:
 
 1. **Global git config** - rewrites `git@`/`ssh://` GitHub remotes to `https://`.
    (`core.hooksPath` is deliberately NOT set here: the post-commit auto-push
@@ -21,10 +21,50 @@ service.
 2. **Workspace main branch** - on first boot only (gated by
    `data/.state/workspace_main_branch_initialized`), commits the rsynced workspace
    onto a clean `main` branch. It creates no chat: the chat app creates chats on
-   demand.
-3. **Launch supervisord** - `exec supervisord -n -c system/supervisord.conf`. Running
+   demand. The same first boot writes `data/.state/system_interface/offer_tour`,
+   which tells the system interface the workspace is new, so its onboarding
+   checklist may come up by itself; a workspace that already existed never gets it. It also
+   writes `data/.state/chat/owes_welcome_chat`, which tells the chat app to open
+   the workspace's welcome chat once it is running.
+3. **Initial data** - on every boot, once the workspace's Python packages are
+   in place and before the clock is set, runs `apply-initial-data`
+   (`system/libs/workspace_initial_data`), which applies the document whoever
+   created the workspace left at `$MNGR_HOST_DIR/initial_data.json`: the profile
+   snapshot, the timezone, the update settings and the backup destination. The
+   document being there is the trigger, not a first boot: a pool host's first
+   boot is over when it is baked, and its document is written when it is
+   adopted, before its services are started again. A boot that finds none does
+   nothing. A document a part of which cannot be applied is left for the next
+   boot, which tries that part again and writes no part a second time, and the
+   boot goes on; `GET /api/workspace/status` says how it stands.
+   The boot that finds the document is the one whoever created the workspace
+   is waiting on, so before it applies the document it marks a hold
+   (`/run/first-page-hold`, `oom_priority.first_page_hold`): the programs
+   the first page does not need then start once that page has been served (see
+   "Services" below). A boot that finds no document removes the mark.
+4. **Retired registrations** - removes the app registry's `owner-exec` and
+   `vm-exec` rows and `data/.state/owner_exec_inner.toml`. No program of this
+   release registers them, so a workspace updated from a release that ran those
+   programs would otherwise keep them, and a row keeps an origin on the share
+   with nothing behind it.
+5. **The machine origin** - on every boot, writes the app registry's `machine`
+   row when the environment names `LATCHKEY_GATEWAY`: an internal row whose URL
+   is port 1990 on the gateway's host, which is where the signed listener of the
+   doorway that serves this workspace answers (`http://host.docker.internal:1990`
+   for a machine, `http://127.0.0.1:1990` for a workspace the user's own
+   computer serves). With no `LATCHKEY_GATEWAY`, or one that names no host, it
+   writes no row and removes one an earlier boot wrote. The row keeps its
+   label, so the origin's address does not change. The share gateway serves the
+   row as an origin of its own kind, which only the workspace's owner reaches
+   (`system/services/share_gateway/README.md`, "The machine origin"). The row
+   is written through `app_registration.forward_port.register_machine_origin`,
+   the one writer of a name no app may register.
+6. **Launch supervisord** - `exec supervisord -n -c system/supervisord.conf`. Running
    via `exec` keeps the bootstrap tmux window alive as supervisord and lets the
    supervised services inherit this shell's already-sourced agent environment.
+   That environment gets the workspace venv activated (`.venv/bin` first on
+   `PATH`, `VIRTUAL_ENV` set), so a program line that names its entry point bare
+   resolves the venv's console script.
 
 ### Progress events
 
@@ -54,6 +94,15 @@ root, not managed by this package. supervisord starts them, restarts the
 long-lived ones when they exit (`autorestart=true`), and runs one-shot programs
 (like `deferred-install`) exactly once per boot (`autorestart=false`).
 
+On the boot of a workspace's creation only the share gateway, the shell and the
+chat app start at once, with the few programs that start through no wrapper
+(cron, the memory guard and its helpers). Every other program waits in the
+service launch wrapper, and `env-converge` in its own line, until the shell and
+the chat app accept connections and ten more seconds have passed, or until the
+hold is a minute old. supervisord reports a waiting program as running. No other
+boot waits, and neither does a program started or restarted once the shell and
+the chat app are up. See `system/services/oom_priority/README.md`.
+
 Services inherit the agent environment from the bootstrap shell that exec'd
 supervisord (there is no per-service `environment=` enumeration). Each program
 writes separate, rotated, container-local logs under
@@ -62,8 +111,10 @@ writes separate, rotated, container-local logs under
 
 To add, change, or remove a service, add/edit/delete its own
 `system/supervisord.conf.d/<name>.conf` and run
-`supervisorctl reread && supervisorctl update` (and `supervisorctl restart
-<name>` to bounce one). See the `update-app` skill, or
+`supervisorctl reread && supervisorctl update`. To bounce an app after a code
+change use `uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart`, which
+does not wait out a scaffolded app's `startsecs=30`; `supervisorctl restart
+<name>` is for a daemon with no port. See the `update-app` skill, or
 `.agents/shared/references/service-processes.md`, for details.
 
 ## Environment convergence (env-converge)
@@ -76,8 +127,9 @@ Bootstrap's role is only the fast phase: it applies the overlay symlinks from
 `system/scripts/env.d/overlay-paths.json` synchronously before exec'ing supervisord,
 so no service ever writes to a rootfs path that should persist.
 
-Heavy packages not needed by boot-time services (currently the Fortress
-browser + its Chromium apt libs) install this way on first boot. If something
+Heavy packages not needed by boot-time services (currently the Screen's stack
+with the neko binary, and the Fortress browser + its Chromium apt libs, all in
+`system/scripts/env.d/2000-screen.sh`) install this way on first boot. If something
 tries to use one before its unit has finished, it fails loudly -- that is
 acceptable. Check `supervisorctl status env-converge`,
 `/var/log/supervisor/env-converge-stdout.log`, or the concrete satisfied

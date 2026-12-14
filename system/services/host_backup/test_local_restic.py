@@ -173,30 +173,38 @@ def test_exclude_pattern_actually_skips_files(tmp_path: Path) -> None:
     assert ".venv" not in listing.stdout
 
 
-def test_default_excludes_drop_app_data_copies_but_keep_what_they_copy(
-    tmp_path: Path,
+_PR_REVIEW_TEST_INSTANCE = "workspace/data/.state/isolated-instances/pr-review-test"
+
+
+@pytest.mark.parametrize(
+    ("kept", "dropped"),
+    [
+        pytest.param(
+            (
+                "workspace/data/.apps/pr-review/repos/pack.bin",
+                f"{_PR_REVIEW_TEST_INSTANCE}/instance.json",
+                f"{_PR_REVIEW_TEST_INSTANCE}/instance.log",
+            ),
+            (
+                f"{_PR_REVIEW_TEST_INSTANCE}/copies/data/repos/pack.bin",
+                f"{_PR_REVIEW_TEST_INSTANCE}/scratch/x.db",
+            ),
+            id="app-data-copies",
+        ),
+        pytest.param(
+            (".grok/auth.json", ".grok/config.toml"),
+            (".grok/runtime/92f321a7/node/bin/node",),
+            id="grok-runtime",
+        ),
+    ],
+)
+def test_default_excludes_drop_rebuildable_trees_but_keep_what_sits_beside_them(
+    tmp_path: Path, kept: tuple[str, ...], dropped: tuple[str, ...]
 ) -> None:
-    """The default excludes drop copies of app data, never the data or an instance's state."""
     repo_dir = tmp_path / "repo"
     home = tmp_path / "home"
-    data = home / "workspace" / "data"
-    kept = [
-        data / ".apps" / "pr-review" / "repos" / "pack.bin",
-        data / ".state" / "isolated-instances" / "pr-review-test" / "instance.json",
-        data / ".state" / "isolated-instances" / "pr-review-test" / "instance.log",
-    ]
-    dropped = [
-        data
-        / ".state"
-        / "isolated-instances"
-        / "pr-review-test"
-        / "copies"
-        / "data"
-        / "repos"
-        / "pack.bin",
-        data / ".state" / "isolated-instances" / "pr-review-test" / "scratch" / "x.db",
-    ]
-    for path in kept + dropped:
+    for relative_path in kept + dropped:
+        path = home / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(path.name)
 
@@ -214,10 +222,10 @@ def test_default_excludes_drop_app_data_copies_but_keep_what_they_copy(
     assert listing.returncode == 0, listing.stderr
     # The snapshot holds the backed-up tree at its root.
     listed = set(listing.stdout.splitlines())
-    for path in kept:
-        assert f"/{path.relative_to(home)}" in listed, path
-    for path in dropped:
-        assert f"/{path.relative_to(home)}" not in listed, path
+    for relative_path in kept:
+        assert f"/{relative_path}" in listed, relative_path
+    for relative_path in dropped:
+        assert f"/{relative_path}" not in listed, relative_path
 
 
 def test_a_no_backup_marker_keeps_its_directorys_contents_out_of_the_backup(
@@ -231,7 +239,7 @@ def test_a_no_backup_marker_keeps_its_directorys_contents_out_of_the_backup(
     unmarked = apps / "finances" / "raw"
     # uv writes a CACHEDIR.TAG into every tool environment and virtualenv, which
     # a restore could not refill, so that tag must not keep them out of the backup.
-    uv_tool_env = home / ".local" / "share" / "uv" / "tools" / "chat-app"
+    uv_tool_env = home / ".local" / "share" / "uv" / "tools" / "imbue-mngr"
     for directory in (marked / "repo-a" / "sha-1", unmarked, uv_tool_env / "bin"):
         directory.mkdir(parents=True)
     (marked / NO_BACKUP_MARKER_FILENAME).touch()
@@ -240,7 +248,7 @@ def test_a_no_backup_marker_keeps_its_directorys_contents_out_of_the_backup(
     (uv_tool_env / "CACHEDIR.TAG").write_text(
         "Signature: 8a477f597d28d172789f06886806bc55"
     )
-    (uv_tool_env / "bin" / "chat-app").write_text("#!/bin/sh\n")
+    (uv_tool_env / "bin" / "mngr").write_text("#!/bin/sh\n")
 
     env = _env_for_local_repo(repo_dir)
     assert init_repo(env).returncode == 0
@@ -260,7 +268,7 @@ def test_a_no_backup_marker_keeps_its_directorys_contents_out_of_the_backup(
         for path in listed
     )
     assert "/workspace/data/.apps/finances/raw/statement.csv" in listed
-    assert "/.local/share/uv/tools/chat-app/bin/chat-app" in listed
+    assert "/.local/share/uv/tools/imbue-mngr/bin/mngr" in listed
 
 
 def test_heavy_dirs_names_the_directory_holding_most_of_a_real_snapshot(

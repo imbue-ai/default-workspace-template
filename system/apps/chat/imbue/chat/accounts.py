@@ -31,35 +31,38 @@ import shutil
 import threading
 import uuid
 from collections.abc import Generator
-from collections.abc import Sequence
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 from typing import Final
 
+from ai_integration import account_index
+from ai_integration.account_index import ACCOUNTS_RELATIVE_PATH
+from ai_integration.account_index import Account
+from ai_integration.account_index import AccountIndex
+from ai_integration.account_index import INDEX_FILENAME
+from ai_integration.account_index import INDEX_VERSION
+from ai_integration.account_index import UnreadableAccountIndexError
+from ai_integration.account_index import choose_default_account
+from ai_integration.account_index import number_accounts
+from ai_integration.account_index import parse_account_index
+from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
-from pydantic import ValidationError
 
 from imbue.chat.create_defaults import CreateDefaults
 from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.create_defaults import write_create_defaults
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LaneNotFoundError
-from imbue.chat.harnesses.lanes import account_label
 from imbue.chat.harnesses.lanes import get_lane
-from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
+from imbue.mngr.utils.file_utils import atomic_write
 
 logger = _loguru_logger
 
-# Bumped when the on-disk shape changes. Code that finds a higher version than it knows
-# should refuse rather than guess -- without this there is no way for an older build (a
-# revert, a rolled-back workspace) to tell "no accounts yet" from "accounts it cannot read".
-# A version-1 index has no `default_account`.
-INDEX_VERSION: Final = 2
-
-_INDEX_FILENAME: Final = "index.json"
-_ACCOUNTS_RELATIVE_PATH: Final = (".minds", "accounts")
-
-_ACCOUNTS_ROOT_ENV_VAR: Final = "MINDS_ACCOUNTS_ROOT"
+# When the account last finished a sign-in, kept in the account's folder rather than the index so
+# the index's shape (and an older build's reading of it) is unchanged.
+SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
 
 _INDEX_THREAD_LOCK = threading.Lock()
 _LOCK_FILENAME: Final = "index.lock"
@@ -69,9 +72,8 @@ _LOCK_FILENAME: Final = "index.lock"
 def _index_lock(home: Path | None = None) -> Generator[None, None, None]:
     """Hold the index across the whole read-modify-write, against every writer.
 
-    A thread lock alone is not enough: the server is not the only process that mints
-    accounts -- `migrate_claude_auth.py` runs standalone and commits one, and boot's
-    `reconcile` removes every folder the index does not name. Two processes interleaving a
+    A thread lock alone is not enough: the server is not the only process that touches
+    the index -- boot's `reconcile` removes every folder the index does not name. Two processes interleaving a
     read-modify-write lose an account; one racing the sweep has its brand-new folder deleted
     out from under it.
     """
@@ -99,42 +101,6 @@ class UnknownAccountError(AccountError):
     """An id names no account in the index: it was signed out (deleted), or never existed."""
 
 
-class Account(FrozenModel):
-    """One signed-in provider account.
-
-    `id` IS the folder name. Deriving it from the lane and a sequence number would put
-    identity back on disk -- and would force a choice, on delete, between renumbering every
-    stored reference and leaving gaps. A random id makes delete "drop the row and remove the
-    folder" and nothing else.
-    """
-
-    id: str
-    # Which (AI provider + harness) pairing this account signs into. Immutable: re-signing
-    # into a folder may change *which* account it holds, never which harness runs it.
-    lane: str
-    # 1-based, per lane, for display only. Never reused -- see `_next_seq`.
-    seq: int
-    # The provider noun shown to the user. Equal to the lane's provider name except on the
-    # bring-your-own-key lane, where it is the key provider the user picked, so two keys
-    # read "OpenRouter (Pi)" and "Groq (Pi)" rather than "API key (Pi)" and "API key (Pi) 2".
-    display: str
-    # What the user renamed this account to, or "" for the provider's own name. Kept separate
-    # from `display` rather than overwriting it: the harness still has to be able to say which
-    # provider a folder actually holds, and a row called "work" no longer could.
-    name: str = ""
-
-
-class AccountIndex(FrozenModel):
-    version: int = INDEX_VERSION
-    accounts: tuple[Account, ...] = ()
-    # The account a new chat uses when none is named and nothing is pinned. Updated on every
-    # chat create.
-    mru: str | None = None
-    # The account the user pinned as the one a new chat launches on; None falls back to the
-    # mru. Set only by the user, so a sign-in or a launch elsewhere never moves it.
-    default_account: str | None = None
-
-
 def accounts_root(home: Path | None = None) -> Path:
     """Where account folders live. Never under /tmp -- codex refuses a home there.
 
@@ -144,52 +110,49 @@ def accounts_root(home: Path | None = None) -> Path:
     writes into the developer's own store -- which is not a hypothetical, it happened.
     """
     if home is not None:
-        return home.joinpath(*_ACCOUNTS_RELATIVE_PATH)
-    override = os.environ.get(_ACCOUNTS_ROOT_ENV_VAR, "").strip()
-    if override:
-        return Path(override)
-    return Path.home().joinpath(*_ACCOUNTS_RELATIVE_PATH)
+        return home.joinpath(*ACCOUNTS_RELATIVE_PATH)
+    return account_index.accounts_root()
 
 
 def account_dir(account_id: str, home: Path | None = None) -> Path:
     return accounts_root(home) / account_id
 
 
+def read_signed_in_at(account_id: str, home: Path | None = None) -> str | None:
+    """When the account last finished a sign-in (ISO 8601, UTC), or None for one never stamped."""
+    try:
+        return (account_dir(account_id, home) / SIGNED_IN_AT_FILENAME).read_text().strip() or None
+    except FileNotFoundError:
+        return None
+
+
+def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
+    """Record that the account finished a sign-in now."""
+    atomic_write(account_dir(account_id, home) / SIGNED_IN_AT_FILENAME, datetime.now(timezone.utc).isoformat())
+
+
 def index_path(home: Path | None = None) -> Path:
-    return accounts_root(home) / _INDEX_FILENAME
+    return accounts_root(home) / INDEX_FILENAME
 
 
 def read_index(home: Path | None = None) -> AccountIndex:
-    """Read the index, treating absence as empty and refusing a future version."""
-    path = index_path(home)
-    if not path.exists():
-        return AccountIndex()
+    """Read the index, treating absence as empty and refusing a future version.
+
+    An index that cannot be read whole raises ``AccountError``, the error boot degrades on; any
+    other error would restart the chat forever with no UI from which to remove the account.
+    """
     try:
-        payload = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError) as e:
-        raise AccountError(f"account index at {path} is unreadable: {e}") from e
-    if not isinstance(payload, dict):
-        raise AccountError(f"account index at {path} is not an object: {type(payload).__name__}")
-    version = payload.get("version", 0)
-    # `.get`'s default only covers an ABSENT key, so `{"version": null}` yields None and
-    # `None > int` raises TypeError -- which boot does not catch (it catches AccountError), so
-    # supervisord restarts forever. A string version does the same. Validated before comparing.
-    if not isinstance(version, int) or isinstance(version, bool):
-        raise AccountError(f"account index at {path} has a non-numeric version: {version!r}")
-    if version > INDEX_VERSION:
-        raise AccountError(
-            f"account index at {path} is version {version}, but this build understands "
-            f"{INDEX_VERSION}. Refusing to read it rather than silently dropping accounts."
-        )
+        return read_account_index(accounts_root(home))
+    except UnreadableAccountIndexError as e:
+        raise AccountError(str(e)) from e
+
+
+def parse_index(text: str, path: Path) -> AccountIndex:
+    """Parse the text of the index at ``path``, refusing it as ``read_index`` refuses an index it cannot read whole."""
     try:
-        return AccountIndex.model_validate(payload)
-    except ValidationError as e:
-        # `FrozenModel` forbids extra keys, so an index written by a build that added a field
-        # without bumping INDEX_VERSION lands here -- the exact case the version field exists
-        # to catch. Raised as AccountError because that is what boot degrades on; a bare
-        # ValidationError escapes the guard and supervisord restarts forever with no UI, and
-        # therefore no way to delete the offending account.
-        raise AccountError(f"account index at {path} is not readable: {e}") from e
+        return parse_account_index(text, path)
+    except UnreadableAccountIndexError as e:
+        raise AccountError(str(e)) from e
 
 
 def _write_index(index: AccountIndex, home: Path | None = None) -> None:
@@ -218,25 +181,6 @@ def harness_for(account: Account) -> HarnessType | None:
     except LaneNotFoundError:
         logger.warning("Account {} names unknown lane {}", account.id, account.lane)
         return None
-
-
-def choose_default_account(index: AccountIndex) -> Account | None:
-    """The account a launch that names none runs on, or None when no usable account exists.
-
-    The pinned default, else the most recently used account, else the oldest -- which is the
-    same rule the picker shows (`Providers.ts`, `getSelectedAccount`). It matters that the two
-    agree: every launch without an explicit account lands here, and a disagreement means two
-    chats started seconds apart run on different providers with nothing saying so. A pin on a
-    lane this build lacks is skipped rather than refused: the user can still chat, and the
-    picker shows the same fallback.
-    """
-    usable = [a for a in index.accounts if harness_for(a) is not None]
-    if not usable:
-        return None
-    pinned = next((a for a in usable if a.id == index.default_account), None)
-    if pinned is not None:
-        return pinned
-    return next((a for a in usable if a.id == index.mru), usable[0])
 
 
 def create_defaults_for(index: AccountIndex, home: Path | None = None) -> CreateDefaults | None:
@@ -301,11 +245,23 @@ def mint_account_dir(home: Path | None = None) -> tuple[str, Path]:
     return account_id, path
 
 
-def commit_account(account_id: str, lane: str, display: str, home: Path | None = None) -> Account:
+def commit_account(
+    account_id: str,
+    lane: str,
+    display: str,
+    home: Path | None = None,
+    is_default_when_none_pinned: bool = False,
+) -> Account:
     """Write the index row that makes a minted folder into a real account.
 
     This is the commit point of a sign-in. Everything before it is provisional.
     Idempotent: committing an id that is already indexed returns the existing row.
+    Every commit, a re-authentication included, stamps the folder with when it signed in.
+
+    `is_default_when_none_pinned` pins the account as the default when the index has no pin,
+    and leaves a pin that is there alone. The first run's provider page signs in with it, so
+    the provider connected first stays the one chats start on whatever is connected after it;
+    without it the most recently used account, which every commit moves here, would decide.
     """
     path = account_dir(account_id, home)
     if not path.is_dir():
@@ -318,15 +274,20 @@ def commit_account(account_id: str, lane: str, display: str, home: Path | None =
         # bring-your-own-key lane may name a different provider, and leaving the old noun
         # there makes every label a lie ("OpenRouter (Pi)" for a Groq key).
         existing = next((a for a in index.accounts if a.id == account_id), None)
+        # `Account.lane` is immutable, and this is where that is enforced. Keeping the
+        # stored value and ignoring the argument would let a re-auth on the WRONG lane
+        # commit: the row still says anthropic while codex's config sits in its folder, and
+        # every chat bound there resolves a claude harness against codex credentials.
+        if existing is not None and existing.lane != lane:
+            raise AccountError(
+                f"account {account_id} is on lane {existing.lane!r}, not {lane!r}; an account's lane never changes"
+            )
+        # Before the index write, so the account list that write announces to every chat page carries it.
+        stamp_signed_in(account_id, home)
+        default_account = (
+            account_id if is_default_when_none_pinned and index.default_account is None else index.default_account
+        )
         if existing is not None:
-            # `Account.lane` is immutable, and this is where that is enforced. Keeping the
-            # stored value and ignoring the argument would let a re-auth on the WRONG lane
-            # commit: the row still says anthropic while codex's config sits in its folder, and
-            # every chat bound there resolves a claude harness against codex credentials.
-            if existing.lane != lane:
-                raise AccountError(
-                    f"account {account_id} is on lane {existing.lane!r}, not {lane!r}; an account's lane never changes"
-                )
             if existing.display != display:
                 existing = existing.model_copy_update(to_update(existing.field_ref().display, display))
             rows = tuple(existing if a.id == account_id else a for a in index.accounts)
@@ -334,6 +295,7 @@ def commit_account(account_id: str, lane: str, display: str, home: Path | None =
                 index.model_copy_update(
                     to_update(index.field_ref().accounts, rows),
                     to_update(index.field_ref().mru, account_id),
+                    to_update(index.field_ref().default_account, default_account),
                 ),
                 home,
             )
@@ -343,11 +305,36 @@ def commit_account(account_id: str, lane: str, display: str, home: Path | None =
             index.model_copy_update(
                 to_update(index.field_ref().accounts, (*index.accounts, account)),
                 to_update(index.field_ref().mru, account_id),
+                to_update(index.field_ref().default_account, default_account),
             ),
             home,
         )
     logger.info("Committed account {} on lane {} (seq {})", account_id, lane, account.seq)
     return account
+
+
+def adopt_account(account: Account, home: Path | None = None) -> Account:
+    """Index an account folder brought in whole from another workspace, as that workspace's index described it.
+
+    The folder must already be here: a migration copies it in, credential and chat history alike, and this
+    is the row that makes it an account. Without the row, boot's ``reconcile`` takes the folder for an
+    abandoned sign-in and removes it, chat history included. The lane, the provider noun and the name the
+    user gave it are kept; the seq is renumbered for this index. Neither the default nor the most recently
+    used account moves, and the folder keeps the sign-in time it arrived with. Idempotent: an id already
+    indexed returns the existing row.
+    """
+    path = account_dir(account.id, home)
+    if not path.is_dir():
+        raise AccountError(f"cannot adopt account {account.id}: {path} does not exist")
+    with _index_lock(home):
+        index = read_index(home)
+        existing = next((a for a in index.accounts if a.id == account.id), None)
+        if existing is not None:
+            return existing
+        adopted = account.model_copy_update(to_update(account.field_ref().seq, _next_seq(index, account.lane)))
+        _write_index(index.model_copy_update(to_update(index.field_ref().accounts, (*index.accounts, adopted))), home)
+    logger.info("Adopted account {} on lane {} (seq {})", adopted.id, adopted.lane, adopted.seq)
+    return adopted
 
 
 # The one subdirectory of an account folder that is the user's, not the credential's.
@@ -466,44 +453,6 @@ def rename_account(account_id: str, name: str, home: Path | None = None) -> Acco
             raise AccountError(f"no such account: {account_id}")
         _write_index(index.model_copy_update(to_update(index.field_ref().accounts, tuple(rows))), home)
     return renamed
-
-
-class NumberedAccount(FrozenModel):
-    """An account as the picker shows it: numbered among the accounts that read the same, with its harness."""
-
-    account: Account
-    harness: HarnessType
-    # The provider noun, or the user's own name for the account when it has one.
-    display: str
-    # 1-based among the accounts sharing ``display`` and ``harness``, in index order.
-    number: int
-
-    @property
-    def label(self) -> str:
-        return account_label(self.display, self.harness, self.number)
-
-
-def number_accounts(rows: Sequence[Account]) -> list[NumberedAccount]:
-    """Number the accounts the way every surface shows them; an account on a lane this build lacks is left out.
-
-    The stored ``seq`` counts per lane, but a label names a provider and a harness, and those
-    do not line up: two lanes run on pi and can both mint an OpenRouter account, so lane
-    numbering gives two rows reading "OpenRouter (Pi)" with nothing between them, while a lane
-    that offers many providers numbers its only Groq account "Groq 2" because an OpenRouter one
-    came first. A renamed account is numbered under the name the user gave it, since that is
-    what the row reads.
-    """
-    shown: dict[tuple[str, str], int] = {}
-    numbered: list[NumberedAccount] = []
-    for account in rows:
-        harness = harness_for(account)
-        if harness is None:
-            continue
-        display = account.name if account.name != "" else account.display
-        key = (display, harness.value)
-        shown[key] = shown.get(key, 0) + 1
-        numbered.append(NumberedAccount(account=account, harness=harness, display=display, number=shown[key]))
-    return numbered
 
 
 def account_label_for(account_id: str, home: Path | None = None) -> str:

@@ -5,7 +5,7 @@
  * An app registers its icon as SVG markup (`forward_port.py --icon`), the
  * registry carries it verbatim on the app's row, and the server hands it to
  * this UI on `AppEntry.icon`. That markup is authored by a skill, so it is
- * untrusted: every surface that draws an app goes through
+ * untrusted: every surface that draws an app's registered icon goes through
  * `appIconMarkup`/`appIconMarkupForApp` here, and nothing inlines a registry
  * string on its own.
  *
@@ -208,10 +208,8 @@ const GLYPH_INSET = (TILE_SIZE - GLYPH_BOX) / 2;
 // with no icon, and under a line glyph drawn before these rules. One pair for both, so the two
 // read as the same kind of thing -- an app the workspace had to draw for.
 //
-// From the palette in `docs/system/app-icons.md`. It was the board's most neutral pair, on the
-// reasoning that a letter an app wears for want of an identity should not claim a louder one --
-// but that neutral is the arcs wallpaper's own colour, so the tile vanished into the backdrop and
-// left the letter and the shadow standing for the app alone.
+// From the palette in `docs/system/app-icons.md`: not its most neutral pair, which a desktop's own
+// colours can swallow, leaving the letter and the shadow standing for the app alone.
 const FALLBACK_TILE_BACKGROUND = "#F5D6A0";
 const FALLBACK_TILE_INK = "#492222";
 
@@ -243,6 +241,9 @@ function normalizeRoot(root: Element, sizePx: number): boolean {
   }
   root.setAttribute("width", String(sizePx));
   root.setAttribute("height", String(sizePx));
+  // Parsed as HTML, the svg keeps no namespace an author left out, and markup without it does not decode as an
+  // image on its own (a theme derives its icon from this markup as a `data:image/svg+xml` URL).
+  root.setAttribute("xmlns", SVG_NAMESPACE);
   // Decoration beside a label that already names the app, exactly like the
   // built-in glyphs, and never a tab stop.
   root.setAttribute("aria-hidden", "true");

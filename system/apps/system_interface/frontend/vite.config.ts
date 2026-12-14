@@ -2,6 +2,8 @@ import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import { configDefaults } from "vitest/config";
 import path from "path";
+import { themeBoot } from "@imbue/workspace-ui/src/themes/themeBoot";
+import { VITEST_NODE_FLAGS } from "@imbue/workspace-ui/src/testing/nodeFlags";
 
 export default defineConfig({
   // `dist/` is not part of this project's output -- the bundle goes to
@@ -18,8 +20,10 @@ export default defineConfig({
   // decision it has no opinion about. `dist/**` is the only local one.
   test: {
     exclude: [...configDefaults.exclude, "dist/**"],
+    execArgv: VITEST_NODE_FLAGS,
   },
-  plugins: [tailwindcss()],
+  // themeBoot wears the theme this origin last wore before the first paint (workspace-themes plan section 5.3).
+  plugins: [tailwindcss(), themeBoot()],
   publicDir: "media",
   root: ".",
   resolve: {
@@ -38,11 +42,13 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, "../imbue/system_interface/static"),
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       // The shell document. The browser-side contract module is a separate library build
       // (vite.contract.config.ts); the chat page is the chat app's own build.
       input: {
         index: path.resolve(__dirname, "index.html"),
+        // The theme gallery (workspace-themes plan section 8.2), served at /theme-gallery.
+        gallery: path.resolve(__dirname, "theme-gallery.html"),
       },
     },
   },

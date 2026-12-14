@@ -6,6 +6,12 @@ clock, a dict of process-start times, and a capturing ``set_adj`` so the exact
 ``oom_score_adj`` written per pid is asserted against the band policy.
 """
 
+import threading
+import time
+from collections.abc import Callable
+from collections.abc import Iterable
+from collections.abc import Sequence
+
 from oom_priority import bands
 
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
@@ -16,13 +22,23 @@ from imbue.chat.primitives import ChatId
 from imbue.mngr.utils.polling import poll_until
 
 _HOUR = 3600.0
+_AGED = bands.CHAT_STAGES["aged"]
 
 
 class _Harness:
     """Wires a prioritizer to in-memory fakes and records every band write."""
 
-    def __init__(self, chat_ids: list[str], pids: dict[str, int], sweep_interval_seconds: float = 3600.0) -> None:
+    def __init__(
+        self,
+        chat_ids: list[str],
+        pids: dict[str, int | list[int]],
+        sweep_interval_seconds: float = 3600.0,
+        min_pass_interval_seconds: float = 0.0,
+        # The chats the prioritizer is told are idle recurring ones; None builds it without that collaborator.
+        idle_recurring_chat_ids: list[str] | None = None,
+    ) -> None:
         self.chat_ids = [ChatId(chat_id) for chat_id in chat_ids]
+        self.idle_recurring_chat_ids = [ChatId(chat_id) for chat_id in idle_recurring_chat_ids or []]
         self.pids = pids
         self.writes: list[tuple[int, int]] = []
         # Wall-clock epoch seconds, advanced explicitly by tests. Starts at a
@@ -30,17 +46,38 @@ class _Harness:
         self.now = 1_700_000_000.0
         self.process_started_at: dict[ChatId, float] = {}
         self.reports_sent = 0
-        self.prioritizer = ChatOomPrioritizer(
-            list_chat_ids=lambda: list(self.chat_ids),
-            resolve_pid=lambda cid: self.pids.get(cid),
-            set_adj=self._set_adj,
-            resolve_process_started_at=self.process_started_at.get,
-            clock=lambda: self.now,
-            sweep_interval_seconds=sweep_interval_seconds,
-            presence=PresenceTracker(clock=lambda: self.now),
+        self.registry_reads = 0
+        # While set, every registry read raises it, as an unreadable registry directory would.
+        self.registry_error: OSError | None = None
+        # ``time.monotonic()`` at each pass's registry read, for asserting how far apart passes are.
+        self.pass_started_at: list[float] = []
+        # A band write blocks here while a test holds the gate closed, so the test can act mid-pass.
+        self.write_gate = threading.Event()
+        self.write_gate.set()
+
+        def build_prioritizer(
+            **idle_recurring_collaborator: Callable[[], Iterable[ChatId]],
+        ) -> ChatOomPrioritizer:
+            return ChatOomPrioritizer(
+                list_chat_ids=lambda: list(self.chat_ids),
+                resolve_pids_by_chat_id=self._resolve_pids_by_chat_id,
+                set_adj=self._set_adj,
+                resolve_process_started_at=self.process_started_at.get,
+                clock=lambda: self.now,
+                sweep_interval_seconds=sweep_interval_seconds,
+                # Tests drive passes by hand or wait for them with ``poll_until``; pacing would only slow them.
+                min_pass_interval_seconds=min_pass_interval_seconds,
+                presence=PresenceTracker(clock=lambda: self.now),
+                **idle_recurring_collaborator,
+            )
+
+        self.prioritizer = (
+            build_prioritizer()
+            if idle_recurring_chat_ids is None
+            else build_prioritizer(list_idle_recurring_chat_ids=lambda: list(self.idle_recurring_chat_ids))
         )
 
-    def report(self, chat_id: str, state: PresenceState, instance_id: str = "page-1") -> None:
+    def report(self, chat_id: str, state: PresenceState, instance_id: str = "page-1", is_input: bool = False) -> None:
         self.reports_sent += 1
         self.prioritizer.record_presence(
             ChatId(chat_id),
@@ -49,11 +86,24 @@ class _Harness:
                 client_id="client-1",
                 state=state,
                 is_focused=False,
+                is_input=is_input,
                 sequence=self.reports_sent,
             ),
         )
 
+    def _resolve_pids_by_chat_id(self, chat_ids: Sequence[ChatId]) -> dict[ChatId, list[int]]:
+        self.registry_reads += 1
+        self.pass_started_at.append(time.monotonic())
+        if self.registry_error is not None:
+            raise self.registry_error
+        return {chat_id: self._pids_of(chat_id) for chat_id in chat_ids}
+
+    def _pids_of(self, chat_id: ChatId) -> list[int]:
+        pids = self.pids.get(chat_id, [])
+        return [pids] if isinstance(pids, int) else pids
+
     def _set_adj(self, pid: int, adj: int) -> bool:
+        self.write_gate.wait(timeout=5.0)
         self.writes.append((pid, adj))
         return True
 
@@ -136,6 +186,16 @@ def test_a_heartbeat_keeps_the_report_alive() -> None:
     assert h.latest_adj_by_pid()[10] == _fresh(is_open=True, is_visible=True, recency_rank=None)
 
 
+def test_every_process_of_a_chat_gets_its_band() -> None:
+    # A codex chat runs a TUI and an app-server daemon; a shed picks either, so both must
+    # carry the chat's current band rather than one keeping its launch band.
+    h = _Harness(chat_ids=["a", "b"], pids={"a": [10, 11], "b": 20})
+    h.report("a", PresenceState.VISIBLE)
+    latest = h.latest_adj_by_pid()
+    assert latest[10] == latest[11] == _fresh(is_open=True, is_visible=True, recency_rank=None)
+    assert latest[20] == _fresh(is_open=False, is_visible=False, recency_rank=None)
+
+
 def test_dormant_chat_without_a_live_pid_is_skipped() -> None:
     # ``b`` has no live pid, so it is skipped while ``a`` is tagged.
     h = _Harness(chat_ids=["a", "b"], pids={"a": 10})
@@ -183,25 +243,26 @@ def test_a_closed_report_releases_the_chat() -> None:
 def test_a_chat_left_alone_is_shed_before_a_freshly_spawned_worker() -> None:
     """The whole point of the staleness ramp, end to end.
 
-    ``stale`` was last messaged three days ago and its tab is still open; ``live``
-    was just messaged and spawned the worker the user actually cares about. The
-    stale chat must end up more expendable than the worker band, and the live one
-    less.
+    ``left`` was last messaged long enough ago to have aged, and its tab is still
+    open; ``live`` was just messaged and spawned the worker the user actually cares
+    about. The chat left alone must end up more expendable than the worker band,
+    and the live one less.
     """
-    h = _Harness(chat_ids=["stale", "live"], pids={"stale": 10, "live": 20})
-    h.report("stale", PresenceState.VISIBLE)
-    h.prioritizer.record_message(ChatId("stale"))
-    for _ in range(3 * 24 * 6):
-        h.advance(10 * 60.0)
-        h.report("stale", PresenceState.HIDDEN)
+    h = _Harness(chat_ids=["left", "live"], pids={"left": 10, "live": 20})
+    h.report("left", PresenceState.VISIBLE)
+    h.prioritizer.record_message(ChatId("left"))
+    ten_minutes = 10 * 60.0
+    for _ in range(int(_AGED.idle_seconds // ten_minutes)):
+        h.advance(ten_minutes)
+        h.report("left", PresenceState.HIDDEN)
     h.report("live", PresenceState.VISIBLE)
     h.prioritizer.record_message(ChatId("live"))
 
     latest = h.latest_adj_by_pid()
     assert latest[10] > bands.WORKER_AGENT
     assert latest[20] < bands.WORKER_AGENT
-    # Still never shed before an agent's own subprocesses.
-    assert latest[10] < bands.AGENT_SUBPROCESS
+    # By then it is shed before a browser tab too.
+    assert latest[10] > bands.SHARED_BROWSER
 
 
 def test_idle_time_alone_re_tags_a_chat_with_no_new_reports() -> None:
@@ -210,14 +271,17 @@ def test_idle_time_alone_re_tags_a_chat_with_no_new_reports() -> None:
     h = _Harness(chat_ids=["a"], pids={"a": 10})
     h.prioritizer.record_message(ChatId("a"))
     fresh = h.latest_adj_by_pid()[10]
-    h.advance(6 * _HOUR)
+    h.advance(_AGED.idle_seconds / 2)
+    h.prioritizer.reapply()
+    halfway = h.latest_adj_by_pid()[10]
+    h.advance(_AGED.idle_seconds / 2)
     h.prioritizer.reapply()
     aged = h.latest_adj_by_pid()[10]
-    h.advance(24 * _HOUR)
+    h.advance(_AGED.idle_seconds)
     h.prioritizer.reapply()
-    abandoned = h.latest_adj_by_pid()[10]
-    assert fresh < aged < abandoned
-    assert abandoned == bands.CHAT_AGENT_STALE_CEILING
+    long_after = h.latest_adj_by_pid()[10]
+    assert fresh < halfway < aged
+    assert aged == long_after == _AGED.adj
 
 
 def test_a_mid_turn_chat_does_not_age_out() -> None:
@@ -236,9 +300,9 @@ def test_a_mid_turn_chat_does_not_age_out() -> None:
     # jumping straight to the ceiling.
     h.prioritizer.record_running_chats([])
     assert h.latest_adj_by_pid()[10] == _fresh(is_open=False, is_visible=False, recency_rank=0)
-    h.advance(24 * _HOUR)
+    h.advance(_AGED.idle_seconds)
     h.prioritizer.reapply()
-    assert h.latest_adj_by_pid()[10] == bands.CHAT_AGENT_STALE_CEILING
+    assert h.latest_adj_by_pid()[10] == _AGED.adj
 
 
 def test_entering_a_running_state_counts_as_engagement() -> None:
@@ -253,10 +317,32 @@ def test_entering_a_running_state_counts_as_engagement() -> None:
 
     h.prioritizer.record_running_chats([ChatId("a")])
     h.prioritizer.record_running_chats([])
-    h.advance(2 * _HOUR)
+    fresh = bands.CHAT_STAGES["fresh"]
+    h.advance(fresh.idle_seconds + (_AGED.idle_seconds - fresh.idle_seconds) / 20)
     h.prioritizer.reapply()
-    # Two hours past a turn that ended: aging has started but not gone far.
+    # A little past the fresh stage since the turn ended: aging has started but not gone far.
     assert bands.CHAT_AGENT_BASE < h.latest_adj_by_pid()[10] < bands.WORKER_AGENT
+
+
+def test_the_engagement_reading_is_the_later_of_a_turns_edge_and_the_process_start_for_any_chat_id() -> None:
+    # A worker is not a managed chat, but its turns are reported with the chats' and its clock reads the same way.
+    h = _Harness(chat_ids=["a"], pids={"a": 10})
+    worker = ChatId("worker")
+    assert h.prioritizer.last_engaged_at(worker) is None
+
+    h.process_started_at[worker] = h.now - 600.0
+    assert h.prioritizer.last_engaged_at(worker) == h.now - 600.0
+
+    h.prioritizer.record_running_chats([worker])
+    h.advance(120.0)
+    h.prioritizer.record_running_chats([])
+    # The turn's end, not its start, is the latest engagement.
+    assert h.prioritizer.last_engaged_at(worker) == h.now
+
+    # A process revived after the turn ended is later still.
+    h.advance(60.0)
+    h.process_started_at[worker] = h.now
+    assert h.prioritizer.last_engaged_at(worker) == h.now
 
 
 def test_process_start_time_keeps_a_revived_chat_fresh() -> None:
@@ -270,12 +356,12 @@ def test_process_start_time_keeps_a_revived_chat_fresh() -> None:
 
 
 def test_an_untouched_long_running_process_ages_out() -> None:
-    # The converse: no reported engagement and a process that started days ago is
-    # positive evidence of abandonment, not missing evidence.
+    # The converse: no reported engagement and a process that started long enough
+    # ago to have aged is positive evidence of abandonment, not missing evidence.
     h = _Harness(chat_ids=["a"], pids={"a": 10})
-    h.process_started_at[ChatId("a")] = h.now - 3 * 24 * _HOUR
+    h.process_started_at[ChatId("a")] = h.now - _AGED.idle_seconds
     h.prioritizer.reapply()
-    assert h.latest_adj_by_pid()[10] == bands.CHAT_AGENT_STALE_CEILING
+    assert h.latest_adj_by_pid()[10] == _AGED.adj
 
 
 def test_seeded_message_times_restore_recency_across_a_restart() -> None:
@@ -300,19 +386,29 @@ def test_seeding_never_moves_an_engagement_stamp_backwards() -> None:
     assert h.latest_adj_by_pid()[10] == _fresh(is_open=False, is_visible=False, recency_rank=0)
 
 
-def test_a_visible_tab_is_only_stamped_when_it_becomes_visible() -> None:
-    # A tab left visible is not continuing engagement -- re-stamping it on every
-    # heartbeat would make it permanently fresh and defeat the ramp entirely.
+def test_a_visible_page_whose_heartbeat_returns_after_expiring_keeps_aging() -> None:
+    # A sleeping laptop's frontmost chat: its heartbeats stop, its report expires, and when they
+    # resume the chat reads as newly visible. Nobody used it, so it must not count as engagement.
     h = _Harness(chat_ids=["a"], pids={"a": 10})
+    h.process_started_at[ChatId("a")] = h.now
     h.report("a", PresenceState.VISIBLE)
-    for _ in range(24 * 60):
-        h.advance(60.0)
-        h.report("a", PresenceState.VISIBLE)
-    assert h.latest_adj_by_pid()[10] == bands.CHAT_AGENT_STALE_CEILING
+    h.advance(_AGED.idle_seconds)
+    h.report("a", PresenceState.VISIBLE)
+    h.prioritizer.reapply()
+    assert h.latest_adj_by_pid()[10] == _AGED.adj
 
-    # Switching back to it does re-engage.
+
+def test_input_in_the_page_counts_as_use_and_showing_it_does_not() -> None:
+    h = _Harness(chat_ids=["a"], pids={"a": 10})
+    h.process_started_at[ChatId("a")] = h.now
+    h.report("a", PresenceState.VISIBLE)
+    h.advance(_AGED.idle_seconds)
     h.report("a", PresenceState.HIDDEN)
     h.report("a", PresenceState.VISIBLE)
+    h.prioritizer.reapply()
+    assert h.latest_adj_by_pid()[10] == _AGED.adj
+
+    h.report("a", PresenceState.VISIBLE, is_input=True)
     assert h.latest_adj_by_pid()[10] == _fresh(is_open=True, is_visible=True, recency_rank=None)
 
 
@@ -332,17 +428,20 @@ def test_the_sweep_re_tags_as_time_passes_and_stops_cleanly() -> None:
     # the clock moves.
     h = _Harness(chat_ids=["a"], pids={"a": 10}, sweep_interval_seconds=0.01)
     h.prioritizer.record_message(ChatId("a"))
-    h.advance(24 * _HOUR)
+    h.advance(_AGED.idle_seconds)
     try:
         h.prioritizer.start()
-        swept = poll_until(lambda: h.latest_adj_by_pid()[10] == bands.CHAT_AGENT_STALE_CEILING)
+        swept = poll_until(lambda: h.latest_adj_by_pid()[10] == _AGED.adj)
     finally:
         h.prioritizer.stop()
     assert swept
 
-    # Stopped means stopped: no further writes land after ``stop`` returns.
+    # Stopped means stopped: no further writes land after ``stop`` returns, and a pass asked
+    # for now runs on the asking thread, as before ``start``.
     settled = len(h.writes)
     assert not poll_until(lambda: len(h.writes) != settled, timeout=0.2)
+    h.prioritizer.reapply()
+    assert len(h.writes) == settled + 1
 
 
 def test_a_prioritizer_with_no_writer_accepts_every_report_and_touches_no_process() -> None:
@@ -351,9 +450,9 @@ def test_a_prioritizer_with_no_writer_accepts_every_report_and_touches_no_proces
     consulted: list[ChatId] = []
     chat_id = ChatId("a")
 
-    def resolve_pid(cid: ChatId) -> int:
-        consulted.append(cid)
-        return 10
+    def resolve_pids_by_chat_id(cids: Sequence[ChatId]) -> dict[ChatId, list[int]]:
+        consulted.extend(cids)
+        return {cid: [10] for cid in cids}
 
     def resolve_process_started_at(cid: ChatId) -> float:
         consulted.append(cid)
@@ -361,7 +460,7 @@ def test_a_prioritizer_with_no_writer_accepts_every_report_and_touches_no_proces
 
     prioritizer = ChatOomPrioritizer(
         list_chat_ids=lambda: [chat_id],
-        resolve_pid=resolve_pid,
+        resolve_pids_by_chat_id=resolve_pids_by_chat_id,
         set_adj=None,
         resolve_process_started_at=resolve_process_started_at,
         sweep_interval_seconds=0.01,
@@ -381,3 +480,114 @@ def test_a_prioritizer_with_no_writer_accepts_every_report_and_touches_no_proces
         assert not poll_until(lambda: bool(consulted), timeout=0.2)
     finally:
         prioritizer.stop()
+
+
+def test_a_pass_reads_the_pid_registry_once_however_many_chats_it_manages() -> None:
+    # Reading the registry costs a read of /proc per registered process; once per chat
+    # made a pass cost chats times processes reads, seconds on a busy workspace.
+    h = _Harness(chat_ids=["a", "b", "c", "d", "e"], pids={"a": 10, "b": 20, "c": 30, "d": 40, "e": 50})
+    h.prioritizer.reapply()
+    assert h.registry_reads == 1
+    assert {pid for pid, _adj in h.writes} == {10, 20, 30, 40, 50}
+
+
+def test_a_heartbeat_that_changes_nothing_asks_for_no_pass() -> None:
+    # Every open page heartbeats every thirty seconds; with dozens of chats that is the
+    # bulk of the reports, and each used to cost a full pass over /proc.
+    h = _Harness(chat_ids=["a"], pids={"a": 10})
+    h.report("a", PresenceState.VISIBLE)
+    passes_after_opening = h.registry_reads
+    h.report("a", PresenceState.VISIBLE)
+    h.report("a", PresenceState.VISIBLE)
+    assert h.registry_reads == passes_after_opening
+    # A report that changes whether the chat is open or visible still re-tags it at once.
+    h.report("a", PresenceState.HIDDEN)
+    assert h.registry_reads == passes_after_opening + 1
+    assert h.latest_adj_by_pid()[10] == _fresh(is_open=True, is_visible=False, recency_rank=None)
+    h.report("a", PresenceState.CLOSED)
+    assert h.registry_reads == passes_after_opening + 2
+    assert h.latest_adj_by_pid()[10] == _fresh(is_open=False, is_visible=False, recency_rank=None)
+
+
+def test_once_started_a_report_returns_without_waiting_on_the_pass_that_writes_its_band() -> None:
+    h = _Harness(chat_ids=["a", "b"], pids={"a": 10, "b": 20})
+    try:
+        h.prioritizer.start()
+        writes_at_start = len(h.writes)
+        # Hold the pass thread inside its next write, then make requests while it is stuck there.
+        h.write_gate.clear()
+        h.prioritizer.record_message(ChatId("a"))
+        assert poll_until(lambda: h.registry_reads == 2)
+        h.advance(1.0)
+        h.prioritizer.record_message(ChatId("b"))
+        h.advance(1.0)
+        h.prioritizer.record_message(ChatId("a"))
+        assert len(h.writes) == writes_at_start
+        # Released, the stuck pass finishes and one more pass covers the requests made meanwhile.
+        h.write_gate.set()
+        assert poll_until(lambda: h.registry_reads == 3)
+        # ``b``'s band is that pass's last write; the stuck pass already wrote ``a`` the same rank-0 band.
+        assert poll_until(lambda: h.latest_adj_by_pid()[20] == _fresh(is_open=False, is_visible=False, recency_rank=1))
+        assert h.latest_adj_by_pid()[10] == _fresh(is_open=False, is_visible=False, recency_rank=0)
+    finally:
+        h.prioritizer.stop()
+
+
+def test_passes_asked_for_in_quick_succession_are_at_least_the_minimum_interval_apart() -> None:
+    h = _Harness(chat_ids=["a"], pids={"a": 10}, min_pass_interval_seconds=0.3)
+    try:
+        h.prioritizer.start()
+        # Hold the pass thread inside its next write, so the second request is made while the
+        # pass serving the first is still running; the pacing wait only begins once it finishes.
+        h.write_gate.clear()
+        h.prioritizer.record_message(ChatId("a"))
+        assert poll_until(lambda: h.registry_reads == 2)
+        h.prioritizer.record_message(ChatId("a"))
+        released_at = time.monotonic()
+        h.write_gate.set()
+        assert poll_until(lambda: h.registry_reads == 3, timeout=5.0)
+        assert h.pass_started_at[2] - released_at >= 0.3
+    finally:
+        h.prioritizer.stop()
+
+
+def test_a_pass_that_cannot_read_the_registry_is_retried_by_the_next_one() -> None:
+    h = _Harness(chat_ids=["a"], pids={"a": 10})
+    try:
+        # ``start`` runs its first pass on this thread; the failure is made to land on the pass thread.
+        h.prioritizer.start()
+        h.registry_error = OSError("registry unreadable")
+        h.prioritizer.record_message(ChatId("a"))
+        assert poll_until(lambda: h.registry_reads == 2)
+        assert len(h.writes) == 1
+        h.registry_error = None
+        h.prioritizer.record_message(ChatId("a"))
+        assert poll_until(lambda: len(h.writes) == 2)
+        assert h.writes[-1] == (10, _fresh(is_open=False, is_visible=False, recency_rank=0))
+    finally:
+        h.prioritizer.stop()
+
+
+def test_an_idle_recurring_chat_is_written_the_top_band_though_open_visible_and_just_messaged() -> None:
+    h = _Harness(chat_ids=["recurring"], pids={"recurring": 10}, idle_recurring_chat_ids=["recurring"])
+    h.report("recurring", PresenceState.VISIBLE)
+    h.prioritizer.record_message(ChatId("recurring"))
+    assert h.latest_adj_by_pid()[10] == bands.IDLE_RECURRING_CHAT == 1000
+
+
+def test_the_idle_recurring_chats_are_read_again_on_every_pass() -> None:
+    h = _Harness(
+        chat_ids=["leaving", "joining"],
+        pids={"leaving": 10, "joining": 20},
+        idle_recurring_chat_ids=["leaving"],
+    )
+    h.prioritizer.reapply()
+    assert h.latest_adj_by_pid() == {10: bands.IDLE_RECURRING_CHAT, 20: bands.CHAT_AGENT_BASE}
+
+    # ``leaving`` begins a turn, so it is no longer idle, and ``joining`` has become an idle recurring chat.
+    h.idle_recurring_chat_ids = [ChatId("joining")]
+    h.prioritizer.record_running_chats([ChatId("leaving")])
+    mid_turn = bands.chat_agent_oom_score_adj(
+        is_open=False, is_visible=False, recency_rank=None, idle_seconds=0.0, is_mid_turn=True
+    )
+    assert h.latest_adj_by_pid() == {10: mid_turn, 20: bands.IDLE_RECURRING_CHAT}

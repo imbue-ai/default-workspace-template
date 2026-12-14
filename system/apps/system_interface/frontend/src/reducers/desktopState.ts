@@ -22,13 +22,16 @@ import type {
   Placement,
   StoredWindowPath,
   WindowRecord,
+  WindowSettings,
   WindowState,
 } from "../model/records";
-import { EMPTY_LAYOUT, SHOWN_HOME } from "../model/records";
+import { EMPTY_LAYOUT, SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { UpdateNotice } from "../model/UpdateNotice";
+import type { PixelSize } from "../geometry/frames";
 import {
   effectivePlacements,
   focusedWindowId,
+  withDeclaredWindowsPlaced,
   withWindowDetached,
   withWindowFrame,
   withWindowMinimized,
@@ -164,6 +167,8 @@ export type DesktopEvent =
       readonly isNew: boolean;
       /** The shell placed a new window out of sight for this client. */
       readonly isMinimized: boolean;
+      /** The backdrop a new window's open frame is worked out for; null while it is not measured. */
+      readonly backdrop: PixelSize | null;
     }
   | { readonly type: "window_closed_here"; readonly desktopId: string; readonly windowId: string }
   | { readonly type: "window_location_reported"; readonly desktopId: string; readonly window: WindowRecord }
@@ -222,24 +227,43 @@ function withWindowOpenedHere(
   window: WindowRecord,
   isNew: boolean,
   isMinimized: boolean,
+  backdrop: PixelSize | null,
 ): DesktopState {
   const desktops = state.desktops.map((desktop) => {
     if (desktop.id !== desktopId || desktop.windows.some((candidate) => candidate.id === window.id)) return desktop;
     return { ...desktop, windows: [...desktop.windows, window] };
   });
   const withWindow: DesktopState = { ...state, desktops };
-  if (desktopId !== state.activeDesktopId) return withWindow;
+  const desktop = activeDesktop(withWindow);
+  if (desktopId !== state.activeDesktopId || desktop === null) return withWindow;
   // The shell already wrote this placement; the local copy is what the broadcast will confirm, so
-  // it is not counted as a gesture to save. When the broadcast's refetch landed before the answer,
-  // the layout already holds the stored placement, which is kept rather than cascaded again.
+  // it is not counted as a gesture to save. When the layout already holds the window (the broadcast's
+  // refetch landed before the answer, or the desktops broadcast did and this client placed a window
+  // whose app declares where it first shows), that placement is kept rather than placed again.
   const isPlaced = state.layout.placements.some((placement) => placement.window_id === window.id);
+  const settings = appByName(state, window.app)?.window ?? STANDARD_WINDOW_SETTINGS;
+  const placedOnOpen = (): Layout => withWindowPlacedOnOpen(state.layout, desktop, window.id, settings, backdrop);
   if (isMinimized) {
     if (!isNew || isPlaced) return withWindow;
-    return { ...withWindow, layout: withWindowMinimized(withWindowPlacedOnOpen(state.layout, window.id), window.id) };
+    return { ...withWindow, layout: withWindowMinimized(placedOnOpen(), window.id) };
   }
-  const layout =
-    isNew && !isPlaced ? withWindowPlacedOnOpen(state.layout, window.id) : withWindowRaised(state.layout, window.id);
+  const layout = isNew && !isPlaced ? placedOnOpen() : withWindowRaised(state.layout, window.id);
   return { ...withWindow, layout };
+}
+
+/** The state with each window of the active desktop this client has never placed whose app declares where or at
+ *  what size its windows first show placed there for ``backdrop``, as the shell's read of the layout gives it. Not
+ *  a gesture: the layout's version stands, so nothing is saved for it alone. */
+export function withDeclaredWindowsPlacedIn(state: DesktopState, backdrop: PixelSize): DesktopState {
+  const desktop = activeDesktop(state);
+  if (desktop === null || !state.isLayoutLoaded) return state;
+  const layout = withDeclaredWindowsPlaced(
+    state.layout,
+    desktop,
+    backdrop,
+    (app) => appByName(state, app)?.window ?? null,
+  );
+  return layout === state.layout ? state : { ...state, layout };
 }
 
 /** ``entry`` moved to the end of ``history`` (an entry is recorded once), keeping the newest ``SHOWN_HISTORY_LIMIT``. */
@@ -330,6 +354,9 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_restored":
       return withLayoutEdited(state, withWindowRestored(state.layout, event.windowId));
     case "window_state_set":
+      // A window whose app declares it cannot maximize is never snapped, maximized, or made fullscreen from this
+      // client.
+      if (event.state !== "NORMAL" && !windowSettingsOf(state, event.windowId).can_maximize) return state;
       return withLayoutEdited(state, withWindowState(state.layout, event.windowId, event.state));
     case "window_frame_set":
       return withLayoutEdited(state, withWindowFrame(state.layout, event.windowId, event.frame));
@@ -338,7 +365,14 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_reattached":
       return withLayoutEdited(state, withWindowReattached(state.layout, event.windowId, event.frame));
     case "window_opened_here":
-      return withWindowOpenedHere(state, event.desktopId, event.window, event.isNew, event.isMinimized);
+      return withWindowOpenedHere(
+        state,
+        event.desktopId,
+        event.window,
+        event.isNew,
+        event.isMinimized,
+        event.backdrop,
+      );
     case "window_closed_here":
       return withWindowClosedHere(state, event.desktopId, event.windowId);
     case "window_location_reported":
@@ -412,6 +446,14 @@ export function pinnedWindowOf(state: DesktopState, app: string): WindowRecord |
   return activeDesktop(state)?.windows.find((window) => window.app === app && window.is_pinned) ?? null;
 }
 
+/** The pinned window the avatar stands for, on the active desktop: the one whose pin declares the avatar style,
+ *  else the first pinned window there; null with none. The shell names no app: whichever app declares the style
+ *  is the avatar's. */
+export function avatarPinnedWindow(state: DesktopState): WindowRecord | null {
+  const pinned = taskbarEntries(state).filter((entry) => entry.isPinned);
+  return pinned.find((entry) => entry.look?.declaredStyle === "avatar")?.window ?? pinned[0]?.window ?? null;
+}
+
 /** A window of any desktop, with the desktop it is on. */
 export function findWindow(state: DesktopState, windowId: string): { desktop: Desktop; window: WindowRecord } | null {
   for (const desktop of state.desktops) {
@@ -419,6 +461,14 @@ export function findWindow(state: DesktopState, windowId: string): { desktop: De
     if (window !== undefined) return { desktop, window };
   }
   return null;
+}
+
+/** The window settings of the app a window shows, as its manifest declares them; the standard window's for a
+ *  window, or an app, this client does not know. */
+export function windowSettingsOf(state: DesktopState, windowId: string): WindowSettings {
+  const found = findWindow(state, windowId);
+  const app = found === null ? undefined : appByName(state, found.window.app);
+  return app?.window ?? STANDARD_WINDOW_SETTINGS;
 }
 
 /** Whether an app registered for the Imbue Studio chrome's messages of ``type``, so the shell relays them. */
@@ -508,6 +558,8 @@ export interface EntryLook {
   /** The style the pin declares, which the client may choose over plain; ``plain`` when it declares none. */
   readonly declaredStyle: PinStyle;
   readonly position: FloatingPosition | null;
+  /** Whether this client lists the pinned window in its taskbar; false after the client closed it. */
+  readonly isWindowShown: boolean;
 }
 
 /** One entry of the taskbar: a window of the active desktop, in opening order. */
@@ -519,7 +571,8 @@ export interface TaskbarEntry {
   /** Pulled out into a desktop window of the chrome's own; the entry shows that window rather than restoring. */
   readonly isDetached: boolean;
   readonly isFocused: boolean;
-  /** The app's pinned window: its entry is always there, and its Close minimizes it rather than closing it. */
+  /** The app's pinned window: its entry is a plain bar entry, absent while this client closed the window, and
+   *  its Close closes the window for this client alone rather than for everyone. */
   readonly isPinned: boolean;
   /** How this client shows the entry; null for an ordinary window's entry. */
   readonly look: EntryLook | null;
@@ -538,6 +591,7 @@ export function entryLook(state: DesktopState, window: WindowRecord, app: AppRec
     style: ownStyle ?? declaredStyle,
     declaredStyle,
     position: own?.position ?? null,
+    isWindowShown: own?.is_window_shown ?? true,
   };
 }
 
@@ -561,17 +615,50 @@ export function taskbarEntries(state: DesktopState): TaskbarEntry[] {
   });
 }
 
-/** Whether an entry is drawn floating: its mode says so. */
+/** Whether an entry's app also draws its floating creature: its mode says so. */
 export function isEntryFloating(entry: TaskbarEntry): boolean {
   return entry.look !== null && entry.look.mode === "floating";
 }
 
-/** The entries the bar draws, in opening order. */
+/** The entries the bar draws, in opening order: every window of the active desktop, the pinned ones as plain
+ *  entries whatever their mode (the floating creature is the avatar, not the window's entry) -- except a pinned
+ *  window this client closed, which stays out of the bar while it is minimized (showing it lists it back). */
 export function barEntries(state: DesktopState): TaskbarEntry[] {
-  return taskbarEntries(state).filter((entry) => !isEntryFloating(entry));
+  return taskbarEntries(state).filter(
+    (entry) => entry.look === null || entry.look.isWindowShown || !entry.isMinimized,
+  );
 }
 
 /** The entries drawn floating above the windows. */
 export function floatingEntries(state: DesktopState): TaskbarEntry[] {
   return taskbarEntries(state).filter((entry) => isEntryFloating(entry));
+}
+
+/** The pinned entry drawn as the workspace's avatar (the chat's), whose window the agent attends to while it is
+ *  focused (the multiplayer spec, section 6.4); null when no pinned app declares the avatar style. */
+export function avatarPinnedEntryOf(state: DesktopState): TaskbarEntry | null {
+  return taskbarEntries(state).find((entry) => entry.isPinned && entry.look?.declaredStyle === "avatar") ?? null;
+}
+
+/** The values of a window path's query ("/?chat=abc" gives ["abc"]); none with no query. */
+function pathQueryValues(path: string): string[] {
+  const queryStart = path.indexOf("?");
+  if (queryStart === -1) return [];
+  return Array.from(new URLSearchParams(path.slice(queryStart + 1)).values());
+}
+
+/** Whether this client is looking at the chat (the multiplayer spec, section 6.5): a window of the active desktop
+ *  whose path carries the chat's id among its query values, and which is the focused (topmost shown) window or is
+ *  pulled out into a desktop window of the chrome's own (on the user's screen whatever the stack says). A
+ *  minimized window, and a window on another desktop, is not being looked at. The shell names no app: the id is
+ *  matched against every query value, never a key of the chat app's own. */
+export function isChatOnScreen(state: DesktopState, chatId: string): boolean {
+  if (chatId === "") return false;
+  const placements = activePlacements(state);
+  const focused = focusedWindowId(placements);
+  return (activeDesktop(state)?.windows ?? []).some(
+    (window) =>
+      (window.id === focused || isWindowDetached(placements, window.id)) &&
+      pathQueryValues(effectiveWindow(state, window).path).includes(chatId),
+  );
 }

@@ -1,17 +1,30 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The panel asks the detail cache for on-demand payloads (and kicks off fetches);
 // stub those so the tests drive the state machine without mithril's XHR.
-const { mockDetailState, mockRequestDetail } = vi.hoisted(() => ({
+const { mockDetailState, mockRequestDetail, agent } = vi.hoisted(() => ({
   mockDetailState: vi.fn(),
   mockRequestDetail: vi.fn(),
+  // What the chats model and the transcript store report for the chat: the agent's activity and its events.
+  agent: { activityState: "IDLE", runningCallId: null as string | null, events: [] as unknown[] },
 }));
 vi.mock("../models/Response", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Response")>()),
   getEventDetailState: mockDetailState,
   getEventDetailVersion: () => 0,
+  getEventsForChat: () => agent.events,
   requestEventDetail: mockRequestDetail,
+}));
+vi.mock("../models/Chats", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Chats")>()),
+  getChatById: () => ({
+    active_agent: {
+      activity_state: agent.activityState,
+      running_tool_call:
+        agent.runningCallId === null ? null : { tool_call_id: agent.runningCallId, caption_label: null },
+    },
+  }),
 }));
 
 import m from "mithril";
@@ -38,9 +51,9 @@ function result(over: Partial<ToolResultEvent> & Pick<ToolResultEvent, "tool_cal
 
 let root: HTMLElement;
 
-function mount(chips: ChipEntry[], results: ToolResultEvent[] = []): void {
+function mount(chips: ChipEntry[], results: ToolResultEvent[] = [], isOnLine = false): void {
   const toolResults = new Map(results.map((r) => [r.tool_call_id, r]));
-  m.render(root, m(ToolChipGroup, { chips, toolResults, chatId: "agent-x" }));
+  m.render(root, m(ToolChipGroup, { chips, toolResults, chatId: "agent-x", isOnLine }));
 }
 
 function chipButtons(): HTMLButtonElement[] {
@@ -64,6 +77,9 @@ function click(index: number, chips: ChipEntry[], results: ToolResultEvent[] = [
 beforeEach(() => {
   mockDetailState.mockReset();
   mockRequestDetail.mockReset();
+  agent.activityState = "IDLE";
+  agent.runningCallId = null;
+  agent.events = [];
   root = document.createElement("div");
   document.body.appendChild(root);
 });
@@ -164,6 +180,15 @@ describe("the tool chip row", () => {
     expect(root.querySelector(".tool-chip-detail")).toBeNull();
   });
 
+  it("marks the open chip's panel as the chat's tool-call part, which themes style", () => {
+    mockDetailState.mockReturnValue(undefined);
+    const chips = [chip(read), chip(exec)];
+    mount(chips);
+
+    click(0, chips);
+    expect(root.querySelector(".tool-chip-detail")?.getAttribute("data-part")).toBe("chat.tool-call");
+  });
+
   it("puts the panel directly after the chip that opened it, inside the row", () => {
     mockDetailState.mockReturnValue(undefined);
     const chips = [chip(read), chip(exec), chip(unlabelled)];
@@ -218,9 +243,90 @@ describe("the tool chip row", () => {
     setBlockExpanded("chip:c1", false);
     setBlockExpanded("chip:c2", false);
     mount([chip(read), chip(exec)], [result({ tool_call_id: "c2", is_error: true })]);
-    expect(chipButtons()[0].className).toContain("text-faint");
-    expect(chipButtons()[1].className).toContain("text-faint");
-    expect(chipButtons()[1].className).not.toContain("text-danger");
+    expect(chipButtons()[0].className).toContain("text-content-subtlest");
+    expect(chipButtons()[1].className).toContain("text-content-subtlest");
+    expect(chipButtons()[1].className).not.toContain("text-content-danger");
+  });
+});
+
+describe("the call the agent is running", () => {
+  const NOW = Date.UTC(2026, 10, 4, 12, 0, 0);
+  const read: ToolCall = { tool_call_id: "c1", tool_name: "Read", input_chars: 20, header_label: "Tool: Read" };
+  const tests: ToolCall = {
+    tool_call_id: "c2",
+    tool_name: "Bash",
+    input_chars: 20,
+    action_note: "Run the tests",
+    caption_label: "Running npm test",
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows the call running in its chip on the stretch's line, with how long the turn has run, then settles", () => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW);
+    agent.activityState = "TOOL_RUNNING";
+    agent.runningCallId = "c2";
+    agent.events = [
+      {
+        timestamp: new Date(NOW - 75_000).toISOString(),
+        type: "user_message",
+        event_id: "u1",
+        source: "test",
+        role: "user",
+        content: "test it",
+      },
+      {
+        timestamp: new Date(NOW - 70_000).toISOString(),
+        type: "assistant_message",
+        event_id: "a-1",
+        source: "test",
+        model: "m",
+        text: "",
+        tool_calls: [read, tests],
+        stop_reason: "tool_use",
+        usage: null,
+        is_auth_error: false,
+        is_api_error: false,
+        api_error_kind: null,
+        is_provider_fault: false,
+      },
+      result({ tool_call_id: "c1", timestamp: new Date(NOW - 69_000).toISOString() }),
+    ];
+    const chips = [chip(read), chip(tests)];
+
+    mount(chips, [result({ tool_call_id: "c1" })], true);
+    const [done, running] = chipButtons();
+    expect(done.classList.contains("tool-chip--running")).toBe(false);
+    expect(running.classList.contains("tool-chip--running")).toBe(true);
+    // The working dot stands where the icon goes, as the mark the stretch's line runs through.
+    expect(running.querySelector(".tool-chip-icon")).toBeNull();
+    expect(running.querySelector("[data-rail-icon]")).not.toBeNull();
+    expect(running.querySelector(".tool-chip-label")?.textContent).toBe("Running npm test");
+    expect(running.querySelector(".tool-chip-elapsed")?.textContent).toBe("\u00b7 1m 15s");
+
+    // Off the line (a step's opened work), the status row says the call, so its chip stays an ordinary chip.
+    mount(chips, [result({ tool_call_id: "c1" })], false);
+    const offLine = chipButtons()[1];
+    expect(offLine.classList.contains("tool-chip--running")).toBe(false);
+    expect(offLine.querySelector(".tool-chip-icon")).not.toBeNull();
+    expect(offLine.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
+
+    // The call running now is one past the held events (the reader paged back), so no held chip is it.
+    agent.runningCallId = "c3";
+    mount(chips, [result({ tool_call_id: "c1" })], true);
+    const pastTheWindow = chipButtons()[1];
+    expect(pastTheWindow.classList.contains("tool-chip--running")).toBe(false);
+    expect(pastTheWindow.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
+
+    agent.activityState = "THINKING";
+    agent.runningCallId = null;
+    mount(chips, [result({ tool_call_id: "c1" }), result({ tool_call_id: "c2" })], true);
+    const settled = chipButtons()[1];
+    expect(settled.classList.contains("tool-chip--running")).toBe(false);
+    expect(settled.querySelector(".tool-chip-icon")).not.toBeNull();
+    expect(settled.querySelector(".tool-chip-label")?.textContent).toBe("Run the tests");
   });
 });
 
@@ -361,6 +467,30 @@ describe("the open chip's detail panel", () => {
     // Still loading the real output, and the snippet did not wait for it.
     expect(detailText()).toContain("Loading");
   });
+
+  function paneImages(): HTMLImageElement[] {
+    return [...root.querySelectorAll<HTMLImageElement>(".tool-chip-detail img")];
+  }
+
+  it("shows the images an output carries under its text, each from the result's images route", () => {
+    loadOutput("Viewed the screenshot");
+    mount([chip(call, "a-pc-1")], [{ ...done, image_count: 2 }]);
+    const sections = [...root.querySelectorAll(".tool-call-output, .tool-call-images")];
+    expect(sections.map((section) => section.className.split(" ")[0])).toEqual([
+      "tool-call-output",
+      "tool-call-images",
+    ]);
+    expect(paneImages().map((image) => image.getAttribute("src"))).toEqual([
+      "/api/chats/agent-x/events/r-pc-1/images/0",
+      "/api/chats/agent-x/events/r-pc-1/images/1",
+    ]);
+  });
+
+  it("leaves generated images out, since they show on the transcript by themselves", () => {
+    loadOutput("Generated an image");
+    mount([chip(call, "a-pc-1")], [{ ...done, image_count: 1, is_generated_image: true }]);
+    expect(paneImages()).toEqual([]);
+  });
 });
 
 describe("a status chip in the row", () => {
@@ -423,6 +553,12 @@ describe("a status chip in the row", () => {
     expect(rest).toEqual([]);
     // Everything it shows is the page's own: nothing is fetched.
     expect(mockRequestDetail).not.toHaveBeenCalled();
+  });
+
+  it("is not marked as the tool-call part: it is not a tool the agent called", () => {
+    setBlockExpanded("chip:sc-1", true);
+    mount([statusChip("sc-1", "the summary")]);
+    expect(root.querySelector(".tool-chip-detail")?.hasAttribute("data-part")).toBe(false);
   });
 
   it("clamps a long output the way a tool's is, and forgets the unfold when closed", () => {
@@ -525,6 +661,37 @@ describe("the input a panel shows", () => {
     // twice.
     expect(root.querySelector(".tool-call-input .tool-call-verb")).toBeNull();
     setBlockExpanded("chip:pv-2", false);
+  });
+
+  it("leads a call that was refused or failed with no output with no verb, since it may not have run", () => {
+    const sleep: ToolCall = {
+      tool_call_id: "pv-3",
+      tool_name: "Shell",
+      input_chars: 60,
+      action_verb: "ran",
+      action_target: "sleep 20",
+      action_note: "slow foreground sleep",
+    };
+    mockDetailState.mockReturnValue({
+      state: "loaded",
+      detail: {
+        inputs_by_tool_call_id: {
+          "pv-3": JSON.stringify({ command: "sleep 20", description: "slow foreground sleep" }),
+        },
+        output: "Blocked by a workspace guard: Do not wait with a foreground `sleep`.",
+        thinking: null,
+      },
+    });
+    const refused = result({ tool_call_id: "pv-3", is_error: true, output_chars: 69 });
+
+    setBlockExpanded("chip:pv-3", true);
+    mount([chip(sleep)], [refused]);
+    expect(root.querySelector(".tool-call-input")?.textContent).toBe("sleep 20");
+    expect(root.querySelector(".tool-call-input .tool-call-verb")).toBeNull();
+    // A call that failed with an error of its own ran, and still says so.
+    mount([chip(sleep)], [{ ...refused, error_snippet: "Exit code 1" }]);
+    expect(root.querySelector(".tool-call-input .tool-call-verb")?.textContent).toBe("ran");
+    setBlockExpanded("chip:pv-3", false);
   });
 
   it("renders nothing when the chip already said everything the input held", () => {

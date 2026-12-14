@@ -1,11 +1,18 @@
-"""Shared helpers for the tests of the cgroup headroom publisher.
+"""Shared helpers for the tests of this package and of the programs that read through it.
 
-The policy (``cgroup_meminfo``) and the supervisord program that runs it
-(``bin/publish_cgroup_meminfo.py``) are tested against the same fake cgroup v2
-memory controller, laid out here so the two test files agree on it.
+The cgroup headroom publisher's policy (``cgroup_meminfo``) and the supervisord program that
+runs it (``bin/publish_cgroup_meminfo.py``) are tested against the same fake cgroup v2 memory
+controller; the memory command against a stand-in for the owners it reads; the agent-pid registry
+and its readers against the same fake ``/proc`` processes.
 """
 
+import json
+import threading
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any, NamedTuple
 
 
 def write_fake_cgroup(
@@ -21,3 +28,129 @@ def write_fake_cgroup(
     (cgroup_dir / "memory.stat").write_text(
         "".join(f"{key} {value}\n" for key, value in stat_lines.items())
     )
+
+
+FAKE_BOOT_ID = "fake-boot"
+
+
+def fake_boot_id_path(proc_dir: Path) -> Path:
+    return proc_dir / "sys" / "kernel" / "random" / "boot_id"
+
+
+def write_fake_process(
+    proc_dir: Path,
+    pid: int,
+    start_ticks: int,
+    tgid: int | None = None,
+    comm: str = "claude",
+    environ: dict[str, str] | None = None,
+) -> None:
+    """Lay out ``/proc/<pid>`` with the ``stat``, ``status`` and ``environ`` a process's identity is
+    read from, and the boot id every ``/proc`` has, unless the test already wrote one.
+
+    ``tgid`` names the process ``pid`` is a thread of (default: itself). ``comm`` sits in
+    parentheses in ``stat``, the way the kernel writes it, so it may hold spaces or parentheses.
+    """
+    boot_id = fake_boot_id_path(proc_dir)
+    if not boot_id.exists():
+        boot_id.parent.mkdir(parents=True, exist_ok=True)
+        boot_id.write_text(f"{FAKE_BOOT_ID}\n")
+    entry = proc_dir / str(pid)
+    entry.mkdir(parents=True, exist_ok=True)
+    after_comm = ["S", *(["0"] * 18), str(start_ticks), "0", "0"]
+    (entry / "stat").write_text(f"{pid} ({comm}) {' '.join(after_comm)}\n")
+    (entry / "status").write_text(
+        f"Name:\t{comm}\nTgid:\t{tgid if tgid is not None else pid}\nPid:\t{pid}\n"
+    )
+    (entry / "environ").write_bytes(
+        b"".join(f"{key}={value}\0".encode() for key, value in (environ or {}).items())
+    )
+
+
+def chat_app_agent(
+    agent_id: str,
+    name: str | None = None,
+    state: str = "WAITING",
+    kind: str = "chat",
+    chat_id: str | None = None,
+    title: str | None = None,
+    is_busy: bool = False,
+    is_archived: bool = False,
+    is_main_chat: bool = False,
+    last_engaged_at: float | None = None,
+) -> dict[str, Any]:
+    """One agent as the chat app's ``GET /api/agents`` lists it (its ``AgentListItem``)."""
+    return {
+        "id": agent_id,
+        "name": name or agent_id,
+        "state": state,
+        "chat_id": chat_id or agent_id,
+        "is_busy": is_busy,
+        "background_tasks": [],
+        "kind": kind,
+        "title": title or name or agent_id,
+        "is_archived": is_archived,
+        "is_main_chat": is_main_chat,
+        "last_engaged_at": last_engaged_at,
+    }
+
+
+def screen_state(
+    controller: str = "nobody", agent_name: str | None = None
+) -> dict[str, Any]:
+    """The Screen service's ``GET /api/state``, as far as its control lease goes."""
+    return {
+        "lifecycle": "running",
+        "control": {
+            "controller": controller,
+            "agent_name": agent_name,
+            "agent_id": None if agent_name is None else f"agent-{agent_name}",
+        },
+    }
+
+
+class FakeOwnerRoutes(NamedTuple):
+    """The stand-in's base URL, and the documents it answers GETs with, by path, which a test may change between
+    requests."""
+
+    url: str
+    documents: dict[str, Any]
+
+
+@contextmanager
+def fake_owner_routes(
+    documents: Mapping[str, Any] | None = None,
+) -> Generator[FakeOwnerRoutes, None, None]:
+    """A stand-in for the chat app, the shell and the Screen service, served on a thread for the duration of
+    the block: it answers a GET with the JSON ``documents`` holds for its path (query included), else 404."""
+    served = dict(documents or {})
+
+    class _Handler(BaseHTTPRequestHandler):
+        def _answer(self, status: int, body: Any) -> None:
+            payload = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            if self.path in served:
+                self._answer(200, served[self.path])
+            else:
+                self._answer(404, {"detail": "not found"})
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    serving = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.05}
+    )
+    serving.start()
+    try:
+        yield FakeOwnerRoutes(f"http://127.0.0.1:{server.server_port}", served)
+    finally:
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()

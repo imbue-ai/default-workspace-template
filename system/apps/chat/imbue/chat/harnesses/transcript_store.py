@@ -37,10 +37,14 @@ from typing import Callable
 from typing import Final
 
 from loguru import logger as _loguru_logger
+from pydantic import Field
 
+from imbue.chat.harnesses.event_images import EventImage
 from imbue.chat.harnesses.path_watch import PathWatcher
+from imbue.chat.harnesses.path_watch import SharedWatchObserver
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptLoader
+from imbue.imbue_common.frozen_model import FrozenModel
 
 logger = _loguru_logger
 
@@ -53,20 +57,27 @@ EventSource = tuple[Path, int, int]
 # per this interval, at the cost of up to this much latency on a new event.
 _MIN_EMIT_CYCLE_INTERVAL_SECONDS: Final[float] = 0.25
 
+# How far back a reply draft is compared with the replies that landed: the latest few, so the
+# reply that landed just before a tool call counts.
+_LANDED_REPLIES_COMPARED: Final[int] = 3
+_LANDED_REPLY_LOOKBACK_EVENTS: Final[int] = 60
+
 
 def is_complete_json_object(fragment: bytes) -> bool:
     """Whether ``fragment`` parses as a complete JSON value on its own.
 
     Used to decide whether a trailing line without a newline terminator is a finished
     record written without a trailing ``\\n`` (parses -> complete) or an in-progress write
-    that must be retained for the next read (does not parse).
+    that must be retained for the next read (does not parse). A fragment nested deeper than
+    the decoder recurses raises RecursionError rather than a decode error, and counts as not
+    parsing.
     """
     stripped = fragment.strip()
     if not stripped:
         return False
     try:
         json.loads(stripped)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return False
     return True
 
@@ -454,6 +465,11 @@ class StoreBackedTranscriptLoader(TranscriptLoader, ABC):
         file was rewritten under us). Default: no fallback."""
         return None
 
+    def _parse_image(self, event: dict[str, Any], source_line: str, index: int) -> EventImage | None:
+        """Image ``index`` of ``event`` from its source line, or None when the line no longer
+        matches the event or holds no such image. Default: none (harness without images)."""
+        return None
+
     # -- read API -------------------------------------------------------------------------
 
     def get_all_events(self, session_id: str | None = None) -> list[dict[str, Any]]:
@@ -526,6 +542,33 @@ class StoreBackedTranscriptLoader(TranscriptLoader, ABC):
             return None
         return self._parse_detail(event, fallback_line, thinking_line)
 
+    def get_event_image(self, event_id: str, index: int) -> EventImage | None:
+        """Image ``index`` of a tool result, re-read statelessly from disk like :meth:`get_event_detail`."""
+        with self._lock:
+            self._refresh_locked()
+            event = self._store.get_event(event_id)
+            source = self._store.source_of(event_id)
+        # Past the count the event carries there is no image to find, so no line is scanned for one.
+        if event is None or not 0 <= index < event.get("image_count", 0):
+            return None
+        source_line = read_source_line(source) if source is not None else None
+        image = self._parse_image(event, source_line, index) if source_line is not None else None
+        if image is not None:
+            return image
+        fallback_line = self._find_detail_source_fallback(event)
+        if fallback_line is None:
+            return None
+        return self._parse_image(event, fallback_line, index)
+
+
+class ReplyDraftBaseline(FrozenModel):
+    """The transcript a reply draft is read against."""
+
+    after_event_id: str = Field(description="The id of the last main-session event ('' for none)")
+    landed_reply_texts: tuple[str, ...] = Field(
+        description="The latest replies the transcript holds, oldest first: a draft matching one has landed"
+    )
+
 
 class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
     """The live half over a :class:`StoreBackedTranscriptLoader`: the :class:`PathWatcher`
@@ -538,11 +581,16 @@ class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
 
     _on_events: Callable[[str, list[dict[str, Any]]], None]
     _path_watcher: PathWatcher | None
+    _watch_observer: SharedWatchObserver | None
 
     def _init_store_watcher(self, agent_id: str, on_events: Callable[[str, list[dict[str, Any]]], None]) -> None:
         self._init_loader(agent_id)
         self._on_events = on_events
         self._path_watcher = None
+        self._watch_observer = None
+
+    def set_watch_observer(self, watch_observer: SharedWatchObserver) -> None:
+        self._watch_observer = watch_observer
 
     # -- per-harness hooks ----------------------------------------------------------------
 
@@ -570,7 +618,10 @@ class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
             return
         self._prime()
         self._path_watcher = PathWatcher.build(
-            self._watch_paths(), self._emit_cycle, min_cycle_interval_seconds=_MIN_EMIT_CYCLE_INTERVAL_SECONDS
+            self._watch_paths(),
+            self._emit_cycle,
+            min_cycle_interval_seconds=_MIN_EMIT_CYCLE_INTERVAL_SECONDS,
+            watch_observer=self._watch_observer,
         )
         self._path_watcher.start()
 
@@ -605,6 +656,21 @@ class StoreBackedWatcher(StoreBackedTranscriptLoader, AgentSessionWatcher, ABC):
         if to_send:
             self._on_events(self._agent_id, to_send)
         self._after_broadcast()
+
+    def _reply_draft_baseline(self) -> ReplyDraftBaseline:
+        """What a reply draft is read against: the transcript's last main-session event and latest replies.
+
+        Reads only what the store holds: the emit cycle keeps it current, and a draft read a few
+        times a second must not re-walk the transcript files.
+        """
+        with self._lock:
+            recent_events = self._store.tail(self._selected_lane_ids_locked(None), _LANDED_REPLY_LOOKBACK_EVENTS)
+        return ReplyDraftBaseline(
+            after_event_id=recent_events[-1]["event_id"] if recent_events else "",
+            landed_reply_texts=tuple(
+                event["text"] for event in recent_events if event["type"] == "assistant_message" and event.get("text")
+            )[-_LANDED_REPLIES_COMPARED:],
+        )
 
     def is_main_session_event(self, event: dict[str, Any]) -> bool:
         return True

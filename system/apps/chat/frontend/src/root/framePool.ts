@@ -3,16 +3,20 @@
  * session, the selected one visible and the rest hidden, so switching back is instant.
  *
  * Bounded: past ``MAX_HELD_FRAMES`` the frame shown longest ago is destroyed. Each page is handed
- * the shell's handshake to the root through the relay, as it loads. A hidden frame is
+ * the shell's handshake to the root through the relay, as it loads. A frame that is destroyed or
+ * loads again holds a different page from then on, or none, and the pool says so (``onPageGone``),
+ * so that what the root kept of the page that was there goes with it. A hidden frame is
  * told ``hidden`` and a shown one ``shown`` through the page's embed API (the two documents
  * share an origin), which is what the page keys its presence reports on, so a chat held here
- * but not on screen counts as open-but-hidden, like a minimized window's page.
+ * but not on screen counts as open-but-hidden, like a minimized window's page. Creating a frame
+ * starts the read of its chat's transcript beside the page's own load (``transcriptPrefetch.ts``).
  */
 
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { getBasePath } from "@imbue/workspace-ui/src/base-path";
 import type { ChatPageEmbedApi } from "../embedApi";
 import { handHandshakeDown } from "./relay";
+import type { TranscriptPrefetch } from "./transcriptPrefetch";
 
 export const MAX_HELD_FRAMES = 4;
 
@@ -20,7 +24,9 @@ export const MAX_HELD_FRAMES = 4;
 // nested frame can hold no more than its parent, so this asks for the same.
 const FRAME_SANDBOX =
   "allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals";
-const FRAME_ALLOW = "clipboard-read; clipboard-write";
+// The microphone too, and the screen wake lock dictation holds on a phone: the chat's manifest declares the
+// microphone, so the shell delegates both to the root's frame, and the page that dictates is the one nested here.
+const FRAME_ALLOW = "clipboard-read; clipboard-write; microphone; screen-wake-lock";
 
 interface HeldFrame {
   frame: HTMLIFrameElement;
@@ -35,7 +41,13 @@ export class InnerFramePool {
   private isRootShown = false;
   private isCompact = false;
 
-  constructor(private readonly container: HTMLElement) {}
+  /** ``onPageGone`` is told the window of a frame whose page is gone: the frame was destroyed, or loaded, which
+   *  makes whatever it holds a fresh page. */
+  constructor(
+    private readonly container: HTMLElement,
+    private readonly transcripts: TranscriptPrefetch,
+    private readonly onPageGone: (inner: Window) => void = () => undefined,
+  ) {}
 
   /** Whether ``source`` is the window of one of this pool's frames. */
   isInnerWindow(source: MessageEventSource | null): boolean {
@@ -57,7 +69,8 @@ export class InnerFramePool {
 
   /** Show ``chatId`` (creating its frame on first sight), hiding whatever was shown; null shows nothing. */
   show(chatId: string | null): void {
-    if (chatId !== null && !this.held.has(chatId)) this.create(chatId);
+    const isNewFrame = chatId !== null && !this.held.has(chatId);
+    if (isNewFrame) this.create(chatId);
     const previous = this.shownChatId;
     this.shownChatId = chatId;
     if (previous !== null && previous !== chatId) this.tell(previous, "hidden");
@@ -68,6 +81,9 @@ export class InnerFramePool {
       const held = this.held.get(chatId);
       if (held !== undefined) held.lastShownAt = Date.now();
       if (this.isRootShown) this.tell(chatId, "shown");
+      // A new page takes the keyboard as it loads; one switched back to has to be handed it, or the
+      // keyboard stays on the list row that picked it and the chat does not count as focused.
+      if (!isNewFrame && previous !== chatId && this.isRootShown) this.api(chatId)?.focus();
     }
     this.evict();
   }
@@ -94,9 +110,13 @@ export class InnerFramePool {
   destroy(chatId: string): void {
     const held = this.held.get(chatId);
     if (held === undefined) return;
+    // Read before the frame leaves the document, which takes its window from it.
+    const inner = held.frame.contentWindow;
     held.frame.remove();
     this.held.delete(chatId);
+    this.transcripts.drop(chatId);
     if (this.shownChatId === chatId) this.shownChatId = null;
+    if (inner !== null) this.onPageGone(inner);
   }
 
   heldChatIds(): string[] {
@@ -104,6 +124,7 @@ export class InnerFramePool {
   }
 
   private create(chatId: string): void {
+    this.transcripts.start(chatId);
     const frame = document.createElement("iframe");
     frame.src = `${getBasePath()}/${encodeURIComponent(chatId)}`;
     frame.title = "Chat";
@@ -115,6 +136,9 @@ export class InnerFramePool {
     const held: HeldFrame = { frame, lastShownAt: Date.now(), isLoaded: false };
     frame.addEventListener("load", () => {
       held.isLoaded = true;
+      // Before the handshake, which a page that has an agent working, or holds the avatar out of sight,
+      // answers by saying so again.
+      if (frame.contentWindow !== null) this.onPageGone(frame.contentWindow);
       this.api(chatId)?.setCompact(this.isCompact);
       this.introduce(chatId);
       this.tell(chatId, this.isRootShown && this.shownChatId === chatId ? "shown" : "hidden");
@@ -129,6 +153,33 @@ export class InnerFramePool {
     const api = this.api(chatId);
     if (api === null) return false;
     api.prependDraft(text);
+    return true;
+  }
+
+  /** Hand ``hint`` to the live composer of ``chatId``'s page as its placeholder, focused; false when the page is not
+   *  loaded yet (the caller then stores the hint where the page's composer reads it on mount). */
+  hintComposer(chatId: string, hint: string): boolean {
+    const api = this.api(chatId);
+    if (api === null) return false;
+    api.hintComposer(hint);
+    return true;
+  }
+
+  /** Attach ``files`` to what the shown chat's composer holds; false when no loaded chat is shown. */
+  attachToShown(files: readonly File[]): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.attachFiles(files);
+    return true;
+  }
+
+  /** Hand the keyboard to the shown chat's page (``ChatPageEmbedApi.focus``); false when no loaded chat is shown. */
+  focusShown(): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.focus();
     return true;
   }
 

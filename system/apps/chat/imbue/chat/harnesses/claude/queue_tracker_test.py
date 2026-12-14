@@ -255,6 +255,14 @@ def test_single_session_replay_reproduces_the_true_queue() -> None:
     assert _contents(tracker) == ["still parked", "also parked"]
 
 
+def test_a_queued_paste_reads_as_the_user_entered_it() -> None:
+    # Claude Code records a large paste (how mngr delivers a long message) between a pair of tags.
+    tracker = ClaudeQueueTracker.build()
+    _feed(tracker, _enqueue_line('<pasted_content id="2f88">\nline one\nline two\n</pasted_content id="2f88">'))
+    assert _contents(tracker) == ["line one\nline two"]
+    assert tracker.concatenated_block() == "line one\nline two"
+
+
 def test_reset_clears_the_queue() -> None:
     # The watcher resets the tracker when a new latest main session is
     # registered (the process restarted); the tracker itself does no session

@@ -3,6 +3,7 @@ arrival, and the absolute-directory invariant it is built with."""
 
 import itertools
 import queue
+import re
 import socket
 import threading
 import time
@@ -10,6 +11,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
+from typing import Final
 
 import httpx
 import pytest
@@ -26,7 +28,12 @@ from workspace_layout.records import Desktop
 from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import StoredWindowPath
 from workspace_layout.windows import WindowClosedHint
+from workspace_themes.contract import WORKSPACE_THEMES_DIRECTORY
+from workspace_themes.testing import write_standard_theme
+from workspace_themes.testing import write_test_theme
 
+from imbue.app_sdk.identity import ANONYMOUS_OWNER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.profiles import ProfileResolver
@@ -34,15 +41,19 @@ from imbue.system_interface.shell.app_lifecycle import AppLifecycleManager
 from imbue.system_interface.shell.app_lifecycle import WAKE_WAIT_SECONDS
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
+from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
 from imbue.system_interface.shell.desktops import DEFAULT_SHORTCUTS_OFFERED_FILENAME
+from imbue.system_interface.shell.desktops import VISITOR_DESKTOPS_ADOPTED_FILENAME
 from imbue.system_interface.shell.desktops import default_desktop
 from imbue.system_interface.shell.errors import LaunchUnavailableError
-from imbue.system_interface.shell.identity import RequestIdentity
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
+from imbue.system_interface.shell.launches import LaunchPoster
+from imbue.system_interface.shell.liveness import SupervisorProgramState
+from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.state import ShellState
 from imbue.system_interface.shell.state import build_shell_state
 from imbue.system_interface.shell.testing import BUILTIN_SHORTCUT_APPS_BEFORE_CHAT
@@ -56,9 +67,10 @@ from imbue.system_interface.shell.testing import builtin_chat_row_toml
 from imbue.system_interface.shell.testing import builtin_registry_rows
 from imbue.system_interface.shell.testing import builtin_rows_toml_before_chat
 from imbue.system_interface.shell.testing import client_report
+from imbue.system_interface.shell.testing import default_target_pairs
 from imbue.system_interface.shell.testing import drain_messages
+from imbue.system_interface.shell.testing import offered_targets_recorded
 from imbue.system_interface.shell.testing import placement_record
-from imbue.system_interface.shell.testing import read_default_shortcuts_offered
 from imbue.system_interface.shell.testing import read_desktops_file_in_its_released_shape
 from imbue.system_interface.shell.testing import registry_row_toml
 from imbue.system_interface.shell.testing import shortcut_apps_on
@@ -67,6 +79,7 @@ from imbue.system_interface.shell.testing import write_registry
 from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
 from imbue.system_interface.testing import find_free_port
+from imbue.system_interface.update_staleness import WORKSPACE_ROOT_DIRECTORY
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
 
@@ -116,6 +129,37 @@ def test_start_prunes_stale_clients_and_their_layouts_now_and_on_the_interval(
         shell.stop()
 
 
+@pytest.mark.timeout(30)
+def test_a_theme_made_while_the_shell_runs_reaches_every_window(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    registry_path = write_two_app_registry(tmp_path)
+    repo_root = tmp_path / "repo"
+    write_standard_theme(repo_root)
+    shell = build_shell_state(
+        tmp_path / "state",
+        registry_path,
+        broadcaster,
+        inventory=build_inventory(registry_path, broadcaster),
+        repo_root=repo_root,
+    )
+    window = broadcaster.register()
+    heard: list[str] = []
+
+    def has_heard_of_paper() -> bool:
+        for message in drain_messages(window):
+            if message["type"] == "themes_changed":
+                heard.extend(theme["id"] for theme in message["catalog"]["themes"])
+        return "paper" in heard
+
+    shell.start()
+    try:
+        write_test_theme(repo_root / WORKSPACE_THEMES_DIRECTORY, "paper", "")
+        wait_for(has_heard_of_paper, timeout=10.0, poll_interval=0.05, error_message="no window heard of the theme")
+    finally:
+        shell.stop()
+
+
 def _shell_recording_hints(
     tmp_path: Path, broadcaster: WebSocketBroadcaster, hints: list[WindowClosedHintPost]
 ) -> ShellState:
@@ -128,7 +172,7 @@ def _shell_recording_hints(
 
 def _open(shell: ShellState, desktop_id: str, app: str, path: str) -> WindowId:
     request = WindowOpenRequest(app=AppName(app), path=WindowPath(path), client_id=ClientId("laptop"))
-    return shell.open_window(desktop_id, request).window.id
+    return shell.open_window(desktop_id, request, None).window.id
 
 
 def test_closing_a_window_tells_its_app_when_the_row_names_a_window_closed_path(
@@ -184,18 +228,6 @@ def test_a_post_launch_to_a_stopped_stoppable_app_wakes_it_and_waits_for_it_to_a
     503), so the shell wakes the app and posts once its port accepts; an app that does not come up in time fails
     the launch without a post."""
     docs_port = find_free_port()
-    registry_path = write_registry(
-        tmp_path / "apps.toml",
-        registry_row_toml(
-            "docs",
-            f"http://127.0.0.1:{docs_port}",
-            program="docs",
-            launch_paths=(("new", "New doc", "/api/intake"),),
-            launch_methods={"new": "POST"},
-        ),
-    )
-    prober = FakeLivenessProber()
-    prober.is_running_by_name["docs"] = False
     posts: list[LaunchPost] = []
 
     def poster(post: LaunchPost) -> LaunchPostOutcome:
@@ -211,13 +243,7 @@ def test_a_post_launch_to_a_stopped_stoppable_app_wakes_it_and_waits_for_it_to_a
         listener.bind(("127.0.0.1", docs_port))
         listener.listen(1)
 
-    built = build_shell_state(
-        tmp_path / "state",
-        registry_path,
-        broadcaster,
-        inventory=build_inventory(registry_path, broadcaster, prober=prober),
-        launch_poster=poster,
-    )
+    built = _shell_with_a_stopped_docs_app(tmp_path, broadcaster, docs_port, poster)
     shell = built.model_copy_update(
         to_update(built.field_ref().lifecycle, _launch_waking_manager(built, start_and_bind, time.monotonic))
     )
@@ -260,6 +286,32 @@ def _refusing_launch_poster(post: LaunchPost) -> LaunchPostOutcome:
     raise LaunchUnavailableError(f"{post.app} could not be reached for the launch: refused")
 
 
+def _shell_with_a_stopped_docs_app(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, docs_port: int, launch_poster: LaunchPoster | None
+) -> ShellState:
+    """A shell whose one app, ``docs`` on ``docs_port``, is a stopped stoppable program with a POST launch path;
+    ``launch_poster`` posts its launches, or the shell's own poster for None."""
+    registry_path = write_registry(
+        tmp_path / "apps.toml",
+        registry_row_toml(
+            "docs",
+            f"http://127.0.0.1:{docs_port}",
+            program="docs",
+            launch_paths=(("new", "New doc", "/api/intake"),),
+            launch_methods={"new": "POST"},
+        ),
+    )
+    prober = FakeLivenessProber()
+    prober.is_running_by_name["docs"] = False
+    return build_shell_state(
+        tmp_path / "state",
+        registry_path,
+        broadcaster,
+        inventory=build_inventory(registry_path, broadcaster, prober=prober),
+        launch_poster=launch_poster,
+    )
+
+
 def _launch_waking_manager(
     shell: ShellState, start_program: Callable[[str], None], clock: Callable[[], float], is_enabled: bool = True
 ) -> AppLifecycleManager:
@@ -270,11 +322,75 @@ def _launch_waking_manager(
         is_enabled=is_enabled,
         count_windows_by_app=lambda: {},
         granted_app_names=lambda: set(),
-        program_states=lambda: {"docs": "STOPPED"},
+        program_states=lambda: {"docs": SupervisorProgramState(statename="STOPPED", pid=0)},
         start_program=start_program,
         stop_program=lambda program: None,
         clock=clock,
     )
+
+
+def _docs_launch_failure(shell: ShellState) -> str:
+    """The detail a launch of the ``docs`` app's POST launch path fails with."""
+    entry = shell.inventory.entry("docs")
+    assert entry is not None
+    (launch_path,) = entry.row.launch_paths
+    with pytest.raises(LaunchUnavailableError) as raised:
+        shell.launch_destination(entry, launch_path, {}, ClientId("c1"), DesktopId("home"), None)
+    return str(raised.value)
+
+
+def _with_an_app_answering(shell: ShellState, status_code: int) -> ShellState:
+    """``shell``, with every launch it posts answered ``status_code`` and no body."""
+    return shell.model_copy_update(
+        to_update(shell.field_ref().launch_poster, lambda post: LaunchPostOutcome(status_code=status_code, body=None))
+    )
+
+
+_SHELL_API_SOURCE: Final = (
+    WORKSPACE_ROOT_DIRECTORY / "system" / "apps" / "system_interface" / "frontend" / "src" / "model" / "api.ts"
+)
+
+
+@pytest.mark.frontend
+def test_the_frontend_asks_a_launch_again_for_the_details_of_one_no_app_took_and_for_no_other(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The details of a launch no app took are written twice, once per language: where the shell raises them, and
+    as the patterns the launcher's field asks a launch again by (``APP_NOT_READY_DETAILS``).
+
+    Neither suite notices one side reworded, or an httpx that words a refused connection differently: the field
+    would stop asking again, or ask again for a launch its app acted on. The patterns stay within what JavaScript's
+    and Python's regular expressions share, so they are run here as they are written.
+    """
+    built = _shell_with_a_stopped_docs_app(tmp_path, broadcaster, find_free_port(), None)
+    ticks = itertools.count(start=0.0, step=WAKE_WAIT_SECONDS)
+    never_up = built.model_copy_update(
+        to_update(
+            built.field_ref().lifecycle, _launch_waking_manager(built, lambda program: None, lambda: next(ticks))
+        )
+    )
+    # A manager that does not own the live apps wakes nothing, so the post goes out: to a port nothing listens
+    # on, then to an app that answers.
+    unwoken = built.model_copy_update(
+        to_update(
+            built.field_ref().lifecycle,
+            _launch_waking_manager(built, lambda program: None, time.monotonic, is_enabled=False),
+        )
+    )
+    asked_again = [
+        _docs_launch_failure(never_up),
+        _docs_launch_failure(unwoken),
+        _docs_launch_failure(_with_an_app_answering(unwoken, 503)),
+    ]
+    left_in_doubt = _docs_launch_failure(_with_an_app_answering(unwoken, 500))
+
+    source = _SHELL_API_SOURCE.read_text(encoding="utf-8")
+    block = source.split("const APP_NOT_READY_DETAILS: readonly RegExp[] = [", 1)[1].split("];", 1)[0]
+    patterns = re.findall(r"^\s*/(.+)/,$", block, flags=re.MULTILINE)
+
+    assert [detail for detail in asked_again if not any(re.search(pattern, detail) for pattern in patterns)] == []
+    assert [pattern for pattern in patterns if not any(re.search(pattern, detail) for detail in asked_again)] == []
+    assert [pattern for pattern in patterns if re.search(pattern, left_in_doubt)] == []
 
 
 def test_the_lifecycle_manager_reads_the_per_app_share_grants_under_the_workspace_root(
@@ -316,7 +432,7 @@ def test_deleting_a_desktop_tells_the_apps_of_every_window_it_held(
     hints: list[WindowClosedHintPost] = []
     shell = _shell_recording_hints(tmp_path, broadcaster, hints)
     shell.list_desktops()
-    work = shell.desktops.create_desktop("Work", "#123456", 1, (), ())
+    work = shell.desktops.create_desktop("Work", "#123456", 1, (), (), None, ())
     first = _open(shell, work.id, "terminal", "/?session=terminal-1")
     second = _open(shell, work.id, "terminal", "/?session=terminal-2")
     _open(shell, work.id, "files", "/")
@@ -324,6 +440,74 @@ def test_deleting_a_desktop_tells_the_apps_of_every_window_it_held(
     shell.delete_desktop(work.id)
 
     assert [(post.hint.window_id, post.hint.desktop_id) for post in hints] == [(first, "work"), (second, "work")]
+
+
+def _shell_with_a_visitors_desktop_from_before_owners(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> tuple[ShellState, Desktop]:
+    """A shell whose ``kanjun`` desktop was seeded for a visitor by a shell older than desktop owners: no owner, and
+    named by her ``users.json`` record; the workspace also has a desktop of the owner's own."""
+    registry_path = write_two_app_registry(tmp_path)
+    shell = build_shell_state(
+        tmp_path / "state", registry_path, broadcaster, inventory=build_inventory(registry_path, broadcaster)
+    )
+    shell.list_desktops()
+    visitors_desktop = shell.desktops.create_desktop("kanjun", "#123456", 1, (), (), None, ())
+    shell.desktops.create_desktop("Work", "#654321", 2, (), (), None, ())
+    shell.users.record_user(
+        UserRecord(
+            user_id=UserId("user-kanjun"),
+            desktop_id=visitors_desktop.id,
+            desktop_name=visitors_desktop.name,
+            email="kanjun@example.com",
+            display_name=None,
+            last_seen=TEST_NOW,
+        )
+    )
+    return shell, visitors_desktop
+
+
+def test_start_gives_a_visitors_desktop_from_before_desktop_owners_back_to_its_visitor_once(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A shell older than desktop owners seeded a visitor's desktop with none, which reads as the workspace owner's;
+    the first start gives it the visitor's key, and only it. Later starts leave ownerless desktops alone: her record
+    still names the id after the owner deletes that desktop, and the owner may make one of their own under it."""
+    shell, visitors_desktop = _shell_with_a_visitors_desktop_from_before_owners(tmp_path, broadcaster)
+    kanjun = RequestIdentity(owner=False, user_id="user-kanjun", email="kanjun@example.com")
+
+    shell.start()
+    try:
+        owners = {desktop.id: desktop.owner for desktop in shell.list_desktops()}
+        outcome = shell.arrive_client(ClientId("kanjuns-laptop"), kanjun)
+    finally:
+        shell.stop()
+
+    assert owners == {"home": None, "kanjun": "user:user-kanjun", "work": None}
+    assert outcome is not None and outcome.desktop_id == "kanjun" and outcome.created_desktop is None
+    assert is_desktop_owned_by(shell.get_desktop("kanjun"), kanjun)
+
+    shell.delete_desktop(visitors_desktop.id)
+    shell.desktops.create_desktop("kanjun", "#123456", 1, (), (), None, ())
+    shell.adopt_visitor_desktops()
+    assert shell.get_desktop("kanjun").owner is None
+
+
+def test_a_fill_in_that_cannot_record_it_ran_is_logged_and_runs_again_at_the_next_start(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, loguru_records: list[str]
+) -> None:
+    shell, _ = _shell_with_a_visitors_desktop_from_before_owners(tmp_path, broadcaster)
+    # A directory where the record goes makes every write of it fail.
+    marker_path = tmp_path / "state" / VISITOR_DESKTOPS_ADOPTED_FILENAME
+    marker_path.mkdir()
+
+    shell.adopt_visitor_desktops()
+
+    assert any(record.startswith("ERROR Failed to give the visitors' old desktops") for record in loguru_records)
+    marker_path.rmdir()
+    shell.adopt_visitor_desktops()
+    assert marker_path.is_file()
+    assert shell.get_desktop("kanjun").owner == "user:user-kanjun"
 
 
 def test_concurrent_first_arrivals_of_one_user_seed_a_single_desktop(
@@ -456,6 +640,11 @@ def _seed_of_the_registry(shell: ShellState) -> tuple[DesktopShortcut, ...]:
     return seed_desktop_shortcuts([entry.row for entry in shell.inventory.entries()])
 
 
+def _default_targets_of_the_registry(shell: ShellState) -> list[tuple[str, str]]:
+    """The default shortcut targets of the rows the shell's inventory holds, as the offered record keeps them."""
+    return default_target_pairs([entry.row for entry in shell.inventory.entries()])
+
+
 def _register_chat(registry_path: Path) -> None:
     write_registry(registry_path, *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
 
@@ -521,7 +710,7 @@ def test_a_registry_change_before_the_first_read_of_the_desktops_seeds_nothing(
     assert _desktops_updates(client_queue) == []
     (home,) = shell.list_desktops()
     assert home.shortcuts == _seed_of_the_registry(shell)
-    assert read_default_shortcuts_offered(tmp_path / "state")["apps"] == sorted(BUILTIN_SHORTCUT_APPS_WITH_CHAT)
+    assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
 
 
 def test_an_app_registering_after_home_was_seeded_reaches_it_through_the_registry_change_alone(
@@ -566,13 +755,13 @@ def test_a_desktop_created_before_a_late_app_was_reconciled_leaves_it_offered_on
     desktops: creating a desktop, which records the chat as offered, first adds it to the desktops already there."""
     reading = _shell_restarted_after_the_chat_registered(tmp_path, broadcaster)
 
-    work = reading.create_desktop("Work", "#123456", 1)
+    work = reading.create_desktop("Work", "#123456", 1, ANONYMOUS_OWNER)
 
     stored_home, stored_work = reading.desktops.list_desktops()
     assert shortcut_apps_on(stored_home) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
     assert _pinned_apps_on(stored_home) == ["chat"]
     assert stored_work == work and shortcut_apps_on(work) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
-    assert "chat" in read_default_shortcuts_offered(tmp_path / "state")["apps"]
+    assert ("chat", "root") in offered_targets_recorded(tmp_path / "state")
 
 
 def test_a_visiting_users_desktop_made_before_a_late_app_registered_gets_its_shortcut_too(
@@ -586,7 +775,8 @@ def test_a_visiting_users_desktop_made_before_a_late_app_registered_gets_its_sho
         ClientId("visitor-tab"), RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
     )
     assert arrival is not None and arrival.created_desktop is not None
-    assert read_default_shortcuts_offered(tmp_path / "state")["apps"] == sorted(BUILTIN_SHORTCUT_APPS_BEFORE_CHAT)
+    assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
+    assert "chat" not in {app for app, _ in offered_targets_recorded(tmp_path / "state")}
 
     _register_chat_and_read(shell)
 
@@ -594,7 +784,7 @@ def test_a_visiting_users_desktop_made_before_a_late_app_registered_gets_its_sho
     home, visitors = shell.desktops.list_desktops()
     assert visitors.id == arrival.created_desktop.id
     assert home.shortcuts == seeded_with_chat and visitors.shortcuts == seeded_with_chat
-    assert read_default_shortcuts_offered(tmp_path / "state")["apps"] == sorted(BUILTIN_SHORTCUT_APPS_WITH_CHAT)
+    assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
 
 
 def test_a_removed_default_shortcut_stays_removed_across_registrations_and_a_new_shell(
@@ -632,10 +822,7 @@ def test_a_state_directory_from_before_the_offered_record_gets_a_late_apps_short
     (home,) = shell.list_desktops()
 
     assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
-    assert read_default_shortcuts_offered(state_directory) == {
-        "version": 1,
-        "apps": sorted(BUILTIN_SHORTCUT_APPS_WITH_CHAT),
-    }
+    assert offered_targets_recorded(state_directory) == _default_targets_of_the_registry(shell)
     assert read_desktops_file_in_its_released_shape(state_directory) == (home,)
     # Removed once added, it stays removed: the record now names it.
     shell.desktops.remove_shortcut("home", AppName("chat"), LaunchPathId("root"))
@@ -663,7 +850,7 @@ def test_a_registry_change_whose_reconcile_cannot_write_is_logged_and_the_next_r
     offered_path.rmdir()
     (home,) = shell.list_desktops()
     assert shortcut_apps_on(home) == BUILTIN_SHORTCUT_APPS_WITH_CHAT
-    assert read_default_shortcuts_offered(tmp_path / "state")["apps"] == sorted(BUILTIN_SHORTCUT_APPS_WITH_CHAT)
+    assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
 
 
 def test_a_late_registration_reaches_the_desktops_through_the_registry_watch(

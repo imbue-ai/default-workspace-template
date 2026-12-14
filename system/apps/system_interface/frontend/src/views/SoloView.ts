@@ -25,7 +25,8 @@ export const SoloView: m.Component<SoloViewAttrs> = {
       "div",
       {
         "data-solo-window": windowId,
-        class: "solo-view relative min-h-0 flex-1 overflow-hidden",
+        // Clipped, not hidden: a hidden box is a scroll container, which the page's scrollIntoView would scroll.
+        class: "solo-view relative min-h-0 flex-1 overflow-clip",
       },
       [
         m("div", {
@@ -39,7 +40,7 @@ export const SoloView: m.Component<SoloViewAttrs> = {
               "div",
               {
                 "data-solo-window-gone": "",
-                class: "flex h-full items-center justify-center text-(length:--font-size-row) text-faint",
+                class: "flex h-full items-center justify-center type-body text-content-subtlest",
               },
               "This window is no longer open.",
             ),

@@ -2,13 +2,14 @@
 
 Pure functions over the frozen ``Desktop``, ``Window``, ``DesktopLayout``, and ``WindowPlacement`` records that
 both the routes and the agent ops use: open, close, focus, minimize, restore, maximize, snap, place, detach,
-reattach, and the shortcut edits, plus the geometry rules (cascade, fit, snap zones, un-snap, the grid, the
-nearest free cell, reading order, and the render-time placement of shortcuts). Every rule the frontend also
+reattach, and the shortcut edits, plus the geometry rules (cascade, the open frame, fit, snap zones, un-snap, the
+grid, the nearest free cell, reading order, and the render-time placement of shortcuts). Every rule the frontend also
 applies is written once here and once in TypeScript against the same constants and the shared vectors in
 ``docs/system/blueprint/desktop-interface/geometry_vectors.json``, which ``desktop_document_test.py`` runs.
 """
 
 import math
+from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
@@ -20,12 +21,15 @@ from urllib.parse import urlsplit
 from app_manifest.manifest import DefaultShortcut
 from app_manifest.manifest import LocationScope
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import WindowOpensAt
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
 from app_manifest.registry import RegistryRow
 from pydantic import Field
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPage
@@ -63,14 +67,29 @@ CASCADE_WIDTH: Final[float] = 0.6
 CASCADE_HEIGHT: Final[float] = 0.7
 CASCADE_CYCLE: Final[int] = 6
 
-# Where a pinned window first shows (pinned-taskbar-entries plan section 4.3): the right half of the backdrop, a
-# margin in, above the corner its floating entry rests in; roughly where the first users put it by hand.
-PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.46, y=0.05, width=0.5, height=0.9)
+# Where a pinned window first shows (pinned-taskbar-entries plan section 4.3): most of the backdrop, a margin in on
+# every side, so the welcome chat is what a new workspace opens on. On a large backdrop it is shrunk about its centre
+# to at most a size in pixels, so the chat opens as a window there rather than filling the screen.
+PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.05, y=0.05, width=0.9, height=0.9)
+PINNED_WINDOW_MAX_WIDTH_PIXELS: Final[float] = 1400.0
+PINNED_WINDOW_MAX_HEIGHT_PIXELS: Final[float] = 1000.0
+
+# How far in from the backdrop's edges a window whose app declares a corner to open in (``opens_at``) first shows.
+OPEN_CORNER_INSET_PIXELS: Final[float] = 16.0
 
 # The snap frames (fixed).
 SNAPPED_LEFT_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=0.5, height=1.0)
 SNAPPED_RIGHT_FRAME: Final[Frame] = Frame(x=0.5, y=0.0, width=0.5, height=1.0)
 MAXIMIZED_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=1.0, height=1.0)
+
+
+class Viewport(FrozenModel):
+    """The whole viewport, the backdrop plus the taskbar's band below it: what a FULLSCREEN window renders at (the
+    Screen spec, section 12). No frame in fractions of the backdrop reaches past the backdrop, so the viewport is its
+    own value rather than a frame."""
+
+
+VIEWPORT: Final[Viewport] = Viewport()
 
 # How wide a window opened beside another is, and the width its anchor has to be under for the two to
 # fit side by side at all.
@@ -113,6 +132,9 @@ class FitMetrics(FrozenModel):
     window_min_height: float = Field(description="Pixels a window is never rendered shorter than")
     title_min_visible: float = Field(description="Pixels of the title bar that stay inside horizontally")
     title_bar_height: float = Field(description="Pixels; the whole title bar stays inside vertically")
+    taskbar_height: float = Field(
+        description="Pixels of the taskbar's band below the backdrop, which the viewport adds"
+    )
 
 
 class GridMetrics(FrozenModel):
@@ -163,8 +185,9 @@ def cascade_frame(placed_count: int) -> Frame:
 
 
 @pure
-def frame_for_state(placement_frame: Frame, state: WindowState) -> Frame:
-    """The frame a window renders at: its own when normal, the fixed half or whole otherwise."""
+def frame_for_state(placement_frame: Frame, state: WindowState) -> Frame | Viewport:
+    """The frame a window renders at: its own when normal, the fixed half or whole of the backdrop when snapped or
+    maximized, and the whole viewport when fullscreen."""
     match state:
         case WindowState.NORMAL:
             return placement_frame
@@ -174,8 +197,19 @@ def frame_for_state(placement_frame: Frame, state: WindowState) -> Frame:
             return SNAPPED_RIGHT_FRAME
         case WindowState.MAXIMIZED:
             return MAXIMIZED_FRAME
+        case WindowState.FULLSCREEN:
+            return VIEWPORT
         case _ as unreachable:
             assert_never(unreachable)
+
+
+@pure
+def backdrop_frame_of(state_frame: Frame | Viewport) -> Frame:
+    """The part of the backdrop a rendered frame covers: a fullscreen window covers all of it (and the taskbar too,
+    which the backdrop's fractions cannot say); what a rule over backdrop frames, such as pairing, reads a window as."""
+    if isinstance(state_frame, Viewport):
+        return MAXIMIZED_FRAME
+    return state_frame
 
 
 @pure
@@ -230,6 +264,20 @@ def fit_frame_to_backdrop(frame: Frame, backdrop: BackdropSize, metrics: FitMetr
     # Vertically the whole title bar stays inside, and the top edge is never above the backdrop's.
     y = max(min(scaled_y, backdrop.height - metrics.title_bar_height), 0.0)
     return PixelRect(x=x, y=y, width=width, height=height)
+
+
+@pure
+def viewport_rect(backdrop: BackdropSize, taskbar_height: float) -> PixelRect:
+    """The viewport in backdrop pixels: the backdrop from its top-left corner, plus the taskbar's band below it."""
+    return PixelRect(x=0.0, y=0.0, width=backdrop.width, height=backdrop.height + taskbar_height)
+
+
+@pure
+def fit_state_frame(state_frame: Frame | Viewport, backdrop: BackdropSize, metrics: FitMetrics) -> PixelRect:
+    """The rectangle a rendered frame takes: the fit rule for a frame, the viewport as it is for the viewport."""
+    if isinstance(state_frame, Viewport):
+        return viewport_rect(backdrop, metrics.taskbar_height)
+    return fit_frame_to_backdrop(state_frame, backdrop, metrics)
 
 
 @pure
@@ -592,12 +640,9 @@ def next_shortcut_cell(desktop: Desktop) -> GridCell:
 
 @pure
 def default_launch_path_id(row: RegistryRow) -> LaunchPathId | None:
-    """The launch path an app's ``default_shortcut`` names, when the app offers it; None otherwise."""
-    if row.default_shortcut is None:
-        return None
+    """The launch path an app's first offered default shortcut names; None when it declares none it offers."""
     offered = {launch_path.id for launch_path in effective_launch_paths(row)}
-    declared = row.default_shortcut.launch
-    return declared if declared in offered else None
+    return next((shortcut.launch for shortcut in row.default_shortcuts if shortcut.launch in offered), None)
 
 
 @pure
@@ -610,6 +655,8 @@ def desktop_seeded_from(
     # One fresh id per window of ``source``, in that order.
     window_ids: Sequence[WindowId],
     opened_at: datetime,
+    # Whose desktop it is: the visitor it is seeded for (the multiplayer spec, section 8.1).
+    owner: ParticipantKey | None,
 ) -> Desktop:
     """A new desktop holding the source's shortcuts, wallpaper, and a window at each of its windows' paths (desktop
     plan section 3.10): the same pages, as new windows, so closing one closes nothing of the source's. A pinned
@@ -624,6 +671,7 @@ def desktop_seeded_from(
         glyph=glyph,
         wallpaper=source.wallpaper,
         shortcuts=source.shortcuts,
+        owner=owner,
         windows=tuple(
             Window(
                 id=window_id,
@@ -653,88 +701,127 @@ def launcher_order(rows: Sequence[RegistryRow]) -> tuple[RegistryRow, ...]:
 
 
 @pure
-def _takes_text(launch_path: RegistryLaunchPath) -> bool:
-    return launch_path.text_param is not None or launch_path.draft_param is not None
-
-
-@pure
-def _default_shortcut_choice(row: RegistryRow) -> DefaultShortcut | None:
-    """The shortcut an app is given on a desktop: its ``default_shortcut`` when it declares one naming a launch path it
-    offers, whether or not that path takes text; else, for a supervised app (one whose row names a ``program``), its
-    first launch path that takes no typed or drafted text, or its first launch path when every one takes text,
-    focusing. A manifest-less row with no program (a preview, an isolated test server) gets none, and neither does an
-    internal app."""
-    if row.internal:
-        return None
-    offered = effective_launch_paths(row)
-    if row.default_shortcut is not None:
-        is_offered = any(path.id == row.default_shortcut.launch for path in offered)
-        return row.default_shortcut if is_offered else None
-    if row.program is None:
-        return None
-    first = next((path for path in offered if not _takes_text(path)), offered[0])
-    return DefaultShortcut(launch=first.id, mode=ShortcutMode.FOCUS)
-
-
-@pure
-def seed_desktop_shortcuts(rows: Sequence[RegistryRow]) -> tuple[DesktopShortcut, ...]:
-    """A new desktop's shortcuts: every app's default shortcut (``_default_shortcut_choice``), in launcher order, laid
-    out in reading order from the grid origin."""
-    shortcuts: list[DesktopShortcut] = []
-    for row in launcher_order(rows):
-        choice = _default_shortcut_choice(row)
-        if choice is None:
-            continue
-        shortcuts.append(
-            DesktopShortcut(
-                target=ShortcutTarget(app=row.name, launch=choice.launch),
-                mode=choice.mode,
-                cell=reading_order_cell(len(shortcuts), SEED_GRID_COLUMNS),
-            )
-        )
-    return tuple(shortcuts)
-
-
-@pure
-def apps_with_a_default_shortcut(rows: Sequence[RegistryRow]) -> frozenset[AppName]:
-    """The apps a desktop is seeded with a shortcut of (``_default_shortcut_choice``)."""
-    return frozenset(shortcut.target.app for shortcut in seed_desktop_shortcuts(rows))
-
-
-@pure
-def apps_with_a_shortcut_on(desktops: Sequence[Desktop]) -> frozenset[AppName]:
-    return frozenset(shortcut.target.app for desktop in desktops for shortcut in desktop.shortcuts)
-
-
-@pure
-def apps_with_their_default_shortcut_on(desktop: Desktop, rows: Sequence[RegistryRow]) -> frozenset[AppName]:
-    """The apps whose default shortcut the desktop holds: a shortcut of the app's default ``(app, launch)`` target."""
-    return frozenset(
-        shortcut.target.app
-        for shortcut in seed_desktop_shortcuts(rows)
-        if _find_shortcut(desktop, shortcut.target.app, shortcut.target.launch) is not None
+def _takes_text_mention_or_app(launch_path: RegistryLaunchPath) -> bool:
+    """Whether the launch path needs something filled in: typed or drafted text, a mention of a person, or an app."""
+    return (
+        launch_path.text_param is not None
+        or launch_path.draft_param is not None
+        or launch_path.mention_param is not None
+        or launch_path.app_params is not None
     )
 
 
 @pure
+def _default_shortcut_choices(row: RegistryRow) -> tuple[DefaultShortcut, ...]:
+    """The shortcuts an app is given on a desktop: each of its declared ``default_shortcuts`` that names a launch path
+    it offers, whether or not that path takes text; else, for a supervised app (one whose row names a ``program``)
+    that declares none, its first launch path that takes no typed or drafted text, no mention, and no app, or its
+    first launch path when every one takes one, focusing. A manifest-less row with no program (a preview, an isolated
+    test server) gets none, and neither does an internal app."""
+    if row.internal:
+        return ()
+    offered = effective_launch_paths(row)
+    if row.default_shortcuts:
+        offered_ids = {path.id for path in offered}
+        return tuple(shortcut for shortcut in row.default_shortcuts if shortcut.launch in offered_ids)
+    if row.program is None:
+        return ()
+    first = next((path for path in offered if not _takes_text_mention_or_app(path)), offered[0])
+    return (DefaultShortcut(launch=first.id, mode=ShortcutMode.FOCUS),)
+
+
+@pure
+def _laid_out_in_reading_order(shortcuts: Sequence[DesktopShortcut]) -> tuple[DesktopShortcut, ...]:
+    return tuple(
+        shortcut.model_copy_update(to_update(shortcut.field_ref().cell, reading_order_cell(index, SEED_GRID_COLUMNS)))
+        for index, shortcut in enumerate(shortcuts)
+    )
+
+
+@pure
+def seed_desktop_shortcuts(rows: Sequence[RegistryRow]) -> tuple[DesktopShortcut, ...]:
+    """A new desktop's shortcuts: the default shortcuts (``_default_shortcut_choices``) of every app but one whose
+    manifest keeps them off the desktop (``seeds_shortcuts = false``: the launcher lists the app, and the user adds
+    its shortcut there), in launcher order and each app's own order, laid out in reading order from the grid
+    origin."""
+    return _laid_out_in_reading_order(
+        [
+            DesktopShortcut(
+                target=ShortcutTarget(app=row.name, launch=choice.launch),
+                mode=choice.mode,
+                cell=GridCell(column=0, row=0),
+            )
+            for row in launcher_order(rows)
+            if row.seeds_shortcuts
+            for choice in _default_shortcut_choices(row)
+        ]
+    )
+
+
+@pure
+def default_shortcut_targets(rows: Sequence[RegistryRow]) -> frozenset[ShortcutTarget]:
+    """The targets a desktop is seeded with a shortcut of (``_default_shortcut_choices``)."""
+    return frozenset(shortcut.target for shortcut in seed_desktop_shortcuts(rows))
+
+
+@pure
+def first_default_shortcut_targets(
+    rows: Sequence[RegistryRow], apps: AbstractSet[AppName]
+) -> frozenset[ShortcutTarget]:
+    """The first default shortcut target of each registered app in ``apps``: the one shortcut an app was offered
+    before an app could have several."""
+    targets: set[ShortcutTarget] = set()
+    for row in rows:
+        choices = _default_shortcut_choices(row) if row.name in apps else ()
+        if choices:
+            targets.add(ShortcutTarget(app=row.name, launch=choices[0].launch))
+    return frozenset(targets)
+
+
+@pure
+def shortcut_targets_on(desktops: Sequence[Desktop]) -> frozenset[ShortcutTarget]:
+    return frozenset(shortcut.target for desktop in desktops for shortcut in desktop.shortcuts)
+
+
+@pure
+def default_shortcut_targets_on(desktop: Desktop, rows: Sequence[RegistryRow]) -> frozenset[ShortcutTarget]:
+    """The default shortcut targets the desktop holds a shortcut of."""
+    return default_shortcut_targets(rows) & shortcut_targets_on((desktop,))
+
+
+@pure
+def without_shortcuts_of_unregistered_apps(desktop: Desktop, rows: Sequence[RegistryRow]) -> Desktop:
+    """The desktop without the shortcuts of every app no row registers, since nothing runs them (an app a release
+    retired, whose row the update removed, or a torn-down preview). The same object when it holds none."""
+    registered = {row.name for row in rows}
+    kept = tuple(shortcut for shortcut in desktop.shortcuts if shortcut.target.app in registered)
+    if len(kept) == len(desktop.shortcuts):
+        return desktop
+    return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, kept))
+
+
+@pure
 def with_default_shortcuts_offered(
-    desktop: Desktop, rows: Sequence[RegistryRow], offered_apps: AbstractSet[AppName]
+    desktop: Desktop, rows: Sequence[RegistryRow], offered: AbstractSet[ShortcutTarget]
 ) -> Desktop:
-    """The desktop holding the default shortcut of every registered app not in ``offered_apps`` (desktop plan section
-    3.2): none is added for a target the desktop already holds; a desktop whose shortcuts are exactly the seed of the
-    offered apps is seeded again from every registered app, so it stands in launcher order however late each app
-    registered; any other desktop gets each missing shortcut, in launcher order, at the next free cell in reading
-    order, with nothing it holds moved. The same object when nothing is missing."""
-    offering = seed_desktop_shortcuts([row for row in rows if row.name not in offered_apps])
+    """The desktop holding every default shortcut of the registered apps whose target is not in ``offered`` (desktop
+    plan section 3.2): none is added for a target the desktop already holds; a desktop whose shortcuts are exactly the
+    seed of the offered targets is seeded again from every registered app, so it stands in launcher order however late
+    each app registered; any other desktop gets each missing shortcut, in launcher order, at the next free cell in
+    reading order, with nothing it holds moved. The same object when nothing is missing."""
+    seeded = seed_desktop_shortcuts(rows)
     missing = [
         shortcut
-        for shortcut in offering
-        if _find_shortcut(desktop, shortcut.target.app, shortcut.target.launch) is None
+        for shortcut in seeded
+        if shortcut.target not in offered
+        and _find_shortcut(desktop, shortcut.target.app, shortcut.target.launch) is None
     ]
     if not missing:
         return desktop
-    if desktop.shortcuts == seed_desktop_shortcuts([row for row in rows if row.name in offered_apps]):
-        return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, seed_desktop_shortcuts(rows)))
+    if desktop.shortcuts == _laid_out_in_reading_order(
+        [shortcut for shortcut in seeded if shortcut.target in offered]
+    ):
+        return desktop.model_copy_update(to_update(desktop.field_ref().shortcuts, seeded))
     extended = desktop
     for shortcut in missing:
         extended = with_shortcut(
@@ -755,13 +842,41 @@ def default_placement(window_id: WindowId, stored_count: int) -> WindowPlacement
 
 
 @pure
-def with_pinned_windows_placed(layout: DesktopLayout, desktop: Desktop) -> DesktopLayout:
-    """The layout with a placement for each pinned window the client has never placed: at the pinned frame, normal,
-    minimized, at the bottom of the stack in opening order. What a client's layout reads as, so the first restore
-    of a pinned window lands there rather than at the cascade; the same object when every pinned window is placed."""
+def _fraction_capped_at_pixels(fraction: float, backdrop_length: float, max_pixels: float) -> float:
+    if fraction * backdrop_length <= max_pixels:
+        return fraction
+    return max_pixels / backdrop_length
+
+
+@pure
+def pinned_window_frame(backdrop: BackdropSize | None) -> Frame:
+    """Where a pinned window a client has never placed first shows on the client's backdrop: the pinned frame shrunk
+    about its centre to at most the pinned window's largest size, or the pinned frame itself while the backdrop's
+    size is unknown."""
+    if backdrop is None:
+        return PINNED_WINDOW_FRAME
+    width = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.width, backdrop.width, PINNED_WINDOW_MAX_WIDTH_PIXELS)
+    height = _fraction_capped_at_pixels(PINNED_WINDOW_FRAME.height, backdrop.height, PINNED_WINDOW_MAX_HEIGHT_PIXELS)
+    return Frame(
+        x=PINNED_WINDOW_FRAME.x + (PINNED_WINDOW_FRAME.width - width) / 2,
+        y=PINNED_WINDOW_FRAME.y + (PINNED_WINDOW_FRAME.height - height) / 2,
+        width=width,
+        height=height,
+    )
+
+
+@pure
+def with_pinned_windows_placed(
+    layout: DesktopLayout, desktop: Desktop, backdrop: BackdropSize | None
+) -> DesktopLayout:
+    """The layout with a placement for each pinned window the client has never placed: at the pinned frame for the
+    client's backdrop, normal, minimized, at the bottom of the stack in opening order. What a client's layout reads
+    as, so the first restore of a pinned window lands there rather than at the cascade; the same object when every
+    pinned window is placed."""
     placed = {placement.window_id for placement in layout.placements}
+    frame = pinned_window_frame(backdrop)
     missing = tuple(
-        WindowPlacement(window_id=window.id, frame=PINNED_WINDOW_FRAME, state=WindowState.NORMAL, is_minimized=True)
+        WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True)
         for window in desktop.windows
         if window.is_pinned and window.id not in placed
     )
@@ -771,11 +886,81 @@ def with_pinned_windows_placed(layout: DesktopLayout, desktop: Desktop) -> Deskt
 
 
 @pure
-def opened_placement(window_id: WindowId, stored_count: int, is_minimized: bool) -> WindowPlacement:
-    """The placement an open writes for the requesting client: the cascade frame, normal, shown unless the open
-    asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
+def is_open_frame_declared(settings: WindowSettings) -> bool:
+    return (
+        settings.opens_at is not WindowOpensAt.CASCADE
+        or settings.open_width is not None
+        or settings.open_height is not None
+    )
+
+
+@pure
+def open_frame(settings: WindowSettings, backdrop: BackdropSize | None, placed_count: int) -> Frame:
+    """Where a window of an app with ``settings`` first shows on a client's backdrop, ``placed_count`` windows
+    already placed there: the cascade frame, at the width and height the app declares in pixels (each at most the
+    backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET_PIXELS`` in from the backdrop's edges. The cascade
+    frame itself while the backdrop's size is unknown, since a size in pixels means nothing without it."""
+    cascade = cascade_frame(placed_count)
+    if backdrop is None or not is_open_frame_declared(settings):
+        return cascade
+    width = cascade.width if settings.open_width is None else min(settings.open_width / backdrop.width, 1.0)
+    height = cascade.height if settings.open_height is None else min(settings.open_height / backdrop.height, 1.0)
+    match settings.opens_at:
+        case WindowOpensAt.CASCADE:
+            return clamp_frame_into_unit_square(cascade.x, cascade.y, width, height)
+        case WindowOpensAt.BOTTOM_LEFT:
+            return clamp_frame_into_unit_square(
+                OPEN_CORNER_INSET_PIXELS / backdrop.width,
+                1.0 - height - OPEN_CORNER_INSET_PIXELS / backdrop.height,
+                width,
+                height,
+            )
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
+@pure
+def with_declared_windows_placed(
+    layout: DesktopLayout,
+    desktop: Desktop,
+    backdrop: BackdropSize | None,
+    settings_by_app: Mapping[AppName, WindowSettings],
+) -> DesktopLayout:
+    """The layout with a placement for each window the client has never placed whose app declares where or at what
+    size its windows first show, but a pinned one, whose first frame is the pinned frame: at its ``open_frame`` for
+    the client's backdrop, normal, minimized, at the bottom of the stack in opening order. What a client's layout
+    reads as, so the first restore of such a window lands where its app says rather than at the cascade; the same
+    object when there is none, and while the backdrop's size is unknown."""
+    if backdrop is None:
+        return layout
+    placed = {placement.window_id for placement in layout.placements}
+    missing: list[WindowPlacement] = []
+    for window in desktop.windows:
+        settings = settings_by_app.get(window.app)
+        if window.is_pinned or window.id in placed or settings is None or not is_open_frame_declared(settings):
+            continue
+        frame = open_frame(settings, backdrop, len(layout.placements))
+        missing.append(WindowPlacement(window_id=window.id, frame=frame, state=WindowState.NORMAL, is_minimized=True))
+    if not missing:
+        return layout
+    return layout.model_copy_update(to_update(layout.field_ref().placements, (*missing, *layout.placements)))
+
+
+@pure
+def opened_placement(
+    window_id: WindowId,
+    placed_count: int,
+    is_minimized: bool,
+    settings: WindowSettings,
+    backdrop: BackdropSize | None,
+) -> WindowPlacement:
+    """The placement an open writes for the requesting client: at the window's ``open_frame``, normal, shown unless
+    the open asked for it minimized (an agent surfacing something without pulling it over the user's work)."""
     return WindowPlacement(
-        window_id=window_id, frame=cascade_frame(stored_count), state=WindowState.NORMAL, is_minimized=is_minimized
+        window_id=window_id,
+        frame=open_frame(settings, backdrop, placed_count),
+        state=WindowState.NORMAL,
+        is_minimized=is_minimized,
     )
 
 
@@ -810,7 +995,7 @@ def is_placement_shown(placement: WindowPlacement) -> bool:
 @pure
 def is_placement_on_screen(placement: WindowPlacement) -> bool:
     """Whether the window is on the client's screen somewhere: on the desktop, or pulled out (its desktop window is
-    on screen whether or not its ghost is hidden)."""
+    on screen whether or not it is also minimized)."""
     return placement.is_detached or not placement.is_minimized
 
 
@@ -912,9 +1097,17 @@ def _with_placement_in_place(layout: DesktopLayout, placement: WindowPlacement) 
 
 
 @pure
-def with_window_placed_on_open(layout: DesktopLayout, window_id: WindowId, is_minimized: bool) -> DesktopLayout:
-    """The layout with a just-opened window on top of the stack, at the cascade frame, shown or minimized."""
-    return _with_placement_on_top(layout, opened_placement(window_id, len(layout.placements), is_minimized))
+def with_window_placed_on_open(
+    layout: DesktopLayout,
+    window_id: WindowId,
+    is_minimized: bool,
+    settings: WindowSettings,
+    backdrop: BackdropSize | None,
+) -> DesktopLayout:
+    """The layout with a just-opened window on top of the stack, at its ``open_frame`` for the windows placed before
+    it (a placement the layout read with for it does not count), shown or minimized."""
+    placed_before = sum(1 for placement in layout.placements if placement.window_id != window_id)
+    return _with_placement_on_top(layout, opened_placement(window_id, placed_before, is_minimized, settings, backdrop))
 
 
 # Every verb that shows a window on the desktop brings a pulled-out one back: the desktop is where it is
@@ -936,8 +1129,7 @@ def with_window_raised(layout: DesktopLayout, window_id: WindowId) -> DesktopLay
 
 @pure
 def with_window_minimized(layout: DesktopLayout, window_id: WindowId) -> DesktopLayout:
-    """Minimize: the window out of sight where it stands in the stack. A pulled-out window stays out; what goes out
-    of sight is its ghost, which ``with_window_detached`` shows again."""
+    """Minimize: the window out of sight where it stands in the stack. A pulled-out window stays out."""
     current = placement_of(layout, window_id)
     return _with_placement_in_place(
         layout,
@@ -948,7 +1140,7 @@ def with_window_minimized(layout: DesktopLayout, window_id: WindowId) -> Desktop
 @pure
 def with_window_minimized_on_desktop(layout: DesktopLayout, window_id: WindowId) -> DesktopLayout:
     """Minimize onto the desktop: out of sight where it stands in the stack, and no longer pulled out, so a pulled-out
-    window goes out of sight with its own desktop window rather than keeping it and hiding only the ghost."""
+    window goes out of sight with its own desktop window rather than keeping it."""
     current = placement_of(layout, window_id)
     return _with_placement_in_place(
         layout,
@@ -988,6 +1180,25 @@ def with_window_state(layout: DesktopLayout, window_id: WindowId, state: WindowS
 
 
 @pure
+def with_windows_side_by_side(
+    layout: DesktopLayout, shown_id: WindowId, beside_id: WindowId, unsnappable_ids: AbstractSet[WindowId]
+) -> DesktopLayout:
+    """The two windows snapped to the backdrop's halves, the shown one on top (the multiplayer spec, section 9.2):
+    the shown window takes the half its frame's centre is already on (the right when it is minimized or has never
+    been placed), and the window it is laid out beside takes the other. A window in ``unsnappable_ids`` (its app
+    declares ``can_maximize = false``) keeps its frame and state, and the other still takes its half."""
+    is_placed = any(placement.window_id == shown_id for placement in layout.placements)
+    shown = placement_of(layout, shown_id)
+    is_shown_right = not is_placed or shown.is_minimized or shown.frame.x + shown.frame.width / 2 >= 0.5
+    shown_state = WindowState.SNAPPED_RIGHT if is_shown_right else WindowState.SNAPPED_LEFT
+    beside_state = WindowState.SNAPPED_LEFT if is_shown_right else WindowState.SNAPPED_RIGHT
+    beside_laid_out = layout if beside_id in unsnappable_ids else with_window_state(layout, beside_id, beside_state)
+    if shown_id in unsnappable_ids:
+        return with_window_raised(beside_laid_out, shown_id)
+    return with_window_state(beside_laid_out, shown_id, shown_state)
+
+
+@pure
 def with_window_frame(layout: DesktopLayout, window_id: WindowId, frame: Frame) -> DesktopLayout:
     """Place at a frame: the frame set with the state normal, the window shown and raised."""
     current = placement_of(layout, window_id)
@@ -1005,8 +1216,7 @@ def with_window_frame(layout: DesktopLayout, window_id: WindowId, frame: Frame) 
 @pure
 def with_window_detached(layout: DesktopLayout, window_id: WindowId) -> DesktopLayout:
     """Pull out: the window shown in a desktop window of the chrome's own, where it stands in the stack, its frame
-    kept so the ghost and a later return land where the drag began. On a window already out, the ghost shown again
-    after a minimize hid it."""
+    kept so a later return lands where the drag began."""
     current = placement_of(layout, window_id)
     return _with_placement_in_place(
         layout,

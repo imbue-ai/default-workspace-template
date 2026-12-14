@@ -10,6 +10,7 @@
  *
  *   url_then_code   here is a link; approve in the browser and paste the code back
  *   code_then_wait  here is a link and a one-time code; type it there and we wait
+ *   url_then_wait   here is a link; approve there and we wait
  *   paste           paste a key; no terminal involved
  *   browser         here is a link; finish in the browser and it completes by itself
  *
@@ -22,10 +23,11 @@
 
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
+import { FIRST_RUN_EXIT_COVER_MS } from "@imbue/workspace-ui/src/embed";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
-import { endProviderRelay } from "./providerRelay";
+import { type PendingTab, endProviderRelay } from "./providerRelay";
 
-export type FlowShape = "url_then_code" | "code_then_wait" | "paste" | "browser";
+export type FlowShape = "url_then_code" | "code_then_wait" | "url_then_wait" | "paste" | "browser";
 export type FlowState = "pending" | "ok" | "failed";
 
 export interface LaneMethod {
@@ -34,6 +36,8 @@ export interface LaneMethod {
   description: string;
   /** Empty unless the provider has to be signed up for before a key exists. */
   signup_url: string;
+  /** What a key looks like, for a paste method's field on a lane without key providers; empty otherwise. */
+  key_hint: string;
   /** Markdown shown while the sign-in waits on the browser; empty when it needs no account setting. */
   note: string;
   shape: FlowShape;
@@ -76,6 +80,8 @@ export interface ProviderAccount {
   label: string;
   /** The lane method "Sign in again" runs: a key account is given a key again, not a browser sign-in. */
   reauth_method: string;
+  /** When the account last finished a sign-in (ISO 8601), or null for one signed in before this was kept. */
+  signed_in_at: string | null;
 }
 
 interface FlowStart {
@@ -175,11 +181,94 @@ export async function loadLanes(): Promise<void> {
   lanesLoaded = true;
 }
 
+// Whether the first run's provider page (views/FirstRunProvidersPage.ts) is still owed to the workspace's owner.
+let firstRunProviderStepPending = false;
+// Whether the step ended while this page watched and the shell still keeps the provider page up, for the chrome's
+// color to cover the window first.
+let isFirstRunProviderPageComingDown = false;
+// Whether this page has heard the step end. A workspace never owes it again (`first_run.py`), so a read saying it is
+// owed after that is one sent before the end that came back after it.
+let hasFirstRunProviderStepEnded = false;
+
+export function isFirstRunProviderStepPending(): boolean {
+  return firstRunProviderStepPending;
+}
+
+/** Whether the first run's provider page still covers this page: the step is owed, or it ended while this page
+ *  watched and the shell has yet to take the page down. A page loaded after the step ended was never under it. */
+export function isFirstRunProviderPageUp(): boolean {
+  return firstRunProviderStepPending || isFirstRunProviderPageComingDown;
+}
+
+// Set by the provider page's frame while the chrome above it washes the page's exit. The shell repeats what the
+// chrome can do to that frame alone, so this app's other frames in the window read it here.
+const FIRST_RUN_EXIT_WASHED_KEY = "first-run-exit-washed";
+
+/** The chrome said whether it washes the provider page's exit (``washesFirstRunExit``), as that page's frame hears. */
+export function noteFirstRunExitWashed(isWashed: boolean): void {
+  if (isWashed) sessionStorage.setItem(FIRST_RUN_EXIT_WASHED_KEY, "1");
+  else sessionStorage.removeItem(FIRST_RUN_EXIT_WASHED_KEY);
+}
+
+/** Take the step as this page just heard it, from a read of the accounts or from the frame the owner left it in. When
+ *  it ends under a chrome that washes the exit, the shell keeps the provider page up for the chrome's cover time, and
+ *  this page counts it up for as long. */
+function noteFirstRunProviderStep(isPending: boolean): void {
+  if (isPending && hasFirstRunProviderStepEnded) return;
+  const hasJustEnded = firstRunProviderStepPending && !isPending;
+  firstRunProviderStepPending = isPending;
+  if (hasJustEnded) hasFirstRunProviderStepEnded = true;
+  if (!hasJustEnded || sessionStorage.getItem(FIRST_RUN_EXIT_WASHED_KEY) === null) return;
+  isFirstRunProviderPageComingDown = true;
+  setTimeout(() => {
+    isFirstRunProviderPageComingDown = false;
+    m.redraw();
+  }, FIRST_RUN_EXIT_COVER_MS);
+}
+
+// Written by the provider page's frame when the owner leaves it, as it tells the shell. The app's other frames hear
+// it as a storage event: the chat window hands its shown chat the keyboard the page held, and a chat page takes
+// the step as ended.
+const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
+
+/** The owner left the first run's provider page (Skip or Next): it is never shown again. */
+export async function finishFirstRunProviderStep(): Promise<void> {
+  await m.request({ method: "POST", url: apiUrl("/api/first-run/provider-step/done") });
+  firstRunProviderStepPending = false;
+  hasFirstRunProviderStepEnded = true;
+  try {
+    localStorage.setItem(FIRST_RUN_PROVIDER_STEP_DONE_KEY, String(Date.now()));
+  } catch (error) {
+    // The step is done either way: the chat window's shown chat misses the keyboard, and a chat page hears of it
+    // at its next read of the accounts.
+    console.warn("Could not tell the chat window the first run's provider page was left", error);
+  }
+}
+
+/** Run ``onDone`` each time another frame of this app reports the first run's provider page left. */
+export function onFirstRunProviderStepDoneElsewhere(onDone: () => void): void {
+  window.addEventListener("storage", (event: StorageEvent) => {
+    if (event.key === FIRST_RUN_PROVIDER_STEP_DONE_KEY && event.newValue !== null) onDone();
+  });
+}
+
+/** Take the step as ended when another frame reports the provider page left, as the shell does in taking it down,
+ *  rather than when this page's own next read of the accounts, which can come back well after, says so. For a page
+ *  that waits on the provider page (``isFirstRunProviderPageUp``) to call once, as it starts. */
+export function followFirstRunProviderStepElsewhere(): void {
+  onFirstRunProviderStepDoneElsewhere(() => {
+    noteFirstRunProviderStep(false);
+    hasFirstRunProviderStepEnded = true;
+    m.redraw();
+  });
+}
+
 export async function loadAccounts(): Promise<void> {
   const body = await m.request<{
     accounts: ProviderAccount[];
     mru: string | null;
     default: string | null;
+    is_first_run_provider_step_pending?: boolean;
   }>({
     method: "GET",
     url: apiUrl("/api/accounts"),
@@ -187,8 +276,25 @@ export async function loadAccounts(): Promise<void> {
   accounts = body.accounts;
   mru = body.mru;
   defaultAccountId = body.default;
+  noteFirstRunProviderStep(body.is_first_run_provider_step_pending === true);
   accountsLoaded = true;
   markAccountsLoaded();
+}
+
+/** Run `load` until it succeeds, waiting out a backoff delay after each failure. With
+ *  `maxAttempts` it gives up after that many tries and rejects with the last failure; without
+ *  it, it never rejects. */
+async function retryWithBackoff(load: () => Promise<void>, maxAttempts?: number): Promise<void> {
+  const backoff = new ReconnectBackoff();
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await load();
+      return;
+    } catch (error) {
+      if (maxAttempts !== undefined && attempt >= maxAttempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, backoff.nextDelay()));
+    }
+  }
 }
 
 /** Load the account list, retrying a failed fetch with backoff until it succeeds.
@@ -197,17 +303,37 @@ export async function loadAccounts(): Promise<void> {
  * answers, and a decision made off one silently failed fetch (whether the composer asks for a
  * provider) would be wrong for the whole page load. Never rejects.
  */
-export async function loadAccountsWithRetry(): Promise<void> {
-  const backoff = new ReconnectBackoff();
-  let isLoaded = false;
-  while (!isLoaded) {
-    try {
-      await loadAccounts();
-      isLoaded = true;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, backoff.nextDelay()));
-    }
-  }
+export function loadAccountsWithRetry(): Promise<void> {
+  return retryWithBackoff(loadAccounts);
+}
+
+/** Enough attempts to outlast the desktop app remaking its connection to the workspace, so that
+ *  only a failure that persists reaches the user. */
+const LANES_AND_ACCOUNTS_ATTEMPTS = 5;
+
+/** Load the lanes and the accounts the chooser lists, retrying a failure with backoff.
+ *
+ * The chooser opens the moment a fresh workspace's welcome chat finds no account, which is also
+ * when the desktop app's connection to the workspace is youngest. Rejects with the last failure
+ * once the attempts run out.
+ */
+export function loadLanesAndAccountsWithRetry(): Promise<void> {
+  return retryWithBackoff(async () => {
+    await loadLanes();
+    await loadAccounts();
+  }, LANES_AND_ACCOUNTS_ATTEMPTS);
+}
+
+let isLanesLoadRequested = false;
+
+/** Kick off the lanes' load ahead of the chooser's own, for a page that must know a lane before its chooser
+ *  opens. Idempotent, and asked once per page: the chooser's own load covers one that gave up. */
+export function requestLanes(): void {
+  if (lanesLoaded || isLanesLoadRequested) return;
+  isLanesLoadRequested = true;
+  retryWithBackoff(loadLanes, LANES_AND_ACCOUNTS_ATTEMPTS).catch((error: unknown) => {
+    console.warn("Could not load the providers ahead of a sign-in", error);
+  });
 }
 
 /** Name an account, or pass "" to go back to the provider's own name.
@@ -233,20 +359,30 @@ export function getFlow(): (FlowStart & { status: FlowStatus }) | null {
   return flow;
 }
 
-/**
- * Start a sign-in. Pass `accountId` to re-authenticate INTO an existing folder, which is
- * what lets every chat already bound to it recover rather than being orphaned.
- */
 /** Bumped by every `startFlow`, so a response that has been superseded can tell. */
 let startGeneration = 0;
 
-export async function startFlow(laneId: string, methodId: string, accountId?: string): Promise<void> {
+/** Whether this page abandons its live flow as it goes away. */
+let isAbortedOnPageHide = false;
+
+/**
+ * Start a sign-in. Pass `accountId` to re-authenticate INTO an existing folder, which is
+ * what lets every chat already bound to it recover rather than being orphaned. Whether the
+ * flow it started is the live one: false when a newer start overtook it.
+ */
+export async function startFlow(laneId: string, methodId: string, accountId?: string): Promise<boolean> {
   // Which start this is. The server is single-flight and displaces the older flow, so if two
   // POSTs resolve out of order the LATER response is the live one -- and without this the
   // earlier one lands last and leaves `flow` naming a session the server has already forgotten.
   // Every poll then 404s and the modal says the sign-in was replaced, while a live flow exists.
   startGeneration += 1;
   const attempt = startGeneration;
+  // A page that goes away mid-sign-in takes the flow with it: nothing would poll or finish it, and its CLI would wait
+  // out the server's deadline.
+  if (!isAbortedOnPageHide) {
+    window.addEventListener("pagehide", abortFlow);
+    isAbortedOnPageHide = true;
+  }
   // Clear stale sign-in state on client before server replaces it.
   releaseFlow();
   m.redraw();
@@ -255,7 +391,7 @@ export async function startFlow(laneId: string, methodId: string, accountId?: st
     url: apiUrl("/api/accounts"),
     body: { lane_id: laneId, method_id: methodId, account_id: accountId ?? null },
   });
-  if (attempt !== startGeneration) return;
+  if (attempt !== startGeneration) return false;
   flow = { ...started, status: { state: "pending", detail: null, account_id: null } };
   // Stopped HERE rather than before the await: two overlapping sign-ins both reached the await
   // with nothing yet to stop, and both then started a poller. The first interval was left with
@@ -265,6 +401,7 @@ export async function startFlow(laneId: string, methodId: string, accountId?: st
   // A paste flow is waiting on the user, not on a terminal, so there is nothing to poll.
   if (started.shape !== "paste") startPolling();
   m.redraw();
+  return true;
 }
 
 export async function submitCode(code: string): Promise<void> {
@@ -355,13 +492,14 @@ function stopPolling(): void {
   }
 }
 
-/** Abandon the live flow. The server terminates the CLI and removes the folder. */
+/** Abandon the live flow. The server terminates the CLI and removes the folder. A keepalive request, so it still
+ *  leaves a page that is going away. */
 export function abortFlow(): void {
   stopPolling();
   if (flow !== null) {
     const id = flow.flow_id;
     releaseFlow();
-    m.request({ method: "DELETE", url: apiUrl(`/api/accounts/flow/${id}`) }).catch(() => undefined);
+    fetch(apiUrl(`/api/accounts/flow/${id}`), { method: "DELETE", keepalive: true }).catch(() => undefined);
   }
 }
 
@@ -417,6 +555,10 @@ let chooserOpen = false;
 // reaches the modal through `openProviderChooser`, and threading an argument through a
 // 780-line component for two callers is the worse trade.
 let chooserAccountId: string | null = null;
+// Which lane the chooser should open ON, for a caller that already showed the lanes itself.
+let chooserLaneId: string | null = null;
+// The tab the opening click opened for the page of the sign-in the chooser opens on.
+let chooserSignInTab: PendingTab | null = null;
 // What to do once a sign-in succeeds or a signed-in account is picked: launch a chat waiting for
 // an account, move a running one, or (unset) nothing. The caller knows which it is; nothing here
 // can tell.
@@ -425,15 +567,16 @@ let chooserOnSignedIn: ((accountId: string) => void) | null = null;
 // waiting on a sign-in or a pick (a seeded chat's first send) puts its message back.
 let chooserOnDismissed: (() => void) | null = null;
 let chooserUnpickable: UnpickableAccount | null = null;
+let chooserOnRoomChosen: (() => void) | null = null;
 
 export function isProviderChooserOpen(): boolean {
   return chooserOpen;
 }
 
 /** Why the chooser lists a signed-in account it will not pick: the caller is leaving it because
- *  it failed, or it is the one the chat already runs on. The word beside the row and whether it
- *  reads as an error both follow from it. */
-export type UnpickableReason = "failing" | "current";
+ *  it failed or its plan's usage ran out, or it is the one the chat already runs on. The word
+ *  beside the row and whether it reads as an error both follow from it. */
+export type UnpickableReason = "failing" | "limited" | "current";
 
 /** A signed-in account the chooser lists but will not pick, and why. */
 export interface UnpickableAccount {
@@ -444,24 +587,53 @@ export interface UnpickableAccount {
 export interface ProviderChooserIntent {
   /** Re-authenticate THIS account rather than add a provider. */
   accountId?: string;
+  /** Open on THIS lane's sign-in rather than the lane list: the caller listed the lanes itself. */
+  laneId?: string;
+  /** The tab the opening click opened for the page of the sign-in the chooser opens on (`accountId` or `laneId`),
+   *  under a chrome that opens no page for it. The chooser shows the page there, or closes the tab. */
+  signInTab?: PendingTab | null;
   /** Run once a sign-in succeeds, with the account it produced. Also run when a signed-in
    *  account is picked instead, which is why its presence makes those rows pickable. */
   onSignedIn?: (accountId: string) => void;
   /** Run if the chooser closes before any sign-in succeeded or an account was picked. */
   onDismissed?: () => void;
+  /** Run when "Chat room (no provider)" is picked instead of an account: the chat awaiting its first send becomes a
+   *  room (the multiplayer spec, section 7.3). Its presence puts that row last, under the providers. */
+  onRoomChosen?: () => void;
   /** A signed-in account to list but refuse, and the reason its row reads. */
   unpickable?: UnpickableAccount;
 }
 
 /** Open the chooser, optionally saying why it was opened. */
 export function openProviderChooser(intent: ProviderChooserIntent = {}): void {
-  if (chooserOpen) return;
+  if (chooserOpen) {
+    intent.signInTab?.close();
+    return;
+  }
   chooserOpen = true;
   chooserAccountId = intent.accountId ?? null;
+  chooserLaneId = intent.laneId ?? null;
+  chooserSignInTab = intent.signInTab ?? null;
   chooserOnSignedIn = intent.onSignedIn ?? null;
   chooserOnDismissed = intent.onDismissed ?? null;
   chooserUnpickable = intent.unpickable ?? null;
+  chooserOnRoomChosen = intent.onRoomChosen ?? null;
   m.redraw();
+}
+
+/** Whether the chooser offers a room in place of a provider. */
+export function isRoomChoiceOffered(): boolean {
+  return chooserOnRoomChosen !== null;
+}
+
+/** Pick a room instead of a provider: what a finished sign-in does, with the room hook in place of the account's. */
+export function pickRoom(): void {
+  const run = chooserOnRoomChosen;
+  chooserOnSignedIn = null;
+  chooserOnDismissed = null;
+  chooserOnRoomChosen = null;
+  closeProviderChooser();
+  run?.();
 }
 
 /** Whether the chooser was opened to pick an account, so a signed-in one can be used as is. */
@@ -491,6 +663,21 @@ export function takeChooserAccountId(): string | null {
   return accountId;
 }
 
+/** The lane the chooser was opened on, or null. Read once by the modal at init, like the account. */
+export function takeChooserLaneId(): string | null {
+  const laneId = chooserLaneId;
+  chooserLaneId = null;
+  return laneId;
+}
+
+/** The tab the opening click opened for the sign-in's page, or null. Read once by the modal at init, which then
+ *  owns it. */
+export function takeChooserSignInTab(): PendingTab | null {
+  const tab = chooserSignInTab;
+  chooserSignInTab = null;
+  return tab;
+}
+
 export function closeProviderChooser(): void {
   if (!chooserOpen) return;
   chooserOpen = false;
@@ -501,6 +688,11 @@ export function closeProviderChooser(): void {
   chooserOnSignedIn = null;
   chooserOnDismissed = null;
   chooserUnpickable = null;
+  chooserOnRoomChosen = null;
+  // A chooser closed before it read what it was opened on starts no sign-in, and its tab is open on nothing.
+  chooserAccountId = null;
+  chooserLaneId = null;
+  takeChooserSignInTab()?.close();
   dismissed?.();
   m.redraw();
 }

@@ -37,6 +37,7 @@ from imbue.chat.harnesses.antigravity.watcher import AntigravitySessionWatcher
 from imbue.chat.harnesses.claude.account_binding import ClaudeAccountBinding
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.activity import ClaudeActivityTracker
+from imbue.chat.harnesses.claude.cloud_connections import ClaudeCloudConnections
 from imbue.chat.harnesses.claude.model import CLAUDE_CATALOG
 from imbue.chat.harnesses.claude.model import CLAUDE_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.claude.model import ClaudeModelResolver
@@ -45,8 +46,10 @@ from imbue.chat.harnesses.claude.tap import ClaudeAtomicShoulderTap
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
 from imbue.chat.harnesses.claude.watcher import ClaudeTranscriptLoader
+from imbue.chat.harnesses.cloud_connections import CloudConnections
 from imbue.chat.harnesses.codex.account_binding import CodexAccountBinding
 from imbue.chat.harnesses.codex.activity import CodexActivityTracker
+from imbue.chat.harnesses.codex.cloud_connections import CodexCloudConnections
 from imbue.chat.harnesses.codex.model import CODEX_CATALOG
 from imbue.chat.harnesses.codex.model import CODEX_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.codex.model import CodexModelResolver
@@ -55,6 +58,15 @@ from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.codex.watcher import CodexSessionWatcher
 from imbue.chat.harnesses.codex.watcher import CodexTranscriptLoader
 from imbue.chat.harnesses.events import SpecialEventKind
+from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
+from imbue.chat.harnesses.grok.activity import GrokActivityTracker
+from imbue.chat.harnesses.grok.model import GROK_CATALOG
+from imbue.chat.harnesses.grok.model import GrokModelResolver
+from imbue.chat.harnesses.grok.one_shot import GrokOneShotCompletion
+from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
+from imbue.chat.harnesses.grok.session import GrokHarnessSession
+from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
+from imbue.chat.harnesses.grok.watcher import GrokTranscriptLoader
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.interrupt import InterruptToComposer
 from imbue.chat.harnesses.interrupt import RestartDrainInterruptToComposer
@@ -77,6 +89,10 @@ from imbue.chat.harnesses.pi_coding.watcher import PiTranscriptLoader
 from imbue.chat.harnesses.placeholder import EMPTY_CATALOG
 from imbue.chat.harnesses.placeholder import PlaceholderModelResolver
 from imbue.chat.harnesses.placeholder import PlaceholderSessionWatcher
+from imbue.chat.harnesses.room.activity import RoomActivityTracker
+from imbue.chat.harnesses.room.session import RoomHarnessSession
+from imbue.chat.harnesses.room.watcher import RoomSessionWatcher
+from imbue.chat.harnesses.room.watcher import RoomTranscriptLoader
 from imbue.chat.harnesses.seed.activity import SeedActivityTracker
 from imbue.chat.harnesses.seed.loader import SeedSessionWatcher
 from imbue.chat.harnesses.session import AgentHarnessSession
@@ -88,6 +104,7 @@ from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.harnesses.startup_readiness import StartupReadyMarker
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.mngr_grok.resources.grok_hook import SESSION_STARTED_FILENAME as GROK_SESSION_STARTED_FILENAME
 
 
 class PopupTrigger(StrEnum):
@@ -267,6 +284,64 @@ _PI_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
     "/tree",
 )
 
+# grok slash commands the chat declines to send. A chat message is typed into grok's terminal through
+# mngr, so a command that opens a view or picker, changes how Enter or the screen works, or moves grok
+# to another session or view keeps the next message from reaching the agent's conversation (/status
+# completes to /statusline, which takes that message as its argument). The rest change grok's
+# permission or input mode, end or delete its session, open an editor, reach outside the workspace,
+# or start work mngr cannot track.
+_GROK_DECLINED_COMMANDS: Final[tuple[str, ...]] = (
+    "/always-approve",
+    "/auto-review",
+    "/clear",
+    "/compact-mode",
+    "/config-agents",
+    "/context",
+    "/dashboard",
+    "/deep-research",
+    "/delete",
+    "/density",
+    "/docs",
+    "/edit-prompt",
+    "/exit",
+    "/feedback",
+    "/fork",
+    "/help",
+    "/history",
+    "/home",
+    "/hooks",
+    "/imagine",
+    "/imagine-video",
+    "/import-claude",
+    "/loop",
+    "/marketplace",
+    "/mcps",
+    "/memory",
+    "/minimal",
+    "/ml",
+    "/multiline",
+    "/new",
+    "/personas",
+    "/plan",
+    "/plugins",
+    "/privacy",
+    "/quit",
+    "/remember",
+    "/resume",
+    "/rewind",
+    "/session-info",
+    "/settings",
+    "/skills",
+    "/status",
+    "/statusline",
+    "/tutorial",
+    "/undo",
+    "/usage",
+    "/vim-mode",
+    "/workflow",
+    "/workflows",
+)
+
 # The auth-intercept commands every auth-declaring harness shares: typing either opens
 # the harness's agent-auth surface instead of sending.
 _AUTH_COMMANDS: Final[tuple[str, ...]] = ("/login", "/logout")
@@ -305,7 +380,7 @@ class HarnessSpec(FrozenModel):
     # state dir -- the one per-harness difference the shared live read/watch takes as data.
     # ``Path(".")`` = the state-dir root (claude, pi); codex writes under its CODEX_HOME.
     model_state_relative_path: Path
-    # A factory for the per-harness model catalog, called (once, cached) by ``get_catalog``.
+    # A factory for the per-harness model catalog, called by ``get_catalog``.
     # Behind a factory rather than a value because pi PARSES thousands of models off
     # disk -- too much for import time, and importing this module must not fail on an image
     # where a harness's data is absent. claude/codex just return their hand-written constant.
@@ -337,6 +412,11 @@ class HarnessSpec(FrozenModel):
     # that taps through its live connection (codex) registers none and overrides
     # ``shoulder_tap`` on its session directly.
     shoulder_tap_class: type[AtomicShoulderTap] | None = None
+    # Whether a chat that launches fast turns fast mode on with a model switch once the agent is up,
+    # rather than through the fast create template. Codex does: its agent terminal re-sends any
+    # tier configured at launch whenever it attaches, which would undo a later switch to standard
+    # speed, while a tier set by a switch is kept with the conversation across restarts.
+    is_launch_fast_switched: bool = False
     # The popups this harness declares for the chat UI, shipped on the wire with the
     # catalog. An empty tuple is the honest statement that a harness has none (pi's
     # composer sends everything as-is and it never launches fast).
@@ -353,8 +433,12 @@ class HarnessSpec(FrozenModel):
     # no lane signs in to it, so nothing binds one.
     binding_class: type[AccountBinding] | None = None
     # How the chat app asks this harness one question on a chat's account, outside the chat (a new
-    # chat's name). None for a harness that cannot yet: its chats keep the name they were minted with.
+    # chat's name, the replies to suggest under a chat's last message). None for a harness that cannot
+    # yet: its chats keep the name they were minted with, and get no generated suggestions.
     one_shot_completion_class: type[OneShotCompletion] | None = None
+    # The connectors kept on the provider account's own side, and the workspace's switch for loading them
+    # (``harnesses/cloud_connections.py``). None for a harness whose provider keeps none.
+    cloud_connections_class: type[CloudConnections] | None = None
     # Whether mngr can compact this harness's context (the autocompact plugin's request), which is
     # what makes the chat's idle compaction setting meaningful for it. Shipped on the catalog.
     supports_compaction: bool = False
@@ -364,6 +448,17 @@ class HarnessSpec(FrozenModel):
     # What a /compact sent from the composer does; unless it is sent as text, the chat shows the
     # compaction it starts.
     composer_compact_handling: ComposerCompactHandling = ComposerCompactHandling.SENT_AS_TEXT
+    # Whether the harness is told a non-owner's author by the ``[from: <name>] `` prefix on the delivered text
+    # (the multiplayer spec, section 5.3). A room records the author structurally, so its messages carry none.
+    is_author_prefixed: bool = True
+    # Whether a send starts a stopped agent: mngr's send auto-starts a stopped file-session agent, and the codex
+    # session revives one itself. A room's send appends to its transcript and starts nothing, so a stopped room
+    # stays stopped until ``mngr message``, the start verb, or boot (the multiplayer spec, section 11).
+    is_revived_by_send: bool = True
+    # Whether a message the harness took can be lost with its process: mngr counts a message as delivered
+    # once the harness shows it, which can be before the harness writes it down (claude, while its startup
+    # hooks run). The chat sends such a message again when the process exits before the transcript holds it.
+    resends_sends_lost_with_process: bool = False
 
 
 HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
@@ -376,6 +471,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         startup_ready_marker=CLAUDE_STARTUP_READY_MARKER,
         binding_class=ClaudeAccountBinding,
         one_shot_completion_class=ClaudeOneShotCompletion,
+        cloud_connections_class=ClaudeCloudConnections,
         resolver_class=ClaudeModelResolver,
         catalog_factory=lambda: CLAUDE_CATALOG,
         model_state_relative_path=CLAUDE_STATE_RELATIVE_PATH,
@@ -400,21 +496,24 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         # the Chat context) even with no turn in flight, which cancels a compaction.
         can_interrupt_compaction=True,
         composer_compact_handling=ComposerCompactHandling.FORWARDED_TO_HARNESS,
+        resends_sends_lost_with_process=True,
     ),
     HarnessType.CODEX: HarnessSpec(
         name=HarnessType.CODEX,
         watcher_class=CodexSessionWatcher,
         loader_class=CodexTranscriptLoader,
         # The dot is a latch on the transcript's turn markers (task_started/task_complete in the
-        # rollout); the mngr lifecycle is deliberately NOT consulted -- it is polled, hence laggy
-        # and unreliable for codex (see harnesses/codex/activity.py). (The old design drove the dot
-        # from the ledger's turn/started..turn/completed app-server events, but codex no longer
-        # emits those, only thread/status/changed, so the dot got stuck. The ledger stays as the
-        # queue/message-lifecycle authority; it does not drive the dot.)
+        # rollout), with mngr's `active` marker standing in for a turn the transcript has not shown
+        # the tracker; the mngr lifecycle is deliberately NOT consulted -- it is polled, hence laggy
+        # and unreliable for codex (see harnesses/codex/activity.py). The ledger stays the
+        # queue/message-lifecycle authority and does not drive the dot: its turn/started and
+        # turn/completed frames reach it only while its connection is up and subscribed, and a
+        # missed turn/completed would leave the dot lit.
         tracker_class=CodexActivityTracker,
         process_started_marker_filename=CodexActivityTracker.marker_filename,
         binding_class=CodexAccountBinding,
         one_shot_completion_class=CodexOneShotCompletion,
+        cloud_connections_class=CodexCloudConnections,
         resolver_class=CodexModelResolver,
         catalog_factory=lambda: CODEX_CATALOG,
         model_state_relative_path=CODEX_STATE_RELATIVE_PATH,
@@ -429,6 +528,7 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         # ``turn/interrupt`` + a per-id settle / the combined early resend), so the registered
         # interrupter default is inert and no shoulder_tap_class is needed.
         session_class=CodexHarnessSession,
+        is_launch_fast_switched=True,
         popups=(
             HarnessPopup(trigger=PopupTrigger.COMPOSER_COMMAND, commands=_AUTH_COMMANDS, action=PopupAction.OPEN_AUTH),
             HarnessPopup(
@@ -505,9 +605,9 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=AntigravityActivityTracker,
         process_started_marker_filename=AntigravityActivityTracker.marker_filename,
         binding_class=AntigravityAccountBinding,
-        # Display-only model bar: agy's `/model` is an interactive TUI picker with no
-        # scriptable one-shot form, so the bar reflects and never drives. The session subclass
-        # exists only to absorb catalog staleness -- see its switch_options.
+        # The models come from the agent's own agy (see antigravity/model_list.py), so the picker
+        # is dynamic. A pick is held for the flush worker, which types agy's `/model` between
+        # turns (see antigravity/model.py).
         resolver_class=AntigravityModelResolver,
         catalog_factory=lambda: ANTIGRAVITY_CATALOG,
         session_class=AntigravityHarnessSession,
@@ -534,8 +634,35 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         # No `/login` popup, unlike codex and pi: agy has no such command. Signing in is what
         # a bare `agy` does on first launch, which is what the instructions below say.
     ),
-    # The seed segment of a chat the Imbue Studio app opened (``chat_seed.py``): turns the app wrote
-    # before the workspace had any agent, read like an archived segment. No agent ever runs
+    # Reads mngr's common transcript of the agent, holds the messages sent while a turn runs (no hook, file or
+    # documented interface records grok's own queue), and stops and sends-now with one Ctrl+C through mngr.
+    HarnessType.GROK: HarnessSpec(
+        name=HarnessType.GROK,
+        watcher_class=GrokSessionWatcher,
+        loader_class=GrokTranscriptLoader,
+        tracker_class=GrokActivityTracker,
+        process_started_marker_filename=GrokActivityTracker.marker_filename,
+        # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
+        startup_ready_marker=StartupReadyMarker(filename=GROK_SESSION_STARTED_FILENAME, is_deleted_at_launch=True),
+        binding_class=GrokAccountBinding,
+        one_shot_completion_class=GrokOneShotCompletion,
+        resolver_class=GrokModelResolver,
+        catalog_factory=lambda: GROK_CATALOG,
+        model_state_relative_path=Path("."),
+        special_kinds=frozenset(),
+        session_class=GrokHarnessSession,
+        cancel_chord=GROK_CANCEL_KEY,
+        popups=(
+            # grok's own /login and /logout would sign every agent on the account in or out.
+            HarnessPopup(trigger=PopupTrigger.COMPOSER_COMMAND, commands=_AUTH_COMMANDS, action=PopupAction.OPEN_AUTH),
+            HarnessPopup(
+                trigger=PopupTrigger.COMPOSER_COMMAND, commands=_GROK_DECLINED_COMMANDS, action=PopupAction.NOTICE
+            ),
+            _MODEL_BAR_POPUP,
+        ),
+    ),
+    # The seed segment of a seeded chat (``chat_seed.py``): turns written before any agent joined
+    # it, read like an archived segment. No agent ever runs
     # on it, so every live part is inert: the watcher watches nothing, the tracker reads
     # idle, the resolver switches nothing, and there is no catalog and no popup.
     HarnessType.SEED: HarnessSpec(
@@ -548,6 +675,22 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         catalog_factory=lambda: EMPTY_CATALOG,
         model_state_relative_path=Path("."),
         special_kinds=frozenset(),
+    ),
+    # A chat room (the multiplayer spec, section 7.3): the agent's process is a reader of its pane, so there is
+    # no model, no turn, and no account; the transcript is the room's own file, which a send appends to.
+    HarnessType.ROOM: HarnessSpec(
+        name=HarnessType.ROOM,
+        watcher_class=RoomSessionWatcher,
+        loader_class=RoomTranscriptLoader,
+        tracker_class=RoomActivityTracker,
+        process_started_marker_filename=RoomActivityTracker.marker_filename,
+        resolver_class=PlaceholderModelResolver,
+        catalog_factory=lambda: EMPTY_CATALOG,
+        model_state_relative_path=Path("."),
+        special_kinds=frozenset(),
+        session_class=RoomHarnessSession,
+        is_author_prefixed=False,
+        is_revived_by_send=False,
     ),
 }
 
@@ -593,6 +736,12 @@ def build_one_shot_completion(harness: HarnessType) -> OneShotCompletion | None:
     return completion_class() if completion_class is not None else None
 
 
+def build_cloud_connections(harness: HarnessType) -> CloudConnections | None:
+    """Build the cloud connections for ``harness``, or None when its provider keeps no connectors."""
+    connections_class = get_harness_spec(harness).cloud_connections_class
+    return connections_class() if connections_class is not None else None
+
+
 def build_resolver(agent_info: AgentInfo) -> HarnessModelResolver:
     """Build the model resolver for ``agent_info``'s harness."""
     return get_harness_spec(agent_info.harness).resolver_class.build(agent_info)
@@ -622,19 +771,6 @@ def get_model_state_path(harness: HarnessType, agent_state_dir: Path) -> Path:
     return model_state_path(agent_state_dir, get_harness_spec(harness).model_state_relative_path)
 
 
-# Built once per process from each harness's factory. The parsed catalogs (pi)
-# read data files that ship in the image, so a non-empty catalog is immutable for the
-# container's life and cached unconditionally; an empty one (harness data absent) is NOT
-# cached, so a later call retries rather than freezing the blank.
-_CATALOG_CACHE: dict[HarnessType, HarnessCatalog] = {}
-
-
 def get_catalog(harness: HarnessType) -> HarnessCatalog:
-    """The model catalog for ``harness``, built via its factory and cached when non-empty."""
-    cached = _CATALOG_CACHE.get(harness)
-    if cached is not None:
-        return cached
-    catalog = get_harness_spec(harness).catalog_factory()
-    if catalog.options:
-        _CATALOG_CACHE[harness] = catalog
-    return catalog
+    """The model catalog for ``harness``, from its factory (pi's factory caches the catalogs it parses)."""
+    return get_harness_spec(harness).catalog_factory()

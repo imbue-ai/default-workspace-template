@@ -3,14 +3,14 @@ workspace's selection; registration is loopback-only, for an agent inside the wo
 
 from typing import Final
 
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import Response
 from flask import request
 from flask.typing import ResponseReturnValue
 from loguru import logger
 
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.system_interface.app_context import get_state
 from imbue.system_interface.avatar.api_models import AvatarRegistered
 from imbue.system_interface.avatar.api_models import AvatarSelected
@@ -27,6 +27,7 @@ from imbue.system_interface.avatar.selection import AvatarSelection
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
+from imbue.system_interface.shell.route_helpers import IMAGE_CONTENT_SECURITY_POLICY
 from imbue.system_interface.shell.route_helpers import detail_response
 from imbue.system_interface.shell.route_helpers import require_loopback
 from imbue.system_interface.shell.state import ShellState
@@ -36,8 +37,6 @@ from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
 _MAX_REGISTRATION_BYTES: Final[int] = MAX_SVG_BYTES * 6 + 16384
 _SVG_MIMETYPE: Final[str] = "image/svg+xml"
 _PNG_MIMETYPE: Final[str] = "image/png"
-# The image is isolated by the browser's image mode; the policy also covers a direct visit to the route.
-_IMAGE_CSP: Final[str] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 _SOURCE_CSP: Final[str] = "default-src 'none'; sandbox"
 
 
@@ -85,7 +84,7 @@ def avatar_image(design_id: str) -> ResponseReturnValue:
         return detail_response(f"No avatar design {design_id!r}", HTTP_NOT_FOUND)
     rendered = render_design_svg(source, _mood_argument(), request.args.get("preview") == "1", design_id)
     response = Response(rendered, mimetype=_SVG_MIMETYPE)
-    response.headers["Content-Security-Policy"] = _IMAGE_CSP
+    response.headers["Content-Security-Policy"] = IMAGE_CONTENT_SECURITY_POLICY
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Cache-Control"] = "no-cache"
     return response
@@ -105,7 +104,7 @@ def icon_png_response(design_id: str, size: int) -> ResponseReturnValue:
         return detail_response(f"No avatar design {design_id!r}", HTTP_NOT_FOUND)
     response = Response(render_design_icon_png(source, design_id, size), mimetype=_PNG_MIMETYPE)
     response.headers["X-Content-Type-Options"] = "nosniff"
-    # The selection, and a registered design's drawing, can change under one URL.
+    # What one URL draws can change, so the browser must ask again each time it uses it.
     response.headers["Cache-Control"] = "no-cache"
     return response
 

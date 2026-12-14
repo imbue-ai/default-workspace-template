@@ -11,12 +11,25 @@ is within ``PRESENCE_CONNECTED_WINDOW``, and the mtime is their "last seen". Fil
 are never removed: a user who is gone is still the record of who was last here.
 
 The shell pushes the connected set over its WebSocket whenever it changes: a
-heartbeat that brings someone in announces it at once, and a periodic sweep
-notices a silent departure (a closed tab whose heartbeats stopped).
+heartbeat that changes who is connected announces it at once, a periodic sweep
+notices a silent departure (a closed tab whose heartbeats stopped), and a
+background profile fetch that lands announces it again with the new profile.
+``PresenceAnnouncer`` makes these one at a time, so the newest set arrives last.
 
-A request whose identity has no user id (the owner of an unshared workspace,
-or one that came through no proxy at all) is never recorded: there is nobody
-to name.
+A request whose identity has no user id is the owner of a workspace that has not
+shared (or one that came through no proxy at all, which is read the same way):
+it is recorded under the synthetic ``owner`` key (the multiplayer spec, S12),
+so the owner's heartbeats count whether or not they have revealed who they
+are. That record is left out of the ``presence_updated`` push, which names
+accounts; the roster carries it instead. A visiting agent never heartbeats:
+its presence is the last-seen record the share gateway keeps, which the roster
+reads beside these files.
+
+Each heartbeat may also carry how long ago the page last saw keyboard or pointer
+input, which the store stamps against its own clock and keeps in the file beside the
+identity snapshot (``last_input_at``), never moving it backwards; it is what tells an
+active person from an idle one. A heartbeat that moves it is reported as such, so the
+shell can announce the roster that carries it (the multiplayer spec, section 4.3).
 """
 
 import os
@@ -35,9 +48,13 @@ from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import ValidationError
-from workspace_layout.errors import InvalidLayoutValueError
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY_VALUE
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import UserId
 
+from imbue.app_sdk.errors import InvalidIdentityValueError
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import format_nanosecond_iso_timestamp
 from imbue.imbue_common.mutable_model import MutableModel
@@ -46,7 +63,6 @@ from imbue.system_interface.profiles import ProfileResolver
 from imbue.system_interface.profiles import UserProfile
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import ShellStateError
-from imbue.system_interface.shell.identity import RequestIdentity
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
@@ -74,6 +90,18 @@ class PresentUser(FrozenModel):
     owner: bool = Field(description="Whether this user owns the workspace")
     first_seen: str = Field(description="ISO timestamp of the heartbeat that created this record")
     last_seen: str = Field(description="ISO timestamp of the latest heartbeat (the file's mtime)")
+    last_input_at: str | None = Field(
+        default=None, description="ISO timestamp of the newest keyboard or pointer input a page of theirs reported"
+    )
+
+    @property
+    def is_anonymous_owner(self) -> bool:
+        """Whether this is the owner recorded under the synthetic ``owner`` key rather than an account."""
+        return self.user_id == OWNER_PARTICIPANT_KEY_VALUE
+
+    @property
+    def participant(self) -> ParticipantKey:
+        return OWNER_PARTICIPANT_KEY if self.is_anonymous_owner else ParticipantKey(f"user:{self.user_id}")
 
 
 class _StoredPresence(FrozenModel):
@@ -85,15 +113,16 @@ class _StoredPresence(FrozenModel):
     email: str = Field(description="The verified email as last stamped by a proxy")
     owner: bool = Field(description="Whether this user owns the workspace")
     first_seen: str = Field(description="ISO timestamp of the heartbeat that created the file")
+    last_input_at: str | None = Field(
+        default=None, description="ISO timestamp of the newest input a page reported, when any did"
+    )
 
 
-class PresenceOutcome(FrozenModel):
-    """What a heartbeat or a sweep found: the connected set now, and whether it differs from the last one announced."""
+class HeartbeatOutcome(FrozenModel):
+    """What a heartbeat left: the connected set now, and whether it moved the requester's newest input time."""
 
     users: tuple[PresentUser, ...] = Field(description="Every connected user now, by user id")
-    is_membership_changed: bool = Field(
-        description="Whether the connected set differs from the one last reported as changed (what the shell broadcasts on)"
-    )
+    is_input_changed: bool = Field(description="Whether the heartbeat moved the requester's stored newest input time")
 
 
 @pure
@@ -122,15 +151,18 @@ def present_user_wire_json(user: PresentUser, profile: UserProfile | None) -> di
         "owner": user.owner,
         "first_seen": user.first_seen,
         "last_seen": user.last_seen,
+        "last_input_at": user.last_input_at,
     }
 
 
 def present_users_wire_json(
     users: Sequence[PresentUser], profiles: ProfileResolver, now: datetime
 ) -> list[dict[str, Any]]:
-    """The connected users as the wire carries them, each with the profile the resolver has for it."""
-    profile_by_user_id = profiles.resolve_many([UserId(user.user_id) for user in users], now)
-    return [present_user_wire_json(user, profile_by_user_id.get(user.user_id)) for user in users]
+    """The connected accounts as the wire carries them, each with the profile the resolver has for it; the owner
+    recorded under the ``owner`` key names no account and is left to the roster."""
+    accounts = [user for user in users if not user.is_anonymous_owner]
+    profile_by_user_id = profiles.resolve_many([UserId(user.user_id) for user in accounts], now)
+    return [present_user_wire_json(user, profile_by_user_id.get(user.user_id)) for user in accounts]
 
 
 class PresenceStore(MutableModel):
@@ -143,16 +175,18 @@ class PresenceStore(MutableModel):
         default=PRESENCE_CONNECTED_WINDOW, frozen=True, description="How long a user outlives their last heartbeat"
     )
     _lock: threading.RLock = PrivateAttr(default_factory=threading.RLock)
-    # The connected set as last reported changed, so a heartbeat and the sweep agree on what the windows know.
-    _announced_user_ids: frozenset[str] = PrivateAttr(default=frozenset())
 
     @property
     def users_directory(self) -> Path:
         return self.directory / USERS_DIRECTORY_NAME
 
-    def heartbeat(self, identity: RequestIdentity, now: datetime) -> PresenceOutcome:
-        """Record one heartbeat: write the user's file on first sight (or when their email or owner flag changed),
-        and touch its mtime to ``now``."""
+    def heartbeat(
+        self, identity: RequestIdentity, now: datetime, last_input_at: datetime | None = None
+    ) -> HeartbeatOutcome:
+        """Record one heartbeat: write the user's file on first sight (or when their email, owner flag, or newest
+        input changed), and touch its mtime to ``now``. The owner of a workspace that has not shared is recorded
+        under the ``owner`` key. The input time is taken no later than ``now`` (a page's clock is not the shell's)
+        and never moves backwards; the outcome says whether it moved."""
         user_id = _require_user_id(identity)
         with self._lock:
             path = self._user_path(str(user_id))
@@ -162,20 +196,31 @@ class PresenceStore(MutableModel):
                 email=identity.email or "",
                 owner=identity.owner,
                 first_seen=existing.first_seen if existing is not None else _format_timestamp(now),
+                last_input_at=_newest_input(existing, _no_later_than(last_input_at, now)),
             )
             if snapshot != existing:
                 write_json_atomic(path, snapshot.model_dump())
             self._touch(path, now)
-            return self._outcome(now)
-
-    def sweep(self, now: datetime) -> PresenceOutcome:
-        """The connected set now, flagged changed when someone has silently gone (or come) since the last report."""
-        with self._lock:
-            return self._outcome(now)
+            is_input_changed = snapshot.last_input_at != (existing.last_input_at if existing is not None else None)
+            return HeartbeatOutcome(users=tuple(self.connected_users(now)), is_input_changed=is_input_changed)
 
     def connected_users(self, now: datetime) -> list[PresentUser]:
         """Every user whose last heartbeat is within the connected window, by user id."""
         return [user for user in self.all_users() if now - _parse_timestamp(user.last_seen) < self.connected_window]
+
+    def presence_by_participant(self, now: datetime) -> dict[ParticipantKey, "ParticipantPresence"]:
+        """What the files say of each participant that has ever heartbeated: whether they are connected now, and
+        when they were last here and last typed or clicked."""
+        return {
+            user.participant: ParticipantPresence(
+                is_connected=now - _parse_timestamp(user.last_seen) < self.connected_window,
+                last_seen=user.last_seen,
+                last_input_at=user.last_input_at,
+                owner=user.owner,
+                email=user.email,
+            )
+            for user in self.all_users()
+        }
 
     def all_users(self) -> list[PresentUser]:
         """Everyone with a presence file, connected or not (the "last here" records), by user id."""
@@ -186,21 +231,13 @@ class PresenceStore(MutableModel):
             for path in sorted(self.users_directory.glob("*.json")):
                 try:
                     UserId(path.stem)
-                except InvalidLayoutValueError:
+                except InvalidIdentityValueError:
                     logger.warning("Skipped a presence file whose name is not a user id: {}", path.name)
                     continue
                 user = self._read_user(path)
                 if user is not None:
                     users.append(user)
             return users
-
-    def _outcome(self, now: datetime) -> PresenceOutcome:
-        connected = tuple(self.connected_users(now))
-        connected_user_ids = frozenset(user.user_id for user in connected)
-        is_membership_changed = connected_user_ids != self._announced_user_ids
-        if is_membership_changed:
-            self._announced_user_ids = connected_user_ids
-        return PresenceOutcome(users=connected, is_membership_changed=is_membership_changed)
 
     def _user_path(self, user_id: str) -> Path:
         return self.users_directory / f"{user_id}.json"
@@ -230,6 +267,7 @@ class PresenceStore(MutableModel):
             owner=stored.owner,
             first_seen=stored.first_seen,
             last_seen=_format_timestamp(_moment_of_nanoseconds(modified_at_nanoseconds)),
+            last_input_at=stored.last_input_at,
         )
 
     def _touch(self, path: Path, now: datetime) -> None:
@@ -248,28 +286,83 @@ def _parse_timestamp(value: str) -> datetime:
 
 
 def _require_user_id(identity: RequestIdentity) -> UserId:
-    if identity.user_id is None:
-        raise InvalidShellValueError("presence needs a signed-in requester (the identity carries no user id)")
-    return UserId(identity.user_id)
+    """The file a requester's presence is kept under: their user id, or ``owner`` for the owner of a workspace
+    that has not shared (S12); a visiting agent never heartbeats, so it has no file here."""
+    if identity.agent_id is not None:
+        raise InvalidShellValueError("presence needs a person (the identity names a visiting agent)")
+    if identity.user_id is not None:
+        return UserId(identity.user_id)
+    return UserId(OWNER_PARTICIPANT_KEY_VALUE)
+
+
+@pure
+def reported_input_moment(
+    now: datetime, input_age_seconds: float | None, last_input_at: datetime | None
+) -> datetime | None:
+    """When a heartbeat says the page last saw input, on the shell's clock: ``now`` less the age the page reported,
+    which no clock skew can move; a page from before the age was sent reports a moment by its own clock instead,
+    which is taken as it is (the store clamps it to ``now``); None when the page has seen none."""
+    if input_age_seconds is not None:
+        return now - timedelta(seconds=input_age_seconds)
+    return last_input_at
+
+
+@pure
+def _no_later_than(moment: datetime | None, now: datetime) -> datetime | None:
+    """A reported moment, clamped to the shell's now: a clock ahead of the shell's cannot pin a person active."""
+    if moment is None:
+        return None
+    return min(moment, now)
+
+
+@pure
+def _newest_input(existing: _StoredPresence | None, reported: datetime | None) -> str | None:
+    """The newest input time of the record and the report: a late heartbeat never moves it backwards."""
+    reported_text = _format_timestamp(reported) if reported is not None else None
+    if existing is None or existing.last_input_at is None:
+        return reported_text
+    if reported_text is None:
+        return existing.last_input_at
+    return max(existing.last_input_at, reported_text)
+
+
+class ParticipantPresence(FrozenModel):
+    """What presence knows of one participant: whether they are here now, and when they were last here and active."""
+
+    is_connected: bool = Field(description="Whether their last heartbeat is within the connected window")
+    last_seen: str = Field(description="ISO timestamp of their last heartbeat")
+    last_input_at: str | None = Field(description="ISO timestamp of their newest reported input, when any")
+    owner: bool = Field(description="Whether the record says they own the workspace")
+    email: str = Field(description="The email their last heartbeat carried; empty for the anonymous owner")
 
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class PresenceSweep(MutableModel):
-    """The periodic check that notices a silent departure and announces the connected set when it changed."""
+class PresenceAnnouncer(MutableModel):
+    """How the connected set reaches every window: a heartbeat that changes who is connected, the periodic sweep that
+    notices a silent departure, and the announcement a background profile fetch asks for when it changed what the
+    connected users carry. One announcement at a time, read, pushed, and remembered under the one lock: they run on
+    threads of their own, a set read earlier must never go out after a newer one, and each decides whether to push by
+    comparing against the set last pushed."""
 
     model_config = {"arbitrary_types_allowed": True, "extra": "forbid", "frozen": False}
 
-    store: PresenceStore = Field(frozen=True, description="The presence files the sweep reads")
+    store: PresenceStore = Field(frozen=True, description="The presence files it reads, and records each heartbeat in")
     interval_seconds: float = Field(
         default=PRESENCE_SWEEP_INTERVAL_SECONDS, frozen=True, description="How often the sweep runs"
     )
     announce: Callable[[Sequence[PresentUser]], None] = Field(
-        frozen=True, description="How a changed connected set reaches the windows"
+        frozen=True, description="How a connected set reaches the windows"
+    )
+    announce_roster: Callable[[], None] = Field(
+        frozen=True,
+        description="How the roster, which a changed connected set or input time changes too, reaches the windows",
     )
 
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _announced_user_ids: frozenset[str] = PrivateAttr(default=frozenset())
     _stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _thread: threading.Thread | None = PrivateAttr(default=None)
 
@@ -290,10 +383,45 @@ class PresenceSweep(MutableModel):
 
     def sweep_once(self, now: datetime) -> bool:
         """One pass: announce the connected set when it differs from the last announced one; answers whether it did."""
-        outcome = self.store.sweep(now)
-        if outcome.is_membership_changed:
-            self.announce(outcome.users)
-        return outcome.is_membership_changed
+        with self._lock:
+            is_announced = self._announce_if_changed(self.store.connected_users(now))
+        if is_announced:
+            self.announce_roster()
+        return is_announced
+
+    def record_heartbeat(
+        self, identity: RequestIdentity, now: datetime, last_input_at: datetime | None = None
+    ) -> None:
+        """Record one heartbeat (``PresenceStore.heartbeat``), announcing the connected set when who is connected
+        changed since the last announcement (someone came, or went without the sweep having noticed yet) and the
+        roster when that or the requester's newest input time changed (the multiplayer spec, section 4.3), since
+        every other window reads "Active" or "Idle" off the roster it was last pushed."""
+        with self._lock:
+            outcome = self.store.heartbeat(identity, now, last_input_at)
+            is_announced = self._announce_if_changed(outcome.users)
+        if is_announced or outcome.is_input_changed:
+            self.announce_roster()
+
+    def announce_connected(self) -> None:
+        """Announce the connected set and the roster now, whether or not its membership changed: a profile a
+        background fetch changed changes what each connected user carries."""
+        # Runs on the profile-refresh thread, where nothing else would log it.
+        try:
+            with self._lock:
+                self._announce(self.store.connected_users(utc_now()))
+            self.announce_roster()
+        except (OSError, ValueError) as e:
+            logger.opt(exception=e).error("Failed to announce a refreshed profile; the next announcement carries it")
+
+    def _announce_if_changed(self, users: Sequence[PresentUser]) -> bool:
+        if frozenset(user.user_id for user in users) == self._announced_user_ids:
+            return False
+        self._announce(users)
+        return True
+
+    def _announce(self, users: Sequence[PresentUser]) -> None:
+        self.announce(users)
+        self._announced_user_ids = frozenset(user.user_id for user in users)
 
     def _run(self) -> None:
         while not self._stop.wait(timeout=self.interval_seconds):
@@ -304,13 +432,18 @@ class PresenceSweep(MutableModel):
                 logger.opt(exception=e).error("The presence sweep failed; the next run will retry")
 
 
-def build_presence_sweep(
-    store: PresenceStore, profiles: ProfileResolver, broadcaster: WebSocketBroadcaster
-) -> PresenceSweep:
-    """A sweep that announces the connected set to every window, each user carrying their profile."""
-    return PresenceSweep(
+def build_presence_announcer(
+    store: PresenceStore,
+    profiles: ProfileResolver,
+    broadcaster: WebSocketBroadcaster,
+    announce_roster: Callable[[], None],
+) -> PresenceAnnouncer:
+    """An announcer that pushes the connected set to every window, each user carrying their profile, and the roster
+    after it."""
+    return PresenceAnnouncer(
         store=store,
         announce=lambda users: broadcaster.broadcast_presence_updated(
             present_users_wire_json(users, profiles, utc_now())
         ),
+        announce_roster=announce_roster,
     )

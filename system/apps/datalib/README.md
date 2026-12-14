@@ -23,31 +23,73 @@ listed from then on.
 
 The app is a manifest, an icon, and that launcher; it is not a Python package,
 and it is excluded from the uv workspace in the root
-`pyproject.toml`. The launcher uses only the standard library, so the app does
-not depend on the root venv being intact.
+`pyproject.toml`. The launcher imports only the standard library and stdlib-only
+packages, so it runs under the system `python3` with no venv.
 
 The server is `datalib-http` from the datalib release pinned in
 `.agents/skills/datalib/scripts/install_datalib.sh` (the same pin as the
 skill; `test_datalib_pin.py` checks the two agree). That script installs the
 release into `~/.local/share/datalib/<version>/` and links it into
-`~/.local/bin`. Nothing runs it at boot: the skill runs it the first time it
-is used, so a workspace that never uses datalib downloads nothing. The launcher does four things, in order:
+`~/.local/bin`. The skill runs it the first time it is used, so a workspace
+that never uses datalib downloads nothing; "Moving to a new release" below
+says what runs it after that. The launcher does four things, in order:
 
 1. Reads the API token (see below).
-2. Registers the app and the datalib-http port 8731 through
-   `system/scripts/forward_port.py`.
+2. Registers the app and the datalib-http port 8731 through the
+   `app_registration` library, which `system/scripts/forward_port.py` runs.
 3. Sets its own `oom_score_adj` to the agent-subprocess band (900), which
    datalib-http and every sync step it starts inherit. Under memory pressure
    datalib is then shed before any agent or service. The program line starts
    it in the `user` band (200), the band the manifest's `priority` names; the
    OOM backstop only ever raises a process to its band, so it leaves 900 alone.
 4. Replaces itself with `~/.local/bin/datalib-http --no-open
-   data/.skills/datalib`, with `DATALIB_BIND=127.0.0.1:8731` and the token in
-   `DATALIB_TOKEN`. From then on supervisord supervises datalib-http directly.
+   data/.mirrored-data`, with `DATALIB_BIND=127.0.0.1:8731` and the
+   token in `DATALIB_TOKEN`. From then on supervisord supervises datalib-http
+   directly.
 
 If it is started before that script has installed the binary, the launcher
 exits without registering anything and supervisord retries it with its
 backoff, so the app never appears with nothing behind it.
+
+## Moving to a new release
+
+A pin bump reaches a workspace as a change to the install script; the
+installed release and the running `datalib-http` do not move with it. The
+install script moves them, on a later run: it installs the pinned release
+beside the old one, relinks `~/.local/bin`, restarts this program with
+`verify_app.py datalib --restart --path /agent.md` (the one way an app is
+restarted here; `/agent.md` is the route `datalib-http` answers without its
+token), writes the release the app now runs to
+`~/.local/share/datalib/serving`, and removes every other release. The
+restart comes first because `datalib-http` finds its sibling binaries through
+its own resolved path, so until it restarts, the app and every sync it runs
+are the old release, while a newer datalib upgrades the store on its first
+open and an older one cannot read it afterwards.
+
+A switch waits while a sync is running: before anything moves, the script
+asks `datalib-pipeline status` of the release in use, which lists the open
+requests and the running steps from the store's own record, and a run that
+finds any leaves everything as it is and says so. The skill runs the script
+whenever an agent starts datalib shell work, and `env.d/2100-datalib-pin.sh`
+runs it when the `serving` record does not name the pin. env-converge runs
+that unit, with every other, at each boot and twice in an update-self apply:
+the apply's restart of the services re-runs the one-shot `env-converge`
+program, and its `env-converge upgrade` runs the units again. So a workspace
+that uses datalib moves to a new pin as part of the update that brings it,
+once its syncs are over, and otherwise at its next boot or the next time an
+agent uses datalib. In a workspace that never used datalib the unit finds no
+installed program and does nothing.
+
+## The data root
+
+The store's data root is `data/.mirrored-data`: the data root on the app's
+command line, and the path the skill's scripts and `SKILL.md` name
+(`test_datalib_pin.py` holds them to it). It is named for what it holds, the
+mirror datalib keeps of the user's data, shared by the skill and the app;
+data that belongs to one app stays in that app's `data/.apps/<app>/`, whether
+or not datalib manages it.
+There is one store; a second would need a program, port, token and window of
+its own. The folder appears when the skill is first used.
 
 ## The token
 
@@ -64,12 +106,33 @@ the copy, so a window opens at `/?token=<token>`. `app.toml` must keep its
 `[[launch_paths]]` table last for the append to land in it; the launcher
 checks this and refuses to start otherwise.
 
-The token itself is `data/.skills/datalib/system/api-token`: the launcher reads
+The token itself is `data/.mirrored-data/system/api-token`: the launcher reads
 it at start and hands it to `datalib-http` through `DATALIB_TOKEN`, so it stays
 the same across restarts (a browser already holding the cookie stays signed
 in) and the skill can read the same file for its bearer token. When the file
 is missing or unusable the launcher mints one, and `datalib-http` writes it
 there.
+
+## Being framed
+
+`datalib-http`'s app page refuses to be framed unless
+`DATALIB_FRAME_ANCESTORS` names who may frame it, and a proxy's own
+`frame-ancestors` cannot loosen that: the browser enforces both. The launcher
+sets one fixed list (`FRAME_ANCESTORS` in `launch_datalib_http.py`):
+
+- the desktop app: `http://localhost:*`, `http://127.0.0.1:*` and
+  `https://*.localhost:*`, which only pages served from the laptop match;
+- a share: `https://*.<content domain>` for each of Imbue's content domains,
+  and each hosted chrome origin. These also admit other users' shares; the
+  share gateway appends a `frame-ancestors` for this workspace's own share
+  domain, and the browser enforces that too.
+
+A content domain or chrome origin Studio adds needs adding here.
+
+The session cookie works inside the frame because `datalib-http` sets it twice:
+`SameSite=Lax`, and `SameSite=None; Secure; Partitioned` for a frame on another
+site (imbue-ai/datalib#1318). An older `datalib-http` ignores
+`DATALIB_FRAME_ANCESTORS` and stays unframable.
 
 ## Staying up with no window
 
@@ -78,10 +141,14 @@ screen runs inside `datalib-http` and has to finish after the window closes.
 
 ## Tests
 
-`uv run pytest system/apps/datalib` from the repo root.
+`uv run --no-sync pytest system/apps/datalib` from the repo root.
 `launch_datalib_http_test.py` pins the token handling and the registered
-manifest copy; `test_datalib_app.py` runs the launcher as a process, through
-the real `forward_port.py` and around a fake `datalib-http`
+manifest copy;
+`test_datalib_app.py` runs the launcher as a process, through
+the real `app_registration` library and around a fake `datalib-http`
 (`datalib_launcher_testing.py`); `test_datalib_pin.py` holds the skill to the
-version the install script installs, and keeps the program out of
-`system/supervisord.conf.d/`.
+version the install script installs and to the data root the app serves, and
+keeps the program out of `system/supervisord.conf.d/`;
+`test_datalib_env_unit.py` runs the env.d unit against a fake workspace. The
+install script's own tests, the switch to a new release included, are
+`.agents/skills/datalib/python/datalib_skill/install_datalib_test.py`.

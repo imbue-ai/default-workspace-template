@@ -1,6 +1,6 @@
 """HTTP endpoints for `/api/secret-requests`: filing a secret request, and answering it from the card.
 
-The request script (``.agents/skills/connect-external-service/scripts/request_secret.py``)
+The request script (``.agents/skills/connect-external-service/python/connect_external_service_skill/request_secret.py``)
 files through the POST and prints what it gets back; the chat page's secret card submits
 or declines through the two verb routes and hydrates itself through the GET after a
 reload. The values a submit carries are handed to the store for the file write and
@@ -17,16 +17,16 @@ from __future__ import annotations
 
 from typing import Final
 
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.routes import error_response
-from app_schema.routes import model_response
-from app_schema.routes import parse_request_body
 from flask import Flask
 from flask import Response
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.routes import error_response
+from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.routes import parse_request_body
 from imbue.chat.harnesses.message_display import SecretResolutionVerdict
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
 from imbue.chat.secret_requests import ChatLookup

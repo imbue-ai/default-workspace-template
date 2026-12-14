@@ -5,17 +5,17 @@ datalib-http requires its API token on every route, and a browser gets in by
 loading ``/?token=<token>`` once. A window opens at a launch path's ``path``
 with its ``presets`` as the query, so the token travels as a preset: this
 script writes a copy of ``app.toml`` whose one launch path carries
-``presets = { token = "<token>" }``, registers that copy through
-``system/scripts/forward_port.py``, and then execs datalib-http with the same
+``presets = { token = "<token>" }``, registers that copy through the
+``app_registration`` library, and then execs datalib-http with the same
 token in ``DATALIB_TOKEN``.
 
 Usage (the ``datalib`` program line, from the repo root):
     python3 system/apps/datalib/launch_datalib_http.py
 
-Standard-library only, like forward_port.py: the program line runs it under a
-plain ``python3``, so the app never depends on the root venv being intact. The
-one import beyond the standard library is the stdlib-only ``oom_priority``
-package, by path, the way ``oom_tag_service.py`` imports it.
+The program line runs it under a plain ``python3``: its only imports beyond the
+standard library are the stdlib-only ``oom_priority`` and ``app_registration``
+packages, which it puts on ``sys.path`` the way ``oom_tag_service.py`` imports
+``oom_priority``.
 """
 
 import argparse
@@ -24,36 +24,81 @@ import os
 import re
 import secrets
 import shutil
-import subprocess
 import sys
 import tomllib
 from pathlib import Path
 from typing import Final
 
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `app_registration`
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[2] / "services" / "oom_priority" / "src")
 )
+# import-path: no-venv -- its only imports beyond the standard library are the stdlib-only `oom_priority` and `app_registration`
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[2] / "libs" / "app_registration" / "src")
+)
 
+from app_registration import forward_port  # noqa: E402
 from oom_priority import bands  # noqa: E402
 
 # The app's fixed wiring, relative to the repo root every supervised program runs from.
 MANIFEST_PATH: Final[Path] = Path("system/apps/datalib/app.toml")
-FORWARD_PORT_PATH: Final[Path] = Path("system/scripts/forward_port.py")
 DEFAULT_PORT: Final[int] = 8731
 BIND_HOST: Final[str] = "127.0.0.1"
 
-# The store the datalib skill's CLI writes and searches; the UI serves the same one, so a
-# source added through the wizard is what the agent queries and vice versa.
-DATA_ROOT: Final[Path] = Path("data/.skills/datalib")
+# The mirror datalib keeps of the user's data, shared by the datalib skill and this app: the folder is
+# the store's data root, the one the skill's CLI writes and searches and the UI serves, so a source
+# added through the wizard is what the agent queries and vice versa. Data that belongs to one app
+# stays under data/.apps/<app>/, whether or not datalib manages it.
+DATA_ROOT: Final[Path] = Path("data/.mirrored-data")
 
 # Where the manifest copy that carries the token is written. Machine state: it is rewritten on
-# every start and never read by anything but forward_port.py.
+# every start and never read by anything but the registration.
 STATE_DIRECTORY: Final[Path] = Path("data/.state/datalib-app")
 
 # datalib-http reads both from its environment: where to listen, and the token to require
 # (auth.rs, TOKEN_ENV) instead of minting one per process.
 ENV_BIND: Final[str] = "DATALIB_BIND"
 ENV_TOKEN: Final[str] = "DATALIB_TOKEN"
+
+# Who may frame datalib's app page (embed.rs, FRAME_ANCESTORS_ENV): every place Studio shows it
+# from. One fixed list, so nothing changes when the workspace is shared or moves domain.
+ENV_FRAME_ANCESTORS: Final[str] = "DATALIB_FRAME_ANCESTORS"
+
+# Desktop: the Studio window's own page is http://localhost on a random port, and the app is a
+# nested frame on https://<label>.agent-<hex>.localhost:<forward port>. Only pages served from
+# the laptop itself match these.
+_DESKTOP_FRAME_ANCESTORS: Final[tuple[str, ...]] = (
+    "http://localhost:*",
+    "http://127.0.0.1:*",
+    "https://*.localhost:*",
+)
+
+# Share: the workspace shell on the share domain, under one of Imbue's content domains, inside
+# the hosted chrome. Every tier's are listed (mngr's apps/minds config envs), with the legacy
+# content domains whose shares keep their addresses. These also admit other users' shares; the
+# share gateway's Caddy appends frame-ancestors for this workspace's share domain alone, and the
+# browser enforces both.
+_SHARE_CONTENT_DOMAINS: Final[tuple[str, ...]] = (
+    "imbue.space",
+    "personal-imbue.com",
+    "personal-imbue-staging.com",
+    "personal-imbue-dev.com",
+)
+_CHROME_ORIGINS: Final[tuple[str, ...]] = (
+    "https://studio.imbue.com",
+    "https://minds.imbue.com",
+    "https://studio.imbue-staging.com",
+    "https://minds.imbue-staging.com",
+)
+
+FRAME_ANCESTORS: Final[str] = " ".join(
+    (
+        *_DESKTOP_FRAME_ANCESTORS,
+        *(f"https://*.{domain}" for domain in _SHARE_CONTENT_DOMAINS),
+        *_CHROME_ORIGINS,
+    )
+)
 
 # datalib-http's query key for the token on a launch URL (auth.rs, TOKEN_QUERY_KEY).
 TOKEN_QUERY_KEY: Final[str] = "token"
@@ -69,9 +114,12 @@ MINTED_TOKEN_BYTES: Final[int] = 32
 # skill reads the same file for its bearer token.
 TOKEN_FILE_RELATIVE_PATH: Final[Path] = Path("system") / "api-token"
 
-# Where the datalib skill's scripts/install_datalib.sh links the pinned binaries. An absolute path:
-# supervisord's children do not have ~/.local/bin on PATH.
-DATALIB_HTTP_RELATIVE_TO_HOME: Final[Path] = Path(".local") / "bin" / "datalib-http"
+# Where the datalib skill's scripts/install_datalib.sh links the pinned binaries: under the home
+# that holds the workspace, which the install script also derives from its own location rather than
+# from $HOME (an agent's shell has HOME=/root). An absolute path: supervised programs do not have
+# that bin directory on PATH.
+WORKSPACE_HOME: Final[Path] = Path(__file__).resolve().parents[3].parent
+DATALIB_HTTP_PATH: Final[Path] = WORKSPACE_HOME / ".local" / "bin" / "datalib-http"
 
 EXIT_NOT_READY: Final[int] = 1
 
@@ -159,7 +207,7 @@ def write_registered_manifest(
             f"cannot read the manifest {manifest_path} and its icon name: {e}"
         ) from e
     state_directory.mkdir(parents=True, exist_ok=True)
-    # forward_port.py reads the icon relative to the manifest it is given.
+    # The registration reads the icon relative to the manifest it is given.
     shutil.copyfile(manifest_path.parent / icon_name, state_directory / icon_name)
     registered_path = state_directory / manifest_path.name
     registered_path.write_text(
@@ -174,29 +222,24 @@ def build_datalib_http_argv(datalib_http_path: Path, data_root: Path) -> list[st
 
 
 def child_environment(port: int, token: str) -> dict[str, str]:
-    """What datalib-http reads from its environment: the loopback bind and the token to require."""
-    return {ENV_BIND: f"{BIND_HOST}:{port}", ENV_TOKEN: token}
+    """What datalib-http reads from its environment: the loopback bind, the token to require, and who may frame it."""
+    return {
+        ENV_BIND: f"{BIND_HOST}:{port}",
+        ENV_TOKEN: token,
+        ENV_FRAME_ANCESTORS: FRAME_ANCESTORS,
+    }
 
 
-def register_app(
-    forward_port_path: Path, registered_manifest_path: Path, port: int
-) -> None:
+def register_app(registered_manifest_path: Path, port: int) -> None:
     """Register the manifest copy and datalib-http's port in the app registry."""
-    result = subprocess.run(
-        [
-            sys.executable,
-            str(forward_port_path),
-            "--manifest",
-            str(registered_manifest_path),
-            "--url",
+    try:
+        forward_port.register_manifest(
+            forward_port.apps_file(),
+            registered_manifest_path,
             f"http://localhost:{port}",
-        ],
-        check=False,
-    )
-    if result.returncode != 0:
-        raise DatalibLaunchError(
-            f"{forward_port_path} exited {result.returncode}; the app is not registered"
         )
+    except (forward_port.RegistryError, OSError, ValueError) as e:
+        raise DatalibLaunchError(f"the app is not registered: {e}") from e
 
 
 def launch(arguments: argparse.Namespace) -> None:
@@ -214,7 +257,7 @@ def launch(arguments: argparse.Namespace) -> None:
     registered_manifest_path = write_registered_manifest(
         arguments.manifest, token, arguments.state_directory
     )
-    register_app(arguments.forward_port, registered_manifest_path, arguments.port)
+    register_app(registered_manifest_path, arguments.port)
     if not bands.set_oom_score_adj(os.getpid(), OOM_SCORE_ADJ):
         logger.warning(
             "Could not set oom_score_adj to %d; datalib-http keeps the band it was started in",
@@ -248,7 +291,7 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--datalib-http",
         type=Path,
-        default=Path.home() / DATALIB_HTTP_RELATIVE_TO_HOME,
+        default=DATALIB_HTTP_PATH,
         help="The datalib-http binary to run",
     )
     parser.add_argument(
@@ -256,12 +299,6 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
         type=Path,
         default=STATE_DIRECTORY,
         help="Where the manifest copy that carries the token is written",
-    )
-    parser.add_argument(
-        "--forward-port",
-        type=Path,
-        default=FORWARD_PORT_PATH,
-        help="The registration script",
     )
     return parser.parse_args(argv)
 

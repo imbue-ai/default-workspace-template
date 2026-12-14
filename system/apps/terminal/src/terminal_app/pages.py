@@ -20,7 +20,9 @@ from typing import Final
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.primitives import AppName
 from app_manifest.registry import APP_CONTRACT_ROUTE, read_origin_label
-from app_schema.api_schema import (
+from flask import Blueprint, Flask, Response, request, send_file
+from flask.typing import ResponseReturnValue
+from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
     RouteModels,
     RouteTable,
@@ -28,14 +30,20 @@ from app_schema.api_schema import (
     flask_rule_to_openapi_path,
     register_api_schema_route,
 )
-from app_schema.routes import error_response, model_response, parse_request_body
-from flask import Blueprint, Response, request, send_file
-from flask.typing import ResponseReturnValue
+from imbue.app_sdk.request_guard import install_request_guard
+from imbue.app_sdk.routes import error_response, model_response, parse_request_body
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from loguru import logger
 from pydantic import ConfigDict, Field, field_validator
 from workspace_layout.windows import WindowClosedHint, window_query_value
+from workspace_themes.contract import STANDARD_THEME_ID, TERMINAL_TOKENS
+from workspace_themes.flask_routes import (
+    THEME_STATIC_ROUTE_TABLE,
+    register_workspace_theme_route,
+)
+from workspace_themes.primitives import THEME_ID_PATTERN
+from workspace_themes.serving import THEME_STATIC_ROUTE_PREFIX
 
 from terminal_app.errors import (
     InvalidTerminalValueError,
@@ -44,6 +52,7 @@ from terminal_app.errors import (
 )
 from terminal_app.primitives import (
     SESSION_QUERY_KEY,
+    VIEWER_ARGUMENT,
     TerminalTitle,
     TmuxSessionName,
     Workdir,
@@ -76,7 +85,47 @@ _CONFIG_ELEMENT_ID: Final[str] = "terminal-config"
 
 # The template's placeholders, filled in one pass so that a title or a config carrying a
 # placeholder's text is not itself filled.
-_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(r"__(TITLE|CONFIG_ID|CONFIG|CONTRACT_PATH)__")
+_PLACEHOLDER: Final[re.Pattern[str]] = re.compile(
+    r"__(TITLE|CONFIG_ID|CONFIG|CONTRACT_PATH|THEME|VIEWER_ARGUMENT)__"
+)
+
+# xterm's theme keys for the contract's terminal tokens, in TERMINAL_TOKENS' order.
+_XTERM_THEME_KEYS: Final[tuple[str, ...]] = (
+    "background",
+    "foreground",
+    "cursor",
+    "selectionBackground",
+    "black",
+    "red",
+    "green",
+    "yellow",
+    "blue",
+    "magenta",
+    "cyan",
+    "white",
+    "brightBlack",
+    "brightRed",
+    "brightGreen",
+    "brightYellow",
+    "brightBlue",
+    "brightMagenta",
+    "brightCyan",
+    "brightWhite",
+)
+# The page kit's stylesheet (docs/system/design-system.md), which the shell builds beside the app contract and this
+# app serves from its own origin.
+PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
+PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
+
+# What the script needs to know of workspace themes, from the theme library rather than copied into the script.
+_THEME_SCRIPT_CONFIG: Final[str] = json.dumps(
+    {
+        "standard": STANDARD_THEME_ID,
+        "idPattern": THEME_ID_PATTERN.pattern,
+        "bundlePrefix": THEME_STATIC_ROUTE_PREFIX,
+        "paletteTokens": dict(zip(_XTERM_THEME_KEYS, TERMINAL_TOKENS, strict=True)),
+    }
+)
 
 _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <html lang="en">
@@ -84,15 +133,18 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>__TITLE__</title>
+<link rel="stylesheet" href="__PAGE_KIT_PATH__" />
 <style>
   html { height: 100%; }
-  body { display: flex; flex-direction: column; height: 100%; height: 100dvh; margin: 0; background: #000; color: #ddd; font-family: system-ui, sans-serif; }
+  /* The terminal's own surround: ttyd's default background (the terminal palette, outside the design system), so
+     the moment before it draws its terminal reads as the terminal. The rest is the design system's dark surface. */
+  body { display: flex; flex-direction: column; height: 100%; height: 100svh; margin: 0; background: var(--term-background, #2b2b2b); color: var(--color-content-inverse, #fffdfa); font-family: var(--font-sans, system-ui, sans-serif); }
   iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; }
-  #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; font-size: 14px; color: #888; }
-  /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. */
-  #keys { display: none; flex: none; gap: 6px; padding: 6px; background: #111; border-top: 1px solid #262626; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  #keys button { flex: 1 1 0; min-width: 0; height: 36px; padding: 0; border: 1px solid #333; border-radius: 6px; background: #1c1c1c; color: #ddd; font: 13px system-ui, sans-serif; }
-  #keys button[aria-pressed="true"] { background: #ddd; border-color: #ddd; color: #000; }
+  #empty { display: flex; flex: 1 1 0; align-items: center; justify-content: center; color: var(--color-content-inverse-subtle); }
+  /* The phone's key strip: the keys a soft keyboard lacks, under the terminal and so above the keyboard. Each key is
+     a touch target on the inverse surface. */
+  #keys { display: none; flex: none; gap: 6px; padding: 6px; background: var(--color-surface-inverse); touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  #keys button { flex: 1 1 0; min-width: 0; height: var(--control-touch); padding: 0; }
   /* A finger on a phone-sized page, by the shell's phone rule: a mouse-driven desktop window that small never gets it. */
   @media (pointer: coarse) and (max-width: 500px) and (max-height: 1000px), (pointer: coarse) and (max-height: 500px) and (max-width: 1000px) { #keys { display: flex; } }
   [hidden] { display: none !important; }
@@ -100,15 +152,15 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
 </head>
 <body>
 <iframe id="pty" title="Terminal" hidden sandbox="allow-scripts allow-same-origin allow-forms allow-popups" allow="clipboard-read; clipboard-write"></iframe>
-<div id="empty" hidden></div>
+<div id="empty" class="type-body" hidden></div>
 <div id="keys" role="toolbar" aria-label="Terminal keys" hidden>
-  <button type="button" data-key="Escape">Esc</button>
-  <button type="button" data-key="Tab">Tab</button>
-  <button type="button" data-ctrl aria-pressed="false">Ctrl</button>
-  <button type="button" data-key="ArrowLeft" aria-label="Left">&larr;</button>
-  <button type="button" data-key="ArrowUp" aria-label="Up">&uarr;</button>
-  <button type="button" data-key="ArrowDown" aria-label="Down">&darr;</button>
-  <button type="button" data-key="ArrowRight" aria-label="Right">&rarr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="Escape">Esc</button>
+  <button type="button" data-variant="ghost-inverse" data-key="Tab">Tab</button>
+  <button type="button" data-variant="ghost-inverse" data-ctrl aria-pressed="false">Ctrl</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowLeft" aria-label="Left">&larr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowUp" aria-label="Up">&uarr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowDown" aria-label="Down">&darr;</button>
+  <button type="button" data-variant="ghost-inverse" data-key="ArrowRight" aria-label="Right">&rarr;</button>
 </div>
 <script type="application/json" id="__CONFIG_ID__">__CONFIG__</script>
 <script type="module">
@@ -125,6 +177,16 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
   const ctrlKey = keys.querySelector("[data-ctrl]");
   let current = config.session;
   let connection = null;
+  // Whether the shell says this window is being looked at on somebody else's desktop: the pty then attaches as a
+  // viewer (read-only, and never the client tmux sizes the window by), through the path's viewer argument.
+  let isViewing = false;
+  let shownPage = null;
+  // A framed page points the pty at nothing until the shell's handshake has said whether the window is viewed:
+  // attached before that word, a viewed terminal would join as a full client and size its owner's window for a
+  // moment (the window-size rule follows the latest client). A handshake that never comes (the shell's page
+  // died) is given up on after the grace, and the pty attached as it would be unframed.
+  const HANDSHAKE_GRACE_MS = 2000;
+  let isHandshakeAwaited = window.parent !== window;
 
   function coordinate(host) {
     const labels = host.split(".");
@@ -193,9 +255,34 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       keys.hidden = false;
       // A navigate to the session already framed re-points at the same target: assigning the
       // same src again would reload the frame and drop the live ttyd connection.
-      pointFrameAt(originFor(page.pty_label) + page.pty_path);
+      if (!isHandshakeAwaited) {
+        pointFrameAt(originFor(page.pty_label) + page.pty_path + (isViewing ? "&arg=__VIEWER_ARGUMENT__" : ""));
+      }
     }
+    shownPage = page;
     connection?.location(pathFor(page.name), page.title);
+  }
+
+  function pointHeldFrame() {
+    if (shownPage !== null && shownPage.pty_label !== "") show(shownPage);
+  }
+
+  // The shell's word on whether the window is viewed: the first one points the held frame, a changed one attaches
+  // the pty again the other way.
+  function takeViewing(next) {
+    const isFirstWord = isHandshakeAwaited;
+    isHandshakeAwaited = false;
+    if (next === isViewing && !isFirstWord) return;
+    isViewing = next;
+    pointHeldFrame();
+  }
+
+  if (isHandshakeAwaited) {
+    setTimeout(() => {
+      if (!isHandshakeAwaited) return;
+      isHandshakeAwaited = false;
+      pointHeldFrame();
+    }, HANDSHAKE_GRACE_MS);
   }
 
   async function refresh(session) {
@@ -274,7 +361,76 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     if (button !== null) pressKey(button);
     focusPty();
   });
-  frame.addEventListener("load", () => setCtrlArmed(false));
+  frame.addEventListener("load", () => {
+    setCtrlArmed(false);
+    if (palette !== undefined) postToPty({ type: "terminal:theme", theme: palette });
+  });
+
+  // The workspace's theme reaches the terminal as a palette (docs/system/blueprint/workspace-themes/, section
+  // 4.1). The terminal takes no other part in themes ([theming] mode = "none"), so the theme's bundle is loaded
+  // into a blank frame of this origin that nobody sees, never into this page: the --term-* tokens are read there
+  // once it has loaded and handed to the pty page's xterm, and the theme's rules style nothing here. The standard
+  // theme sets none, which leaves xterm its own colors.
+  // The standard theme's id, the pattern a theme id matches, where a theme's bundle is served, and each xterm color's
+  // --term-* token.
+  const THEME = __THEME__;
+  const THEME_ID = new RegExp(THEME.idPattern);
+  let palette = undefined;
+  let paletteFrame = null;
+  // The theme and revision worn or loading, so a repeated shell:theme reloads nothing.
+  let wornTheme = null;
+
+  function readPalette(probe) {
+    const style = probe.contentWindow.getComputedStyle(probe.contentDocument.documentElement);
+    const read = {};
+    for (const [key, token] of Object.entries(THEME.paletteTokens)) {
+      const value = style.getPropertyValue(token).trim();
+      if (value !== "") read[key] = value;
+    }
+    return Object.keys(read).length === 0 ? null : read;
+  }
+
+  function wearTheme(theme, revision) {
+    if (!THEME_ID.test(theme)) return;
+    const key = `${theme}@${revision}`;
+    if (key === wornTheme) return;
+    wornTheme = key;
+    paletteFrame?.remove();
+    paletteFrame = null;
+    if (theme === THEME.standard) {
+      palette = null;
+      postToPty({ type: "terminal:theme", theme: null });
+      return;
+    }
+    // Laid out (not display: none), so every engine resolves the frame's styles, but with no size and unseen.
+    const probe = document.createElement("iframe");
+    probe.setAttribute("aria-hidden", "true");
+    probe.tabIndex = -1;
+    probe.style.cssText = "position: absolute; width: 0; height: 0; border: 0; visibility: hidden;";
+    document.body.appendChild(probe);
+    paletteFrame = probe;
+    const probeDocument = probe.contentDocument;
+    probeDocument.documentElement.dataset.uiTheme = theme;
+    const link = probeDocument.createElement("link");
+    link.rel = "stylesheet";
+    const bundlePath = `${THEME.bundlePrefix}${theme}/theme.css` + (revision ? `?v=${encodeURIComponent(revision)}` : "");
+    link.href = new URL(bundlePath, location.href).href;
+    link.addEventListener("load", () => {
+      if (paletteFrame !== probe) return;
+      palette = readPalette(probe);
+      postToPty({ type: "terminal:theme", theme: palette });
+    });
+    // A theme that cannot be loaded (gone, or unavailable) leaves xterm its own colors, not the last theme's.
+    link.addEventListener("error", () => {
+      if (paletteFrame !== probe) return;
+      probe.remove();
+      paletteFrame = null;
+      wornTheme = null;
+      palette = null;
+      postToPty({ type: "terminal:theme", theme: null });
+    });
+    probeDocument.head.appendChild(link);
+  }
 
   window.addEventListener("message", (event) => {
     const data = event.data;
@@ -282,6 +438,11 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
     // The shell grants focus to the frame it created, which is this page: pass it on to ttyd.
     if (event.source === window.parent && data.type === "ttyd-focus") focusPty();
     if (event.source === frame.contentWindow && data.type === "terminal:ctrl") setCtrlArmed(data.armed === true);
+    // Typing happens in the pty frame, out of this page's sight: its input reports go up to the shell as this
+    // page's own would (the multiplayer spec, section 4.3), the way the chat root hands up its nested pages'.
+    if (event.source === frame.contentWindow && data.type === "shell:input" && window.parent !== window) {
+      window.parent.postMessage({ type: "shell:input" }, "*");
+    }
   });
   window.addEventListener("focus", () => connection?.focused());
 
@@ -296,8 +457,10 @@ _PAGE_TEMPLATE: Final[str] = """<!doctype html>
       .then(({ connectToShell }) => {
         connection = connectToShell({
           capabilities: { navigation: true, closeChord: false },
+          onHandshake: (handshake) => takeViewing(handshake.isViewing),
           onNavigate: navigate,
           onShown: focusPty,
+          onTheme: wearTheme,
         });
         if (current !== null) connection.location(pathFor(current), document.title);
       })
@@ -314,17 +477,27 @@ _EMPTY_TITLE: Final[str] = "Terminal"
 class SessionPage(FrozenModel):
     """What the wrapper needs to frame one session; ``model_dump`` is what the page and its API read."""
 
-    name: TmuxSessionName = Field(description="The session, which is the terminal's name")
+    name: TmuxSessionName = Field(
+        description="The session, which is the terminal's name"
+    )
     title: TerminalTitle = Field(description="What the window is called")
-    pty_path: str = Field(description="The path on the pty origin that attaches to the session")
-    pty_label: str = Field(description="The pty's origin label, or \"\" while it is not registered")
+    pty_path: str = Field(
+        description="The path on the pty origin that attaches to the session"
+    )
+    pty_label: str = Field(
+        description='The pty\'s origin label, or "" while it is not registered'
+    )
 
 
 class PageConfig(FrozenModel):
     """Everything the wrapper's script reads off the document."""
 
-    session: TmuxSessionName | None = Field(description="The session the page opened on; None for the bare root")
-    page: SessionPage | None = Field(description="The session's page, when there is a session")
+    session: TmuxSessionName | None = Field(
+        description="The session the page opened on; None for the bare root"
+    )
+    page: SessionPage | None = Field(
+        description="The session's page, when there is a session"
+    )
 
 
 class NewTerminalRequest(FrozenModel):
@@ -334,7 +507,8 @@ class NewTerminalRequest(FrozenModel):
     model_config = ConfigDict(extra="ignore")
 
     workdir: Workdir | None = Field(
-        default=None, description="The directory the terminal's shell starts in; absent or \"\" for the default"
+        default=None,
+        description='The directory the terminal\'s shell starts in; absent or "" for the default',
     )
 
     @field_validator("workdir", mode="before")
@@ -346,7 +520,9 @@ class NewTerminalRequest(FrozenModel):
 class NewTerminalResponse(FrozenModel):
     """What a ``new`` launch answers: where the new terminal's page is."""
 
-    path: str = Field(description="The path of the new terminal's page on this origin, which a window shows")
+    path: str = Field(
+        description="The path of the new terminal's page on this origin, which a window shows"
+    )
 
 
 class HealthResponse(FrozenModel):
@@ -358,11 +534,23 @@ class HealthResponse(FrozenModel):
 # What every route exchanges, which the app's API document publishes and every parse and answer is checked against.
 ROUTE_TABLE: RouteTable = {
     ("GET", "/"): SchemalessRoute(reason="the page framing one terminal"),
-    ("POST", NEW_PATH): RouteModels(request_model=NewTerminalRequest, response_model=NewTerminalResponse),
-    ("GET", flask_rule_to_openapi_path(SESSION_API_PATH)): RouteModels(response_model=SessionPage),
+    ("POST", NEW_PATH): RouteModels(
+        request_model=NewTerminalRequest, response_model=NewTerminalResponse
+    ),
+    ("GET", flask_rule_to_openapi_path(SESSION_API_PATH)): RouteModels(
+        response_model=SessionPage
+    ),
     ("GET", HEALTH_PATH): RouteModels(response_model=HealthResponse),
-    ("POST", WINDOW_CLOSED_PATH): RouteModels(request_model=WindowClosedHint, success_status=HTTP_NO_CONTENT),
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(reason="the app contract module, a JavaScript file"),
+    ("POST", WINDOW_CLOSED_PATH): RouteModels(
+        request_model=WindowClosedHint, success_status=HTTP_NO_CONTENT
+    ),
+    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(
+        reason="the app contract module, a JavaScript file"
+    ),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(
+        reason="the page kit's stylesheet: the design system's tokens and controls, a CSS file"
+    ),
+    **THEME_STATIC_ROUTE_TABLE,
 }
 
 
@@ -398,8 +586,32 @@ def render_page(config: PageConfig) -> str:
         "CONFIG_ID": _CONFIG_ELEMENT_ID,
         "CONFIG": encoded,
         "CONTRACT_PATH": APP_CONTRACT_ROUTE,
+        "PAGE_KIT_PATH": PAGE_KIT_STYLESHEET_ROUTE,
+        "THEME": _THEME_SCRIPT_CONFIG,
+        "VIEWER_ARGUMENT": VIEWER_ARGUMENT,
     }
     return _PLACEHOLDER.sub(lambda match: values[match.group(1)], _PAGE_TEMPLATE)
+
+
+def build_pages_app(
+    source: TmuxSessionSource,
+    registry_path: Path,
+    contract_path: Path,
+    on_window_closed: Callable[[TmuxSessionName | None], None],
+) -> Flask:
+    """The pages as the one Flask app the terminal serves: the request guard every app installs ahead of its routes
+    (``imbue.app_sdk.request_guard``), then the blueprint ``build_pages_blueprint`` builds from the same arguments."""
+    app = Flask(__name__, static_folder=None)
+    install_request_guard(app, exempt_rules=frozenset())
+    app.register_blueprint(
+        build_pages_blueprint(
+            source=source,
+            registry_path=registry_path,
+            contract_path=contract_path,
+            on_window_closed=on_window_closed,
+        )
+    )
+    return app
 
 
 def build_pages_blueprint(
@@ -421,15 +633,21 @@ def build_pages_blueprint(
         description=APP_DESCRIPTION,
         route_table=ROUTE_TABLE,
     )
+    register_workspace_theme_route(blueprint)
     attach_document_policy(blueprint)
 
     def session_page(name: TmuxSessionName) -> SessionPage:
-        listed = next((terminal for terminal in source.list_terminals() if terminal.name == name), None)
+        listed = next(
+            (terminal for terminal in source.list_terminals() if terminal.name == name),
+            None,
+        )
         record = source.remembered_record(name)
         return SessionPage(
             name=name,
             title=listed.title if listed is not None else derive_terminal_title(name),
-            pty_path=pty_path_for_session(name, record.workdir if record is not None else None),
+            pty_path=pty_path_for_session(
+                name, record.workdir if record is not None else None
+            ),
             pty_label=read_origin_label(registry_path, PTY_APP_NAME),
         )
 
@@ -438,7 +656,9 @@ def build_pages_blueprint(
         """The page framing one terminal (``?session=<name>``), or the bare page when no session is named."""
         raw_session = request.args.get(SESSION_QUERY_KEY, "")
         session = _session_name(raw_session) if raw_session != "" else None
-        config = PageConfig(session=session, page=session_page(session) if session is not None else None)
+        config = PageConfig(
+            session=session, page=session_page(session) if session is not None else None
+        )
         response = Response(render_page(config), mimetype="text/html")
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -472,10 +692,23 @@ def build_pages_blueprint(
         """The app contract module: how the page talks to the shell framing it."""
         if not contract_path.is_file():
             return error_response(
-                f"the workspace shell's frontend is not built: {contract_path} is missing", HTTP_NOT_FOUND
+                f"the workspace shell's frontend is not built: {contract_path} is missing",
+                HTTP_NOT_FOUND,
             )
         # Flask resolves a relative path against the app's own directory, not the cwd the path names.
         return send_file(contract_path.absolute(), mimetype="text/javascript")
+
+    @blueprint.get(PAGE_KIT_STYLESHEET_ROUTE)
+    def page_kit_stylesheet() -> ResponseReturnValue:
+        """The page kit's stylesheet, which the shell builds beside the app contract: the design system's tokens and
+        controls for this plain page."""
+        stylesheet_path = contract_path.parent / PAGE_KIT_STYLESHEET_NAME
+        if not stylesheet_path.is_file():
+            return error_response(
+                f"the workspace shell's frontend is not built: {stylesheet_path} is missing",
+                HTTP_NOT_FOUND,
+            )
+        return send_file(stylesheet_path.absolute(), mimetype="text/css")
 
     @blueprint.errorhandler(UnknownSessionPageError)
     def answer_unknown_session(error: UnknownSessionPageError) -> ResponseReturnValue:

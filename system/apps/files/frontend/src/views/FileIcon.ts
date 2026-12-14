@@ -39,10 +39,10 @@ const PAGE_FOLD =
 /** The page, white, with its outline and fold. Below 32px the line is drawn heavier and darker, or a page in a list
  *  row would fade into the row. */
 function pageSvg(isSmall: boolean): string {
-  const color = isSmall ? "var(--c-text-faint)" : "var(--c-border-strong)";
+  const color = isSmall ? "var(--color-content-subtlest)" : "var(--color-border-strong)";
   const width = isSmall ? 4 : 1.5;
   return (
-    `<path d="${PAGE_OUTLINE}" style="fill:var(--c-surface);stroke:${color}" stroke-width="${width}" stroke-linejoin="round"/>` +
+    `<path d="${PAGE_OUTLINE}" style="fill:var(--color-surface-raised);stroke:${color}" stroke-width="${width}" stroke-linejoin="round"/>` +
     `<path d="${PAGE_FOLD}" fill="none" style="stroke:${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`
   );
 }
@@ -53,7 +53,7 @@ const PAGE_LINES_PATH =
 /** The ruled lines on a page with no tag, drawn by hand like the page and leaning 1 degree, as a tag does.
  *  Below 32px they are drawn heavier and darker, or a page in a list row would look blank. */
 function pageLinesSvg(isSmall: boolean): string {
-  const color = isSmall ? "var(--c-text-faint)" : "var(--c-border-strong)";
+  const color = isSmall ? "var(--color-content-subtlest)" : "var(--color-border-strong)";
   const width = isSmall ? 4.5 : 2.5;
   return (
     `<path transform="rotate(1 32 37)" d="${PAGE_LINES_PATH}" fill="none" style="stroke:${color}" ` +
@@ -62,14 +62,17 @@ function pageLinesSvg(isSmall: boolean): string {
 }
 
 /** What a badge in an icon's corner says: a symbolic link, or a share read live (linked) or kept as a copy (synced). */
-export type IconBadge = "symlink" | "linked" | "synced";
+export type IconBadge = "symlink" | "linked" | "synced" | "syncing";
+
+const SYNC_ARROWS =
+  '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>';
 
 const BADGE_GLYPHS: Record<IconBadge, string> = {
   symlink: '<path d="M5 19 19 5"/><path d="M7 5h12v12"/>',
   linked:
     '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-  synced:
-    '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+  synced: SYNC_ARROWS,
+  syncing: SYNC_ARROWS,
 };
 
 /** The disc an icon's badge sits in and the glyph in it, in whole pixels: the glyph centred with an even margin, so
@@ -90,19 +93,21 @@ function badgeMetrics(size: number): { disc: number; glyph: number; right: numbe
 }
 
 /** A badge over an icon's bottom-right corner: a white disc, with a hairline edge from icon size up, holding the
- *  badge's glyph. Its own layer rather than part of the icon's drawing, so it sits on whole pixels at any size. */
+ *  badge's glyph, which turns while a sync is moving. Its own layer rather than part of the icon's drawing, so it sits
+ *  on whole pixels at any size. */
 export function cornerBadge(badge: IconBadge, size: number): m.Vnode {
   const { disc, glyph, right, bottom, line } = badgeMetrics(size);
   return m(
     "span.files-corner-badge",
     {
-      class: `absolute flex items-center justify-center rounded-full bg-surface text-secondary ${size < 32 ? "" : "border border-strong"}`,
+      class: `absolute flex items-center justify-center rounded-full bg-surface-raised text-content-subtle ${size < 32 ? "" : "border border-border-strong"}`,
       style: `width:${disc}px;height:${disc}px;right:${right}px;bottom:${bottom}px`,
     },
     m.trust(
       `<svg xmlns="http://www.w3.org/2000/svg" width="${glyph}" height="${glyph}" viewBox="0 0 24 24" fill="none" ` +
         `stroke="currentColor" stroke-width="${(line * 24) / glyph}" stroke-linecap="round" stroke-linejoin="round" ` +
-        `aria-hidden="true">${BADGE_GLYPHS[badge]}</svg>`,
+        `aria-hidden="true"${badge === "syncing" ? ' class="files-badge-turning motion-safe:animate-[spin_1.6s_linear_infinite]"' : ""}>` +
+        `${BADGE_GLYPHS[badge]}</svg>`,
     ),
   );
 }
@@ -175,7 +180,7 @@ export const FileIcon: m.Component<FileIconAttrs> = {
         "span.file-icon.flex.items-center.justify-center.shrink-0",
         { style: `width:${size}px;height:${size}px` },
         m("img.files-thumbnail", {
-          class: "max-h-full max-w-full rounded-[3px] object-contain shadow-raised",
+          class: "max-h-full max-w-full rounded-sm object-contain shadow-raised",
           src: `${urlOf(entry.path)}?t=${entry.mtime}`,
           alt: "",
           loading: "lazy",

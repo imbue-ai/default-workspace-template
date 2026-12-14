@@ -1,163 +1,187 @@
 ---
 name: update-self
-description: Safely pull updates from the upstream template repo (default target is the release the running Imbue Studio app was built against). Use when you want to incorporate upstream skills, script fixes, or config improvements. For pushing local improvements back upstream, use the `submit-upstream-changes` skill instead.
+description: Safely pull updates from the upstream template repo. Use to incorporate upstream skills, script fixes, or config improvements. For pushing local improvements back upstream, use the `submit-upstream-changes` skill instead.
 metadata:
   author: imbue
 ---
 
 # Pulling updates from the upstream template, safely
 
-This repo was created from a template repo and stays connected to it via a git
-remote (`system/config/parent.toml` has the URL and branch). Upstream carries
-the shared infrastructure: skills, scripts, `CLAUDE.md` scaffolding,
-`Dockerfile`, `system/supervisord.conf` and its `supervisord.conf.d/` drop-ins,
-the system interface, `mngr`.
+This workspace stays connected to the template it was made from by the
+`upstream` git remote (`system/config/parent.toml`). An update never changes
+the live tree from an unverified state: a **worker** merges and validates the
+release on its own branch, and one atomic, rollback-on-failure **apply**
+lands the result. You are the **lead**. A **pass** is one run of this skill,
+from Step 1 to teardown.
 
-Merging upstream can break the live workspace, so this flow never mutates the
-live tree from an unverified state: an isolated **worker** does the merge and
-validation on its own branch, and only a validated result is landed by one
-atomic, rollback-on-failure **apply**.
+## Standing instructions
 
-You are the **lead**, and the pass is **fully unattended**: resolve the target,
-dispatch the worker, answer its gates, audit its evidence, run the apply, then
-report. The user launches an update and walks away; they come back to a
-finished result and an offer to roll back anything they don't like. Two things
-still wait for the user: an `--override` past the version ceiling (asked at
-launch, while they are present) and an update that cannot keep something they
-built (the Step 4 hold).
+- **The pass is unattended.** Never stop to ask for a go-ahead. Only two
+  questions reach the user mid-pass: an `--override` past the version ceiling
+  (Step 2), and room for a gate once the licence is spent (Step 4). An update
+  that cannot keep something they built ends the pass with a decision.
+- **The target is the release this workspace's release channel is on**, and
+  only that one. Never name a release above `ceiling` that the user did not
+  ask for by name, and never resolve a ref by hand.
+- **Two copies of this skill run a pass.** Steps 1-2 run from the workspace's
+  own. From Step 3 on, everything runs from the copy Step 2a stages at
+  `data/.tasks/update-self/skill-at-target/.agents/skills/update-self`: read
+  each `references/` file named below there, and run that copy's
+  `scripts/update_self.py`, by its full path every time (each bash call is a
+  fresh shell).
+- **Every pass ends with exactly one `run-status verdict`**; one that ends
+  without it shows the user "update failed". `references/apply-outcomes.md`
+  ("Which verdict ends the pass") lists them.
+- **The licence.** The pass may clear the way for the update without asking
+  (stop chats, agents, the browser and apps; prune caches and dead worktrees;
+  commit a dirty tree), within `references/freeing-memory-for-an-update.md`.
+  Name each such action in the results message, with its undo.
+- **Wait for the worker only through the poll**, then end your turn: no
+  `sleep`, no reading its reports directory or its pane.
+- **Never destroy the worker or delete `mngr/update-self` to start over.** A
+  moved `HEAD`, a rollback and a decision all go back to the same worker.
+- **Each `tk` call is its own command**, never chained.
+- **After a compaction**, re-read this file, then the reference your current
+  step names.
 
-The default target is **the release the Imbue Studio app driving this workspace was
-built against**, and only that one: the template ships the code that app talks
-to, and no other pairing was verified. See `references/version-ceiling.md`. Once the target is resolved,
-the pass **re-points itself at the target version's own copy of this skill**
-(Step 2a) and runs the rest -- lead and worker -- from the fixed staging path
-`data/.tasks/update-self/skill-at-target/.agents/skills/update-self`, so fixes
-to the update flow that shipped in the release are applied on the way in.
-Address that path by literal each time (each bash invocation is a fresh shell).
+## When this is not a fresh pass
+
+Read the one that applies instead of starting at Step 1:
+
+- The user answers a decision a pass ended on:
+  `references/resuming-after-a-decision.md`.
+- The user overrides a `stuck` verdict: `references/resuming-after-stuck.md`.
+- The Imbue Studio app says this chat stopped and was started again:
+  `references/resuming-after-a-restart.md`.
+- The user says to stop or cancel: `references/stopping-when-asked.md`.
+- The user wants an update, or a piece of one, undone:
+  `references/apply-outcomes.md` ("Rolling back on request").
+- A migration sent you to check its creations:
+  `references/checking-a-migration.md`, not the rest.
+
+## Steps
+
+1. Preconditions
+2. Resolve the target
+3. Dispatch the worker. *Ends the turn.*
+4. Proxy the `question` gate. *An answer ends the turn.*
+5. Terminal status
+6. Teardown. *Ends the turn.*
 
 ## 1. Preconditions
 
-**Check the backup first.** The backup service's periodic restore point of the
-whole workspace is the last-resort recovery path if the apply's own rollback
-and `recover` both fail. Confirm there is a recent one; this reads the
-service's log and waits for nothing:
+**Check the backup**, the last resort if the apply's rollback and `recover`
+both fail. This only reads the service's log:
 
 ```bash
-uv run host-backup-now --check
+uv run --no-sync host-backup-now --check
 ```
 
-Exit 0 means a recent `restic_backup_succeeded`; 3 (not configured), 1 (no
-recent success: the service is down or its ticks fail) and 2 (not observable)
-mean there is **no** confirmed restore point. **None of them blocks the
-pass**: note which it was, carry it into the results message as a caveat, and
-continue -- git still holds every version of the tree. Do not stop to ask for
-a go-ahead.
+Exit 0 is a recent restore point. 3 (not configured), 4 (out of backup
+storage, so the last restore point is older than expected), 1 (no recent
+success) and 2 (not observable) mean none is confirmed. **None blocks the
+pass**: git still holds every version of the tree. Carry which it was into
+the results message as a caveat.
 
-**Take the "updating workspace" lease.** One update flow at a time (worker
-name, branch and runtime dir are fixed, and two applies must never interleave).
-Check for a foreign one first:
+**Take the `updating workspace` lease.** One pass at a time. Look for
+another:
 
 ```bash
 tk ready > /tmp/update-self-inflight.txt
 grep "updating workspace" /tmp/update-self-inflight.txt
 ```
 
-If another agent holds a live `updating workspace` lease, stop and tell the
-user; if it looks abandoned, take it over per
-`.agents/shared/references/harden-contention.md`. Otherwise take it (each `tk`
-call as its own command, never chained):
+A match is decided by rule, never by asking. `tk show <id>` names its holder
+(`Held by <name>`). If it names a `recurrence_id:`, read
+`references/recurring-lease.md` for the first two rules:
+
+- **Your own name**: an earlier attempt of this chat's. `tk close <id>
+  "Superseded: its holder is gone."`.
+- **A holder `mngr list --format "{name}	{state}"` shows `RUNNING` or
+  `WAITING`**: another pass is live. Tell the user an update is already under
+  way and end, recording nothing.
+- **Any other holder** is gone: read
+  `.agents/shared/references/harden-contention.md` and
+  `references/taking-over-a-pass.md`, then take its pass over, or supersede
+  it once its worker is gone too.
+
+Then take it, and `tk start "$UPDATE_LEASE_ID"`:
 
 ```bash
 UPDATE_LEASE_ID=$(tk create "updating workspace" -t chore \
     -d "Held by $MNGR_AGENT_NAME across the update-self pass; released at teardown.")
 ```
 
-then `tk start "$UPDATE_LEASE_ID"`.
-
-**Record the run for the Imbue Studio app** -- as soon as the lease is yours, so the
-app can see a run is under way:
+**Record the pass for the Imbue Studio app**, only once the lease is yours
+(it polls `data/.state/update-apply/run.json`, one record per workspace):
 
 ```bash
 python3 .agents/skills/update-self/scripts/update_self.py run-status start
 ```
 
-This writes `data/.state/update-apply/run.json`, which the app polls. Besides
-the `hold`/`resume` pair around its one mid-flight question (Step 4), the pass
-owes that file exactly one more write, a `run-status verdict` when it ends;
-every terminal path below names its verdict, and a pass that ends without one
-shows the user "update failed". It comes after the lease check because there
-is one record per workspace, and a pass that stops because someone else is
-updating must leave the running pass's record alone.
+**Save uncommitted work.** The worker branches off `HEAD`. If `git status
+--porcelain` is non-empty, commit everything as one commit on the
+workspace's branch, and note the sha for the results message:
 
-**Clean tree.** The worker branches off your `HEAD` and the rollback captures
-it. If `git status --porcelain` is non-empty, record `run-status verdict
-REFUSED --detail "<what is uncommitted, one plain line>"`, surface it, and
-stop.
+```bash
+git add -A
+{ echo "Save work in progress before the workspace update"; echo
+  echo "Uncommitted changes, saved as they stood so the update could run:"
+  git diff --cached --name-only | sed 's/^/- /'; } > /tmp/update-self-wip-message.txt
+git commit -F /tmp/update-self-wip-message.txt && git rev-parse HEAD
+```
+
+If a hook refuses the commit, take the file it names out (`git reset --
+<path>`), commit the rest, and name that file in the results message.
 
 ## 2. Resolve the target
 
-Ensure the remote exists, heal a shallow clone, fetch with tags, and resolve:
+When the message that started this pass pins the update, set `PINNED_CEILING`
+to its `Ceiling:`, and `PINNED_OVERRIDE` to its `Target:` when it says the
+user chose that version. For an override the user gives in chat, set
+`PINNED_OVERRIDE` to it. Otherwise leave both empty.
 
 ```bash
+PINNED_CEILING=""
+PINNED_OVERRIDE=""
 git remote get-url upstream 2>/dev/null || git remote add upstream "$(python3 -c "
 import tomllib
 with open('system/config/parent.toml', 'rb') as f:
     print(tomllib.load(f)['url'])
 ")"
-# Workspaces created from a --depth 1 pool bake cannot answer "what changed
-# since the fork point"; complete the history first (a no-op elsewhere). See
-# references/heal-shallow-history.md.
+# Complete a shallow clone's history (references/older-workspaces.md).
 if [ -f "$(git rev-parse --git-common-dir)/shallow" ]; then
     git fetch --unshallow upstream
 fi
 git fetch upstream --tags --force
 
 python3 .agents/skills/update-self/scripts/update_self.py resolve-target --local-tags \
+    ${PINNED_CEILING:+--app-version "$PINNED_CEILING"} \
+    ${PINNED_OVERRIDE:+--override "$PINNED_OVERRIDE"} \
     > /tmp/update-self-target.json || exit 1
 cat /tmp/update-self-target.json
 REF=$(python3 -c 'import json; print(json.load(open("/tmp/update-self-target.json"))["ref"])')
 ```
 
-`--local-tags` reads the tags the fetch just landed. To honor a user override,
-append `--override main` or `--override minds-v0.3.6`. The `|| exit 1` leaves a
-refusal's `error:` line as the last thing printed. The output carries `ref`,
-`kind`, `ceiling` and `exceeds_ceiling`; an upstream branch name such as `main`
-resolves to `upstream/main`.
-Tell the user which version you are updating to, and never mention a release
-above `ceiling` that they did not ask for by name: the Imbue Studio app announces its
-own updates.
+Tell the user which version you are updating to. The other two outcomes:
 
-**If the command exits non-zero, stop.** Its single `error:` line says why no
-target could be chosen. Relay it in plain terms, offer the next step, and
-record the verdict it calls for -- never resolve a ref by hand:
+- **A non-zero exit: stop.** Read `references/version-ceiling.md` ("When no
+  target resolves"), which names the verdict for its `error:` line:
+  `ALREADY_CURRENT`, a fault (`STUCK`), or `REFUSED`.
+- **`"exceeds_ceiling": true`**: read `references/version-ceiling.md`
+  ("Overrides past the ceiling"), then, unless the starting message already
+  carries the user's confirmation, get their go-ahead. Record the wait while
+  you ask, and clear it when they answer with the same script's `run-status
+  resume`:
 
-- **Already on the release it may take.** Nothing is wrong with the workspace:
-  `run-status verdict ALREADY_CURRENT`.
-- **A fault**: the app could not be reached, is too old to report its version,
-  named a release the upstream does not carry, or named none at all. Say so
-  plainly and record `run-status verdict STUCK --detail "<the error line, in
-  plain terms>"`. Do **not** pick another release; only a version the user
-  names becomes an `--override`, as an operator testing a dev build would.
-- **Anything else**: `run-status verdict REFUSED --detail "<the error line, in
-  plain terms>"`.
-
-**`"exceeds_ceiling": true`** means the user's `--override` names a version
-this app cannot vouch for. Do not dispatch on it silently: tell them what it
-risks and get an explicit go-ahead, unless the message that started this pass
-already carries that confirmation (the Imbue Studio app's "Update to a specific
-version" prompt says so). If they decline, record `run-status verdict REFUSED
---detail "<the version they asked for, and that they chose not to attempt
-it>"` and end the pass. Details in `references/version-ceiling.md`.
-
-To preview what the release changes, diff from the merge base (`git diff
---name-status "$(git merge-base HEAD "$REF")" "$REF"`), never from `HEAD`. A
-workspace that predates the template's history rewrite has no merge base until
-Step 3a bridges it, so its preview waits until then.
+```bash
+python3 .agents/skills/update-self/scripts/update_self.py run-status hold \
+    --detail "<one plain line: that you are waiting for them to confirm that version>"
+```
 
 ### 2a. Hand off to the target's own update-self flow
 
-Stage the skill as it exists at `$REF` (from the fetched objects; no network,
-no working-tree mutation) and learn whether it differs from your local copy:
+Stage the skill as it is at `$REF`:
 
 ```bash
 python3 .agents/skills/update-self/scripts/update_self.py bootstrap-skill --ref "$REF" \
@@ -166,59 +190,47 @@ DIFFERS=$(python3 -c 'import json; print(json.load(open("/tmp/update-self-bootst
 echo "differs=$DIFFERS"
 ```
 
-**If it exits non-zero, stop.** Its `error:` line says `$REF` names no commit
-here; handle it as a Step 2 error.
+A non-zero exit means `$REF` names no commit here: stop, as for a Step 2
+error. Otherwise the worker runs from the staged copy either way, and
+`differs` decides only which prose *you* follow next:
 
-Otherwise `bootstrap-skill` has left a runnable flow at the staging path (the
-target's copy, or the local copy when the ref predates the skill), so the
-worker runs from there regardless. `differs` decides only which prose *you*
-follow next:
-
-- **`False`** -> continue with this document.
-- **`True`** -> stop following this document and follow the staged copy's
+- **`False`**: continue with this document.
+- **`True`**: stop following this document and follow the staged copy's
   `SKILL.md` from **Step 3** onward
   (`data/.tasks/update-self/skill-at-target/.agents/skills/update-self/SKILL.md`).
-  Steps 1-2 are done; do not re-run its Step 2 or re-stage -- carry `$REF`
-  into its Step 3.
+  Do not re-run its Step 2 or re-stage; carry `$REF` into its Step 3.
 
-Steps 1-2 always run from the local copy and Step 3 onward from the target's;
-when editing this skill, keep that boundary and the staging path stable. The
-reasons, and what an edit must preserve, are in
-`references/handoff-contract.md`.
+Before editing this skill, read `references/handoff-contract.md`: this
+boundary and the staging path must stay.
 
 ## 3. Dispatch the worker
+
+If another copy of this skill sent you here, and it had no "Standing
+instructions" section, read that section above before 3a.
 
 ### 3a. Re-check the ceiling from the staged copy (first, before anything else)
 
 ```bash
+PINNED_CEILING=""
 python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    resolve-target --local-tags --override "$REF" > /tmp/update-self-recheck.json || exit 1
+    resolve-target --local-tags --override "$REF" \
+    ${PINNED_CEILING:+--app-version "$PINNED_CEILING"} > /tmp/update-self-recheck.json || exit $?
 cat /tmp/update-self-recheck.json
 ```
 
-This is the only ceiling check that runs on a workspace updating *into* the
-ceiling for the first time (its local copy may predate the check). If
-`exceeds_ceiling` is `true` here, it matters who chose `$REF`.
+Set `PINNED_CEILING` as Step 2 does. **A non-zero exit: stop** and follow
+what it printed (for an `error:` line, read `references/version-ceiling.md`,
+"When no target resolves"; exit 75 prints its own procedure, and
+`references/older-workspaces.md`, "A system Python older than 3.12", has the
+rest). If `exceeds_ceiling` is `true`, follow
+`references/version-ceiling.md` ("When Step 3a finds the target above the
+ceiling") before going on.
 
-**Step 2 chose it, without `--override`:** the user never asked for it. Do not
-name it. Set `$REF` to the capped ref (re-run without `--override` to learn it;
-an error there is handled as in Step 2), tell the user that version is the one
-you are updating to -- an initiator too old to know the ceiling has already
-announced the other -- and **re-run §2a** before dispatching, so the staged copy
-matches the target.
+**Then ask this workspace's machine for the software the release names**,
+before anything else: follow `references/asking-the-machine.md`.
 
-**The user named it:** take the confirmation now as in Step 2, offering the
-capped ref; if they take it, set `$REF` to it and re-run §2a the same way. If
-they decline every option, record `run-status verdict REFUSED --detail "..."`.
-
-**Then bridge an old workspace to the target's history.** The template's
-history was rewritten once, so a workspace created before that shares no commit
-with `$REF` and the worker's merge would have no base. This grafts the
-workspace's fork point onto its rewritten twin in `$REF` for the rest of this
-pass; the workspace's own history is not touched, and for every other workspace
-it changes nothing. Fetch the tags again first, forced: an older copy of Step 2
-cannot move a tag this workspace already holds, and the bridge must be built
-against the commit the worker will merge:
+**Then bridge the workspace to the target's history**, fetching the tags
+again first, forced:
 
 ```bash
 git fetch upstream --tags --force
@@ -226,465 +238,84 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
     bridge-history --ref "$REF" || exit 1
 ```
 
-Either `"bridged"` value needs nothing from the user. If it exits non-zero, it
-built no bridge: record `run-status verdict STUCK --detail "<the error line, in
-plain terms>"`, surface it, and stop. From here on, a pass that ends for any
-reason drops the bridge first (Step 6's opening command); a retry rebuilds it.
+**Then stage the target's shared prose** (again whenever Step 2a is re-run,
+which clears the staging directory):
+
+```bash
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    stage-shared-prose --ref "$REF" || exit 1
+```
+
+If either command exits non-zero: `run-status verdict STUCK --detail "<the
+error line, in plain terms>"`, surface it, and stop. From the bridge on, a
+pass that ends for any reason runs Step 6 first.
+
+From here on, files outside this skill are named by their staged path under
+`data/.tasks/update-self/skill-at-target/`. When a staged file names a
+further `.agents/...` path, read the staged copy if there is one, else the
+workspace's.
 
 ### 3b. Launch
 
-Do not open a window for your own chat: when the Imbue Studio app starts an
-update, the chat app already shows this conversation in the user's pinned chat
-window.
-
-Open a tracking ticket (note the id it prints), then `tk start <ticket-id>` as
-its own tool call:
-
-```bash
-mkdir -p data/.tasks/update-self
-tk create "update-self" -t task \
-    --acceptance "worker launched; conflicts triaged; validated; branch applied"
-```
-
-Write the task file: an **unquoted** frontmatter heredoc so `$MNGR_AGENT_ID`
-and `$REF` expand, then a **quoted** body. The `lead_agent` line must stay:
-this prose runs cross-version, and an older workspace's launcher may not stamp
-it at launch. It is the lead's agent id, not its name: a rename of the lead's
-chat mid-update would otherwise strand the worker's report.
-
-```bash
-{
-cat << FRONTMATTER_EOF
----
-lead_agent: $MNGR_AGENT_ID
-finish_report_path: data/.tasks/update-self/reports/report.md
-target_ref: $REF
----
-FRONTMATTER_EOF
-cat << 'BODY_EOF'
-
-# Task: safe update-self
-
-## What to do
-Follow the worker guide at
-`data/.tasks/update-self/skill-at-target/.agents/skills/update-self/references/update-self-worker.md`
-end to end: trial-merge conflict triage, complete the merge (preserving the
-`update-self:` merge-commit subject), validate the merged set, generate the
-"what's new" report, and report `done`. That
-`data/.tasks/update-self/skill-at-target/.agents/skills/update-self` path is the copy
-of the update-self flow shipped with the version being updated to (staged by the
-lead and synced into your worktree with this runtime dir) -- run *all* its
-`update_self.py` calls from its `scripts/` too. Your target is the `target_ref` in
-this file's frontmatter (already fetched into `upstream`).
-
-## Reporting back
-Per §6 of the worker guide: the report shapes come from
-`.agents/shared/references/worker-reporting.md`, but you write and push the
-report by hand as §6 spells out -- not with the launcher's `report` subcommand,
-which this workspace's own launcher may predate. Valid `name:` values:
-`question` (mid-flight gate: a genuine, unresolvable conflict, the §4a/§4b/§4c
-scope escape hatch, or a §4b customization the update cannot keep),
-`done` / `stuck` (terminal). `<TASK_FILE>` -> `data/.tasks/update-self/task.md`.
-BODY_EOF
-} > data/.tasks/update-self/task.md
-```
-
-Clear the previous pass's worker, which Step 6 leaves *stopped* (its transcript
-stays reachable for bug reports). A worker of that name in state `STOPPED` or
-`DONE` is destroyed; one in any other state is still running -- a genuine
-conflict, resolved per the lease check in Step 1, never forced past. Plain
-`mngr` and `git` commands on purpose: this prose runs from the target's copy
-but launches with the workspace's own, possibly older, `create_worker.py`
-(`scripts/launcher_contract_test.py` pins what it may ask of it):
-
-```bash
-mngr list --format "{name}	{state}" 2>/dev/null | grep -P "^update-self\t"
-```
-
-```bash
-mngr destroy update-self --force
-```
-
-Then clear the previous pass's `mngr/update-self` branch, whether or not a
-worker was listed: destroying a worker leaves its branch behind, and the launch
-below cannot create the worker while a branch of that name exists. First ask
-whether `HEAD` already has it -- exit 0 yes, 1 no, and a `Not a valid object
-name` error means there is no such branch and nothing to clear:
-
-```bash
-git merge-base --is-ancestor refs/heads/mngr/update-self HEAD
-```
-
-After a landed pass it does (a rollback is a revert commit on top of the
-merge), so delete it. `-D`, because that check is the safety check: `-d` asks
-the branch's pushed copy instead of `HEAD` once GitHub sync has pushed it:
-
-```bash
-git branch -D mngr/update-self
-```
-
-Exit 1 means the branch holds commits `HEAD` does not have. Keep them under an
-archive name instead (note the name it prints). The results message then
-carries a plain caveat that unfinished work from an earlier update attempt was
-set aside and kept, and can be recovered on request; the archive name itself
-goes in the tracking ticket's close summary, not the message:
-
-```bash
-ARCHIVE="archive/update-self-$(date +%Y%m%d-%H%M%S)"
-git branch -m mngr/update-self "$ARCHIVE" && echo "$ARCHIVE"
-```
-
-Launch with the plain `worker` template, record the hand-off (from here until
-the worker reports, this chat has ended its turn but is busy on the poll below,
-so the Imbue Studio app reads it as updating rather than "waiting for you";
-naming the worker lets the app read the worker's liveness as well), then
-background-poll through `run_in_background.py`, which delivers `await`'s result
-to this chat as a message that starts your next turn, whatever your harness. Run
-the staged skill's copy of it: this workspace's own tree may predate the script.
-
-```bash
-uv run .agents/skills/launch-task/scripts/create_worker.py launch \
-    --name update-self --template worker \
-    --runtime-dir data/.tasks/update-self/ --task-file data/.tasks/update-self/task.md
-```
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    run-status delegate update-self
-```
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/run_in_background.py \
-    --description "Wait for the update's background agent" -- \
-    uv run .agents/skills/launch-task/scripts/create_worker.py await \
-    --name update-self --task-file data/.tasks/update-self/task.md --timeout 90m
-```
-
-Once the poll is armed, **end your turn**; its message wakes you with the
-report. Re-arm with the same command. Never wait on the worker any other way
--- no `sleep`, no polling its reports directory or its pane -- see "Never sleep
-on a worker" in `.agents/shared/references/lead-proxy.md`.
+Follow `references/launching-the-worker.md` top to bottom, through the
+launch, `run-status delegate` and the background poll. The worker follows
+`references/worker.md`. Once the poll is armed, **end your
+turn**; its message wakes you with the worker's report.
 
 ## 4. Proxy the `question` gate
 
-Per `.agents/shared/references/lead-proxy.md` (worker `update-self`, branch
-`mngr/update-self`, reports dir `data/.tasks/update-self/reports/`). A
-`question` is one of three things; you answer the first two yourself, and only
-the third reaches the user. Either way: reply via `create_worker.py reply
---task-file data/.tasks/update-self/task.md -m "..."`, consume the
-report, re-arm the poll.
-
-1. **A genuine, unresolvable merge conflict.** Decide it yourself. The default
-   is to **keep this workspace's current behavior**: preserve the local
-   customization, fold in what upstream adds around it, and take the release's
-   side only where no local intent is at stake. Record every decision (file,
-   what was kept, what the release's version would have changed) -- the
-   results message presents each with the alternative still on offer. A
-   conflict where *every* resolution breaks something the user built is not
-   a merge question; it is the hold below.
-2. **The worker's scope escape hatch** (its §4a, §4b or §4c): a process
-   question about whether its impact analysis runs, whether a validation item
-   runs, or whether and at what scope the review gates run. Answer it by the
-   rule it names as written; where the rule is silent, the fallback is more
-   coverage, never less. A `select-tests` output is not silence: what it
-   printed for a commit is that commit's whole gate. Escalate only if it
-   contains a real question of user intent.
-3. **A customization hold** (its §4b verdict): something the user built that
-   the update **cannot keep**, after the worker genuinely tried to re-fit it.
-   This is the one gate that reaches the user; see below. A cosmetic shift
-   (the widget moved but still works) is not a hold: it applies unattended
-   and is named in the results message with an offer to restore.
-
-For the hold, record it first, so the app can say what the workspace is waiting
-on (the detail line is shown in the app's modal, so write it for the user):
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    run-status hold \
-    --detail "<one plain line: what they built that the update cannot keep>"
-```
-
-Then compose the question from their point of view per
-`references/results-message.md` (what they built, what the update does to it,
-the evidence, the choices with a recommendation, and that nothing has been
-applied) and **wait**: the pass holds, worker alive and leases held, until they
-answer. When they do:
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    run-status resume
-```
-
-If they skip the update, record `run-status verdict REFUSED --detail "<what the
-update could not keep, and that they chose to keep it instead>"` and tear down;
-without it the app reports a run that stalled for no reason. The other answers
-carry on into §5 and get their verdict there.
+Read `references/question-gates.md` when the report's `name:` is `question`.
+It is a merge conflict to decide, a scope question to answer by the rule it
+names, a request for memory, or a **hold**: a customization the update cannot
+keep, which ends the pass `NEEDS_DECISION` with the worker stopped and kept.
+For the first three: reply, re-arm the poll, end your turn. Answering a
+worker in general is
+`data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy.md`.
 
 ## 5. Terminal status
 
-- **`stuck`** or a dead-worker timeout -> surface per
-  `.agents/skills/launch-task/references/worker-failure.md` (if the user
-  then overrides, see "Resuming after `stuck`" below). Nothing is merged
-  or applied. Compose it as a plain-language lead ("I couldn't complete this
-  update cleanly; your workspace is untouched") followed by a clearly-marked
-  technical block with the specifics **verbatim** (target ref, failing step,
-  the error text, a pointer to `data/.tasks/update-self/reports/`) -- this is
-  the one message where detail is preserved, because it gets pasted into bug
-  reports. Record `run-status verdict STUCK --detail "<one plain line on what
-  failed>"`, and drop the history bridge as Step 6 opens.
-- **`done`** -> the audit below.
+- **The worker died without reporting**: read
+  `data/.tasks/update-self/skill-at-target/.agents/shared/references/lead-proxy/dead-worker-recovery.md`,
+  recover it as it says, then re-arm the poll. It is stuck only once that
+  has not brought it back.
+- **A `stuck` showing the merge cannot land without breaking the running
+  workspace**: read `references/apply-outcomes.md` ("Migration-required
+  updates"); the pass ends `NEEDS_RECREATION`.
+- **Any other `stuck`**, or a dead worker that did not come back: nothing is
+  merged or applied. Read `references/results-message.md` ("The `stuck`
+  message") and surface it as it says, record `run-status verdict STUCK
+  --detail "<one plain line on what failed>"`, and go to Step 6.
+- **`done`**: 5a to 5d, in order.
 
 ### 5a. Audit the report
 
-The worker contract (the staged copy's `references/update-self-worker.md`,
-§4a, §4b, §4c and §6) makes the impact analysis, the validation scope and the
-review gates rule-driven and the report evidence-bearing. It must show which
-branch of the 4a and 4b rules applied (the footprint evidence --
-`has_local_footprint`, and per creation the scope files' verdicts when it is
-true -- and each validation item's condition and whether it held), and either
-show the clean-pull skip's three conditions held (`has_merge_work: false`, no
-impacted user-created code, no worker-authored in-branch edits beyond Step 1's
-rollback reverts as git made them or with a `both added` file taken at the
-target's version, shown by an empty diff against the landed merge) or carry
-the gate run's own evidence (fix commits kept or reverted, or a clean run,
-plus architecture-gate verdicts); a side-picked conflict must carry the
-discarded-side accounting. A report missing any of this -- including one that
-openly discloses skipping a gate outside the rule -- goes back to the worker
-via the Step 4 cycle (say what is missing, consume the report into
-`data/.tasks/update-self/reports/consumed/`, re-arm). Do not run the apply
-over the gap. A deviation stands only when the worker is gone and the gap
-cannot be closed from here, and then the results message states it plainly as
-a caveat.
-
-There is no approval gate: the audit, not the user, authorizes the apply. The
-`done` report is your raw material, not the user's message; the results
-message is composed *after* the apply, per `references/results-message.md`.
+Read `references/auditing-the-report.md` and check the report against it.
+The audit, not the user, authorizes the apply, and a report that lacks
+evidence goes back to the worker.
 
 ### 5b. Apply the update (one atomic motion)
 
-**Rebuild-only findings do not block the apply**, and neither does a
-user-created dependent the worker could not verify; they become leading
-caveats of the results message (a global-dependency bump coupled to a
-user-created dependent: name it, check it after the apply, offer rollback or a
-workspace recreate; a
-container build/launch parameter a running container cannot adopt: say it
-stays inert until a recreate). A genuinely breaking case takes the migration
-path below instead.
-
-**When the update touches a critical app (`system/apps/system_interface/`,
-`system/apps/chat/`, `system/apps/terminal/`, `system/apps/terminal_pty/`),
-`system/apps/getting_started/frontend/`, `system/apps/files/frontend/`,
-`system/libs/workspace_ui/`, `system/libs/workspace_layout/`, or
-`system/package.json` / `system/package-lock.json` at all** (every critical
-app's tree, plus the Getting Started and Files frontends, the shared library,
-and the npm files, whose change rebuilds every frontend bundle, and the layout
-wire contract the critical apps run), also take the `editing
-critical app <name>` lease for each critical app it touches through the apply,
-as `update-app/references/critical-app.md` does (`<name>` is the app's
-`app.toml` name, so `system/apps/terminal_pty/` is `terminal-pty`; the Getting
-Started and Files frontends, `workspace_ui`, and the npm files count as both
-`system_interface` and `chat`; `workspace_layout` counts as `system_interface`,
-`chat`, and `terminal`). Take them all or none, as that reference says:
-check each one in `tk ready` (`grep -E -- "- editing critical app <name>$"`,
-anchored so `terminal` does not match `terminal-pty`'s lease), take them in
-name order (`tk create "editing
-critical app <name>" -t chore`, then `tk start` it, each as its own command),
-and if any is held by another agent, release the ones you took and surface it
-instead of proceeding. Release them afterwards.
-
-The apply run from here keeps its own run record and raises no "recently
-updated" notice: `--keep-rollback-point` is the careful flow's, not this one's.
-
-Run the apply from the staged copy, in the **foreground**: its output (refusal
-and resume messages, any provisioner warning, the `apply phase timings:` line)
-is what you read before recording a verdict.
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py apply \
-    --merge-ref mngr/update-self --ff-only --target-ref "$REF"
-```
-
-When the report names the worker's **built frontend bundles** (the shell's
-`static/`, the chat app's, the Getting Started app's, and the Files app's), append
-`--worker-bundle system_interface=<path> --worker-bundle chat=<path>
---worker-bundle getting_started=<path> --worker-bundle files=<path>` so the exact builds the worker validated
-are installed instead of a live build; the apply installs them only as a set (one
-`npm run build` emits them all), and builds live when any is missing or stale.
-
-That one command is the whole landing: it fast-forwards the worker's
-`update-self:` merge commit, snapshots the pre-apply state, refreshes the
-affected environments, re-runs `system/scripts/setup_system.sh` when a file it
-reads changed, pre-flights the merged backend (the shell, and the chat app in its
-side-effect-free `--preflight` mode, since the chat is the process that imports
-mngr and the harness plugins), installs or builds the frontend
-bundle, restarts the services
-agent (every apply; the fresh supervisord it brings up reads the merged program
-table, so a program the update adds starts on its own), probes the shell's health
-route and the health route of every critical app the user can open (the chat, the
-terminal; each at the URL its fresh registry row names), probes the
-live UI, refreshes every open view, writes the
-`docs/VERSION_HISTORY.md` entry, and runs `uv run env-converge upgrade` --
-reverting the entire merge and restoring the snapshots on any other failure.
-Exit codes:
-
-- **`0` -- applied.** Read the closing stderr lines: a UI that was already
-  broken beforehand still exits 0 naming the breakage (report it separately);
-  `applied with incomplete provisioning` means one tool-install step is still
-  pending and the record at `data/.state/update-apply/provision-incomplete.json`
-  is yours to close.
-- **`2` -- automatically rolled back.** The entire merge was reverted and the
-  workspace confirmed healthy on the previous revision; the update did not
-  land. Record `run-status verdict REFUSED --detail "<what failed, one plain
-  line>"`.
-- **`3` -- emergency.** Even the rollback could not restore health; escalate,
-  with the kept pre-apply copies under `data/.state/update-apply/snapshots/`.
-- **`1` -- precondition; nothing changed** (dirty tree, `HEAD` moved under the
-  pass, another apply in flight, this merge already landed and rolled back, or
-  a merge that does not first revert an earlier update's rollback commit).
-  Re-dispatch a fresh worker pass off the current `HEAD`; the refusal names the
-  commits to revert.
-
-What each outcome means for the user, the `provision-incomplete` and
-`emergency.json` records, an interrupted apply (re-run the same command; it
-resumes), and how to honor a rollback request are in
-`references/apply-outcomes.md`.
+Follow `references/applying-the-update.md` top to bottom: catch the worker up
+if `HEAD` moved, pause the other chats, save their work, take the
+critical-app leases, run `update_self.py apply` in the foreground, bring the
+chats back. For any exit code but 0, and for the closing lines of an exit 0,
+read `references/apply-outcomes.md` before doing anything else.
 
 ### 5c. Carry out the report-driven remainder
 
-- **`shared_runtime` live consumers** -- the apply's restart has already put
-  every built-in service on the merged code. What the report can still name is
-  a *user-created* consumer (an app or skill of theirs reading something the
-  update changed): check it, and carry any breakage into the results message.
-- **`Dockerfile`** -- apply the live-applicable hunks the report calls out
-  (version pins live in `setup_system.sh`, already re-run; keep
-  `agent_types.claude.version` in `.mngr/settings.toml` in sync). Any
-  image-level hunk needs a manual workspace rebuild -- say so.
-- **Rebuild-only flags** -- surface as needing a workspace recreate; never
-  imply they are live.
-- **User apps without `stop_when_no_windows`** -- the shell stops an app
-  whose manifest declares `stop_when_no_windows = true` a minute after its
-  last window closes and starts it again on the next request (the build-app
-  skill says which apps should carry it). A manifest without the field reads
-  as `false`, so an app built before the field existed keeps running for the
-  life of the workspace, as it always did. Do not add the field
-  mechanically. For each `system/apps/*/app.toml` that is the user's and
-  lacks it, read the app: if it only answers requests, add
-  `stop_when_no_windows = true` and restart its program so the registration
-  carries it; if it does work between requests (a background thread, a
-  poller or scheduled refresh, a subscription to an outside service, a job
-  that outlives the window, an API another agent drives with no window),
-  add `stop_when_no_windows = false` with a comment saying why, so the next
-  pass does not ask again. Name each decision in the results message.
+After a landed apply, read `references/after-the-apply.md`: anything of the
+user's that is broken gets fixed, not reported, and it says what each finding
+of the report asks of you. The worker classed provisioning findings by
+`references/worker/provisioning-changes.md`; read it when a class is unclear.
 
 ### 5d. Escalate the built-in defects this pass found
 
-Before composing the results message, collect every finding the worker labelled
-a `submit-upstream-changes` candidate, plus any other defect in built-in code
-you hit this pass (a failing built-in test, a built-in test the worker's
-Validation names as flaky, a step of this flow that broke and had to be worked
-around). Escalate them together as AGENTS.md's "Updates"
-section describes -- one report via
-`.agents/shared/references/report-built-in-issues.md`, or
-`submit-upstream-changes` for a template fix -- or name each in the results
-message with the submission offered. A flaky test of a creation the workspace
-built is not built-in: file a regular ticket for it (`tk create`).
-
-Then compose the results message per `references/results-message.md`.
-
-## Resuming after `stuck`
-
-When the user overrides a `stuck` verdict, resume the same pass with the same
-worker as `.agents/shared/references/lead-proxy.md` ("Resuming after the user
-overrides a failure") says. This flow's preconditions, re-taken before the
-`reply`, each `tk` call as its own command:
-
-1. The `updating workspace` lease, exactly as Step 1 takes it.
-2. The run record, and the target the task file carries:
-
-   ```bash
-   python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-       run-status start
-   REF=$(sed -n 's/^target_ref: //p' data/.tasks/update-self/task.md)
-   ```
-
-3. The history bridge, with Step 3a's two commands (the forced tag fetch,
-   then `bridge-history --ref "$REF"`).
-
-After the `reply`, `run-status delegate update-self` before the `await` poll,
-as Step 3b does.
-
-## Migration-required updates
-
-An update that cannot be applied in place (the release restructures something
-this workspace's live state was built on with no in-place migration, or the
-worker's `stuck` report shows the merge cannot land without breaking the
-running workspace) is a terminal verdict, not a confirmation to wait on: tell
-the user to create a new workspace and `/migrate-workspace` into it, per
-`references/apply-outcomes.md`, and record `run-status verdict
-NEEDS_RECREATION --detail "<why, one plain line>"` (with
-`--in-place-compatible-ref <X>` when a newer in-place-compatible release also
-exists, offered in the same breath).
+Read `references/after-the-apply.md` ("Escalating built-in defects") and
+escalate them together. Then read `references/results-message.md` and compose
+the results message.
 
 ## 6. Teardown
 
-Drop the history bridge, whatever the outcome (a no-op when Step 3a built none;
-a retry rebuilds it):
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    bridge-history --drop
-```
-
-If a stray preview of a critical app is registered (an older pass may have left
-one; the careful flow refuses its next pass on that app while one is), tear it
-down with the preview script and close its window:
-
-```bash
-uv run --no-sync workspace-layout close <name>-preview
-uv run python3 .agents/skills/update-app/scripts/preview_app.py down --app <name>
-```
-
-The close goes first: nothing takes a window away when its app leaves the registry, so
-once `down` has deregistered the row the preview's window would stay on the desktop
-pointing at a page nothing serves.
-
-**The rest is only for a successful apply (exit 0).** After a rollback the
-worker's branch, worktree and report are the retry path: keep them until the
-retry is resolved with the user, but release the leases either way.
-
-Record the success verdict -- `UPDATED`, or `UPDATED_WITH_REBUILD_ITEMS` when
-§5c left something the user must actually do or decide. A purely-deferred item
-with nothing observable to act on (a rebuild-only flag that changes nothing
-until the workspace is someday recreated) is a results-message caveat under a
-plain `UPDATED`, not a reason for this verdict -- the app renders it as "left
-something for you", and there must really be something. When you do record it,
-the `--detail` line names that something in the user's terms:
-
-```bash
-python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    run-status verdict UPDATED \
-    --resulting-ref "$REF" --detail "<one plain line for the app's modal>"
-```
-
-Consume the report (a leftover one would satisfy the next pass's `await`
-instantly, and `launch` refuses over it) and **stop** the worker rather than
-destroying it, so its transcript stays reachable for bug reports:
-
-```bash
-mkdir -p data/.tasks/update-self/reports/consumed
-mv data/.tasks/update-self/reports/report.md \
-    data/.tasks/update-self/reports/consumed/$(date +%s)-done.md
-mngr stop update-self
-```
-
-Release the leases and close the ticket last, each as its own tool call: `tk
-close` each `editing critical app <name>` lease 5b took, then the
-`updating workspace` lease (`tk close "$UPDATE_LEASE_ID" "Update pass
-finished."`), then `tk close <ticket-id> "Updated to <ref> -- worker branch
-merged and applied."`, adding the `archive/update-self-<timestamp>` name when
-Step 3b set a previous branch aside.
-
-## To push local improvements back upstream
-
-Use the `submit-upstream-changes` skill -- the complementary direction. This
-skill only pulls.
+Follow `references/teardown.md`, whatever the outcome. It ends by showing the
+user this chat: end your turn there with the results message, the decision,
+or the `stuck` account.

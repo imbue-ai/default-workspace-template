@@ -15,9 +15,16 @@ Internal documentation for the workspace machinery.
   `blueprint/launcher-and-getting-started/plan-launcher-and-getting-started.md`.
   The element context menu, which hands a right-clicked element to a chat, is
   `blueprint/element-reference-menu/plan-element-reference-menu.md`.
+  Workspace themes (the theme folder, its contract, icons under a theme, and how
+  apps take part) are `blueprint/workspace-themes/plan-workspace-themes.md`.
 - `avatar-designs.md` - How to draw and register a desktop avatar design (the
   drawing format the shell validates, and the registration helper).
 - `style_guide.md` - The code style guide, a symlink to the copy
   `system/scripts/fetch_mngr_assets.sh` fetches from the pinned mngr commit at
   build time (the mngr repo is its source of truth).
+- `skill_authoring_guide.md` - How to write and restructure a skill, a symlink
+  to the copy fetched the same way. `validate_skill.py` checks its measurable
+  rules and the `skill_hygiene` review category the rest.
+- `skill_exemptions.md` - How a skill records that it fails named checks for
+  now, the two reasons, and who may write or clear each.
 

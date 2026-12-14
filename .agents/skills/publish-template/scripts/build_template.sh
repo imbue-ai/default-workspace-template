@@ -10,7 +10,7 @@
 #
 # The dev `create-new-mind-repo` recipe is NOT available in the VM, so this is
 # self-contained. It does the assembly + secret scan + manifest/thumbnail +
-# README rewrite + version-history removal + boot smoke-check + single commit.
+# README rewrite + empty version history + boot smoke-check + single commit.
 # It does NOT create the
 # GitHub repo or push, and it deliberately leaves two things unfinished for the
 # worker to complete before reporting done: the manifest's FILL-IN blocks (real
@@ -39,7 +39,8 @@
 # 4 = boot smoke-check failed; 5 = --base-ref does not resolve to a bootable
 # template tree, or carries the workspace's own history; 6 = the generated
 # manifest failed validation, or a declared apt package does not resolve in the
-# pinned snapshot mirror.
+# pinned snapshot mirror; 7 = the snapshot's empty version history could not
+# be prepared or staged.
 
 set -euo pipefail
 
@@ -184,11 +185,10 @@ MANIFEST="template.md"
 MANIFEST_TOML="template.toml"
 THUMBNAIL="template.svg"
 
-# Substituted by the lead in publish-template §7 once the owner and repo name
-# are both known -- the README's "Open in Imbue Studio" button and its copyable
-# fallback both need the repo URL, which does not exist when this script runs.
-# §8's pre-push gate greps for any leftover, exactly as it does for the
-# placeholder thumbnail.
+# Replaced by `github_repo.py create` once the repo exists -- the README's "Open
+# in Imbue Studio" button and its copyable fallback both need the repo URL, which
+# does not exist when this script runs. The pre-push gate
+# (`validate_template.py --pre-push`) refuses a README that still carries it.
 REPO_URL_PLACEHOLDER="MINDS_TEMPLATE_REPO_URL"
 
 # 0. validate that BASE_REF is a real, bootable default workspace template tree
@@ -229,7 +229,7 @@ while IFS=' ' read -r marker_sha marker_subject; do
     if [ "$marker_sha" != "$BASE_COMMIT" ] \
         && git merge-base --is-ancestor "$marker_sha" "$BASE_COMMIT"; then
         echo "build_template.sh: BASE REF INVALID: '${BASE_REF}' descends from this workspace's Initial workspace commit (${marker_sha}), so its tree and history carry the workspace's own work, not just the template" >&2
-        echo "build_template.sh: resolve the base with .agents/shared/scripts/resolve_template_base.py (for an update-self: merge it is the merge's second parent)" >&2
+        echo "build_template.sh: resolve the base with .agents/shared/scripts/agents_shared/resolve_template_base.py (for an update-self: merge it is the merge's second parent)" >&2
         exit 5
     fi
     break
@@ -268,20 +268,37 @@ done
 # Same problem, same fix, for the manifest tooling: the reset would remove these
 # from the worktree (and takes .venv with it, which is why the validator runs
 # under `uv run --no-project` against a snapshotted copy of the schema module
-# rather than importing it from the workspace).
-for tool_file in write_template_manifest.py validate_template.py; do
-    if [ ! -f "$SCRIPT_DIR/$tool_file" ]; then
-        echo "build_template.sh: $SCRIPT_DIR/$tool_file is missing (required to generate and validate the manifest); aborting before touching the worktree" >&2
+# rather than importing it from the workspace). The snapshot keeps the skill's
+# own layout -- the entry files in scripts/, the publish_template_skill package in
+# python/ beside it -- because each entry file puts its ../python on sys.path.
+TOOL_PACKAGE="publish_template_skill"
+PACKAGE_DIR="$SCRIPT_DIR/../python/$TOOL_PACKAGE"
+for tool_file in "$SCRIPT_DIR/write_template_manifest.py" "$SCRIPT_DIR/validate_template.py" "$PACKAGE_DIR/__init__.py"; do
+    if [ ! -f "$tool_file" ]; then
+        echo "build_template.sh: $tool_file is missing (required to generate and validate the manifest); aborting before touching the worktree" >&2
         exit 1
     fi
-    cp "$SCRIPT_DIR/$tool_file" "$SCAN_TOOLS_DIR/"
+done
+mkdir "$SCAN_TOOLS_DIR/scripts" "$SCAN_TOOLS_DIR/python" "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE"
+cp "$SCRIPT_DIR/write_template_manifest.py" "$SCRIPT_DIR/validate_template.py" "$SCAN_TOOLS_DIR/scripts/"
+for module in "$PACKAGE_DIR"/*.py; do
+    case "$module" in
+        *_test.py) ;;
+        *) cp "$module" "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE/" ;;
+    esac
 done
 SCHEMA_MODULE="$REPO/system/services/env_converge/src/env_converge/template_manifest.py"
 if [ ! -f "$SCHEMA_MODULE" ]; then
     echo "build_template.sh: $SCHEMA_MODULE is missing (the manifest schema; no fallback exists); aborting before touching the worktree" >&2
     exit 1
 fi
-cp "$SCHEMA_MODULE" "$SCAN_TOOLS_DIR/"
+cp "$SCHEMA_MODULE" "$SCAN_TOOLS_DIR/python/"
+
+# Keep the publisher's starter available for bases that predate the ledger writer.
+if ! cp -R "$REPO/.agents/skills/update-self/python/update_self_skill" "$SCAN_TOOLS_DIR/python/"; then
+    echo "build_template.sh: could not copy the version history tools" >&2
+    exit 7
+fi
 
 # Stage the manifest this publish will OVERRIDE, before the reset removes it.
 # Its identity plus [origin] become the newest lineage entry, and its own
@@ -400,14 +417,9 @@ stage_snapshot() {
     done
 }
 
-# If the assembled tree is identical to BASE_REF's tree, there is nothing to
-# publish. Compare via git: stage everything, then diff the index tree against
-# BASE_REF's tree. (This runs before the manifest/thumbnail/README writes, which
-# would themselves create a diff.)
+# The generated ledger and manifests cannot make an otherwise empty publish.
 stage_snapshot
-ASSEMBLED_TREE="$(git write-tree)"
-BASE_TREE="$(git rev-parse "${BASE_REF}^{tree}")"
-if [ "$ASSEMBLED_TREE" = "$BASE_TREE" ]; then
+if git diff --cached --quiet "$BASE_REF" -- . ':(exclude)docs/VERSION_HISTORY.md'; then
     echo "build_template.sh: nothing to publish -- the selected apps/features add nothing beyond the base" >&2
     exit 3
 fi
@@ -481,10 +493,9 @@ manifest_toml_args+=(--repo-root "$REPO" --workspace-dir "$data_source" --secret
 # `uv run --no-project` (no workspace resolution, so none of the cold-base
 # fragility the smoke check warns about) rather than a bare python3: the writer
 # reads the previous manifest with tomllib, which is 3.11+, and the host's
-# python3 is not guaranteed to be that new. uv supplies a managed interpreter,
-# which makes this work the same everywhere instead of failing only on older
-# machines.
-if ! uv run --no-project python "$SCAN_TOOLS_DIR/write_template_manifest.py" "${manifest_toml_args[@]}"; then
+# python3 is not guaranteed to be that new. pydantic is for the snapshotted schema
+# module, whose secret-reference scan the writer shares with the validator.
+if ! uv run --no-project --with 'pydantic>=2' python "$SCAN_TOOLS_DIR/scripts/write_template_manifest.py" "${manifest_toml_args[@]}"; then
     echo "build_template.sh: could not generate ${MANIFEST_TOML}" >&2
     exit 6
 fi
@@ -576,18 +587,18 @@ ACTIVATION -- one line each, using exactly these forms (greppable by \`requires_
   and where to get it) -- normally generated, see above; declare a new one in
   the app's app.toml [[secrets]] or the skill's SKILL.md secrets: rather than
   writing it here by hand
-- requires_llm: <how the code reaches Claude, and what an adopter needs>
-  (include this line whenever the app calls an LLM: name the method it was
-  built for -- keyed litellm via ANTHROPIC_API_KEY, or keyless subscription via
-  claude -p -- so an adopter on the other method knows to switch it per the
-  use-ai-integration skill)
+- requires_llm: <which account type the code was built for, and what an adopter
+  needs> (include this line whenever the app calls an LLM: name the account type
+  -- Anthropic, OpenAI, Google or a pi key; keyed if billed per token, keyless
+  on a plan sign-in -- and any account id or model the code names, since an
+  account id exists only in this workspace; see the use-ai-integration skill)
 
 Derive the real values from the included code (e.g. every service the app
 calls through \`latchkey curl\`, and whether any code calls an LLM). Example:
 - requires_permission: slack-api / slack-read-all (user-approved; adopting
   agent initiates during setup)
-- requires_llm: calls Claude via the keyed litellm path (ANTHROPIC_API_KEY set);
-  an adopter on the keyless subscription path must switch the model calls per
+- requires_llm: keyed; complete() on an Anthropic API-key account named by
+  account=; an adopter names one of their own accounts there per
   use-ai-integration
 
 These lines are what the ADOPTING agent acts on during setup, so a vague or
@@ -645,7 +656,7 @@ new agent. This is the \`use-template\` skill's template path; in short:
    requirements).
 3. Ask whether they want to use the same connectors (e.g. their own Slack).
    If YES: ACTIVATE FIRST -- initiate every \`requires_permission\` line NOW
-   via a latchkey permission request (see the \`latchkey\` skill; the request
+   via a latchkey permission request (see the \`connect-external-service\` skill; the request
    opens the approval/login flow in the Imbue Studio app), wire up any
    \`requires_secret\` values, start the services, and get the app showing
    THE USER'S OWN DATA. Done for a data-backed app means the user can open it
@@ -706,10 +717,8 @@ THUMB_EOF
 #
 # The call-to-action points at the Studio trampoline page (a connector route
 # on the web chrome origin) rather than a bare imbue-studio:// URL, which
-# GitHub renders dead. Both it and the copyable fallback need the repo URL,
-# which does not exist yet (the repo name is confirmed in §6 and the owner
-# comes back from the create call in §8), so both carry
-# ${REPO_URL_PLACEHOLDER} for the lead to substitute before the push.
+# GitHub renders dead. Both it and the copyable fallback carry
+# ${REPO_URL_PLACEHOLDER} (see its definition above).
 
 cat > README.md <<README_EOF
 <p align="center">
@@ -764,19 +773,15 @@ machine-readable half (recipe, requirements, and the environment it needs
 installed) in [\`${MANIFEST_TOML}\`](${MANIFEST_TOML}).
 README_EOF
 
-# 8.5 remove the version history so it never ships in a template
-
-# docs/VERSION_HISTORY.md is WORKSPACE-only, never part of a template: it records
-# where an agent came from and every template it has published (slugs, repo
-# URLs, source commits). None of that belongs in a published template -- and the
-# template base can carry the shipped starter copy of it -- so drop it from the
-# snapshot entirely. An agent created from this template
-# grows its OWN ledger when it first runs update-self or publishes (update-self
-# and publish-template write the starter on demand if the file is absent), so
-# nothing is lost by omitting it here. `rm -f` is safe whether or not the base
-# tree carried the file. This runs AFTER the no-diff guard so it can never make
-# an empty include set look like it had something to publish.
-rm -f docs/VERSION_HISTORY.md
+# 8.5 give the adopting workspace its own empty version history
+if ! ledger_tree="$(git write-tree)" ||
+    # import-path: no-venv -- the worktree reset removes its venv; use the staged stdlib-only update_self_skill for older bases.
+    ! PYTHONPATH="$SCAN_TOOLS_DIR/python" python3 -B \
+        "$SCAN_TOOLS_DIR/python/$TOOL_PACKAGE/snapshot_ledger.py" . "$ledger_tree" ||
+    ! git add -f -- docs/VERSION_HISTORY.md; then
+    echo "build_template.sh: could not prepare and stage the empty version history (see above)" >&2
+    exit 7
+fi
 
 # 9. boot smoke-check WITHOUT side effects, then single commit
 
@@ -857,7 +862,7 @@ fi
 # cold base rather than a full environment build that can fail on something
 # unrelated.
 if ! uv run --no-project --with 'pydantic>=2' python \
-    "$SCAN_TOOLS_DIR/validate_template.py" "$REPO" \
+    "$SCAN_TOOLS_DIR/scripts/validate_template.py" "$REPO" \
     --skip-apt-check --allow-unfinished; then
     echo "build_template.sh: the generated ${MANIFEST_TOML} did not validate (see above)" >&2
     exit 6
@@ -911,8 +916,8 @@ echo "    3. README.md has FILL-IN blocks for 'Why you care', 'How to use it', a
 echo "       making it yours'."
 echo "    4. ${THUMBNAIL} is a generic placeholder (marker comment inside). Replace the whole"
 echo "       file with a bespoke SVG for this app; it is also the README's hero graphic."
-echo "    5. Re-run the validator with NO --skip-apt-check and NO --allow-unfinished:"
-echo "         uv run --no-project --with 'pydantic>=2' python \\"
-echo "             .agents/skills/publish-template/scripts/validate_template.py ."
+echo "    5. Commit, then run the publishing workspace's copy of the validator (\$PT in"
+echo "       references/assembly-worker.md) with NO --skip-apt-check and NO --allow-unfinished:"
+echo "         uv run --no-project --with 'pydantic>=2' python \"\$PT/validate_template.py\" ."
 echo "       That run is the one that rejects an apt package which does not resolve in the"
-echo "       pinned mirror, and any placeholder you left behind. Then commit."
+echo "       pinned mirror, and any placeholder you left behind."

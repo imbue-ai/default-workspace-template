@@ -12,10 +12,11 @@
  */
 
 import m from "mithril";
-import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "./character/ImbueCharacter";
+import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
 import { avatarImageUrl } from "../model/api";
 import type { AvatarMood, AvatarStatus } from "../model/records";
 import type { AvatarState, TaskbarEntry } from "../reducers/desktopState";
+import { partAttrs } from "@imbue/workspace-ui/src/themes/parts";
 import { appGlyph } from "./glyphs";
 
 export interface AvatarImageAttrs {
@@ -25,6 +26,8 @@ export interface AvatarImageAttrs {
   /** Whether the user is at this entry's window. Only the character answers it, and only an entry
    *  knows: a caller that is drawing the avatar as an identifying icon leaves it out. */
   readonly isAttending?: boolean;
+  /** Raised when the character lands as this avatar (a page's character flown here); only the character answers it. */
+  readonly landingCount?: number;
   readonly class: string;
 }
 
@@ -43,11 +46,14 @@ export const AvatarImage: m.ClosureComponent<AvatarImageAttrs> = () => {
           mood,
           isAttending: vnode.attrs.isAttending === true,
           isArriving: isSwitch,
+          landingCount: vnode.attrs.landingCount,
           class: vnode.attrs.class,
         });
       }
       return m("img", {
         "data-avatar-image": design,
+        ...partAttrs("avatar"),
+        "data-avatar-kind": "image",
         src: avatarImageUrl(design, mood),
         alt: "",
         draggable: false,
@@ -73,9 +79,9 @@ function isUserAtWindow(entry: TaskbarEntry): boolean {
   return entry.isFocused && !entry.isMinimized && !entry.isDetached;
 }
 
-/** What an avatar entry's tooltip reads: the title, and a warning when the status may be out of date. */
-function avatarTooltip(title: string, status: AvatarStatus): string {
-  return status.is_stale ? `${title} (status may be out of date)` : title;
+/** What an avatar entry's tooltip reads: the name, and a warning when the status may be out of date. */
+function avatarTooltip(name: string, status: AvatarStatus): string {
+  return status.is_stale ? `${name} (status may be out of date)` : name;
 }
 
 /** The parts of a pinned entry's rendering its style decides, shared by the bar entry and the floating one. */
@@ -83,32 +89,38 @@ export interface EntryStyleParts {
   readonly isAvatar: boolean;
   /** ``data-mood`` and ``data-stale`` in the avatar style; nothing in the plain one. */
   readonly attrs: { readonly "data-mood": AvatarMood | undefined; readonly "data-stale": string | undefined };
-  /** The title, with the stale warning in the avatar style. */
+  /** The app's name, with the stale warning in the avatar style. */
   readonly tooltip: string;
   /** The avatar wearing the mood in the avatar style, else the app's icon at ``glyphSize``. */
   readonly image: m.Children;
 }
 
+/** ``landingCount`` is raised as a page's character lands as the avatar (the floating entry's alone). */
 export function entryStyleParts(
   entry: TaskbarEntry,
   avatar: AvatarState,
   glyphSize: number,
   imageClass: string,
+  landingCount = 0,
 ): EntryStyleParts {
   const isAvatar = entry.look?.style === "avatar";
+  // The entry stands for the app, not for whichever page its window is on (the chat's window is titled after the
+  // chat it shows), so it is named after the app.
+  const name = entry.app?.display_name ?? entry.title;
   return {
     isAvatar,
     attrs: {
       "data-mood": isAvatar ? avatar.status.mood : undefined,
       "data-stale": isAvatar ? (avatar.status.is_stale ? "true" : "false") : undefined,
     },
-    tooltip: isAvatar ? avatarTooltip(entry.title, avatar.status) : entry.title,
+    tooltip: isAvatar ? avatarTooltip(name, avatar.status) : name,
     image: isAvatar
       ? m(AvatarImage, {
           design: avatar.design,
           defaultDesign: avatar.defaultDesign,
           mood: avatar.status.mood,
           isAttending: isUserAtWindow(entry),
+          landingCount,
           class: imageClass,
         })
       : m.trust(appGlyph(entry.app, glyphSize)),

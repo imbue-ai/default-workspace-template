@@ -1,14 +1,10 @@
 """What every route of the shell exchanges: the table its API document publishes and every parse and answer is
-checked against (``app_schema``)."""
+checked against (``imbue.app_sdk``)."""
 
 from typing import Final
 
 from app_manifest.registry import APP_CONTRACT_ROUTE
 from app_manifest.registry import CONTEXT_MENU_ROUTE
-from app_schema.api_schema import AlternateResponse
-from app_schema.api_schema import RouteModels
-from app_schema.api_schema import RouteTable
-from app_schema.api_schema import SchemalessRoute
 from pydantic import BaseModel
 from workspace_layout.answers import ClientView
 from workspace_layout.answers import ClientsListing
@@ -20,17 +16,32 @@ from workspace_layout.answers import InventoryOpAnswer
 from workspace_layout.answers import OpenAnswer
 from workspace_layout.answers import ShowAnswer
 from workspace_layout.answers import TransientOpAnswer
+from workspace_layout.feed import BubblePost
+from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.records import DesktopLayoutView
 from workspace_layout.records import DesktopView
 from workspace_layout.records import EntryPresentation
+from workspace_layout.records import Viewport
 from workspace_layout.records import WindowView
+from workspace_layout.roster import RosterDocument
+from workspace_layout.shell_url import BUBBLES_ROUTE
+from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
+from workspace_layout.shell_url import ROSTER_ROUTE
+from workspace_profile.manifest import KeybindingsMeResponse
+from workspace_themes.desktop_wallpaper import DESKTOP_WALLPAPER_ROUTE_TABLE
+from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
 
+from imbue.app_sdk.api_schema import AlternateResponse
+from imbue.app_sdk.api_schema import RouteModels
+from imbue.app_sdk.api_schema import RouteTable
+from imbue.app_sdk.api_schema import SchemalessRoute
+from imbue.system_interface.api_models import HeartbeatRequest
 from imbue.system_interface.api_models import HeartbeatResponse
 from imbue.system_interface.api_models import PresenceListing
 from imbue.system_interface.api_models import ShellHealthResponse
@@ -40,35 +51,68 @@ from imbue.system_interface.avatar.api_models import AvatarsListing
 from imbue.system_interface.avatar.catalog import DesignRegistration
 from imbue.system_interface.avatar.selection import AvatarSelection
 from imbue.system_interface.documents import MANIFEST_PATH
+from imbue.system_interface.documents import THEME_GALLERY_ROUTE
 from imbue.system_interface.documents import TOUCH_ICON_PATH
 from imbue.system_interface.shell.api_models import AppRunningState
+from imbue.system_interface.shell.api_models import BrowserClientResponse
 from imbue.system_interface.shell.api_models import ClientArrivalResponse
 from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
 from imbue.system_interface.shell.api_models import LaunchResponse
 from imbue.system_interface.shell.api_models import LayoutOpRequest
+from imbue.system_interface.shell.api_models import OwnerLayoutView
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
 from imbue.system_interface.shell.api_models import PlacementsSavedResponse
 from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.api_models import WindowOpenedResponse
 from imbue.system_interface.shell.data_types import ClientShownRequest
 from imbue.system_interface.shell.data_types import LaunchRequest
+from imbue.system_interface.shell.data_types import PageShowRequest
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
 from imbue.system_interface.shell.data_types import WindowLocationReport
 from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.desktop_routes import DesktopMetadataRequest
+from imbue.system_interface.shell.desktop_routes import DesktopOrderRequest
 from imbue.system_interface.shell.desktop_routes import DesktopSettingsRequest
 from imbue.system_interface.shell.desktop_routes import DesktopShortcutRequest
 from imbue.system_interface.shell.desktop_routes import DesktopWallpaperRequest
 from imbue.system_interface.shell.desktop_routes import ShortcutMoveRequest
 from imbue.system_interface.shell.desktop_routes import ShortcutRemoveRequest
 from imbue.system_interface.shell.embedder_messages import EmbedderMessageRelayRequest
+from imbue.system_interface.shell.keybindings_delivery import KeybindingsDeliveryOutcome
+from imbue.system_interface.shell.keybindings_routes import DeliverKeybindingsRequest
+from imbue.system_interface.shell.keybindings_routes import DiscardKeybindingRequest
+from imbue.system_interface.shell.keybindings_routes import KEYBINDINGS_CATALOG_ROUTE
+from imbue.system_interface.shell.keybindings_routes import KEYBINDINGS_DELIVER_ROUTE
+from imbue.system_interface.shell.keybindings_routes import KEYBINDINGS_DISCARD_ROUTE
+from imbue.system_interface.shell.keybindings_routes import KEYBINDINGS_ME_ROUTE
+from imbue.system_interface.shell.keybindings_routes import KEYBINDINGS_RESET_ROUTE
+from imbue.system_interface.shell.keybindings_routes import KEYBINDINGS_SAVE_ROUTE
+from imbue.system_interface.shell.keybindings_routes import KeybindingsCatalogResponse
+from imbue.system_interface.shell.keybindings_routes import ResetKeybindingRequest
+from imbue.system_interface.shell.keybindings_routes import SaveKeybindingRequest
+from imbue.system_interface.shell.keybindings_routes import SaveKeybindingResponse
+from imbue.system_interface.shell.resource_gauge import RESOURCE_GAUGE_ROUTE
+from imbue.system_interface.shell.resource_gauge import RESOURCE_GAUGE_SETTINGS_ROUTE
+from imbue.system_interface.shell.resource_gauge import ResourceGaugeSettings
+from imbue.system_interface.shell.resource_gauge import ResourceGaugeView
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_GATEWAY
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
+from imbue.system_interface.shell.theme_routes import AppThemingRequest
+from imbue.system_interface.shell.theme_routes import AppThemingResponse
+from imbue.system_interface.shell.theme_routes import DefaultThemeResponse
+from imbue.system_interface.shell.theme_routes import ThemeChoiceRequest
+from imbue.system_interface.shell.theme_routes import WorkspaceColorRefreshRequest
+from imbue.system_interface.shell.theme_routes import WorkspaceColorRefreshResponse
+from imbue.system_interface.shell.theme_wire import THEME_ICON_ROUTE
+from imbue.system_interface.shell.theme_wire import ThemeCatalogWire
+from imbue.system_interface.shell.tour import TOUR_ROUTE
+from imbue.system_interface.shell.tour import TourProgress
 from imbue.system_interface.shell.wallpapers import WALLPAPER_ROUTE_PREFIX
 from imbue.system_interface.shell.wallpapers import WallpapersListing
+from imbue.system_interface.workspace_routes import WORKSPACE_ROUTE_TABLE
 
 PRESENCE_PATH: Final[str] = "/api/presence"
 PRESENCE_HEARTBEAT_PATH: Final[str] = "/api/presence/heartbeat"
@@ -97,12 +141,20 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("GET", "/api/ws"): SchemalessRoute(reason="the shell's socket, which every page holds"),
     ("GET", "/api/health"): RouteModels(response_model=ShellHealthResponse),
     ("GET", PRESENCE_PATH): RouteModels(response_model=PresenceListing),
+    # The view reads the body itself: a page from before the body was sent posts none.
     ("POST", PRESENCE_HEARTBEAT_PATH): RouteModels(
+        request_model=HeartbeatRequest,
         response_model=HeartbeatResponse,
         alternate_responses=(AlternateResponse(status=HTTP_NO_CONTENT),),
+        is_body_parsed_by_view=True,
     ),
+    ("GET", ROSTER_ROUTE): RouteModels(response_model=RosterDocument),
+    ("GET", f"{ROSTER_ROUTE}/{{key}}/picture"): _IMAGE,
     # Section 5.1 and 5: the client-activity report, and an app's lifecycle
     ("POST", CLIENT_ACTIVITY_ROUTE): RouteModels(request_model=ClientActivityReport, success_status=HTTP_NO_CONTENT),
+    # The multiplayer spec, sections 6.4 and 6.5: the tray's feed from the chat app
+    ("POST", BUBBLES_ROUTE): RouteModels(request_model=BubblePost, success_status=HTTP_NO_CONTENT),
+    ("POST", CHATS_ACTIVITY_ROUTE): RouteModels(request_model=ChatsActivityReport, success_status=HTTP_NO_CONTENT),
     ("POST", "/api/apps/{name}/stop"): RouteModels(response_model=AppRunningState),
     ("POST", "/api/apps/{name}/start"): RouteModels(response_model=AppRunningState),
     ("POST", "/api/apps/{name}/quit"): RouteModels(response_model=AppRunningState),
@@ -110,6 +162,9 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("GET", DESKTOPS_ROUTE): RouteModels(response_model=DesktopsListing),
     ("POST", DESKTOPS_ROUTE): RouteModels(
         request_model=DesktopMetadataRequest, response_model=DesktopView, success_status=HTTP_CREATED
+    ),
+    ("POST", f"{DESKTOPS_ROUTE}/order"): RouteModels(
+        request_model=DesktopOrderRequest, response_model=DesktopsListing
     ),
     ("POST", "/api/desktops/{desktop_id}/settings"): _edits_desktop(DesktopSettingsRequest),
     ("POST", "/api/desktops/{desktop_id}/wallpaper"): _edits_desktop(DesktopWallpaperRequest),
@@ -133,12 +188,16 @@ SHELL_ROUTE_TABLE: RouteTable = {
         request_model=WindowLocationReport, response_model=WindowView
     ),
     # Section 5.4: placements
-    ("GET", "/api/placements/{desktop_id}"): RouteModels(response_model=DesktopLayoutView),
+    ("GET", "/api/placements/{desktop_id}"): RouteModels(
+        response_model=DesktopLayoutView,
+        alternate_responses=(AlternateResponse(status=200, model=OwnerLayoutView),),
+    ),
     ("POST", "/api/placements/{desktop_id}"): RouteModels(
         request_model=PlacementsSaveRequest, response_model=PlacementsSavedResponse
     ),
     # Section 5.5: the arrival, the clients, wallpapers, and the inventory document
-    ("POST", "/api/clients/{client_id}/arrive"): RouteModels(response_model=ClientArrivalResponse),
+    ("POST", "/api/browsers/{browser_id}/arrive"): RouteModels(response_model=ClientArrivalResponse),
+    ("GET", "/api/browsers/{browser_id}/client"): RouteModels(response_model=BrowserClientResponse),
     ("GET", CLIENTS_ROUTE): RouteModels(response_model=ClientsListing),
     ("POST", "/api/clients/{client_id}/entries/{app}"): RouteModels(
         request_model=EntryPresentation, response_model=ClientView
@@ -146,9 +205,28 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", "/api/clients/{client_id}/shown"): RouteModels(
         request_model=ClientShownRequest, response_model=ClientView
     ),
+    ("POST", "/api/clients/{client_id}/viewport"): RouteModels(request_model=Viewport, response_model=ClientView),
+    ("POST", "/api/clients/{client_id}/show"): RouteModels(request_model=PageShowRequest, response_model=ShowAnswer),
     ("GET", INVENTORY_ROUTE): RouteModels(response_model=InventoryDocument),
     ("GET", "/api/wallpapers"): RouteModels(response_model=WallpapersListing),
     ("GET", f"{WALLPAPER_ROUTE_PREFIX}/{{kind}}/{{name}}"): _IMAGE,
+    # The workspace-themes plan: the gallery, the catalog and its default, each desktop's theme, icons, and theme files
+    ("GET", THEME_GALLERY_ROUTE): SchemalessRoute(reason="the theme gallery page"),
+    ("GET", "/api/themes"): RouteModels(response_model=ThemeCatalogWire),
+    ("POST", "/api/themes/default"): RouteModels(
+        request_model=ThemeChoiceRequest, response_model=DefaultThemeResponse
+    ),
+    ("POST", "/api/desktops/{desktop_id}/theme"): _edits_desktop(ThemeChoiceRequest),
+    ("GET", THEME_ICON_ROUTE): _IMAGE,
+    **THEME_STATIC_ROUTE_TABLE,
+    **DESKTOP_WALLPAPER_ROUTE_TABLE,
+    ("POST", "/api/apps/{app_name}/theming"): RouteModels(
+        request_model=AppThemingRequest, response_model=AppThemingResponse
+    ),
+    # The design system: Imbue Studio says the workspace colour changed
+    ("POST", "/api/workspace-color/refresh"): RouteModels(
+        request_model=WorkspaceColorRefreshRequest, response_model=WorkspaceColorRefreshResponse
+    ),
     # Section 5.6: the embedder-message relay
     ("POST", "/api/embedder-messages"): RouteModels(
         request_model=EmbedderMessageRelayRequest,
@@ -183,4 +261,29 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("GET", "/api/avatars/{design_id}/icon.png"): _IMAGE,
     ("GET", "/api/avatars/{design_id}/source.svg"): SchemalessRoute(reason="the design's SVG, as a download"),
     ("POST", "/api/avatar-selection"): RouteModels(request_model=AvatarSelection, response_model=AvatarSelected),
+    # The show-around tour
+    ("GET", TOUR_ROUTE): RouteModels(response_model=TourProgress),
+    ("POST", TOUR_ROUTE): RouteModels(request_model=TourProgress, response_model=TourProgress),
+    # The tray's resource gauge
+    ("GET", RESOURCE_GAUGE_ROUTE): RouteModels(response_model=ResourceGaugeView),
+    ("POST", RESOURCE_GAUGE_SETTINGS_ROUTE): RouteModels(
+        request_model=ResourceGaugeSettings, response_model=ResourceGaugeView
+    ),
+    # Keybindings (user-profile-state spec, sections 9.3 and 10.3)
+    ("GET", KEYBINDINGS_ME_ROUTE): RouteModels(response_model=KeybindingsMeResponse),
+    ("GET", KEYBINDINGS_CATALOG_ROUTE): RouteModels(response_model=KeybindingsCatalogResponse),
+    ("POST", KEYBINDINGS_SAVE_ROUTE): RouteModels(
+        request_model=SaveKeybindingRequest, response_model=SaveKeybindingResponse
+    ),
+    ("POST", KEYBINDINGS_DISCARD_ROUTE): RouteModels(
+        request_model=DiscardKeybindingRequest, response_model=KeybindingsDeliveryOutcome
+    ),
+    ("POST", KEYBINDINGS_RESET_ROUTE): RouteModels(
+        request_model=ResetKeybindingRequest, response_model=KeybindingsDeliveryOutcome
+    ),
+    ("POST", KEYBINDINGS_DELIVER_ROUTE): RouteModels(
+        request_model=DeliverKeybindingsRequest, response_model=KeybindingsDeliveryOutcome
+    ),
+    # The workspace routes: the state the workspace owns, as a client outside it reads and changes it
+    **WORKSPACE_ROUTE_TABLE,
 }

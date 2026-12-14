@@ -125,8 +125,7 @@ class ModelChoice(FrozenModel):
 class SwitchMode(StrEnum):
     """How a harness's model bar behaves. ONE value per harness; it governs the
     model, effort, and fast axes uniformly. It has nothing to do with which axes
-    are *shown* -- that is decided purely by the matched model's data. claude and pi
-    use EAGER_THEN_RECONCILE; codex uses ON_CHANGE."""
+    are *shown* -- that is decided purely by the matched model's data."""
 
     # Optimistic: the chip moves on click, then reconciles from disk.
     EAGER_THEN_RECONCILE = "eager_then_reconcile"
@@ -137,12 +136,6 @@ class SwitchMode(StrEnum):
     # choice reads as instant while never showing a value the daemon has not accepted. The frontend
     # derives ``optimistic = switch_mode === "eager_then_reconcile"``, so this yields no overlay.
     ON_CHANGE = "on_change"
-    # Display-only: the bar REFLECTS the harness's model and cannot drive it. The frontend
-    # renders the slots non-interactive (a readonly trigger + "use the agent terminal"
-    # tooltip) and never opens a picker. antigravity uses it: agy's `/model` is an
-    # interactive TUI picker with no scriptable one-shot form, and its `--model` flag applies
-    # only at launch, so there is no mid-session switch to offer.
-    READ_ONLY = "read_only"
 
 
 class PickerMode(StrEnum):
@@ -156,9 +149,11 @@ class PickerMode(StrEnum):
     # A search box filters the options by tag (pi -- huge, auth-gated sets).
     SEARCH = "search"
     # A LIST-rendered picker whose OPTIONS are per-agent, fetched live from the model-options
-    # endpoint (not the static catalog, which is empty). Codex uses it: its model set, each
+    # endpoint rather than read from the static catalog. Codex uses it: its model set, each
     # model's efforts, and fast support all come from the daemon's ``model/list``, so there is
     # no static list to render -- the picker sources the full options per open (D2: always fresh).
+    # Antigravity uses it for what the account's own agy lists (see ``antigravity/model_list.py``),
+    # and grok for the model list its agent caches, with its catalog standing in until one is cached.
     DYNAMIC = "dynamic"
 
 
@@ -289,6 +284,19 @@ def match_option(identity: ModelIdentity, options: tuple[ModelOption, ...]) -> M
     return matched
 
 
+def derived_option(identity: ModelIdentity) -> ModelOption:
+    """An option for a live model a harness's catalog does not list: labelled by its id, with its reported
+    effort as its only effort, and kept out of the picker."""
+    return ModelOption(
+        id=identity.model_id,
+        label=identity.model_id,
+        harness_reported_model_id=identity.model_id,
+        efforts=(EffortChoice(level=identity.effort),) if identity.effort is not None else (),
+        supports_fast=False,
+        in_picker=False,
+    )
+
+
 def resolve_model_choice(identity: ModelIdentity, options: tuple[ModelOption, ...]) -> ModelChoice:
     """The live selection as the browser should see it: matched option plus a usable identity.
 
@@ -343,7 +351,7 @@ class HarnessModelResolver(ABC):
     the spec, beside ``catalog_factory`` -- deliberately NOT on this resolver, which is
     now write-only) -- so the resolver only owns the harness-specific WRITE side:
 
-    * :meth:`switch` -- apply a selection (a no-op for a display-only harness)
+    * :meth:`switch` -- apply a selection
     * :meth:`list_offered_models` -- the picker's offer set (only pi overrides it;
       its offer set is per-agent and auth-gated)
 
@@ -377,18 +385,20 @@ class HarnessModelResolver(ABC):
         account exists -- a classmethod for the same reason: there is no agent to build from. The
         default is None, the honest answer for a harness whose catalog is static and the same on
         every account of it (claude, pi): the catalog is the offer, and the account changes nothing
-        about it. A harness whose set is account-derived (codex) overrides this and asks the
-        account.
+        about it. A harness whose set is account-derived (codex, antigravity, grok) overrides this
+        and asks the account.
         """
         return None
 
     def list_offered_options(self) -> tuple["ModelOption", ...] | None:
         """The FULL per-agent options to render in a DYNAMIC picker, or None for a static catalog.
 
-        A dynamic harness (codex) has no static catalog: its model set, each model's efforts, and
-        fast support are all account/daemon-derived, so ids alone (:meth:`list_offered_models`)
-        cannot carry the per-model effort/fast the picker needs. Such a harness overrides this to
-        return the full :class:`ModelOption`s, fetched fresh per picker-open (D2). The default --
+        A dynamic harness's (codex, antigravity, grok) model set, each model's efforts, and fast
+        support are all account-derived, so ids alone (:meth:`list_offered_models`) cannot carry the
+        per-model effort/fast the picker needs. Such a harness overrides this to return the full
+        :class:`ModelOption`s per picker-open: codex fetches them fresh (D2), antigravity answers its
+        account's last kept listing and refreshes it behind, and grok reads the list its agent caches,
+        or its catalog until there is one. The default --
         for a static, catalog-backed harness (claude, pi) -- returns None: the picker renders the
         catalog options (narrowed by :meth:`list_offered_models`)."""
         return None

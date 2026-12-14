@@ -9,17 +9,48 @@ command, logs) or adds/removes a program, rather than only its code.
 Background services are defined as `[program:<name>]` sections, one program
 per file under `system/supervisord.conf.d/`, pulled in by an `[include]` glob
 in `system/supervisord.conf` at the repo root (which otherwise holds only the
-daemon's own config). `uv run bootstrap` runs first-boot
-setup and then `exec`s `supervisord` in the foreground (in the `bootstrap`
-tmux window); supervisord starts and supervises every program. supervisord
+daemon's own config). The `bootstrap` tmux window syncs the venv and runs
+`bootstrap`, which does first-boot setup and then `exec`s `supervisord` in the
+foreground; supervisord starts and supervises every program. supervisord
 does **not** watch the config file -- you apply changes with
 `supervisorctl`.
+
+## Contents
+
+- A program generated for an app
+- Program format
+- OOM priority (memory-pressure shedding)
+- Adding a service
+- Removing a service
+- Modifying a service
+- Inspecting services
+- Important
+
+## A program generated for an app
+
+The program files of an app the workspace built or installed (one with a
+record under `system/config/apps/`) are generated from its `app.toml` and its
+record by `app-install`, and each begins with a comment saying so. The
+sections below on adding, removing and modifying a program are for every
+other program; for such an app:
+
+- **Add it** with the `build-app` skill's scaffolder, or
+  `uv run --no-sync app-install add <package>` for an app directory that
+  already exists.
+- **Change how it runs** in its `app.toml` (`[run]`, `[[services]]`,
+  `[[secrets]]`; a `command` there is one of the app's console scripts when
+  the app has a `pyproject.toml`, and is run as given otherwise), then
+  `uv run --no-sync app-install regenerate <name>` and
+  `supervisorctl reread && supervisorctl update`. Never edit the generated
+  file: `uv run --no-sync app-install check` reports it, and the next
+  regenerate overwrites it.
+- **Remove it** with `uv run --no-sync app-install uninstall <name>`.
 
 ## Program format
 
 ```ini
-[program:my-service]
-command=python3 system/services/oom_priority/bin/oom_tag_service.py user uv run my-service
+[program:<name>]
+command=python3 system/services/oom_priority/bin/oom_tag_service.py user bash -c "python3 system/scripts/workspace_bare_scripts/venv_links.py ensure-project system/services/<package> && uv sync --locked --project system/services/<package> && exec system/services/<package>/.venv/bin/<name>"
 directory=/home/user/workspace
 autostart=true
 autorestart=true
@@ -28,8 +59,8 @@ autorestart=true
 startretries=1000000
 stopasgroup=true
 killasgroup=true
-stdout_logfile=/var/log/supervisor/my-service-stdout.log
-stderr_logfile=/var/log/supervisor/my-service-stderr.log
+stdout_logfile=/var/log/supervisor/<name>-stdout.log
+stderr_logfile=/var/log/supervisor/<name>-stderr.log
 stdout_logfile_maxbytes=10MB
 stderr_logfile_maxbytes=10MB
 stdout_logfile_backups=3
@@ -38,12 +69,15 @@ stderr_logfile_backups=3
 
 Key fields:
 
-- `command` -- the program to run. **supervisord exec's this directly (no
+- `command` -- the program to run. Never run a long-running program under
+  `uv run`: sync `--frozen`, then `exec` the entry point, so no `uv` process
+  stays resident as its parent (see
+  [running-python.md](running-python.md)). **supervisord exec's this directly (no
   shell)**, so anything that chains with `&&`, sets an inline env var, or uses
   other shell syntax must be wrapped in `bash -c "..."`:
 
   ```ini
-  command=python3 system/services/oom_priority/bin/oom_tag_service.py user bash -c "python3 system/scripts/forward_port.py --manifest system/apps/foo/app.toml --url http://localhost:8090 && exec foo"
+  command=python3 system/services/oom_priority/bin/oom_tag_service.py user bash -c "python3 system/scripts/workspace_bare_scripts/venv_links.py ensure-project system/apps/<package> && uv sync --locked --project system/apps/<package> && python3 system/scripts/forward_port.py --manifest system/apps/<package>/app.toml --url http://localhost:8090 && exec system/apps/<package>/.venv/bin/<name>"
   ```
 
   The `python3 system/services/oom_priority/bin/oom_tag_service.py user` prefix is the **OOM band tag**
@@ -57,11 +91,11 @@ Key fields:
   it must be DNS-safe: lowercase letters/digits with single hyphens
   (underscores are tolerated only for legacy names like `system_interface`),
   not `localhost`, and not starting with `host-` or `agent-`. The app then
-  runs as its own tool's entry point (`foo`, installed by
-  `uv tool install -e system/apps/foo`), never through `uv run`: every Python
-  app has its own uv tool environment, and the root venv is for background
-  services. A registration with no app directory (a preview, an isolated test
-  server, the owner-exec service) keeps the manifest-less
+  execs its entry point from a venv, never through `uv run`: a built-in from the
+  root venv (`.venv/bin/<name>`), and a user-built app or service from its own,
+  after syncing it (`system/apps/<package>/.venv/bin/<name>`; see "User packages are
+  standalone projects" in [running-python.md](running-python.md)). A registration with no app directory (a preview, an isolated test
+  server) keeps the manifest-less
   `forward_port.py --name <name> --url <url>` form with `--internal` or
   `--no-icon`, and never passes `--program`.
 - `directory=/home/user/workspace` -- run from the repo root, so cwd-relative paths
@@ -81,7 +115,10 @@ Key fields:
   **built-in services** keep `startretries=1000000`, deliberately: the workspace
   is unusable without them, so retrying forever beats giving up. Note that a
   program with `startsecs=30` sits in `STARTING` for its first 30 seconds, and
-  `supervisorctl start`/`restart` block for that long; only `BACKOFF` or `FATAL`
+  `supervisorctl start`/`restart` block for that long although the app answers
+  within a second; bounce an app with `uv run --no-sync system/scripts/workspace_scripts/verify_app.py
+  <name> --restart ...` instead, which starts it through supervisord's RPC
+  without waiting and reads readiness from the port. Only `BACKOFF` or `FATAL`
   means it failed.
 - `stopasgroup=true` / `killasgroup=true` -- signal the whole `bash -c` process
   group on stop, so a wrapped command shuts down cleanly.
@@ -143,7 +180,8 @@ than ~1s later, and it keeps the command self-documenting.
 
    `reread` re-parses the config; `update` starts newly-added programs, stops
    removed ones, and restarts changed ones.
-3. Confirm it is running: `supervisorctl status <name>`.
+3. Confirm it is running: `supervisorctl status <name>`. Then scan its log with
+   the `check-app-errors` skill: a program that is up may still be logging errors.
 
 ## Removing a service
 
@@ -151,17 +189,20 @@ than ~1s later, and it keeps the command self-documenting.
 2. `supervisorctl reread && supervisorctl update` -- supervisord stops and
    forgets the removed program.
 
-For an app, also drop its `data/.state/apps.toml` entry with
-`python3 system/scripts/forward_port.py --name <name> --remove` and its tool
-environment with `uv tool uninstall <name>`; for a scaffolded web lib,
-`build-app`'s `cleanup.md` reference covers the full teardown.
+For an app without a record, also drop its `data/.state/apps.toml` entry with
+`python3 system/scripts/forward_port.py --name <name> --remove`. An app with a
+record is removed with `uv run --no-sync app-install uninstall <name>`
+instead; the `update-app` skill covers the full teardown.
 
 ## Modifying a service
 
 1. Change the program's `command` (or other fields) in its `system/supervisord.conf.d/<name>.conf`.
 2. `supervisorctl reread && supervisorctl update` applies the change (it
    restarts the program when its definition changed). To bounce a program
-   without editing its config, use `supervisorctl restart <name>`.
+   without editing its config, use `uv run --no-sync system/scripts/workspace_scripts/verify_app.py
+   <name> --restart` for an app (no 30 s wait) or `supervisorctl restart <name>`
+   for a daemon.
+3. Once it is back up, scan its log with the `check-app-errors` skill.
 
 ## Inspecting services
 

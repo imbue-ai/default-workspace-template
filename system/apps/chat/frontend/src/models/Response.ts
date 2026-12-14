@@ -8,7 +8,9 @@ import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { getActiveDesktopId, getClientId } from "@imbue/workspace-ui/src/models/ClientIdentity";
 import { isHandoffPromptChip } from "./handoffPrompt";
 import { dropOutgoingByMessageId, noteBackendArrivals } from "./OutgoingMessages";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
+import { ensureParticipantsKnowAuthors } from "./Participants";
+import { describeRequestError, isUnansweredRequest } from "@imbue/workspace-ui/src/models/request-error";
+import { framingChatRoot } from "../embedApi";
 
 export interface SubagentMetadata {
   agent_type: string;
@@ -41,14 +43,13 @@ export interface ToolCall {
   action_verb?: string;
   action_target?: string;
   // The agent's OWN words for why it made this call, present only where the tool
-  // records them (claude's shell and delegation tools ask for a description; no
-  // other tool takes one). Never inferred, so an absent note means the chip says
-  // what the call did instead of why.
+  // records them. Never inferred, so an absent note means the chip says what the
+  // call did instead of why.
   action_note?: string;
-  // For Agent tool calls: the description and subagent_type from the tool input, present
-  // as soon as the call appears so the rich card can render before the subagent session is
-  // linked. subagent_metadata (with the session_id for the click-through) is filled in once
-  // the linkage is resolved.
+  // For a call that delegates to a sub-agent, and no other: the description and subagent_type
+  // from the tool input, present as soon as the call appears so the rich card can render before
+  // the subagent session is linked. subagent_metadata (with the session_id for the click-through)
+  // is filled in once the linkage is resolved.
   description?: string;
   subagent_type?: string;
   subagent_metadata?: SubagentMetadata;
@@ -97,6 +98,8 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
   display?:
     | "hidden"
     | "chip"
+    // A chip of the person's own doing (a bash-mode command and its output), drawn on their side.
+    | "person_chip"
     | "skill_expansion"
     | "permission_resolution"
     | "secret_resolution"
@@ -106,15 +109,18 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
   // Chip title ("Stop hook feedback", "Background task", ...) or skill name.
 
   display_label?: string;
+  // True for a message the agent took into the turn it was already running (the user sent
+  // it while the agent worked), rather than one that started a turn. Claude's, Codex's and Pi's parsers stamp it.
+  delivered_mid_turn?: boolean;
   // The body to display when a wrapper sentinel was stripped (a fleet nudge), a notice's
   // summary line, or the user's own words behind machine context (prompt_with_context: a
   // seeded chat's context block, or background-task reports flushed into the turn). On a
   // secret_resolution, the notice without the reports a harness flushed with it.
   display_body?: string;
   // permission_resolution / secret_resolution only: the verdict written onto the
-  // earlier card (granted / denied / error for a permission card; stored / declined /
-  // superseded for a secret card).
-  resolution?: "granted" | "denied" | "error" | "stored" | "declined" | "superseded";
+  // earlier card (granted / denied / error / cloud_connections for a permission card;
+  // stored / declined / superseded for a secret card).
+  resolution?: "granted" | "denied" | "error" | "cloud_connections" | "stored" | "declined" | "superseded";
   // permission_resolution / secret_resolution only: the resolved request's own id,
   // when the notice carries one (absent for a permission notice recorded before
   // request-id embedding shipped, which the walk instead correlates by arrival
@@ -127,10 +133,19 @@ export interface UserMessageEvent extends BaseTranscriptEvent {
   // status (a compaction) only: who started it -- the chat's idle sweep, the user's /compact, or
   // the harness itself. Null or absent when the chat app could not tell.
   compaction_cause?: CompactionCause | null;
+  // Who wrote the message when it was not the owner (the multiplayer spec, section 5.2): their
+  // participant key, joined from the chat's author annotations, and the name they were called at
+  // the time. Absent for the owner's turns and for every turn from before authors were kept.
+  author?: string;
+  author_name?: string;
 }
 
 /** Who started a compaction (the backend's ``CompactionCause``). */
 export type CompactionCause = "idle" | "manual" | "native";
+
+/** The API-error kind of a plan whose usage ran out (a 5-hour, weekly or monthly limit): unlike a
+ *  rate limit it does not pass in a moment, so its card leads with the move to another provider. */
+export const USAGE_LIMIT_KIND = "usage_limit";
 
 /**
  * A model turn: prose text and/or tool calls. Every field below is always
@@ -157,13 +172,16 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // style it as an error. Harness-agnostic: any harness that surfaces a provider error
   // stamps these same fields.
   is_api_error: boolean;
-  // The normalized error kind ("overloaded", "rate_limit", "api_error", ...). Null when
+  // The normalized error kind ("overloaded", "rate_limit", "usage_limit", ...). Null when
   // this is not an API error, and also when it is one whose kind we do not name -- so it
-  // is carried for wording only, and never gates whether the error renders.
+  // decides what the failed turn's card says, and never whether the card renders.
   api_error_kind: string | null;
   // True when the API error is the model provider's fault (a 5xx / overloaded)
-  // rather than our request -- these get the "not Imbue Studio's fault" note.
+  // rather than our request -- these say it isn't an Imbue Studio problem.
   is_provider_fault: boolean;
+  // When a usage-limit error's limit lifts (ISO 8601), on a harness that states it (claude);
+  // absent otherwise.
+  limit_resets_at?: string;
   // True when the harness recorded READABLE reasoning for this turn (codex summaries,
   // pi thinking blocks, agy step reasoning; never claude, whose thinking is encrypted).
   // The text itself loads on demand through the detail endpoint.
@@ -196,9 +214,21 @@ export interface ToolResultEvent extends BaseTranscriptEvent {
   // The secret request the request script echoed on stdout, parsed the same way; the
   // secret card renders from this field.
   secret_request?: Record<string, unknown>;
+  // How many images the output carries, each served by the result's images route;
+  // absent when it carries none.
+  image_count?: number;
+  // True when those images were made by image generation, rather than one the agent
+  // only looked at (codex's view_image).
+  is_generated_image?: boolean;
   // NEVER on the wire: only the frontend-synthesized skill-expansion results (see
   // buildToolResultsWithSkillExpansions) carry inline output.
   output?: string;
+}
+
+/** Whether a result says its call never ran: it failed with neither tk output nor an error snippet, and the
+ *  backend gives a hook's or a guard's refusal neither. */
+export function isRefusedResult(toolResult: ToolResultEvent | null | undefined): boolean {
+  return toolResult?.is_error === true && !toolResult.tk_stamp && !toolResult.error_snippet;
 }
 
 /**
@@ -222,11 +252,19 @@ export interface SpecialTranscriptEvent extends BaseTranscriptEvent {
 }
 
 /** The ``source`` of the events of a seeded chat's seed segment (the backend's ``SEED_SOURCE``):
- *  the turns the Imbue Studio app wrote before the workspace had any agent. */
+ *  turns written before any agent joined the chat. */
 export const SEED_SOURCE = "seed";
 
 /** The pseudo-harness a seed segment reads as (the backend's ``HarnessType.SEED``). */
 export const SEED_HARNESS = "seed";
+
+/** Where a recurrence of a recurring chat begins (the backend's ``RECURRENCE_START_FIELD``): its number, and when
+ *  its first agent started. */
+export interface RecurrenceStart {
+  recurrence: number;
+  // ISO 8601.
+  started_at: string;
+}
 
 /**
  * The chat moved from one agent to the next (a handoff between harnesses): the chat-level
@@ -252,6 +290,8 @@ export interface AgentSwitchEvent extends BaseTranscriptEvent {
   // asked for and no handoff prompt delivered. There was no handoff to show, so the page shows no
   // node for it.
   is_fresh_start: boolean;
+  // Present only on the switch into the first agent of another recurrence, where the page draws a divider.
+  recurrence_start?: RecurrenceStart;
 }
 
 /**
@@ -280,7 +320,7 @@ export interface ResponseItem {
   output_tokens: number | null;
 }
 
-interface EventsResponse {
+export interface EventsResponse {
   events: TranscriptEvent[];
   // Global index of the first returned event within the full transcript, and the
   // transcript's total length. Together they place the loaded window in the whole
@@ -288,6 +328,9 @@ interface EventsResponse {
   // more history exists above (offset > 0) and below (offset + events < total).
   offset?: number;
   total?: number;
+  // Part of the chat's history existed and is gone (claude deleted a session file mngr's raw copy
+  // still holds), so the page says so rather than showing less without a word.
+  history_missing?: boolean;
 }
 
 // Hard cap on every transcript fetch. A request that never settles (e.g. a
@@ -565,6 +608,8 @@ const notFoundChatIds = new Set<string>();
 // things -- an empty transcript, or one that has not loaded (or whose load failed) -- and a caller
 // that acts on "this chat has no user turn" must be able to tell them apart.
 const loadedChatIds = new Set<string>();
+// Chats whose latest transcript read reported deleted history (`EventsResponse.history_missing`).
+const historyMissingChatIds = new Set<string>();
 
 /** Where a chat's transcript snapshot stands: in flight, failed, or settled. */
 export interface TranscriptLoadState {
@@ -636,6 +681,11 @@ export function hasMoreAfter(chatId: string): boolean {
 
 export function isConversationNotFound(chatId: string): boolean {
   return notFoundChatIds.has(chatId);
+}
+
+/** Whether this chat's latest transcript read said part of its history was deleted. */
+export function isHistoryMissing(chatId: string): boolean {
+  return historyMissingChatIds.has(chatId);
 }
 
 /** Whether a transcript snapshot for this chat has landed, so an empty window means an empty
@@ -710,14 +760,89 @@ function mergeLateSubagentMetadata(prior: TranscriptEvent, incoming: TranscriptE
  *  Not a successor's handoff prompt (the chat app's own message; the message it folds in is the
  *  switch marker's to show), and not a seed segment's turns (written before any page existed). */
 function arrivedUserEventIds(events: readonly TranscriptEvent[]): string[] {
-  return events
-    .filter((event) => event.type === "user_message" && event.source !== SEED_SOURCE && !isHandoffPromptChip(event))
-    .map((event) => event.event_id);
+  return events.filter(isSentUserTurn).map((event) => event.event_id);
+}
+
+/** How many turns users' messages opened for ``agentId`` from ``since`` (ISO 8601) on, in the chat's loaded
+ *  transcript: the real forms of the messages a switch that began then has delivered to it. */
+export function countSentTurnsSince(chatId: string, agentId: string, since: string): number {
+  const sinceMs = Date.parse(since);
+  return getEventsForChat(chatId).filter(
+    (event) =>
+      isSentUserTurn(event) && (event.agent_id ?? agentId) === agentId && Date.parse(event.timestamp) >= sinceMs,
+  ).length;
+}
+
+function isSentUserTurn(event: TranscriptEvent): event is UserMessageEvent {
+  return event.type === "user_message" && event.source !== SEED_SOURCE && !isHandoffPromptChip(event);
+}
+
+/** The user turns the chat's loaded transcript holds now, so a turn that lands later can be told apart. */
+export function sentUserTurnIds(chatId: string): ReadonlySet<string> {
+  return new Set(arrivedUserEventIds(getEventsForChat(chatId)));
+}
+
+/**
+ * Whether a user turn holding exactly ``text`` has reached the chat's transcript since ``priorTurnIds``
+ * were read. Matched on the text, not by position: another turn landing meanwhile (a queued message, a
+ * send from another window) is not this one.
+ */
+export function hasUserTurnLandedSince(chatId: string, text: string, priorTurnIds: ReadonlySet<string>): boolean {
+  return userTurnIdsLandedSince(getEventsForChat(chatId), text, priorTurnIds).length > 0;
+}
+
+/** The user turns among ``events`` holding exactly ``text``, oldest first. */
+export function userTurnsHolding(events: readonly TranscriptEvent[], text: string): UserMessageEvent[] {
+  const wanted = text.trim();
+  return events.filter(isSentUserTurn).filter((event) => event.content.trim() === wanted);
+}
+
+/** The ids of the user turns among ``events`` holding exactly ``text`` that are not among ``priorTurnIds`` and
+ *  came after all of them, oldest first (see ``hasUserTurnLandedSince``). */
+export function userTurnIdsLandedSince(
+  events: readonly TranscriptEvent[],
+  text: string,
+  priorTurnIds: ReadonlySet<string>,
+): string[] {
+  const wanted = text.trim();
+  const landed: string[] = [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (!isSentUserTurn(event)) {
+      continue;
+    }
+    // Everything before a turn that was already there was already there too.
+    if (priorTurnIds.has(event.event_id)) {
+      break;
+    }
+    if (event.content.trim() === wanted) {
+      landed.unshift(event.event_id);
+    }
+  }
+  return landed;
+}
+
+// Per chat, the agent's latest work (a reply, a tool call or its result) the live stream brought this
+// page, and when: when the user saw it land, on this page's clock.
+const liveAgentWorkByChat = new Map<string, { eventId: string; at: number }>();
+
+/** When the live stream brought this page the agent's work `eventId`, or null when that is not the
+ *  latest such event it brought (or it brought none). */
+export function liveArrivalOfAgentWork(chatId: string, eventId: string): number | null {
+  const latest = liveAgentWorkByChat.get(chatId);
+  return latest !== undefined && latest.eventId === eventId ? latest.at : null;
 }
 
 export function appendEvents(chatId: string, newEvents: TranscriptEvent[]): void {
   if (storeFor(chatId).append(newEvents)) {
     m.redraw();
+  }
+  for (let i = newEvents.length - 1; i >= 0; i--) {
+    const event = newEvents[i];
+    if (event.type === "assistant_message" || event.type === "tool_result") {
+      liveAgentWorkByChat.set(chatId, { eventId: event.event_id, at: Date.now() });
+      break;
+    }
   }
   // Route live user-message arrivals through the optimistic-send layer so a
   // "Sending…" bubble drops the instant its real message lands in the transcript
@@ -728,6 +853,7 @@ export function appendEvents(chatId: string, newEvents: TranscriptEvent[]): void
   if (userEventIds.length > 0) {
     noteBackendArrivals(chatId, userEventIds);
   }
+  ensureParticipantsKnowAuthors(newEvents.filter(isSentUserTurn));
   // A switch marker is the real form of the message it carries (the successor's opening
   // bubble), so it stands that message's bubble down by id: a bubble the switch's end
   // brought back before the marker landed goes here, and one the marker preceded is
@@ -771,6 +897,17 @@ export function evictEvents(chatId: string, side: "older" | "newer", count: numb
   return removed;
 }
 
+/** Record what a read said about deleted history. Any read counts, not just the snapshot: the server
+ *  reports on every segment loaded so far, and an earlier agent's segment is first loaded by a page
+ *  that reaches it. */
+export function noteHistoryMissing(chatId: string, result: EventsResponse): void {
+  if (result.history_missing === true) {
+    historyMissingChatIds.add(chatId);
+  } else {
+    historyMissingChatIds.delete(chatId);
+  }
+}
+
 function placeWindow(chatId: string, result: EventsResponse): void {
   const offset = result.offset ?? 0;
   const total = result.total ?? offset + result.events.length;
@@ -803,6 +940,31 @@ export async function whenTranscriptLoadSettles(chatId: string): Promise<boolean
   return true;
 }
 
+/** The chat's newest events, as a first load reads them. */
+export function requestTailEvents(chatId: string): Promise<EventsResponse> {
+  return m.request<EventsResponse>({
+    method: "GET",
+    url: apiUrl("/api/chats/:chatId/events"),
+    params: { chatId },
+    config: applyEventsRequestTimeout,
+  });
+}
+
+/** The read the chat root started as it created this page's frame when there is one, else this page's own. A failed
+ *  root read is asked again here, so its failure (a 404 latching not-found, say) is always this page's own. */
+async function readTailSnapshot(chatId: string): Promise<EventsResponse> {
+  const fromRoot = framingChatRoot()?.takeTranscriptSnapshot(chatId) ?? null;
+  if (fromRoot !== null) {
+    try {
+      // Copied into this window, so nothing here holds objects of the root's (their prototypes are the root's).
+      return structuredClone(await fromRoot);
+    } catch (error) {
+      console.info(`The chat root's transcript read for chat ${chatId} failed; reading it again`, error);
+    }
+  }
+  return requestTailEvents(chatId);
+}
+
 async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
   notFoundChatIds.delete(chatId);
   // Moved on the attempt, not on its outcome: whoever is about to learn the
@@ -816,12 +978,7 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
   loadStateByChat.set(chatId, { phase: "loading", error: null });
 
   try {
-    const result = await m.request<EventsResponse>({
-      method: "GET",
-      url: apiUrl("/api/chats/:chatId/events"),
-      params: { chatId },
-      config: applyEventsRequestTimeout,
-    });
+    const result = await readTailSnapshot(chatId);
     // Fenced for the same reason the outcome writes below are, and it matters
     // more here: a superseded attempt can still *succeed*, just late, and
     // `placeWindow` replaces the window wholesale. Letting an older snapshot land
@@ -833,8 +990,11 @@ async function loadSnapshot(chatId: string): Promise<TranscriptEvent[]> {
       return result.events;
     }
     placeWindow(chatId, result);
+    noteHistoryMissing(chatId, result);
     loadStateByChat.set(chatId, IDLE_LOAD_STATE);
     loadedChatIds.add(chatId);
+    // A read the root made resolves in the root's window, which redraws the root rather than this page.
+    m.redraw();
     return result.events;
   } catch (error) {
     // The not-found latch is fenced alongside the state because the panel acts on
@@ -863,6 +1023,7 @@ export async function fetchWindowAtOffset(chatId: string, offset: number, limit:
       config: applyEventsRequestTimeout,
     });
     placeWindow(chatId, result);
+    noteHistoryMissing(chatId, result);
   } catch (error) {
     console.warn(`Failed to load events at offset ${offset} for chat ${chatId}`, error);
   }
@@ -893,6 +1054,7 @@ export async function fetchBackfillEvents(chatId: string, limit: number): Promis
       console.warn(`[si-transcript] discarding stale backfill page for chat ${chatId} (window changed)`);
       return;
     }
+    noteHistoryMissing(chatId, result);
     if (result.events.length > 0) {
       prependEvents(chatId, result.events, result.offset, result.total);
     } else {
@@ -930,6 +1092,7 @@ export async function fetchForwardEvents(chatId: string, limit: number): Promise
       console.warn(`[si-transcript] discarding stale forward page for chat ${chatId} (window changed)`);
       return;
     }
+    noteHistoryMissing(chatId, result);
     if (result.events.length > 0) {
       appendForwardEvents(chatId, result.events, result.total);
     } else if (result.total !== undefined) {
@@ -939,6 +1102,16 @@ export async function fetchForwardEvents(chatId: string, limit: number): Promise
   } catch (error) {
     console.warn(`Failed to load newer events for chat ${chatId}`, error);
   }
+}
+
+/** The events after `afterEventId` in the chat's transcript, with where they sit in it; nothing is applied. */
+export function requestEventsAfter(chatId: string, afterEventId: string, limit: number): Promise<EventsResponse> {
+  return m.request<EventsResponse>({
+    method: "GET",
+    url: apiUrl("/api/chats/:chatId/events"),
+    params: { chatId, after: afterEventId, limit: String(limit) },
+    config: applyEventsRequestTimeout,
+  });
 }
 
 /** The full deferred payloads of one event, fetched on demand from the detail endpoint. */
@@ -1053,13 +1226,19 @@ export function announceMessageSent(chatId: string): void {
   }
 }
 
-/** How the message route took a send: delivered ("ok"), held while the chat switches agents ("held"),
- *  or run as a compaction instead of being sent ("compaction_requested", a `/compact` no transcript
- *  turn will echo). */
-export type SendStatus = "ok" | "held" | "compaction_requested";
+/** How the message route took a send: delivered ("ok"), delivered by a second send because the first could
+ *  not be confirmed and may have landed too ("resent"), held while the chat switches agents ("held"),
+ *  run as a compaction instead of being sent ("compaction_requested", a `/compact` no transcript
+ *  turn will echo), or taken back by Stop before it landed ("withdrawn", nothing delivered). */
+export type SendStatus = "ok" | "resent" | "held" | "compaction_requested" | "withdrawn";
 
 /** Send a message to a chat; resolves with how the route took it, or null when there was nothing to send. */
-export async function sendMessage(chatId: string, message: string, messageId?: string): Promise<SendStatus | null> {
+export async function sendMessage(
+  chatId: string,
+  message: string,
+  messageId?: string,
+  isSingleSend = false,
+): Promise<SendStatus | null> {
   const trimmed = message.trim();
   const id = messageId ?? mintMessageId();
   if (!trimmed) {
@@ -1070,20 +1249,35 @@ export async function sendMessage(chatId: string, message: string, messageId?: s
   // The client identity rides along so the server can record which browser
   // (and which named layout) the message came from -- that is how agents
   // attribute a request to a client via `workspace-layout context`. The message_id is
-  // the stable send-time id the backend reconciles delivery against (A4).
-  const response = await m.request<{ status: SendStatus }>({
-    method: "POST",
-    url: apiUrl("/api/chats/:chatId/message"),
-    params: { chatId },
-    body: {
-      message: trimmed,
-      message_id: id,
-      client_id: getClientId(),
-      desktop_id: getActiveDesktopId(),
-    },
-  });
-  return response.status;
+  // the stable send-time id the backend reconciles delivery against (A4), and answers a
+  // repeat under it as it answered the first, so a send that got no answer is sent again.
+  // A repeat says it is one, so it gets the first send's refusal too rather than a send of its own.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await m.request<{ status: SendStatus }>({
+        method: "POST",
+        url: apiUrl("/api/chats/:chatId/message"),
+        params: { chatId },
+        body: {
+          message: trimmed,
+          message_id: id,
+          is_single_send: isSingleSend,
+          client_id: getClientId(),
+          desktop_id: getActiveDesktopId(),
+          is_repeat: attempt > 0,
+        },
+      });
+      return response.status;
+    } catch (error) {
+      const delayMs = UNANSWERED_SEND_RETRY_DELAYS_MS[attempt];
+      if (!isUnansweredRequest(error) || delayMs === undefined) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
 }
+
+/** How long a send that got no answer waits before each repeat under its id: about half a minute in all. */
+const UNANSWERED_SEND_RETRY_DELAYS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000];
 
 export async function interruptAgent(chatId: string): Promise<void> {
   await m.request({
