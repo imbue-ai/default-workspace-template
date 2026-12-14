@@ -993,8 +993,8 @@ export class DesktopStore {
     });
   }
 
-  /** Toast a failed start of a page that does not show the outcome itself: lasting when there is more to it than the
-   *  sentence (a launch's reason, help it owes), a plain note otherwise (no app takes text, a refusal). */
+  /** Toast a page's failed start (no page draws one): lasting when there is more to it than the sentence (a launch's
+   *  reason, help it owes), a plain note otherwise (no app takes text, a refusal). */
   showStartFailure(failure: FailureMessage): void {
     this.toastNotice(this.refusedStartNotice(failure, []), {
       isLasting: failure.details !== null || failure.isHelpOwed,
@@ -1015,7 +1015,7 @@ export class DesktopStore {
       failure.details === null || failure.details.trim() === "" ? asked : `${failure.details}\n\n${asked}`;
     const draft: ToastAction = {
       label: DRAFT_ASK_LABEL,
-      run: () => void this.askAgent(text, windowId, "draft"),
+      run: () => void this.draftAskAndTell(this.askAgent(text, windowId, "draft")),
       keepsToast: true,
     };
     this.toastNotice(this.refusedStartNotice({ ...failure, details }, [draft]), { isLasting: true });
@@ -1278,7 +1278,13 @@ export class DesktopStore {
    *  ``draftText`` itself. */
   private draftAsk(ask: ShellAsk): void {
     if (this.refuseWhileViewing("ask an agent")) return;
-    void this.askAgentAbout(ask.task, ask.about, ask.windowId, "draft");
+    void this.draftAskAndTell(this.askAgentAbout(ask.task, ask.about, ask.windowId, "draft"));
+  }
+
+  /** A "Draft it in a chat" press: the draft ask, whose failure it answers rather than toasts, toasted here. */
+  private async draftAskAndTell(drafting: Promise<StartOutcome>): Promise<void> {
+    const outcome = await drafting;
+    if (!outcome.isOpened) this.showStartFailure(outcome.failure);
   }
 
   /** An app that could not start, as its could-not-start page says it: ``sentence``, then ``actions`` and an agent
@@ -2904,6 +2910,7 @@ export class DesktopStore {
     text: string,
     isAboutPage = true,
     purpose: DraftPurpose = "page-draft",
+    report?: FailureReport,
   ): Promise<boolean> {
     const target = draftTargetOf(this.state);
     if (target === null) return false;
@@ -2914,7 +2921,7 @@ export class DesktopStore {
       target.launchPath.id,
       freeTextParams(target.launchPath, text),
       { kind: "window", windowId: target.window.id, sendsWindowPath: isAboutPage },
-      { whatFailed, retry: () => void this.draftIntoPinnedWindow(text, isAboutPage, purpose) },
+      { whatFailed, report, retry: () => void this.draftIntoPinnedWindow(text, isAboutPage, purpose) },
     );
     // A refused draft leaves the window where it was: nothing in it changed.
     if (launched === null) return false;
@@ -3920,20 +3927,22 @@ export class DesktopStore {
   }
 
   /** A page's ``shell:draft-text`` (element-reference-menu plan section 6): the text is drafted into the pinned
-   *  window that takes a draft, else through the first draft row of the machine; with neither the user is told. */
-  async draftText(text: string): Promise<boolean> {
-    if (draftTargetOf(this.state) !== null) return this.draftIntoPinnedWindow(text);
+   *  window that takes a draft, else through the first draft row of the machine; with neither the user is told. A
+   *  draft that could not be made is toasted or, given ``report``, handed to it. */
+  async draftText(text: string, report?: FailureReport): Promise<boolean> {
+    if (draftTargetOf(this.state) !== null) return this.draftIntoPinnedWindow(text, true, "page-draft", report);
     const [draftRow] = draftRowsOf(openableApps(this.state));
     if (draftRow === undefined) {
-      this.toast(NO_DRAFT_APP_REASON);
+      if (report === undefined) this.toast(NO_DRAFT_APP_REASON);
+      else report(this.plainNotice(`${NO_DRAFT_APP_REASON}.`));
       return false;
     }
-    return this.runFreeText(draftRow.app.name, draftRow.launchPath.id, text);
+    return this.runFreeText(draftRow.app.name, draftRow.launchPath.id, text, report);
   }
 
   /** A page's ``shell:start-with-text`` (launcher plan section 3.7), and where an ask goes that has no chat about
    *  an app to take it: the primary text action runs with the text (the main chat on a stock machine). Settles once
-   *  the window is on the desktop, or with the failure for the caller to show where the press was: nothing is
+   *  the window is on the desktop, or with the failure for the caller to tell: nothing is
    *  toasted. */
   startWithText(text: string): Promise<StartOutcome> {
     return this.startTextAction(text, false);
@@ -3982,9 +3991,18 @@ export class DesktopStore {
       about === null ? null : { appName: about.name, appDisplayName: about.display_name, windowId: besideWindowId };
     const message = assistRequest(text, origin);
     if (delivery === "draft") {
-      // ``draftText`` tells a draft that could not be made itself.
-      if (await this.draftText(message)) return { isOpened: true };
-      return { isOpened: false, failure: { message: `${ASK_NOT_DRAFTED_REASON}.`, details: null, isHelpOwed: false } };
+      // The draft's own failure is the answer, told by the caller: nothing is toasted here.
+      const reported: FailureNotice[] = [];
+      const isDrafted = await this.draftText(message, (notice) => reported.push(notice));
+      if (isDrafted) return { isOpened: true };
+      const [told] = reported;
+      return {
+        isOpened: false,
+        failure:
+          told === undefined
+            ? { message: `${ASK_NOT_DRAFTED_REASON}.`, details: null, isHelpOwed: false }
+            : { message: told.message, details: told.details, isHelpOwed: told.isHelpOwed },
+      };
     }
     const launch = delivery === "main-chat" ? null : this.askLaunchAbout(about);
     if (about === null || launch === null) return this.startTextAction(message, true);
@@ -4007,7 +4025,7 @@ export class DesktopStore {
     return about === null || about.internal ? null : appAskLaunchOf(openableApps(this.state));
   }
 
-  /** The refusal a start gets while this client views somebody else's desktop, for the caller to show; null on a
+  /** The refusal a start gets while this client views somebody else's desktop, for the caller to tell; null on a
    *  desktop of its own. Read before anything launches, since a refused launch toasts. */
   private startRefusalWhileViewing(): StartOutcome | null {
     if (this.viewedDesktop() === null) return null;

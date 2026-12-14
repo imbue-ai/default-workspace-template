@@ -793,7 +793,7 @@ then the app and the window the ask was pressed in, then the ask's text. For a
 page in a window of an app that is not internal, the shell runs the first
 launch path of the machine that declares `app_params` and a `text_param` (the
 chat app's `app-chat` again) with the app's name, its display name, and the
-ask's text in that `text_param`,
+ask's message in that `text_param`,
 through the same `show` target beside the page's window, and the chat app sends
 it to the chat about the app as a message (making that chat with it when there
 is none, and sending it to the main chat when that chat cannot take it). With
