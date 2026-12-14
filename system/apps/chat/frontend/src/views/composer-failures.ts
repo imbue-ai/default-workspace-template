@@ -146,10 +146,10 @@ export function isNothingToCancel(error: unknown): boolean {
   return describeRequestFailure(error).kind === "nothing_to_cancel";
 }
 
-/** A Stop that was refused or got no answer. */
+/** The composer's Stop (an interrupt of the agent's turn) that was refused or got no answer. */
 export function describeStopFailure(error: unknown): FailureLines {
-  return plainFailureLines(error, "Couldn't stop the agent", {
-    notAnswered: "The workspace didn't answer. The agent may not have stopped.",
+  return plainFailureLines(error, "Couldn't interrupt the agent", {
+    notAnswered: "The workspace didn't answer. The agent may not have been interrupted.",
   });
 }
 

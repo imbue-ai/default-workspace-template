@@ -215,7 +215,7 @@ def submit(request_id: str) -> Response:
         return refusal_response(
             str(e),
             500,
-            user_facing_message="Imbue Studio couldn't save these values in this workspace. Try again.",
+            user_facing_message="Imbue Studio couldn't save these values in this workspace.",
         )
     return _request_response(stored, _deliver(stored, SecretResolutionVerdict.STORED))
 

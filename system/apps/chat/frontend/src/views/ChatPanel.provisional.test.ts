@@ -450,9 +450,7 @@ describe("ChatPanel over a provisional chat", () => {
     const tree = render();
 
     expect(findByClass(tree, "message-list-create-failed")).toBeTruthy();
-    expect(failureState(tree)?.failure.message).toBe(
-      "This chat's agent couldn't be started. Try again, or switch to another provider.",
-    );
+    expect(failureState(tree)?.failure.message).toBe("This chat's agent couldn't be started.");
     expect(renderedText(tree)).not.toContain("mngr create exited with code 1");
     expect(detailsShown(tree)).toContain("mngr create exited with code 1");
     click(pageAction(tree, "Try again"));
@@ -639,7 +637,7 @@ describe("ChatPanel over a provisional chat", () => {
       expect(pageRemedies(tree)).toMatchObject({
         isAgentWithheld: true,
         failure: {
-          message: "This chat's agent couldn't be started. Try again, or switch to another provider.",
+          message: "This chat's agent couldn't be started.",
           details: "mngr create exited with code 1",
           isHelpOwed: true,
         },
@@ -737,13 +735,13 @@ describe("ChatPanel over a failed create, told by its kind and reported as a bug
       case: "a Codex create the plugin installer refused",
       kind: "codex_plugin_install_refused" as const,
       error: CODEX_REFUSAL,
-      sentence: "This chat's agent couldn't be set up. Try again, or switch to another provider.",
+      sentence: "This chat's agent couldn't be set up.",
     },
     {
       case: "any other failed create",
       kind: null,
       error: "mngr create exited with code 3\nno space left on device",
-      sentence: "This chat's agent couldn't be started. Try again, or switch to another provider.",
+      sentence: "This chat's agent couldn't be started.",
     },
   ])(
     "says what failed for $case, and with no agent to ask files it with what mngr printed from Report a bug",

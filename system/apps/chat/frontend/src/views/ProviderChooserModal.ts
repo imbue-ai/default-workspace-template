@@ -1350,12 +1350,12 @@ interface ChooserFailure {
   readonly isHelpOwed: boolean;
 }
 
-const SIGN_IN_FAILED_WITH_NO_REASON = "The sign-in didn't complete. Try again, or try another way in.";
+const SIGN_IN_FAILED_WITH_NO_REASON = "The sign-in didn't complete.";
 
 /** A refused or unanswered sign-in request: the server's own sentence where it wrote one, else ours. */
 function signInFailure(e: unknown): ChooserFailure {
   const failure = describeRequestFailure(e);
-  const told = failureSentence(failure, "The sign-in didn't complete. Try again, or try another way in");
+  const told = failureSentence(failure, "The sign-in didn't complete");
   if (failure.cause !== "user_facing" && told.isHelpOwed) {
     return { message: SIGN_IN_FAILED_WITH_NO_REASON, details: told.details, isHelpOwed: true };
   }

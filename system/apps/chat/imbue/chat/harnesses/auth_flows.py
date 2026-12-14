@@ -118,7 +118,7 @@ _VERDICT_DEADLINE_SECONDS: Final = 120.0
 # finishing, and the chooser shows how it ends.
 _RELAYED_VERDICT_WAIT_SECONDS: Final = 20.0
 _DEVICE_LOGIN_START_FAILED_DETAIL: Final = (
-    "ChatGPT couldn't start a sign-in with a code. Try again, or use an OpenAI API key instead."
+    "ChatGPT couldn't start a sign-in with a code. If it fails again, use an OpenAI API key instead."
 )
 # How still a screen has to be before we call it drawn, when the method names no anchor to
 # expect. Short enough that a fast CLI is not held up; `settle_s` is the overall budget.
@@ -138,7 +138,7 @@ class FlowError(PtyAuthError):
 
 
 # What a sign-in that could not even be started says; what went wrong goes behind See details.
-_SIGN_IN_NOT_STARTED: Final = "Imbue Studio couldn't start the sign-in. Try again."
+_SIGN_IN_NOT_STARTED: Final = "Imbue Studio couldn't start the sign-in."
 
 
 class FlowState(StrEnum):
@@ -206,7 +206,7 @@ def _cli_failure(copy: str, match: re.Match[str] | None, provider_name: str) -> 
     if "{1}" not in copy:
         return copy, None
     words = match.group(1).strip() if match is not None and match.groups() and match.group(1) else None
-    return f"{provider_name} didn't accept that sign-in. Try again, or use a different provider.", words
+    return f"{provider_name} didn't accept that sign-in. If it fails again, use a different provider.", words
 
 
 def flow_shape(method: SignInMethod) -> FlowShape:
