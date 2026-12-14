@@ -15,6 +15,8 @@ import {
   SHELL_INPUT,
   SHELL_LOCATION,
   SHELL_MESSAGE,
+  SHELL_ATTACH_FILES,
+  SHELL_FILES_ATTACHED,
   SHELL_NAVIGATE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
@@ -22,15 +24,25 @@ import {
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
+  SHELL_AVATAR_FLIGHT,
+  SHELL_AVATAR_FLIGHT_TAKEN,
+  SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_START_TOUR,
+  SHELL_LOCATE_TOUR_TARGET,
+  SHELL_TOUR_TARGET,
+  SHELL_CONTENT_HEIGHT,
   SHELL_KEYBINDINGS_CHANGED,
   SHELL_THEME,
   FRAME_FOCUS_REQUEST,
   ShellContractError,
+  TOUR_TARGET_ATTRIBUTE,
+  boxInFramingViewport,
   bugReportText,
   coachCardPlaceOf,
   connectToShell,
   followShellTheme,
+  pageBoxOf,
   reportedFailureOf,
 } from "./app_contract";
 import type { ShellConnection } from "./app_contract";
@@ -256,7 +268,34 @@ describe("connectToShell", () => {
     expect(onNavigate.mock.calls).toEqual([["/?chat=agent-2"]]);
   });
 
-  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, firstConversationStep, sendMessage, and openLink to the parent with the contract shapes", () => {
+  it("takes a hand-over of files from the parent once, and answers when the page took it", () => {
+    const parent = framed();
+    const picture = new File(["png"], "harbour.png", { type: "image/png" });
+    const onAttachFiles = vi
+      .fn<(files: readonly File[]) => boolean>()
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    connection = connectToShell({ onAttachFiles });
+
+    // Not taken yet (the page is not ready): no answer, so the shell sends it again.
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-1", files: [picture] }, parent);
+    expect(sentAfterConnect(parent)).toEqual([]);
+    // Taken; the same hand-over sent again is answered without being taken twice.
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-1", files: [picture, "not a file"] }, parent);
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-1", files: [picture] }, parent);
+    // Not the parent's, or carrying no file: dropped.
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-2", files: [picture] }, {});
+    deliver({ type: SHELL_ATTACH_FILES, id: "hand-3", files: ["not a file"] }, parent);
+    deliver({ type: SHELL_ATTACH_FILES, id: 4, files: [picture] }, parent);
+
+    expect(onAttachFiles.mock.calls).toEqual([[[picture]], [[picture]]]);
+    expect(sentAfterConnect(parent)).toEqual([
+      [{ type: SHELL_FILES_ATTACHED, id: "hand-1" }, "*"],
+      [{ type: SHELL_FILES_ATTACHED, id: "hand-1" }, "*"],
+    ]);
+  });
+
+  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, sendMessage, and openLink to the parent with the contract shapes", () => {
     const parent = framed();
     connection = connectToShell({});
 
@@ -269,8 +308,11 @@ describe("connectToShell", () => {
     connection.showCoachCard("Tell the agent what to build.", { target: "avatar" });
     connection.agentWorking(true);
     connection.agentWorking(false);
-    connection.firstConversationStep(true);
-    connection.firstConversationStep(false);
+    connection.avatarHold(true);
+    connection.avatarFlight({ left: 12.5, top: 40, width: 19.2, height: 19.2 });
+    connection.firstConversationStep(true, false);
+    connection.firstConversationStep(false, true);
+    connection.startTour();
     connection.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
     connection.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
 
@@ -284,8 +326,11 @@ describe("connectToShell", () => {
       [{ type: SHELL_SHOW_COACH_CARD, text: "Tell the agent what to build.", target: "avatar" }, "*"],
       [{ type: SHELL_AGENT_WORKING, isWorking: true }, "*"],
       [{ type: SHELL_AGENT_WORKING, isWorking: false }, "*"],
-      [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true }, "*"],
-      [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false }, "*"],
+      [{ type: SHELL_AVATAR_HOLD, isHeld: true }, "*"],
+      [{ type: SHELL_AVATAR_FLIGHT, box: { left: 12.5, top: 40, width: 19.2, height: 19.2 } }, "*"],
+      [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
+      [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
+      [{ type: SHELL_START_TOUR }, "*"],
       [{ type: SHELL_MESSAGE, message: { type: "open:file", path: "/home/user/plan.md" } }, "*"],
       [{ type: SHELL_OPEN_LINK, url: "http://files-ab12cd34.host-0123.localhost:8421/" }, "*"],
     ]);
@@ -337,6 +382,20 @@ describe("connectToShell", () => {
     expect(parentSpy).toBeNull();
   });
 
+  it("delivers the shell's answer to an avatar flight from the parent only, and only when it is a boolean", () => {
+    const parent = framed();
+    const onAvatarFlightTaken = vi.fn();
+    connection = connectToShell({ onAvatarFlightTaken });
+
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: true }, parent);
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: true }, {});
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: "yes" }, parent);
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN }, parent);
+    deliver({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: false }, parent);
+
+    expect(onAvatarFlightTaken.mock.calls).toEqual([[true], [false]]);
+  });
+
   it("re-fetch request on a keybindings change reaches the handler", () => {
     const parent = framed();
     const onKeybindingsChanged = vi.fn();
@@ -352,6 +411,170 @@ describe("connectToShell", () => {
     live.disconnect();
     deliver({ type: SHELL_SHOWN }, parent);
     expect(onShown).not.toHaveBeenCalled();
+  });
+});
+
+/** A constructable ResizeObserver stand-in (jsdom has none) whose callback a test runs the way the browser does
+ *  after a layout. */
+class StubResizeObserver {
+  static instances: StubResizeObserver[] = [];
+  readonly observed: [Element, ResizeObserverOptions | undefined][] = [];
+  readonly disconnect = vi.fn();
+  constructor(readonly callback: ResizeObserverCallback) {
+    StubResizeObserver.instances.push(this);
+  }
+  observe(target: Element, options?: ResizeObserverOptions): void {
+    this.observed.push([target, options]);
+  }
+  fire(): void {
+    this.callback([], this as unknown as ResizeObserver);
+  }
+}
+
+describe("a framed page's controls for the tour", () => {
+  /** A control of the page's marked as tour ``target``, laid out at ``box`` (one with no size is not laid out). */
+  function markedControl(target: string, box: { left: number; top: number; width: number; height: number }): void {
+    const element = document.createElement("button");
+    element.setAttribute(TOUR_TARGET_ATTRIBUTE, target);
+    element.getBoundingClientRect = () => box as DOMRect;
+    document.body.append(element);
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("answers where the first laid-out control marked as the target is, or with no box when none is", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    markedControl("model-picker", { left: 0, top: 0, width: 0, height: 0 });
+    markedControl("model-picker", { left: 40, top: 500, width: 120, height: 24 });
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "model-picker" }, parent);
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "composer-plus" }, parent);
+    // A control the contract does not name goes unanswered, as does a question from anyone but the shell.
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "send-button" }, parent);
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "model-picker" }, window);
+    expect(sentAfterConnect(parent)).toEqual([
+      [{ type: SHELL_TOUR_TARGET, target: "model-picker", box: { left: 40, top: 500, width: 120, height: 24 } }, "*"],
+      [{ type: SHELL_TOUR_TARGET, target: "composer-plus", box: null }, "*"],
+    ]);
+  });
+
+  it("finds a control in a frame of the page's own origin, on the page's viewport, but none in a hidden frame", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    // A frame held hidden, which marks the control too, and the frame shown, at (100, 50).
+    for (const isShown of [false, true]) {
+      const frame = document.createElement("iframe");
+      document.body.append(frame);
+      const frameBox = isShown
+        ? { left: 100, top: 50, width: 800, height: 600 }
+        : { left: 0, top: 0, width: 0, height: 0 };
+      frame.getBoundingClientRect = () => frameBox as DOMRect;
+      const inner = frame.contentDocument;
+      if (inner === null) throw new Error("the frame has no document");
+      const control = inner.createElement("button");
+      control.setAttribute(TOUR_TARGET_ATTRIBUTE, "composer-plus");
+      control.getBoundingClientRect = () => ({ left: 20, top: 500, width: 28, height: 28 }) as DOMRect;
+      inner.body.append(control);
+    }
+    deliver({ type: SHELL_LOCATE_TOUR_TARGET, target: "composer-plus" }, parent);
+    expect(sentAfterConnect(parent)).toEqual([
+      [{ type: SHELL_TOUR_TARGET, target: "composer-plus", box: { left: 120, top: 550, width: 28, height: 28 } }, "*"],
+    ]);
+  });
+
+  it("reads a box from an answer only when it is one, with a size", () => {
+    expect(pageBoxOf({ left: 1, top: 2, width: 3, height: 4 })).toEqual({ left: 1, top: 2, width: 3, height: 4 });
+    expect(pageBoxOf(null)).toBeNull();
+    expect(pageBoxOf("a box")).toBeNull();
+    expect(pageBoxOf({ left: 1, top: 2, width: 3 })).toBeNull();
+    expect(pageBoxOf({ left: 1, top: 2, width: 3, height: Number.NaN })).toBeNull();
+    expect(pageBoxOf({ left: 1, top: 2, width: 0, height: 4 })).toBeNull();
+  });
+});
+
+describe("a framed page's content height", () => {
+  beforeEach(() => {
+    StubResizeObserver.instances = [];
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function sizedElement(
+    width: number,
+    height: number,
+  ): { element: HTMLElement; size: (w: number, h: number) => void } {
+    const element = document.createElement("main");
+    const size = (w: number, h: number): void => {
+      vi.spyOn(element, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ width: w, height: h }));
+    };
+    size(width, height);
+    return { element, size };
+  }
+
+  function contentHeights(parent: { postMessage: ReturnType<typeof vi.fn> }): unknown[] {
+    return sentAfterConnect(parent)
+      .map(([message]) => message)
+      .filter((message) => (message as { type?: string }).type === SHELL_CONTENT_HEIGHT);
+  }
+
+  it("reports the content's size once a shell greets the page, each new size after, and the last again on a greeting", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    const content = sizedElement(280, 164.5);
+    connection.reportContentHeight(content.element);
+    const [observer] = StubResizeObserver.instances;
+    expect(observer.observed).toEqual([[content.element, { box: "border-box" }]]);
+
+    observer.fire();
+    expect(contentHeights(parent)).toEqual([]);
+    deliver(HANDSHAKE, parent);
+    content.size(280, 200);
+    observer.fire();
+    deliver(HANDSHAKE, parent);
+
+    expect(contentHeights(parent)).toEqual([
+      { type: SHELL_CONTENT_HEIGHT, height: 164.5, width: 280 },
+      { type: SHELL_CONTENT_HEIGHT, height: 200, width: 280 },
+      { type: SHELL_CONTENT_HEIGHT, height: 200, width: 280 },
+    ]);
+  });
+
+  it("skips an empty box, watches only the element named last, and stops once disconnected", () => {
+    const parent = shellFramed();
+    const first = sizedElement(280, 164);
+    const second = sizedElement(300, 120);
+    connection?.reportContentHeight(first.element);
+    first.size(0, 0);
+    StubResizeObserver.instances[0].fire();
+    connection?.reportContentHeight(second.element);
+    expect(StubResizeObserver.instances[0].disconnect).toHaveBeenCalled();
+    StubResizeObserver.instances[1].fire();
+    connection?.disconnect();
+
+    expect(contentHeights(parent)).toEqual([{ type: SHELL_CONTENT_HEIGHT, height: 120, width: 300 }]);
+    expect(StubResizeObserver.instances[1].disconnect).toHaveBeenCalled();
+  });
+
+  it("answers a greeting with nothing while the element named last has no box, never with an earlier element's size", () => {
+    const parent = shellFramed();
+    connection?.reportContentHeight(sizedElement(280, 164).element);
+    StubResizeObserver.instances[0].fire();
+    connection?.reportContentHeight(sizedElement(0, 0).element);
+    StubResizeObserver.instances[1].fire();
+
+    deliver(HANDSHAKE, parent);
+
+    expect(contentHeights(parent)).toEqual([{ type: SHELL_CONTENT_HEIGHT, height: 164, width: 280 }]);
+  });
+
+  it("watches nothing on a top-level page", () => {
+    connection = connectToShell({});
+    connection.reportContentHeight(sizedElement(280, 164).element);
+    expect(StubResizeObserver.instances).toEqual([]);
   });
 });
 
@@ -709,5 +932,56 @@ describe("the place a coach card names", () => {
     expect(coachCardPlaceOf({ text: "x", target: "launcher" })).toBeNull();
     expect(coachCardPlaceOf({ text: "x", target: 7 })).toBeNull();
     expect(coachCardPlaceOf({ text: "x", chromeAnchor: null, target: "avatar" })).toBeNull();
+  });
+});
+
+describe("a box put in the framing document's viewport", () => {
+  /** A frame laid out ``layout`` wide and tall, drawn at ``drawn`` in the document's viewport, with ``border``. */
+  function frameAt(
+    drawn: { left: number; top: number; width: number; height: number },
+    layout: { width: number; height: number },
+    border = 0,
+  ): HTMLIFrameElement {
+    const frame = document.createElement("iframe");
+    frame.getBoundingClientRect = () =>
+      DOMRect.fromRect({ x: drawn.left, y: drawn.top, width: drawn.width, height: drawn.height });
+    Object.defineProperty(frame, "offsetWidth", { value: layout.width });
+    Object.defineProperty(frame, "offsetHeight", { value: layout.height });
+    Object.defineProperty(frame, "clientLeft", { value: border });
+    Object.defineProperty(frame, "clientTop", { value: border });
+    return frame;
+  }
+
+  it("is offset by where the frame is drawn, past its border", () => {
+    const frame = frameAt({ left: 300, top: 120, width: 600, height: 400 }, { width: 600, height: 400 }, 2);
+
+    expect(boxInFramingViewport({ left: 10, top: 20, width: 19.2, height: 19.2 }, frame)).toEqual({
+      left: 312,
+      top: 142,
+      width: 19.2,
+      height: 19.2,
+    });
+  });
+
+  it("is scaled as the frame is drawn, as an overview tile draws a page at half its size", () => {
+    const frame = frameAt({ left: 100, top: 50, width: 300, height: 200 }, { width: 600, height: 400 });
+
+    expect(boxInFramingViewport({ left: 40, top: 60, width: 20, height: 20 }, frame)).toEqual({
+      left: 120,
+      top: 80,
+      width: 10,
+      height: 10,
+    });
+  });
+
+  it("is only offset for a frame that is not laid out", () => {
+    const frame = frameAt({ left: 0, top: 0, width: 0, height: 0 }, { width: 0, height: 0 });
+
+    expect(boxInFramingViewport({ left: 40, top: 60, width: 20, height: 20 }, frame)).toEqual({
+      left: 40,
+      top: 60,
+      width: 20,
+      height: 20,
+    });
   });
 });

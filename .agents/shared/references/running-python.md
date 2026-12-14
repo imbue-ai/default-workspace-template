@@ -1,11 +1,16 @@
 # Running Python in this workspace
 
 How to start any Python program here -- a one-off command, a script, or a
-long-running service -- and why. The short version:
+long-running service -- how code calls other workspace code, and why. The
+short version:
 
 - **Run scripts and other one-offs with `uv run --no-sync`**, unless the
   instruction you are following says `python3`.
 - **Never run a long-running process under `uv run`.**
+- **Code that needs other workspace code imports it.** The two rules above are
+  for commands you run. Code does not start one of the workspace's own
+  scripts, modules or commands as a process, except for the reasons in
+  "Calling workspace code from Python", each kept with a marker.
 
 ## Contents
 
@@ -157,7 +162,9 @@ Start a process only when the call needs one of its own:
   checkout's current one where an import would load the copy the caller
   started with;
 - the process is the point: a wrapper that execs the command it is given, or
-  a server.
+  a server;
+- the code only prints the command, for an agent to run in a shell (a test
+  selection's lines): it starts nothing itself.
 
 A deadline is a reason only for work that can hang where no timeout reaches.
 Work made of network or subprocess calls that each carry a timeout of their own
@@ -187,6 +194,7 @@ command = ["python3", WITH_SECRETS, SECRETS_FILE, "--", "node", str(SCRIPT)]
 | `other-tree` | the code to run is another tree's |
 | `wrapper` | a wrapper that execs the command it is given |
 | `server` | a server |
+| `printed` | the command is only printed, for an agent to run |
 
 An import-path edit that has to stay takes `# import-path: <reason> -- <why>`
 the same way, with `no-venv` (the code runs with no venv to install what it
@@ -249,7 +257,7 @@ workspace. The rules:
   Never `uv sync --all-packages` for it, and never add it to the root
   `members`.
 - **Depend on shared code by editable path** (`app-schema`,
-  `workspace-layout`, a built-in app's package):
+  `workspace-layout`, `ai-integration`, a built-in app's package):
   `[tool.uv.sources] app-schema = { path = "../../libs/app_schema", editable = true }`.
   The library's own workspace sources then apply in the package's lock, so
   `imbue-common` and the mngr packages come from the root's mngr pin; never
@@ -267,6 +275,15 @@ workspace. The rules:
   `uv run --no-sync --project system/<kind>/<package> <command>`. Its tests run
   the same way from its directory (`uv run --no-sync pytest`), against its own
   venv, which holds its `dev` group.
+- **In a worker's checkout its venv starts empty.** The worktree's setup links
+  every user package's venv but syncs none: a worker touches one package, or
+  none. There `uv run --no-sync` in the package fails with `Failed to spawn`
+  until the package is synced, once: `uv sync --locked` in its directory
+  (`uv sync --locked --project system/<kind>/<package>` from the repo root),
+  which fills the venv from the package's own lock and fails instead of
+  rewriting a lock that has drifted. The test gate prints that sync ahead of a
+  user package's lines, and an isolated or preview boot syncs the package it
+  boots.
 - `system/test_user_packages_are_standalone.py` checks every user package
   against these rules and its lock with `uv lock --check`.
 

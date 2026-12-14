@@ -147,9 +147,9 @@ diff implement what the rationale describes (fidelity)? Does the edited creation
 stay coherent -- no orphaned references, broken links, or cross-reference drift
 (consistency)? If the rationale claims backward compatibility, do existing
 callers still work? Do not redesign. Where the diff and the rationale diverge,
-decide which stands and name it on your `done` report's `Decisions made:` line,
-or raise a `question` when `.agents/shared/references/worker-reporting.md`'s
-rule for one applies.
+decide which stands. Name the choice on your `done` report's `Decisions made:`
+line, or raise a `question`, as
+`.agents/shared/references/worker-reporting.md`'s rule for one says.
 
 ## Both paths
 
@@ -164,9 +164,11 @@ If the change introduces a new persisted store or enlarges an existing one --
 newly fetching and storing data, adding a log/cache/archive, or widening what an
 existing store retains -- read "Bound disk growth" in `data-and-storage.md` and
 apply its contract to that store: give it an explicit retention bound, evict as
-part of the run that writes, and cover the bound with a test. An update that
-turns a stateless creation into one that accretes is exactly where an unbounded
-store slips in, since the harden attention is otherwise on the changed path.
+part of the run that writes, and cover the bound with a test, unless the store
+is the user's only copy of something, which that section leaves whole. An
+update that turns a stateless creation into one that accretes is exactly where
+an unbounded store slips in, since the harden attention is otherwise on the
+changed path.
 
 ### Review gates
 

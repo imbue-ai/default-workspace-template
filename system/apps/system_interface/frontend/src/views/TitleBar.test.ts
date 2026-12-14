@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { appRecord } from "../testing/records";
 import { shareLookOf, TitleBar, type ShareFitting, type TitleBarAttrs } from "./TitleBar";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 
 afterEach(unmountViews);
 
@@ -50,9 +51,12 @@ const SHORT_TITLE = "Chat";
 const LONG_TITLE = "Quarterly planning for the team";
 const VERY_LONG_TITLE = "Quarterly planning notes for the whole team, with the budget and the hiring plan";
 
-const COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: true } });
-const NO_MAXIMIZE_APP = appRecord("docs", { window: { title_bar: "standard", can_maximize: false } });
-const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } });
+const COMPACT_APP = appRecord("checklist", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact" } });
+const NO_MAXIMIZE_APP = appRecord("docs", { window: { ...STANDARD_WINDOW_SETTINGS, can_maximize: false } });
+const NO_MAXIMIZE_COMPACT_APP = appRecord("checklist", {
+  window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+});
+const PREVIEW_APP = appRecord("inbox-sketch", { window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "preview" } });
 
 /** Share offered on a bar of this width, on a desktop client. */
 function shareOn(barWidth: number): TitleBarAttrs["share"] {
@@ -357,6 +361,58 @@ describe("TitleBar, compact", () => {
     const bar = render({ app: COMPACT_APP, chrome: MAC_CHROME });
     expect(bar.querySelector('[data-control="close"]')?.className).not.toContain("ml-1");
     expect(bar.querySelector('[data-part="window-title"]')?.className).toContain("ml-1.5");
+  });
+});
+
+describe("TitleBar, preview", () => {
+  it("draws the standard bar's slots", () => {
+    expect(slotOrder(render({ app: PREVIEW_APP, hasAppChat: true }))).toEqual(slotOrder(render({ hasAppChat: true })));
+  });
+
+  it("wears the frame's warning colour with no rule under it, focused or not", () => {
+    for (const isFocused of [true, false]) {
+      const classes = render({ app: PREVIEW_APP, isFocused }).className.split(/\s+/);
+      expect(classes, String(isFocused)).toContain("bg-surface-warning");
+      expect(classes, String(isFocused)).toContain("text-content-on-warning");
+      expect(classes, String(isFocused)).not.toContain("border-b");
+    }
+  });
+
+  it("draws a dashed outline where the app's icon would be, wherever the theme puts the icon", () => {
+    for (const chrome of [STANDARD_CHROME, START_CHROME]) {
+      const icon = render({ app: PREVIEW_APP, chrome }).querySelector('[data-part="window-icon"]');
+      expect(icon?.querySelector("svg[data-preview-outline]"), chrome.title_align).not.toBeNull();
+      expect(icon?.querySelector('[data-part="app-icon"]'), chrome.title_align).toBeNull();
+    }
+    expect(render().querySelector("[data-preview-outline]")).toBeNull();
+  });
+
+  it("puts the preview's kind before the outline and the app's name after it, where the bar draws an icon", () => {
+    const bar = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker" });
+    const kind = bar.querySelector("[data-preview-kind]");
+    const icon = bar.querySelector('[data-part="window-icon"]');
+    expect(kind?.textContent).toBe("Sketch:");
+    expect(icon?.previousElementSibling).toBe(kind);
+    // Both halves are the title's part, so a theme's title rule sets them alike.
+    expect([...bar.querySelectorAll('[data-part="window-title"]')].map((part) => part.textContent)).toEqual([
+      "Sketch:",
+      "Book Tracker",
+    ]);
+    // A theme that sets the icon and title in the bar's run splits the title the same way, in the same order.
+    const run = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: START_CHROME });
+    expect(slotOrder(run).slice(0, 3)).toEqual(["window-title", "window-icon", "window-title"]);
+    expect([...run.querySelectorAll('[data-part="window-title"]')].map((part) => part.textContent)).toEqual([
+      "Sketch:",
+      "Book Tracker",
+    ]);
+    expect(run.querySelector("[data-preview-kind]")?.classList.contains("ml-1.5")).toBe(false);
+    // An unfocused bar dims the kind with the name.
+    const background = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", isFocused: false });
+    expect(background.querySelector("[data-preview-kind]")?.className).toContain("opacity-dimmed");
+    // With no icon slot there is nothing to stand between them, and the title is whole.
+    const noIcon = render({ app: PREVIEW_APP, title: "Sketch: Book Tracker", chrome: MAC_CHROME });
+    expect(noIcon.querySelector("[data-preview-kind]")).toBeNull();
+    expect(noIcon.querySelector('[data-part="window-title"]')?.textContent).toBe("Sketch: Book Tracker");
   });
 });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  contentFittedRect,
   frameForState,
   frameFromPixels,
   frameFromViewportFractions,
@@ -102,6 +103,31 @@ describe("resizedRect", () => {
   it("knows the eight edges and nothing else", () => {
     expect(isResizeEdge("ne")).toBe(true);
     expect(isResizeEdge("up")).toBe(false);
+  });
+});
+
+describe("contentFittedRect", () => {
+  const rect = { x: 100, y: 100, width: 400, height: 300 };
+  const metrics = { ...MINIMUM, ...MOVE_METRICS };
+
+  it("takes the height with the bottom edge kept, the left edge and the width left alone", () => {
+    expect(contentFittedRect(rect, 260, BACKDROP, metrics)).toEqual({ x: 100, y: 140, width: 400, height: 260 });
+    expect(contentFittedRect(rect, 340, BACKDROP, metrics)).toEqual({ x: 100, y: 60, width: 400, height: 340 });
+  });
+
+  it("holds the minimum window height, and the backdrop's height with the top edge at the backdrop's", () => {
+    expect(contentFittedRect(rect, 100, BACKDROP, metrics)).toEqual({ x: 100, y: 160, width: 400, height: 240 });
+    expect(contentFittedRect(rect, 5000, BACKDROP, metrics)).toEqual({ x: 100, y: 0, width: 400, height: 800 });
+  });
+
+  it("keeps the title bar inside the backdrop when the rendered bottom edge lies below it", () => {
+    const overhanging = { x: 100, y: 760, width: 400, height: 300 };
+    expect(contentFittedRect(overhanging, 250, BACKDROP, metrics)).toEqual({
+      x: 100,
+      y: 764,
+      width: 400,
+      height: 250,
+    });
   });
 });
 
