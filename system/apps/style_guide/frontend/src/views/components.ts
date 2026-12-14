@@ -859,12 +859,15 @@ function noticesSection(demos: ComponentDemos): CatalogSection {
       demoRow("Toasts with buttons", [
         m(
           "div",
-          { id: "toast-on-page", class: "flex w-full max-w-[560px] rounded-xl border border-border bg-surface py-6" },
+          {
+            id: "toast-on-page",
+            class: "isolate flex w-full max-w-[560px] rounded-xl border border-border bg-surface py-6",
+          },
           sampleToastStack(demos),
         ),
         m(
           "div",
-          { id: "toast-on-dark", class: "flex w-full max-w-[560px] rounded-xl bg-surface-inverse py-6" },
+          { id: "toast-on-dark", class: "isolate flex w-full max-w-[560px] rounded-xl bg-surface-inverse py-6" },
           sampleToastStack(demos),
         ),
       ]),
@@ -1062,7 +1065,8 @@ function sampleLastingToasts(): readonly Toast[] {
   return queue.current();
 }
 
-/** The sample toast as a page stacks it, its ask going to the demo shell; it stays up whatever is pressed. */
+/** The sample toast as a page stacks it, its ask going to the demo shell; it stays up whatever is pressed. Its frame
+ *  isolates it, so the stack's toast layer stays inside the frame rather than over the page's dialogs. */
 function sampleToastStack(demos: ComponentDemos): m.Children {
   return m(Toasts, {
     toasts: demos.sampleToasts,
