@@ -35,10 +35,14 @@ function framedConnection(): ShellConnection {
     draftText: vi.fn(),
     showCoachCard: vi.fn(),
     agentWorking: vi.fn(),
+    avatarHold: vi.fn(),
+    avatarFlight: vi.fn(),
     firstRunProviderStep: vi.fn(),
     firstConversationStep: vi.fn(),
+    startTour: vi.fn(),
     sendMessage: vi.fn(),
     openLink: vi.fn(),
+    reportContentHeight: vi.fn(),
     disconnect: vi.fn(),
   };
   return connection;
