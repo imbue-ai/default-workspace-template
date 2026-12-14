@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import timedelta
 
 from pydantic import Field
@@ -65,6 +66,11 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=list, description="Every routine whose key it was asked to remove, refused ones included"
     )
     is_key_removal_refused: bool = Field(default=False, description="Whether key removals are refused")
+    on_reply: Callable[[], None] | None = Field(
+        default=None,
+        description="What the agent did just before its reply (a `routines report-failure`), run the first time "
+        "the reply is read",
+    )
 
     def script(self, chat_id: str, statuses: tuple[ChatStatusWord | None, ...], reply: str | None) -> None:
         self.chats[chat_id] = ScriptedChat(statuses=statuses, reply=reply)
@@ -97,7 +103,12 @@ class ScriptedChatApp(ChatAppInterface):
 
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         chat = self.chats.get(chat_id)
-        return chat.reply if chat is not None else None
+        if chat is None or chat.reply is None:
+            return None
+        if self.on_reply is not None:
+            on_reply, self.on_reply = self.on_reply, None
+            on_reply()
+        return chat.reply
 
     def find_chat(self, routine_id: RoutineId) -> str | None:
         return self.findable.get(routine_id)
