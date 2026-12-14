@@ -9291,8 +9291,7 @@ def _ask_about_docs(client: FlaskClient, **fields: object) -> Any:
 )
 def test_an_app_ask_is_sent_to_the_agent_chat_about_the_app(tmp_path: Path, docs_chat_labels: dict[str, str]) -> None:
     """An ask from a page of an app goes to the chat about that app, found as ``app_chat`` finds it, as a message
-    through the ordinary send path, led by the sentence that names the app: nothing is drafted, and no chat is
-    made."""
+    through the ordinary send path, exactly as the shell wrote it: nothing is drafted, and no chat is made."""
     messenger = RecordingMngrMessenger()
     app = _peopled_app(tmp_path, messenger)
     manager = state_of(app).agent_manager
@@ -9341,8 +9340,8 @@ def test_an_app_chat_intake_is_an_ask_only_with_a_text(tmp_path: Path) -> None:
 def test_an_intake_that_is_not_an_app_ask_is_sent_as_it_arrived_though_it_names_an_app(
     tmp_path: Path, target_fields: dict[str, str]
 ) -> None:
-    """Only an ask from a page of an app is led by the app's name: the same text and the same app fields under any
-    other target reach the chat untouched."""
+    """The app fields steer only an ``app_chat`` intake: under any other target the same text and app fields reach
+    the chat that target names, untouched."""
     messenger = RecordingMngrMessenger()
     app = _peopled_app(tmp_path, messenger)
 
@@ -9383,8 +9382,8 @@ def test_an_app_ask_with_no_chat_about_the_app_creates_it_with_the_ask_as_its_fi
     tmp_path: Path, signed_in_account: str
 ) -> None:
     """With an account signed in and no chat about the app, the ask makes it: titled and labelled as the window's
-    button would make it, with the ask, led by the sentence that names the app, as the first message its create
-    delivers, attributed to the person who pressed and raising the bubble a new chat's first message is due."""
+    button would make it, with the ask, as the shell wrote it, as the first message its create delivers, attributed
+    to the person who pressed and raising the bubble a new chat's first message is due."""
     messenger = RecordingMngrMessenger()
     app = _peopled_app(tmp_path, messenger)
     state = state_of(app)
@@ -9451,8 +9450,8 @@ def test_an_app_ask_goes_to_the_main_chat_when_the_chat_about_the_app_cannot_tak
     tmp_path: Path, signed_in_account: str, seed_the_docs_chat: Callable[[AgentManager], None]
 ) -> None:
     """A chat about the app that is a room, or is not an agent and is not becoming one, is left as it is: the ask
-    follows the ``main_chat`` rules instead, still naming the app the main chat would not otherwise know of, and no
-    second chat about the app is made beside it."""
+    follows the ``main_chat`` rules instead, its text untouched (the shell's lead names the app for the main chat),
+    and no second chat about the app is made beside it."""
     messenger = RecordingMngrMessenger()
     app = _peopled_app(tmp_path, messenger)
     manager = state_of(app).agent_manager
@@ -9523,8 +9522,8 @@ def test_an_app_ask_to_be_drafted_with_no_chat_about_the_app_is_held_for_the_mai
 def test_an_app_ask_with_no_chat_at_all_and_nothing_signed_in_is_the_first_message_of_the_chat_it_awaits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The ``main_chat`` rules with no chat to fall back to mint one awaiting its first send: the ask held for it
-    names the app too, since that chat is not the one about the app."""
+    """The ``main_chat`` rules with no chat to fall back to mint one awaiting its first send, which takes the ask,
+    untouched, as its first message, and is not labelled as the chat about the app."""
     manager, client = _signed_out_app(tmp_path, monkeypatch)
 
     response = _ask_about_docs(client)

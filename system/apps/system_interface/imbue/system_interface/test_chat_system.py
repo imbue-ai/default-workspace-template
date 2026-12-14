@@ -209,8 +209,8 @@ def test_an_ask_run_through_the_shell_reaches_the_chat_about_its_app_which_opens
 ) -> None:
     """The seam a page's ask crosses: the shell runs the chat's ``app-chat`` launch path as the registry row carries
     it (the app's name and its display name as the params ``app_params`` names, and the text as its ``text_param``),
-    the chat's intake sends the text to the chat about that app, led by the sentence that names the app, and the
-    shell shows the chat it answers beside the window the ask came from."""
+    the chat's intake sends the text, as it arrived, to the chat about that app, and the shell shows the chat it
+    answers beside the window the ask came from."""
     docs_chat_id = "agent-00000000000000000000000000000d0c"
     messenger = RecordingMngrMessenger()
     docs_row = registry_row_toml("docs", "http://127.0.0.1:1", display_name="Docs")
