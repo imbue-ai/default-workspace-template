@@ -550,7 +550,7 @@ describe("whether the first run's provider page still covers a page under it", (
   it("takes the owner's leaving the page as final in the frame they left it in", async () => {
     await readAccounts(true);
     mockRequest.mockResolvedValueOnce({});
-    await providers.finishFirstRunProviderStep();
+    await providers.finishFirstRunProviderStep("");
 
     await readAccounts(true);
     expect(providers.isFirstRunProviderStepPending()).toBe(false);

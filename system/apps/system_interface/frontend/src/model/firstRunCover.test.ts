@@ -123,7 +123,7 @@ describe("the first run's cover", () => {
 
     applyFirstRunProviderStep(true, "https://chat.example", chrome, () => undefined);
 
-    expect(firstRunProvidersUrl()).toBe("https://chat.example/?view=first-run");
+    expect(firstRunProvidersUrl("client-1")).toBe("https://chat.example/?view=first-run&client_id=client-1");
     expect(reports).toEqual([true]);
   });
 });
