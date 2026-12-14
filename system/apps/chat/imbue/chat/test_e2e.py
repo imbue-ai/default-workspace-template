@@ -1598,7 +1598,9 @@ def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat
             else:
                 route.continue_()
 
-        page.route(re.compile(r".*/api/(accounts|first-run/provider-step/done)$"), hold_the_reads_after_the_step)
+        page.route(
+            re.compile(r".*/api/(accounts|first-run/provider-step/done)(\?.*)?$"), hold_the_reads_after_the_step
+        )
 
         _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
 
