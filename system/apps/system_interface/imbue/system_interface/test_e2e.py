@@ -1364,8 +1364,8 @@ def test_a_page_without_a_framework_draws_its_own_rows_in_the_workspaces_colours
         frame = _page_frame(page, _open_via_shortcut(page, server))
         frame.evaluate(
             """() => {
-                document.documentElement.style.setProperty("--c-surface", "rgb(10, 20, 30)");
-                document.documentElement.style.setProperty("--c-danger", "rgb(200, 0, 100)");
+                document.documentElement.style.setProperty("--color-surface-overlay", "rgb(10, 20, 30)");
+                document.documentElement.style.setProperty("--color-content-danger", "rgb(200, 0, 100)");
             }"""
         )
 
