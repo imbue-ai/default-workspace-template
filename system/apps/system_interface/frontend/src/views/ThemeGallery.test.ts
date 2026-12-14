@@ -152,7 +152,7 @@ describe("ThemeGallery", () => {
 describe("galleryFailure", () => {
   it("names what failed, and keeps the reason, or a fetch's own words, behind See details", () => {
     expect(galleryFailure(refusedWith(500, { detail: "themes directory unreadable" }))).toEqual({
-      message: "The theme gallery couldn't load. Try again.",
+      message: "The theme gallery couldn't load.",
       details: "HTTP 500\nthemes directory unreadable",
       isHelpOwed: true,
     });
