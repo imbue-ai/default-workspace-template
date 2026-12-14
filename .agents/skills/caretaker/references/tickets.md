@@ -77,7 +77,8 @@ Read it (`tk show <id>`) and decide what it is:
   imbue does not already have") leaves it out of a report, close it:
   `tk close <id> "Left out of the report: <what showed it is fixed, or where the test is marked flaky and that it passed when rerun>."`
   Otherwise check it was not already reported: the ticket's notes
-  ("reported", "escalated", "report sent"), other tickets' notes, and `uv run --no-sync caretaker report show`. If it was, close it:
+  ("reported", "escalated", "report sent"), other tickets' notes, and
+  `uv run --no-sync caretaker report show`. If it was, close it:
   `tk close <id> "Already reported to Imbue: <where that says so>."`
   Otherwise add it to the pending report and leave the ticket untouched:
 
