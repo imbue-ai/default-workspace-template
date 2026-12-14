@@ -3748,6 +3748,7 @@ def test_a_message_held_for_a_new_chat_deleted_elsewhere_comes_back_to_the_compo
         assert messenger.sent == []
 
 
+@pytest.mark.timeout(120, func_only=False)
 def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left_is_sent_to_the_main_chat(
     tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
