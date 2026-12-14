@@ -386,7 +386,11 @@ async function takeIntake(token: string): Promise<void> {
     settleIntake(selectedChatId);
     if (!(error instanceof PendingIntakeGoneError)) {
       // A failed read leaves the message held, so reading it again can pick it up.
-      toastChatFailure(plainFailureLines(error, "Couldn't pick up the message you sent", { requestKind: "read" }), {
+      const lines = plainFailureLines(error, "Couldn't pick up the message you sent", {
+        requestKind: "read",
+        retry: "button",
+      });
+      toastChatFailure(lines, {
         isAgentWithheld: true,
         actions: [
           tryAgainToastAction(() => {
@@ -446,7 +450,7 @@ async function makeRoom(chatId: string | null): Promise<void> {
     }
     await launchChat(roomId, "", "", "room");
   } catch (error) {
-    toastChatFailure(plainFailureLines(error, "The room couldn't be made"), {
+    toastChatFailure(plainFailureLines(error, "The room couldn't be made", { retry: "button" }), {
       actions: [tryAgainToastAction(() => void makeRoom(chatId))],
     });
   }

@@ -176,7 +176,8 @@ async function postAnswer(path: string, body: unknown, whatFailed: string): Prom
     return { ok: true };
   } catch (error) {
     const failure = describeRequestFailure(error);
-    return { ok: false, lines: plainFailureLinesOf(failure, whatFailed), kind: failure.kind };
+    // The card's own Submit and Decline stay beside the failure, and are how it is tried again.
+    return { ok: false, lines: plainFailureLinesOf(failure, whatFailed, { retry: "button" }), kind: failure.kind };
   }
 }
 

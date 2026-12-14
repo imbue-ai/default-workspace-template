@@ -143,7 +143,7 @@ async function restartAgentKeepingQueue(chatId: string): Promise<void> {
     await interruptAgent(chatId);
   } catch (err) {
     raiseFailureNotice(chatId, {
-      describe: (error) => plainFailureLines(error, "This chat's agent couldn't be restarted"),
+      describe: (error, retry) => plainFailureLines(error, "This chat's agent couldn't be restarted", { retry }),
       error: err,
     });
   }

@@ -71,9 +71,7 @@ describe("the side conversation view", () => {
       .mockRejectedValue(rejection(500, { detail: "Could not read the session file" }));
     const root = await mounted();
 
-    expect(root.querySelector(".failure-state-message")?.textContent).toBe(
-      "This conversation couldn't be loaded. Try again.",
-    );
+    expect(root.querySelector(".failure-state-message")?.textContent).toBe("This conversation couldn't be loaded.");
     expect(root.querySelector(".see-details-text")?.textContent).toContain("Could not read the session file");
     const buttons = Array.from(root.querySelectorAll(".message-list-error button")).map((b) => b.textContent);
     expect(buttons).toEqual(["Try again", "Ask an agent to fix this"]);

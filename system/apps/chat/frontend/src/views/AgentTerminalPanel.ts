@@ -51,7 +51,9 @@ export function AgentTerminalPanel(): m.Component<AgentTerminalPanelAttrs> {
     try {
       await start();
     } catch (e) {
-      const describe = (error: unknown): FailureLines => plainFailureLines(error, "The agent couldn't be started");
+      // Both ways it is told offer Try again: the composer's notice repeats the start, and so does the failure state.
+      const describe = (error: unknown): FailureLines =>
+        plainFailureLines(error, "The agent couldn't be started", { retry: "button" });
       if (isPressed) raiseFailureNotice(chatId, { describe, error: e, retry: start });
       else startError = describe(e);
     } finally {

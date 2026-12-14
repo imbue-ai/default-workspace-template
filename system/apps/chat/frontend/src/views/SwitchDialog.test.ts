@@ -99,6 +99,7 @@ vi.mock("../models/AccountModelOptions", () => ({
 import m from "mithril";
 import { DROPDOWN_OPTION_ATTR, DROPDOWN_PART_ATTR } from "@imbue/workspace-ui/src/components/dropdown";
 import type { ChatSnapshot } from "../models/Chats";
+import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
@@ -233,8 +234,8 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
-    expect(notice.describe(notice.error).body).toEqual(["The room couldn't be made. Try again."]);
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
   it("switches a chat with no user turn at once, with no dialog and nothing to say", async () => {
@@ -336,8 +337,8 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const [notice] = state.notices as { describe: (e: unknown) => FailureLines; error: unknown }[];
-    expect(notice.describe(notice.error).body).toEqual([
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "button").body).toEqual([
       "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
       sentence,
     ]);
@@ -504,7 +505,7 @@ describe("the switch dialog", () => {
     render();
     const text = ROOT().textContent ?? "";
     expect(text).toContain(
-      "Couldn't load the list of models. Try again. Codex will start on its " +
+      "Couldn't load the list of models. Codex will start on its " +
         "default model, and you can change it once it's running.",
     );
     expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("the daemon is not answering");
@@ -519,7 +520,7 @@ describe("the switch dialog", () => {
     await flush();
     render();
     expect(ROOT().querySelector(".switch-dialog-models-failed p")?.textContent).toBe(
-      "The workspace didn't answer. Try again in a moment. Codex will start on its default model, and you can change " +
+      "The workspace didn't answer. Codex will start on its default model, and you can change " +
         "it once it's running.",
     );
   });
