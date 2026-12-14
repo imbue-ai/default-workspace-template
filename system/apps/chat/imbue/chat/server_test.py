@@ -10944,7 +10944,7 @@ def test_a_recurrence_call_the_chat_apps_stop_cut_short_is_answered_503_for_its_
     response = client.post(f"/api/recurring-chats/{_RECURRING_KEY}/recurrences", json=_recurrence_body())
 
     assert response.status_code == 503
-    assert response.get_json()["kind"] == "chat_starting"
+    assert list(response.get_json()) == ["detail"]
     assert store.read().chats == {} and not argv_log.exists()
 
 
