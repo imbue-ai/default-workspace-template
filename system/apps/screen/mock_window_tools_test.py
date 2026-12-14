@@ -37,9 +37,11 @@ class FakeWindowTools(WindowToolsInterface):
         return list(self.windows)
 
     def active_window(self) -> XWindow | None:
+        self._check("active_window")
         return next((window for window in self.windows if window.id == self.active_window_id), None)
 
     def activate_window(self, window_id: XWindowId) -> None:
+        self._check("activate_window")
         self.activated.append(str(window_id))
 
     def window_hints(self, window_id: XWindowId) -> XWindowHints:
