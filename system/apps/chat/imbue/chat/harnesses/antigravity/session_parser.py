@@ -25,7 +25,7 @@ from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
-from imbue.chat.harnesses.error_patterns import failed_turn_text_fields
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -207,7 +207,9 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         # is one they can leave for another provider; everything else is just a failed turn.
         event["is_api_error"] = True
         event["is_auth_error"] = is_auth_error_text(step.error_text)
-        event.update(failed_turn_text_fields(step.error_text, is_api_error=True, is_auth_error=event["is_auth_error"]))
+        event.update(
+            failed_turn_text(step.error_text, is_api_error=True, is_auth_error=event["is_auth_error"]).model_dump()
+        )
         if not event["is_auth_error"] and _USAGE_LIMIT_ERROR_RE.search(step.error_text):
             event["api_error_kind"] = USAGE_LIMIT_KIND
         return [event]

@@ -71,6 +71,10 @@ vi.mock("../models/LimitRetry", async (importOriginal) => ({
   armLimitRetry: limitRetries.arm,
   disarmLimitRetry: limitRetries.disarm,
 }));
+vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
+  getHarnessCatalog: (await import("../models/harnessCatalogFixture")).harnessCatalogFixture,
+}));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
   getChatById: () => switching.chat,
@@ -900,6 +904,19 @@ describe("the failed-turn card's switch button", () => {
 
     expect(allText(children)).toContain("Start a new chat, or send /compact to shorten it.");
     expect(findButton(children, "Switch to another provider")).toBeNull();
+  });
+
+  it("tells a chat whose agent can't compact to start a new chat, without naming /compact", () => {
+    switching.chat = chatSnapshotFixture("chat-1", {
+      active_agent: { harness: "antigravity", account_id: OPENAI_ID },
+    });
+    const failure = apiErrorEvent("Prompt is too long", "context_too_long", false);
+    transcript.events = [PROMPT, failure];
+
+    const text = allText(renderAssistantMessageChildren(failure, new Map(), "chat-1"));
+
+    expect(text).toContain("It's too long for the model to take in. Start a new chat.");
+    expect(text).not.toContain("/compact");
   });
 
   it.each([

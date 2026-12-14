@@ -71,7 +71,6 @@ from imbue.chat.harnesses.codex.tool_labels import yielded_cell_id
 from imbue.chat.harnesses.error_patterns import CONTEXT_TOO_LONG_KIND
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
-from imbue.chat.harnesses.error_patterns import failed_turn_text_fields
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.event_images import EventImage
 from imbue.chat.harnesses.event_images import decode_image_data_url
@@ -79,6 +78,7 @@ from imbue.chat.harnesses.event_images import served_media_type
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
 from imbue.chat.harnesses.events import SpecialEventKind
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -446,7 +446,7 @@ def _turn_error_event(
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
-        **failed_turn_text_fields(detail, is_api_error=api_error_kind is not None, is_auth_error=is_auth),
+        **failed_turn_text(detail, is_api_error=api_error_kind is not None, is_auth_error=is_auth).model_dump(),
     }
 
 

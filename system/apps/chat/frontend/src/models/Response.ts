@@ -152,7 +152,7 @@ export type CompactionCause = "idle" | "manual" | "native";
 export const USAGE_LIMIT_KIND = "usage_limit";
 
 /** The API-error kind of a conversation too long for the model to take in: another provider meets the same limit, so
- *  its card offers a new chat and a compaction instead. */
+ *  its card offers a new chat instead, and a compaction where the chat's agent can compact. */
 export const CONTEXT_TOO_LONG_KIND = "context_too_long";
 
 /**
