@@ -160,6 +160,7 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
                 detail=str(error),
                 user_facing_message=error.user_facing_message,
                 routine=error.is_routine,
+                kind=None if error.kind is None else error.kind.value,
                 retry_advice=error.retry_advice,
             ),
             status,

@@ -178,14 +178,14 @@ def launched_path(app: str, outcome: LaunchPostOutcome) -> WindowPath:
         retry_advice = _retry_advice_field(outcome.body) if user_facing_message is not None else None
         if 400 <= outcome.status_code < 500 and detail:
             raise LaunchRefusedError(
-                f"{app} refused the launch: {detail}", user_facing_message, is_routine, retry_advice
+                f"{app} refused the launch: {detail}", user_facing_message, is_routine, retry_advice=retry_advice
             )
         answered_with = f"{app} answered the launch with {outcome.status_code}"
         raise LaunchUnavailableError(
             f"{answered_with}: {detail}" if detail else f"{answered_with} and no reason",
             user_facing_message,
             is_routine,
-            retry_advice,
+            retry_advice=retry_advice,
         )
     answered = outcome.body.get(PATH_FIELD) if isinstance(outcome.body, dict) else None
     if not isinstance(answered, str):
