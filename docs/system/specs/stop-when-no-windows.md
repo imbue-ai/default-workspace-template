@@ -180,7 +180,8 @@ An app that does not come up in time fails the launch with the existing `502`.
 
 A page the shell's own page shows with no click behind it (the onboarding checklist, as the agent first works and as the tour ends) gets the same wake and wait before its window opens: a relayed message that sets `is_app_started_first` (the desktop interface contract, section 5.6) has the shell start a stopped app a `show` handler answers with, and wait for its port, before it shows the page.
 A window that came up by itself on the loading page would show the user an app starting that they never asked for, and with no click waiting on an answer the wait costs nothing they can see.
-An app that does not come up in time is shown all the same, on the loading page, and a window the user opens by hand (the launcher, a shortcut, a link) never waits: it opens at once, on the loading page when its app is stopped (decision 7).
+An app that does not come up in time is shown all the same, on the loading page.
+A window the user opens by hand (the launcher, a shortcut, a link) is given no such wait: a POST launch waits as above, and every other one opens at once, on the loading page when its app is stopped (decision 7).
 
 ### 5.7 The share gateway
 
