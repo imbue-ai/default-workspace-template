@@ -123,7 +123,7 @@ Over the share, the stream reaches them through the relay or through TURN (secti
 
 ### 4.7 When the stack is gone
 
-If the user quits the app, the window shows "The Screen was stopped." with a "Start" button; if a member of the stack exits on its own, "The Screen stopped unexpectedly." with "Start" and "Ask an agent to fix this"; and if the memory guard shed a member, a sentence saying the workspace ran low on memory, with the same buttons.
+If the user quits the app, the window shows "The Screen was stopped." with a "Start" button; if a member of a running stack exits on its own, "The Screen stopped unexpectedly." with "Start" and "Ask an agent to fix this"; if the memory guard shed a member, a sentence saying the workspace ran low on memory, with the same buttons; and if the stack did not come up (a member leaving before it ran included), "The Screen couldn't start." with "Try again" and "Ask an agent to fix this".
 The service's own reason sits behind "See details", and every program that ran on the stack is gone with the X server.
 A Start the service refuses, or that nothing answers, is a toast that stays until dismissed, its reason behind "See details" and "Ask an agent to fix this" where the refusal owes help; the window keeps what it showed.
 The next open starts a fresh stack; Chromium comes back with its profile and tabs (section 16).
