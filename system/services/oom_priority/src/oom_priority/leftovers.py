@@ -3,7 +3,9 @@ collected.
 
 A process whose parent exits is handed to the container's first process (pid 1), so a process whose parent is
 pid 1 either is one of the container's own (its SSH daemon, the tail that keeps it up, mngr's activity watcher,
-an SSH agent) or outlived what started it. One that names an agent, by the agent's state dir on its command line
+an SSH agent, the tmux server every agent's session runs in) or outlived what started it. The tmux server's
+command line names the agent whose start forked it, so a container's own process is never judged by the agent it
+names. Any other one that names an agent, by the agent's state dir on its command line
 (mngr's per-agent activity loop) or by ``MNGR_AGENT_ID`` in its environment, belongs to that agent while the agent
 runs, and is left behind once the agent has stopped or is gone. An agent whose process ended by itself (``DONE``)
 still has its terminal, and what waits on it is cleaned up with the agent (``stopping.clean_up``), so it is not
@@ -27,7 +29,7 @@ _ZOMBIE_STATE: Final[str] = "Z"
 _AGENT_ID_ENV_VAR: Final[str] = "MNGR_AGENT_ID"
 # The container's own processes under pid 1, by command (``command_name``).
 CONTAINER_OWN_COMMANDS: Final[frozenset[str]] = frozenset(
-    {"sshd", "tail", "ssh-agent", "activity_watcher.sh", "supervisord", "tini"}
+    {"sshd", "tail", "ssh-agent", "activity_watcher.sh", "supervisord", "tini", "tmux"}
 )
 _INTERPRETERS: Final[frozenset[str]] = frozenset({"bash", "sh", "python3", "python"})
 
@@ -135,14 +137,13 @@ def find_leftovers(
     for fact in sorted(facts.values(), key=lambda fact: fact.pid):
         if fact.ppid != INIT_PID or fact.state == _ZOMBIE_STATE:
             continue
-        if fact.agent_id is not None:
-            if (
-                running_agent_ids is None
-                or fact.agent_id in running_agent_ids
-                or fact.agent_id in ended_agent_ids
-            ):
-                continue
-        elif command_name(fact.argv, fact.comm) in CONTAINER_OWN_COMMANDS:
+        if command_name(fact.argv, fact.comm) in CONTAINER_OWN_COMMANDS:
+            continue
+        if fact.agent_id is not None and (
+            running_agent_ids is None
+            or fact.agent_id in running_agent_ids
+            or fact.agent_id in ended_agent_ids
+        ):
             continue
         leftovers.append(Leftover(fact.pid, describe(fact), fact.agent_id))
     return leftovers

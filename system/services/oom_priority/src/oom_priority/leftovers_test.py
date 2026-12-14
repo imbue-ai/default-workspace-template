@@ -62,6 +62,22 @@ def _write_workspace(proc: Path) -> None:
     write_fake_process(
         proc, 302, 302, comm="bash", ppid=1, argv=_activity_loop("agent-gone", "old")
     )
+    # The tmux server every session runs in, whose command line is the start of the agent that forked it.
+    write_fake_process(
+        proc,
+        303,
+        303,
+        comm="tmux: server",
+        ppid=1,
+        argv=[
+            "tmux",
+            "new-session",
+            "-d",
+            "-s",
+            "minds-old",
+            "bash -c 'source /home/user/.mngr/agents/agent-gone/env; exec bash'",
+        ],
+    )
 
 
 def test_only_what_outlived_its_agent_or_nothing_accounts_for_is_left_behind(
