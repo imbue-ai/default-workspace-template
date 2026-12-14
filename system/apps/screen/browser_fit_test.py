@@ -41,8 +41,7 @@ _MAIN_WINDOW_ID = "0x04000003"
 _RELAUNCHED_WINDOW_ID = "0x04200003"
 # An auth sandbox's Screen (system/libs/auth_sandbox/sandbox/boot.sh).
 _SIGN_IN_SCREEN = DisplaySettings(video_codec=VideoCodec.VP8, fixed_size=ScreenSize(width=1288, height=806, rate=60))
-# Another program's Chromium on the Screen, as latchkey's sign-in browser is: Playwright's 1280x720 viewport in a
-# 1288x805 window at the corner.
+# The pid of a Chromium on the Screen that the fleet did not launch, as latchkey's sign-in browser is.
 _FOREIGN_CHROMIUM_PID = 5123
 _SIZE_REPORT = {"width": 1552, "height": 1080}
 
