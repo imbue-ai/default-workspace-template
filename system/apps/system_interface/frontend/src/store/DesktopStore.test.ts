@@ -38,6 +38,7 @@ import {
   windowRecord,
 } from "../testing/records";
 import { refusedWith } from "../testing/failures";
+import { LaunchNotTakenError } from "../model/api";
 import type { FailureNotice } from "../model/failures";
 import type { AppRecord, BubbleWire, GridCell, LaunchPath } from "../model/records";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
@@ -922,9 +923,82 @@ describe("opening", () => {
     api.launchFailures.push(launchNotTaken(NOT_READY));
     expect(await store.runFreeText("buddy", "main", "hello there")).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual(["Couldn't send that to Buddy. Try again."]);
+    expect(notices()).toEqual(["Couldn't send that to Buddy."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
+  });
+
+  it("adds Chat's retry advice where nothing on screen sends again, and leaves it off beside a Try again", async () => {
+    const store = await storeWithIntakeBuddy();
+    // The chat's intake leaves the advice out of its sentence and says when to send again; the shell passes both on.
+    const notTaken = (): HttpError =>
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: {
+            detail: "buddy refused the launch: the agent did not take the message",
+            user_facing_message: "Chat couldn't take this.",
+            retry_advice: "now",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      );
+    const stillStarting = (): LaunchNotTakenError =>
+      new LaunchNotTakenError(
+        readFailure({
+          status: 502,
+          body: {
+            detail: "buddy answered the launch with 503: agent list not read",
+            user_facing_message: "Chat is still starting in this workspace.",
+            routine: true,
+            retry_advice: "soon",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      );
+    const told = (): [string, string[]] | undefined => {
+      const toast = last(store.toasts.current());
+      return toast === undefined ? undefined : [toast.message, toast.actions.map((action) => action.label)];
+    };
+
+    // The launcher's field keeps the text, and its Enter is how it is sent again.
+    api.launchFailures.push(notTaken());
+    expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
+    // No agent can be asked through the very app that refused, so the launcher offers Buddy itself to send it in.
+    expect(told()).toEqual(["Chat couldn't take this. Try again.", ["Open Buddy"]]);
+    api.launchFailures.push(...Array.from({ length: 100 }, stillStarting));
+    const sending = store.sendLauncherText("buddy", "main", "hello there");
+    await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
+    expect(await sending).toBe(false);
+    expect(told()).toEqual(["Chat is still starting in this workspace. Try again in a few seconds.", []]);
+    api.launchFailures.length = 0;
+
+    // The phone's start sheet offers Try again on its toast.
+    api.launchFailures.push(notTaken());
+    expect(await store.sendStartSheetText("buddy", "main", "hello there")).toBe(false);
+    expect(told()).toEqual(["Chat couldn't take this.", ["Try again"]]);
+    api.launchFailures.push(stillStarting());
+    expect(await store.sendStartSheetText("buddy", "main", "hello there")).toBe(false);
+    expect(told()).toEqual(["Chat is still starting in this workspace.", ["Try again"]]);
+
+    // A chat that words the advice into its sentence and sends no field is shown as it wrote it.
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: {
+            detail: "buddy refused the launch: the agent did not take the message",
+            user_facing_message: "Chat couldn't take this. Try again.",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+    expect(await store.sendStartSheetText("buddy", "main", "hello there")).toBe(false);
+    expect(told()?.[0]).toBe("Chat couldn't take this. Try again.");
   });
 
   it("shell:start-with-text runs the primary text action, and answers its failure without a toast", async () => {
@@ -1155,7 +1229,7 @@ describe("opening", () => {
     expect(await store.runFreeText("buddy", "new", "hi")).toBe(false);
     expect(notices()).toEqual([
       "Couldn't send that to Buddy, so your text is still in the box. Try again.",
-      "Couldn't send that to Buddy. Try again.",
+      "Couldn't send that to Buddy.",
     ]);
     const pinned = activePlacements(store.getState()).find((placement) => placement.window_id === "win-9");
     expect(pinned?.is_minimized).toBe(true);
@@ -1335,7 +1409,7 @@ describe("opening", () => {
     const sent = last(api.calls.filter((call) => call.startsWith("launch:home:buddy:main")));
     const refused = last(store.toasts.current());
     expect(refused).toMatchObject({
-      message: "Buddy couldn't open that. Try again.",
+      message: "Buddy couldn't open that.",
       details: "HTTP 502\nbuddy answered the launch with 500: boom",
       // The ask's own failure offers no second ask, so its toast draws Report a bug.
       isHelpOwed: true,
@@ -1433,7 +1507,7 @@ describe("opening", () => {
       "This workspace is out of space, so your change could not be saved.",
       "out_of_space",
     );
-    store.toastChangeFailure("The wallpaper couldn't be saved", full);
+    store.toastChangeFailure("The wallpaper couldn't be saved", full, { isDialogOpen: true });
     await settle();
     expect(store.toasts.current()).toMatchObject([
       {
@@ -1445,17 +1519,21 @@ describe("opening", () => {
     ]);
     expect(store.toasts.current()[0].actions.map((action) => action.label)).toEqual(["Ask an agent to free up space"]);
     // A save nothing explained owes help: the agent, and still no Try again.
-    store.toastChangeFailure("The wallpaper couldn't be saved", refusedWith(500, null, "boom"));
+    store.toastChangeFailure("The wallpaper couldn't be saved", refusedWith(500, null, "boom"), {
+      isDialogOpen: true,
+    });
     await settle();
     const [, unexplained] = store.toasts.current();
     expect(unexplained).toMatchObject({
-      message: "The wallpaper couldn't be saved. Try again.",
+      message: "The wallpaper couldn't be saved.",
       details: "HTTP 500\nboom",
       isLasting: true,
     });
     expect(unexplained.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
     // A refusal with its reason owes none, and still stays, with its reason behind See details.
-    store.toastChangeFailure("The wallpaper couldn't be saved", refusedWith(400, { detail: "no such wallpaper" }));
+    store.toastChangeFailure("The wallpaper couldn't be saved", refusedWith(400, { detail: "no such wallpaper" }), {
+      isDialogOpen: true,
+    });
     await settle();
     expect(store.toasts.current()[2]).toMatchObject({
       message: "The wallpaper couldn't be saved.",
@@ -1473,6 +1551,7 @@ describe("opening", () => {
         "Your change could not be saved.",
         "not_saved",
       ),
+      { isDialogOpen: true },
     );
     await settle();
     const notSaved = last(store.toasts.current());
@@ -2034,7 +2113,7 @@ describe("an agent by default", () => {
     await store.closeWindow("win-1");
     api.refusal = null;
     const [toast] = store.toasts.current();
-    expect(toast.message).toBe("This window couldn't be closed. Try again.");
+    expect(toast.message).toBe("This window couldn't be closed.");
     expect(toast.actions.map((action) => action.label)).toEqual(["Try again", "Ask an agent to fix this"]);
     const agent = toast.actions[1];
     agent.run();
@@ -2045,7 +2124,7 @@ describe("an agent by default", () => {
     expect(lastAsk()).toEqual({
       launch: "chat:new:new",
       message:
-        "/assist Imbue Studio showed the user this failure: This window couldn't be closed. Try again.\n\n" +
+        "/assist Imbue Studio showed the user this failure: This window couldn't be closed.\n\n" +
         "Details:\n```\nHTTP 500\n```\n\nFind out why it failed and fix it, then tell the user what was wrong and " +
         "what you changed.",
     });
@@ -2061,8 +2140,8 @@ describe("an agent by default", () => {
     await store.quitApp("docs");
     api.refusal = null;
     const [launched, quit] = store.toasts.current();
-    expect(launched.message).toBe("Docs couldn't open that. Try again.");
-    expect(quit.message).toBe("Docs couldn't be quit. Try again.");
+    expect(launched.message).toBe("Docs couldn't open that.");
+    expect(quit.message).toBe("Docs couldn't be quit.");
     for (const toast of [launched, quit]) {
       expect(toast.actions.map((action) => action.label)).toEqual(["Try again", "Ask an agent to fix this"]);
       toast.actions[1].run();
@@ -2255,7 +2334,7 @@ describe("failure toasts", () => {
 
     const [toast] = store.toasts.current();
     expect(toast).toMatchObject({
-      message: "Docs couldn't open that. Try again.",
+      message: "Docs couldn't open that.",
       details: "HTTP 502\ndocs answered the launch with 500: boom",
       isLasting: true,
       isHelpOwed: true,
@@ -2264,7 +2343,7 @@ describe("failure toasts", () => {
     expect(toast.actions.map((action) => action.label)).toEqual(["Try again"]);
     store.reportBugAction()?.({ message: toast.message, details: toast.details });
     expect(reportBug).toHaveBeenCalledWith({
-      message: "Docs couldn't open that. Try again.",
+      message: "Docs couldn't open that.",
       details: "HTTP 502\ndocs answered the launch with 500: boom",
     });
   });
@@ -2310,7 +2389,7 @@ describe("failure toasts", () => {
     await store.runLaunch("notes", "new", "new");
     // No agent can be asked here, and the fault is not Imbue's: the toast stays up, with no bug report.
     expect(store.toasts.current()[0]).toMatchObject({
-      message: "Notes couldn't open that. Try again.",
+      message: "Notes couldn't open that.",
       isLasting: true,
       isBugReportOffered: false,
     });
@@ -2387,7 +2466,7 @@ describe("failure toasts", () => {
     vi.advanceTimersByTime(TOAST_DURATION_MS);
     expect(store.toasts.current()).toMatchObject([
       {
-        message: "This window couldn't be closed. Try again.",
+        message: "This window couldn't be closed.",
         details: "HTTP 500\n<html>Internal Server Error</html>",
         isLasting: true,
         isHelpOwed: true,
@@ -3097,7 +3176,7 @@ describe("pinned entries", () => {
       activePlacements(store.getState()).find((placement) => placement.window_id === "win-9")?.is_minimized;
     expect(isWin9Minimized()).toBe(true);
     const [toast] = store.toasts.current();
-    expect(toast.message).toMatch(/^Couldn't put that into Buddy\. /);
+    expect(toast.message).toBe("Couldn't put that into Buddy.");
     expect(toast.actions.map((action) => action.label)).toEqual(["Try again"]);
     api.refusal = null;
     toast.actions[0].run();
@@ -3106,9 +3185,9 @@ describe("pinned entries", () => {
     // A chooser's request, whose dialog has closed by the time it fails, is named in its failure.
     api.refusal = refusedWith(502, { detail: "buddy answered the launch with 500: boom" });
     expect(await store.draftIntoPinnedWindow("Draw me", false, "avatar-request")).toBe(false);
-    expect(last(store.toasts.current())?.message).toMatch(/^Couldn't start the avatar request in Buddy\. /);
+    expect(last(store.toasts.current())?.message).toBe("Couldn't start the avatar request in Buddy.");
     expect(await store.draftIntoPinnedWindow("Theme me", true, "theme-request")).toBe(false);
-    expect(last(store.toasts.current())?.message).toMatch(/^Couldn't start the theme request in Buddy\. /);
+    expect(last(store.toasts.current())?.message).toBe("Couldn't start the theme request in Buddy.");
     api.refusal = null;
     // A desktop with no pinned app taking a draft has nowhere to put one.
     socket.deliver().onAppsUpdated([appRecord("docs"), appRecord("buddy")]);
@@ -3282,7 +3361,7 @@ describe("the avatar", () => {
     // The window follows the broadcast, not the answer.
     expect(store.getState().avatar.design).toBe("gummy-seal");
     await store.selectAvatar("nobody");
-    expect(notices()).toEqual(["Couldn't change the avatar. Try again."]);
+    expect(notices()).toEqual(["Couldn't change the avatar."]);
   });
 
   it("keeps the initial design when the catalog cannot be read", async () => {

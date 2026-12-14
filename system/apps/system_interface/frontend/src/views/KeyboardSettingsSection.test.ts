@@ -139,7 +139,7 @@ describe("the section's failures", () => {
 
     const state = root.querySelector(".keyboard-settings-failure.failure-state") as HTMLElement;
     expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "Your keyboard shortcuts couldn't be loaded. Try again.",
+      "Your keyboard shortcuts couldn't be loaded.",
     );
     expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500\nthe registry could not be read");
     const buttons = [...state.querySelectorAll("button")];

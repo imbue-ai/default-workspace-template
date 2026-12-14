@@ -41,6 +41,7 @@ from imbue.system_interface.presence import utc_now
 from imbue.system_interface.request_helpers import answer_disk_full
 from imbue.system_interface.shell.api_models import AppRunningState
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
+from imbue.system_interface.shell.api_models import LaunchRefusalResponse
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
 from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.clients import client_view
@@ -67,6 +68,7 @@ from imbue.system_interface.shell.errors import DesktopNotFoundError
 from imbue.system_interface.shell.errors import DesktopValueError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import LastDesktopError
+from imbue.system_interface.shell.errors import LaunchFailureError
 from imbue.system_interface.shell.errors import LaunchRefusedError
 from imbue.system_interface.shell.errors import LaunchUnavailableError
 from imbue.system_interface.shell.errors import LayoutOpError
@@ -152,6 +154,17 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
         case _:
             logger.opt(exception=error).error("Failed to serve a shell request")
             status = HTTP_INTERNAL_ERROR
+    if isinstance(error, LaunchFailureError) and error.retry_advice is not None:
+        return model_response(
+            LaunchRefusalResponse(
+                detail=str(error),
+                user_facing_message=error.user_facing_message,
+                routine=error.is_routine,
+                kind=None if error.kind is None else error.kind.value,
+                retry_advice=error.retry_advice,
+            ),
+            status,
+        )
     return detail_response(str(error), status, error.user_facing_message, is_routine=error.is_routine, kind=error.kind)
 
 

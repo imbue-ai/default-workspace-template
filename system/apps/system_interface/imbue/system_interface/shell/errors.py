@@ -32,6 +32,16 @@ class RefusalKind(LowerCaseStrEnum):
     ROLLBACK_REFUSED = auto()
 
 
+class RetryAdvice(LowerCaseStrEnum):
+    """When an app's refused launch can be asked again, as the app's answer says (its ``retry_advice``, a wire value):
+    the app's sentence leaves the advice out, for a frontend with no Try again of its own to add."""
+
+    # Asking again may go through now.
+    NOW = auto()
+    # The app is still starting; asking again a few seconds from now may go through.
+    SOON = auto()
+
+
 # The app list drops an app taken out of the workspace and one whose registry row could not be read alike, so the
 # sentence claims neither.
 APP_UNAVAILABLE_SENTENCE: Final[str] = "This app couldn't be found in this workspace, so nothing was changed."
@@ -131,8 +141,9 @@ class DesktopValueError(ShellError, ValueError):
 
 class LaunchFailureError(ShellError):
     """A launch that opened nothing. The message is for the log and "See details". ``user_facing_message`` is a
-    sentence the app itself wrote for people about it, passed on as written, and ``is_routine`` the app's own word that
-    the refusal is ordinary operation its sentence fully explains; both are None when the app gave none (the frontends
+    sentence the app itself wrote for people about it, passed on as written, ``is_routine`` the app's own word that
+    the refusal is ordinary operation its sentence fully explains (nothing is broken, so no help is owed), and
+    ``retry_advice`` the app's word on when asking again can help; each is None when the app gave none (the frontends
     word it then). ``kind`` is set only where the shell knows why the app could not take the launch (it is not
     running)."""
 
@@ -142,7 +153,9 @@ class LaunchFailureError(ShellError):
         user_facing_message: str | None = None,
         is_routine: bool | None = None,
         kind: RefusalKind | None = None,
+        retry_advice: RetryAdvice | None = None,
     ) -> None:
+        self.retry_advice = retry_advice
         super().__init__(message, user_facing_message=user_facing_message, kind=kind, is_routine=is_routine)
 
 

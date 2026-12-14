@@ -95,14 +95,12 @@ describe("AvatarChooserDialog", () => {
     const failureConnection = recordingFailureConnection();
     const failed = render({
       designs: null,
-      loadError: { message: "Avatar designs couldn't be loaded. Try again.", details: "HTTP 500", isHelpOwed: true },
+      loadError: { message: "Avatar designs couldn't be loaded.", details: "HTTP 500", isHelpOwed: true },
       failureConnection,
       onRetry,
     });
     const state = failed.querySelector(".avatar-designs-failure.failure-state") as HTMLElement;
-    expect(state.querySelector(".failure-state-message")?.textContent).toBe(
-      "Avatar designs couldn't be loaded. Try again.",
-    );
+    expect(state.querySelector(".failure-state-message")?.textContent).toBe("Avatar designs couldn't be loaded.");
     expect(state.querySelector(".see-details pre")?.textContent).toBe("HTTP 500");
     expect([...state.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
       "Try again",

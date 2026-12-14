@@ -87,7 +87,7 @@ const GALLERY_NOT_LOADED = "The theme gallery couldn't load";
 
 /** Why the gallery could not load its themes or apps, which its page shows in the shared failure state. */
 export function galleryFailure(error: unknown): ShownFailure {
-  return failureSentence(describeRequestFailure(error, "read"), GALLERY_NOT_LOADED);
+  return failureSentence(describeRequestFailure(error, "read"), GALLERY_NOT_LOADED, { retry: "button" });
 }
 
 /** The gallery of the theme `requested` names, or null when the catalog has no such theme. */

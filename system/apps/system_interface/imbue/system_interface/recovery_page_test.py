@@ -81,3 +81,19 @@ def test_a_full_disk_is_named_on_the_desktops_page_and_its_agent_is_asked_to_fre
     assert desktops_repair_message(DesktopsLoadFailure(details="x", is_out_of_space=False)).endswith(
         "Find out why it failed and fix it, then tell the user what was wrong and what you changed."
     )
+
+
+def test_the_desktops_page_leads_with_its_agent_and_with_reload_where_no_agent_can_be_asked() -> None:
+    """The first button of the page's row is the dark surface's filled one, the rest edged: the agent's button leads
+    where an agent can be asked, Reload where none can (the agent's button is then not shown)."""
+    content = desktops_not_loaded_page(DesktopsLoadFailure(details="[Errno 21] Is a directory", is_out_of_space=False))
+
+    def reload_variant(is_agent_offered: bool) -> str | None:
+        found = re.search(
+            r'<button id="reload" class="action" data-variant="([a-z-]+)"',
+            render_recovery_page(content, None, is_agent_offered, ""),
+        )
+        return None if found is None else found.group(1)
+
+    assert reload_variant(True) == "secondary-inverse"
+    assert reload_variant(False) == "primary-inverse"

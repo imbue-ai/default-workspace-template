@@ -183,6 +183,8 @@ def test_the_not_built_pages_terminal_says_why_it_did_not_open_and_opens_on_try_
         )
         expect(page.locator("#terminal-failure-details")).to_be_hidden()
         expect(page.locator("#terminal-failure-details")).to_have_text("HTTP 502\nthe terminal app answered 500")
+        # Its one button, filled in light on the dark page.
+        expect(page.locator("#terminal-try-again")).to_have_css("background-color", "rgb(230, 232, 235)")
         page.locator("#terminal-try-again").click()
         expect(page.locator("#terminal")).to_have_attribute(
             "src", f"http://terminal-x1.{_COORDINATE}:{served.port}/new"
@@ -221,7 +223,13 @@ def test_the_desktops_recovery_page_falls_back_to_the_command_and_a_terminal_whe
         page.set_extra_http_headers(identity_headers(ANONYMOUS_OWNER))
         page.goto(f"http://shell-z.{_COORDINATE}:{served.port}{DESKTOPS_RECOVERY_PATH}")
         expect(page.get_by_role("heading")).to_have_text("This workspace's desktops couldn't be loaded.")
-        expect(page.get_by_role("button", name="Reload")).to_be_visible()
+        reload = page.get_by_role("button", name="Reload")
+        expect(reload).to_be_visible()
+        # The agent's button leads, filled in light on this dark page; Reload follows, edged in light.
+        ask = page.get_by_role("button", name="Ask an agent to fix this")
+        expect(ask).to_have_css("background-color", "rgb(230, 232, 235)")
+        expect(reload).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        expect(reload).to_have_css("border-top-color", "rgb(138, 146, 156)")
         # The failure's own details, the command and the terminal wait behind "See details".
         expect(page.locator("#failure-details")).not_to_be_visible()
         expect(page.locator("#repair-command")).not_to_be_visible()

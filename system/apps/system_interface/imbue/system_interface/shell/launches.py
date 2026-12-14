@@ -30,6 +30,7 @@ from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.errors import LaunchRefusedError
 from imbue.system_interface.shell.errors import LaunchUnavailableError
 from imbue.system_interface.shell.errors import LaunchUnreachableError
+from imbue.system_interface.shell.errors import RetryAdvice
 
 # The envelope's field names (the manifest library reserves them for the shell).
 CLIENT_ID_FIELD: Final[str] = "client_id"
@@ -41,6 +42,8 @@ PATH_FIELD: Final[str] = "path"
 # people, and whether the refusal is ordinary operation that sentence fully explains.
 USER_FACING_MESSAGE_FIELD: Final[str] = "user_facing_message"
 ROUTINE_FIELD: Final[str] = "routine"
+# When asking again can help, which the app's sentence then leaves out (a ``RetryAdvice`` value).
+RETRY_ADVICE_FIELD: Final[str] = "retry_advice"
 
 # A launch is one loopback request an app answers once it has decided what to show; an app that takes longer
 # than this has hung.
@@ -159,23 +162,35 @@ def _routine_field(body: Any) -> bool | None:
 
 
 @pure
+def _retry_advice_field(body: Any) -> RetryAdvice | None:
+    if not isinstance(body, dict):
+        return None
+    value = body.get(RETRY_ADVICE_FIELD)
+    return RetryAdvice(value) if value in {advice.value for advice in RetryAdvice} else None
+
+
+@pure
 def launched_path(app: str, outcome: LaunchPostOutcome) -> WindowPath:
     """The page path a POST launch answered. A 4xx carrying a ``detail`` is the app's refusal, passed on as
     LaunchRefusedError with that detail; anything else that is not a 200 carrying a window path (a 4xx with no
     detail among them: a missing or GET-only route, not a refusal the app wrote) is LaunchUnavailableError, which
-    carries the app's ``detail`` too when it gave one, whatever the status. A failed answer's ``user_facing_message``
-    and ``routine`` go with either as the app wrote them; the shell writes no sentence of its own."""
+    carries the app's ``detail`` too when it gave one, whatever the status. A failed answer's ``user_facing_message``,
+    ``routine`` and ``retry_advice`` go with either as the app wrote them; the shell writes no sentence of its own."""
     if outcome.status_code != 200:
         detail = _string_field(outcome.body, "detail")[:_DETAIL_LIMIT]
         user_facing_message = _string_field(outcome.body, USER_FACING_MESSAGE_FIELD) or None
         is_routine = _routine_field(outcome.body) if user_facing_message is not None else None
+        retry_advice = _retry_advice_field(outcome.body) if user_facing_message is not None else None
         if 400 <= outcome.status_code < 500 and detail:
-            raise LaunchRefusedError(f"{app} refused the launch: {detail}", user_facing_message, is_routine)
+            raise LaunchRefusedError(
+                f"{app} refused the launch: {detail}", user_facing_message, is_routine, retry_advice=retry_advice
+            )
         answered_with = f"{app} answered the launch with {outcome.status_code}"
         raise LaunchUnavailableError(
             f"{answered_with}: {detail}" if detail else f"{answered_with} and no reason",
             user_facing_message,
             is_routine,
+            retry_advice=retry_advice,
         )
     answered = outcome.body.get(PATH_FIELD) if isinstance(outcome.body, dict) else None
     if not isinstance(answered, str):

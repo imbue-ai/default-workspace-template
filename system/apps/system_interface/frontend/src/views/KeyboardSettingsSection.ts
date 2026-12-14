@@ -82,7 +82,7 @@ export function KeyboardSettingsSection(): m.Component<KeyboardSettingsSectionAt
       catalog = await fetchKeybindingsCatalog();
       loadError = null;
     } catch (error) {
-      loadError = failureSentence(describeRequestFailure(error, "read"), SHORTCUTS_NOT_LOADED);
+      loadError = failureSentence(describeRequestFailure(error, "read"), SHORTCUTS_NOT_LOADED, { retry: "button" });
     }
     m.redraw();
   }
