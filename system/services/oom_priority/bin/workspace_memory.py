@@ -2045,7 +2045,8 @@ def build_parser() -> argparse.ArgumentParser:
         dest="list_format",
         const=ListFormat.STOPPABLE,
         help="Print only what could be stopped: first what takes nothing off the user's "
-        "screen, then the apps a window shows.",
+        "screen, then the apps and browsers a window shows, then what is in use, which stops "
+        "only with `stop --force`.",
     )
     list_format.add_argument(
         "--json",
