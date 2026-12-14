@@ -646,7 +646,7 @@ describe("ChatPanel over a provisional chat", () => {
           code: 500,
           response: {
             detail: "A dialog (a permission prompt) is open in the agent's terminal. Clear it there.",
-            user_facing_message: "The agent is waiting on something in its terminal. Answer it there and try again.",
+            user_facing_message: "The agent is waiting on something in its terminal. Answer it there.",
             kind: "input_blocked",
             routine: true,
           },
@@ -659,7 +659,7 @@ describe("ChatPanel over a provisional chat", () => {
 
       const [toast] = chatToasts.current();
       expect(toast!.message).toBe(
-        'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there and try again.',
+        'Couldn\'t ask "Main chat". The agent is waiting on something in its terminal. Answer it there.',
       );
       expect(toast!.details).toBe(
         'Asking "Main chat":\nHTTP 500\n' +
