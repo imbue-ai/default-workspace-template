@@ -156,8 +156,8 @@ def launch_args(
 ) -> list[str]:
     """The full Chromium argv (excluding the executable and the start URL).
 
-    No viewport emulation: the page fills the real X window, which the service keeps maximized to the Screen, so a
-    resize of the Screen reflows it.
+    No viewport emulation: the page fills the real X window, which the window manager holds at the Screen's size
+    while it is maximized, so a resize of the Screen reflows it.
     """
     arguments = [
         *_BASE_ARGS,
