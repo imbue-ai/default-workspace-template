@@ -44,6 +44,9 @@ def test_the_root_names_itself_rather_than_doubling_its_slash() -> None:
         ("Viewing image", "viewed image"),
         ("Generating an image", "generated an image"),
         ("Waiting for code", "waited for code"),
+        ("Updating steps", "updated steps"),
+        ("Running workflow", "ran workflow"),
+        ("Managing swarm", "managed swarm"),
     ],
 )
 def test_past_tense_converts_known_participles(participle: str, expected: str) -> None:

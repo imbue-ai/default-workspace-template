@@ -134,6 +134,15 @@ _PAST_TENSE_BY_PARTICIPLE: dict[str, str] = {
     "Checking sources": "checked sources",
     "Retrieving results": "retrieved results",
     "Waiting for code": "waited for code",
+    "Managing a background task": "managed a background task",
+    "Scheduling": "scheduled",
+    "Defining a sub-agent": "defined a sub-agent",
+    "Managing sub-agents": "managed sub-agents",
+    "Messaging a sub-agent": "messaged a sub-agent",
+    "Asking a question": "asked a question",
+    "Updating steps": "updated steps",
+    "Running workflow": "ran workflow",
+    "Managing swarm": "managed swarm",
 }
 
 
