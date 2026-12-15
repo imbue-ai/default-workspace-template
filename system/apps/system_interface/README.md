@@ -214,8 +214,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   sooner than its chat page can say that conversation is under way, and a
   shell with no chat window on screen is never told. When a page says that
   conversation is over, or the wait ends with no page having spoken, the
-  shell acts right then if an agent is already at work, and with the next
-  work otherwise, while a word dropped with its page only stops holding it.
+  shell acts right then if an agent is already at work (the checklist's wait
+  starting there), and with the next work otherwise, while a word dropped
+  with its page only stops holding it.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
