@@ -524,9 +524,9 @@ export async function startNewChatWithDraft(
   pick: ModelIdentity | null,
   opening: string = "",
 ): Promise<boolean> {
-  const taken = await takeComposerDraft(chatId);
-  if (taken === null) return false;
-  const draft = opening === "" ? taken : withOpening(taken, opening);
+  const fromComposer = await takeComposerDraft(chatId);
+  if (fromComposer === null) return false;
+  const draft = opening === "" ? fromComposer : withOpening(fromComposer, opening);
   setPendingAccount(chatId, null);
   const startWith = async (taken: TakenComposerDraft): Promise<void> => {
     try {
