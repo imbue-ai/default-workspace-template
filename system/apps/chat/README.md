@@ -2428,10 +2428,12 @@ arrives after a later one from its page is dropped. A page is *watching* its cha
 while its last report is shown, focused, and under 90 seconds old;
 `GET /api/chats/<chat-id>/watchers` (loopback only) lists the watching instances, and
 the notify-user skill's script sends that list on with its notification so the Imbue
-Studio app shows nothing to a user already reading the chat. When a report turns a
-chat from unwatched to watched, the app is told the chat was read
+Studio app shows nothing to a user already reading the chat. When a person's key or
+pointer press in a shown page makes the chat attended where nobody had touched it in
+the last 90 seconds, the app is told the chat was read
 (`imbue_studio_notifications.py`, through the latchkey gateway as the chat's current
-agent, off the request thread).
+agent, off the request thread). Watching alone never marks a chat read: a sleeping
+laptop's brief wakes show a page, focused, with nobody at it.
 
 ## Who said what
 

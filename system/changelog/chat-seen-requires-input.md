@@ -1,0 +1,1 @@
+The desktop contracts describe `attention_windows.json`, the `show` rule's new exception for windows holding an unattended show, the heartbeat's per-window input age, and the chat presence rule that marks a chat read on a person's input rather than on a page being watched.
