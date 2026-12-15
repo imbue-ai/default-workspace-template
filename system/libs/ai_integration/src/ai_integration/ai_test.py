@@ -222,8 +222,9 @@ print(json.dumps({
 sys.exit(exit_code)
 """
 
-# Stands in for grok -p --output-format json: reports what it was run with as its answer, after
-# writing in its home as grok does; records that home in the file STUB_HOME_RECORD names, refreshes
+# Stands in for grok -p --output-format json: reports what it was run with, and the text of any
+# --system-prompt-file, as its answer, after writing in its home as grok does; records that home
+# in the file STUB_HOME_RECORD names, refreshes
 # the sign-in in place when STUB_REFRESH is set, hangs when STUB_HANG is set, and exits STUB_EXIT
 # with grok's error object.
 _STUB_GROK = """
@@ -231,8 +232,11 @@ import json, os, pathlib, signal, sys
 home = pathlib.Path(os.environ["GROK_HOME"])
 pathlib.Path(os.environ["STUB_HOME_RECORD"]).write_text(str(home))
 config = home / "config.toml"
+argv = sys.argv[1:]
+system_prompt_file = argv[argv.index("--system-prompt-file") + 1] if "--system-prompt-file" in argv else None
 observed = {
-    "argv": sys.argv[1:],
+    "argv": argv,
+    "system_prompt": pathlib.Path(system_prompt_file).read_text() if system_prompt_file else None,
     "cwd": os.getcwd(),
     "cwd_entries": sorted(os.listdir(".")),
     "home_entries": sorted(str(path.relative_to(home)) for path in home.rglob("*")),
@@ -246,7 +250,7 @@ observed = {
     "pins": {
         name: os.environ.get(name)
         for name in ("GROK_CHANGELOG_OFFLINE", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED",
-                     "GROK_CODEX_SESSIONS_ENABLED", "NO_OPEN_BROWSER")
+                     "GROK_CODEX_SESSIONS_ENABLED", "GROK_SIGN_IN_CHOOSER", "NO_OPEN_BROWSER")
     },
     "stdin": sys.stdin.read(),
 }
@@ -1650,12 +1654,13 @@ def test_complete_runs_grok_with_no_tools_on_a_home_it_deletes(
     assert observed["auth_path"] == str(account_dir / "auth.json")
     assert _contents_under(account_dir) == account_contents
     assert observed["leaked"] == []
-    assert set(observed["pins"].values()) <= {"0", "1"}
+    assert set(observed["pins"].values()) <= {"0", "1", "false"}
+    assert observed["system_prompt"] == "Answer briefly."
     assert observed["stdin"] == "Answer briefly.\n\nhello"
     assert observed["cwd_entries"] == []
     assert not Path(observed["cwd"]).resolve().is_relative_to(Path.cwd().resolve())
     argv = observed["argv"]
-    assert argv[argv.index("--system-prompt-override") + 1] == "Answer briefly."
+    assert "Answer briefly." not in argv
     assert argv[argv.index("--max-turns") + 1] == "1"
     assert "--always-approve" not in argv
     assert "--model" not in argv
@@ -1684,6 +1689,24 @@ def test_complete_passes_the_callers_model_to_grok(
     assert result.model == "grok-4.6"
 
 
+@pytest.mark.parametrize(
+    "system", ["- Answer in one word.", "--verbose answers are fine."]
+)
+def test_complete_gives_grok_a_system_prompt_that_starts_with_a_dash(
+    system: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+
+    result = complete("hello", system=system, timeout_seconds=8.0)
+
+    observed = json.loads(result.text)
+    assert observed["system_prompt"] == system
+    assert system not in observed["argv"]
+
+
 def test_run_task_runs_grok_with_every_tool_approved_in_the_given_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
@@ -1704,7 +1727,7 @@ def test_run_task_runs_grok_with_every_tool_approved_in_the_given_directory(
     assert Path(observed["cwd"]).resolve() == work_dir.resolve()
     assert observed["cwd_entries"] == ["notes.md"]
     assert "--always-approve" in observed["argv"]
-    assert "--system-prompt-override" not in observed["argv"]
+    assert observed["system_prompt"] is None
     assert observed["stdin"] == "Only touch notes.md.\n\nTidy the notes."
     assert observed["auth_path"] == str(root / "x1" / "auth.json")
     assert not Path((tmp_path / "grok-home").read_text()).exists()

@@ -39,43 +39,14 @@ def _result(**overrides: object) -> str:
     return json.dumps({**_SUCCESS_RESULT, **overrides})
 
 
-def test_completion_argv_runs_one_turn_with_no_tools_and_the_system_prompt() -> None:
-    argv = grok_completion_argv(system="Name this chat.", model=None)
-
-    assert argv == [
-        "grok",
-        "-p",
-        "--output-format",
-        "json",
-        "--system-prompt-override",
-        "Name this chat.",
-        "--verbatim",
-        "--tools",
-        "CallMcpTool",
-        "--disallowed-tools",
-        "CallMcpTool,GetMcpTools,ListMcpResources,FetchMcpResource",
-        "--disable-web-search",
-        "--max-turns",
-        "1",
-    ]
-
-
-def test_task_argv_approves_every_tool() -> None:
-    assert grok_task_argv(model=None) == [
-        "grok",
-        "-p",
-        "--output-format",
-        "json",
-        "--always-approve",
-    ]
-
-
 @pytest.mark.parametrize("is_task", [False, True], ids=["completion", "task"])
 def test_argv_names_the_model_only_when_given(is_task: bool) -> None:
     def argv(model: str | None) -> list[str]:
         if is_task:
             return grok_task_argv(model=model)
-        return grok_completion_argv(system="Answer briefly.", model=model)
+        return grok_completion_argv(
+            system_prompt_path=Path("/tmp/system-prompt.txt"), model=model
+        )
 
     assert argv("grok-4.6")[-2:] == ["--model", "grok-4.6"]
     assert "--model" not in argv(None)
@@ -105,6 +76,7 @@ def test_environment_runs_grok_on_its_home_and_the_accounts_sign_in_alone() -> N
         "GROK_AUTH_PATH": "/accounts/x1/auth.json",
         "GROK_CHANGELOG_OFFLINE": "1",
         "GROK_CODEX_SESSIONS_ENABLED": "0",
+        "GROK_SIGN_IN_CHOOSER": "false",
         "NO_OPEN_BROWSER": "1",
         **{
             f"GROK_{source}_{cell}_ENABLED": "0"

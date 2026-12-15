@@ -17,14 +17,16 @@ from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 GROK_AUTH_FILENAME: Final = "auth.json"
 # The account's grok settings, consent answers included, copied into each call's home
 GROK_CONFIG_FILENAME: Final = "config.toml"
-GROK_HOME_ENV_VAR: Final = "GROK_HOME"
 GROK_AUTH_PATH_ENV_VAR: Final = "GROK_AUTH_PATH"
-GROK_CHANGELOG_OFFLINE_ENV_VAR: Final = "GROK_CHANGELOG_OFFLINE"
-GROK_CODEX_SESSIONS_ENV_VAR: Final = "GROK_CODEX_SESSIONS_ENABLED"
+_GROK_HOME_ENV_VAR: Final = "GROK_HOME"
+_CHANGELOG_OFFLINE_ENV_VAR: Final = "GROK_CHANGELOG_OFFLINE"
+_CODEX_SESSIONS_ENV_VAR: Final = "GROK_CODEX_SESSIONS_ENABLED"
+# Off, a saved pasted key does not sign grok in
+_SIGN_IN_CHOOSER_ENV_VAR: Final = "GROK_SIGN_IN_CHOOSER"
 # grok's switches for what it reads from Claude's and Cursor's config, one per source and cell:
 # GROK_CLAUDE_SKILLS_ENABLED, ..., GROK_CURSOR_SESSIONS_ENABLED
-GROK_COMPAT_SOURCES: Final = ("CLAUDE", "CURSOR")
-GROK_COMPAT_CELL_NAMES: Final = (
+_COMPAT_SOURCES: Final = ("CLAUDE", "CURSOR")
+_COMPAT_CELL_NAMES: Final = (
     "skills",
     "rules",
     "agents",
@@ -36,9 +38,8 @@ _NO_OPEN_BROWSER_ENV_VAR: Final = "NO_OPEN_BROWSER"
 # grok takes a key from XAI_API_KEY, and credentials, endpoints and config from its GROK_* and CURSOR_* variables
 _XAI_API_KEY_ENV_VAR: Final = "XAI_API_KEY"
 _AMBIENT_ENV_VAR_PREFIXES: Final = ("GROK_", "CURSOR_")
-_STRIPPED_ENVIRONMENT_VARIABLES: Final = frozenset(
-    {_XAI_API_KEY_ENV_VAR, "MNGR_AGENT_STATE_DIR"}
-)
+_AGENT_STATE_DIR_ENV_VAR: Final = "MNGR_AGENT_STATE_DIR"
+_SYSTEM_PROMPT_FILENAME: Final = "system-prompt.txt"
 # The MCP tools grok keeps beside a --tools list: allowing one of them and removing all of them leaves no tool
 _MCP_META_TOOL_NAMES: Final = (
     "CallMcpTool",
@@ -49,6 +50,7 @@ _MCP_META_TOOL_NAMES: Final = (
 _END_TURN_STOP_REASON: Final = "end_turn"
 _ERROR_RESULT_TYPE: Final = "error"
 _STDERR_DETAIL_CHARS: Final = 500
+_LINE_DETAIL_CHARS: Final = 200
 
 
 class GrokRunOutcome(BaseModel):
@@ -93,15 +95,15 @@ class _GrokResult(BaseModel):
     model_usage: dict[str, object] = Field(default_factory=dict, alias="modelUsage")
 
 
-def grok_completion_argv(*, system: str, model: str | None) -> list[str]:
-    """One model turn with no tools and ``system`` in place of grok's own prompt; the prompt goes on stdin."""
+def grok_completion_argv(*, system_prompt_path: Path, model: str | None) -> list[str]:
+    """One model turn with no tools and ``system_prompt_path``'s text in place of grok's own prompt; the prompt goes on stdin."""
     return [
         "grok",
         "-p",
         "--output-format",
         "json",
-        "--system-prompt-override",
-        system,
+        "--system-prompt-file",
+        str(system_prompt_path),
         # Sends the prompt without grok's own tags around it
         "--verbatim",
         "--tools",
@@ -127,10 +129,9 @@ def grok_task_argv(*, model: str | None) -> list[str]:
     ]
 
 
-def _is_ambient_grok_variable(name: str) -> bool:
-    return name in _STRIPPED_ENVIRONMENT_VARIABLES or name.startswith(
-        _AMBIENT_ENV_VAR_PREFIXES
-    )
+def is_ambient_grok_variable(name: str) -> bool:
+    """Whether grok would read the calling process's variable ``name`` in place of an account's credential or config."""
+    return name == _XAI_API_KEY_ENV_VAR or name.startswith(_AMBIENT_ENV_VAR_PREFIXES)
 
 
 def grok_environment(
@@ -140,18 +141,19 @@ def grok_environment(
     environment = {
         name: value
         for name, value in base_environment.items()
-        if not _is_ambient_grok_variable(name)
+        if not is_ambient_grok_variable(name) and name != _AGENT_STATE_DIR_ENV_VAR
     }
     return {
         **environment,
-        GROK_HOME_ENV_VAR: str(grok_home),
-        GROK_CHANGELOG_OFFLINE_ENV_VAR: "1",
+        _GROK_HOME_ENV_VAR: str(grok_home),
+        _CHANGELOG_OFFLINE_ENV_VAR: "1",
         **{
             f"GROK_{source}_{cell.upper()}_ENABLED": "0"
-            for source in GROK_COMPAT_SOURCES
-            for cell in GROK_COMPAT_CELL_NAMES
+            for source in _COMPAT_SOURCES
+            for cell in _COMPAT_CELL_NAMES
         },
-        GROK_CODEX_SESSIONS_ENV_VAR: "0",
+        _CODEX_SESSIONS_ENV_VAR: "0",
+        _SIGN_IN_CHOOSER_ENV_VAR: "false",
         _NO_OPEN_BROWSER_ENV_VAR: "1",
         GROK_AUTH_PATH_ENV_VAR: str(
             Path(os.path.abspath(account_dir)) / GROK_AUTH_FILENAME
@@ -184,7 +186,7 @@ def parse_grok_output(stdout: str) -> GrokRunOutcome:
     found = _read_result(stdout)
     if found is None:
         raise ProviderCallError(
-            f"grok printed no result: {stdout.strip()[-_STDERR_DETAIL_CHARS:]!r}"
+            f"grok printed no result: {stdout.strip()[-_LINE_DETAIL_CHARS:]!r}"
         )
     decoded, result = found
     if result.type == _ERROR_RESULT_TYPE:
@@ -274,12 +276,16 @@ def grok_complete(
 ) -> GrokRunOutcome:
     """One tool-less grok turn from an empty directory, ``system`` in place of grok's own prompt and leading the prompt."""
     with tempfile.TemporaryDirectory(prefix="grok_") as scratch:
-        # grok puts its own system prompt first on Cursor-managed inference and drops this one, with a warning on stderr
+        system_prompt_path = Path(scratch, _SYSTEM_PROMPT_FILENAME)
+        system_prompt_path.write_text(system, encoding="utf-8")
+        working_dir = Path(scratch, "cwd")
+        working_dir.mkdir()
+        # grok 2.0.15 ignored a replaced system prompt on grok-4.7 over Cursor-managed inference, warning on stderr
         return run_grok(
-            grok_completion_argv(system=system, model=model),
+            grok_completion_argv(system_prompt_path=system_prompt_path, model=model),
             prompt_text=f"{system}\n\n{prompt}",
             account_dir=account_dir,
-            working_dir=Path(scratch),
+            working_dir=working_dir,
             timeout_seconds=timeout_seconds,
         )
 
