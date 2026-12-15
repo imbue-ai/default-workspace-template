@@ -409,8 +409,8 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
    jq -r '[.creations[] | .primary[], .wiring[].path, .references[].path] | unique | .[]' "$SCOPE" \
        > /tmp/update-$SLUG-paths.txt
    git diff --name-only --no-renames "$BASE" "mngr/update-$SLUG" >> /tmp/update-$SLUG-paths.txt
-   git diff --name-only "$BASE" HEAD -- system/libs/workspace_ui/ system/libs/workspace_layout/ \
-       system/libs/workspace_themes/ system/libs/ai_integration/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
+   git diff --name-only "$BASE" HEAD -- system/libs/workspace_ui/ system/libs/workspace_voice/ \
+       system/libs/workspace_layout/ system/libs/workspace_themes/ system/libs/ai_integration/ system/package.json system/package-lock.json $(cat /tmp/update-$SLUG-paths.txt)
    ```
 
    Empty output means fresh: continue. Any output means the pass is stale; do
