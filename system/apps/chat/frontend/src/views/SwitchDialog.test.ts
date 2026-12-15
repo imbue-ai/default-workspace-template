@@ -33,6 +33,7 @@ vi.mock("../models/Chats", () => ({
   getChatById: () => state.chat ?? undefined,
   addChatsUpdatedListener: () => undefined,
   addActiveAgentChangedListener: () => undefined,
+  ChatNotStartedError: class extends Error {},
   launchChat: (...args: unknown[]) => {
     state.launches.push(args);
     return state.launchRefusal === null ? Promise.resolve({}) : Promise.reject(new Error(state.launchRefusal));
@@ -739,6 +740,16 @@ describe("the switch dialog", () => {
       await notice.retry?.();
       // The refused call is not recorded: only Try again's is.
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
+    });
+
+    it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error(""), { code: 0, response: null }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      expect(notice.retry).toBeUndefined();
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
     });
 
     it("arms the account Try again moves to, even once the refused choice was taken back", async () => {

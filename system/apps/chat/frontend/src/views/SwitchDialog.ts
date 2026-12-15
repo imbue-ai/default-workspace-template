@@ -27,7 +27,7 @@ import { getShellConnection } from "../shellConnection";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestError, describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { describeSwitchFailure } from "./composer-failures";
+import { composerFailureKindOf, describeSwitchFailure } from "./composer-failures";
 import { plainFailureLines } from "./failure-lines";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
@@ -188,6 +188,7 @@ async function switchNow(chatId: string, target: ProviderAccount, pick: PendingP
     raiseFailureNotice(chatId, {
       describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
       error,
+      // An unanswered switch may already have moved the chat, so it offers no Try again; the choice stays armed.
       ...(isRefusedForNewChat(error)
         ? {
             action: {
@@ -195,7 +196,9 @@ async function switchNow(chatId: string, target: ProviderAccount, pick: PendingP
               onclick: () => void startNewChatWithDraft(chatId, target.id, identity),
             },
           }
-        : { retry: send }),
+        : composerFailureKindOf(error) === "not_answered"
+          ? {}
+          : { retry: send }),
     });
   }
 }
