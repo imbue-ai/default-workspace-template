@@ -144,12 +144,23 @@ def read_credential_kind(account_id: str, home: Path | None = None) -> ProviderC
     """The kind of credential the account's last sign-in stored; unknown for an id the index does not hold, an
     account signed in before the kind was recorded, and a record that cannot be read."""
     try:
-        if not any(account.id == account_id for account in read_index(home).accounts):
-            return ProviderCredentialKind.UNKNOWN
-        return ProviderCredentialKind(
-            (account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME).read_text(encoding="utf-8").strip()
-        )
-    except (AccountError, OSError, ValueError):
+        index = read_index(home)
+    except AccountError as e:
+        logger.warning("Could not read the account index for an account's credential kind: {}", e)
+        return ProviderCredentialKind.UNKNOWN
+    if not any(account.id == account_id for account in index.accounts):
+        return ProviderCredentialKind.UNKNOWN
+    try:
+        recorded = (account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ProviderCredentialKind.UNKNOWN
+    except OSError as e:
+        logger.warning("Could not read the credential kind of account {}: {}", account_id, e)
+        return ProviderCredentialKind.UNKNOWN
+    try:
+        return ProviderCredentialKind(recorded)
+    except ValueError:
+        logger.warning("Account {} records an unknown credential kind {!r}", account_id, recorded)
         return ProviderCredentialKind.UNKNOWN
 
 

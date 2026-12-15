@@ -17,6 +17,7 @@ from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
+from imbue.chat.accounts import CREDENTIAL_KIND_FILENAME
 from imbue.chat.accounts import INDEX_VERSION
 from imbue.chat.accounts import SIGNED_IN_AT_FILENAME
 from imbue.chat.accounts import account_dir
@@ -733,3 +734,5 @@ def test_an_accounts_credential_kind_is_what_its_sign_in_stamped_and_unknown_oth
     # Only an account the index holds is read, so an id from a request is never joined into a path it names.
     assert read_credential_kind(uncommitted_id, tmp_path) is ProviderCredentialKind.UNKNOWN
     assert read_credential_kind("../elsewhere", tmp_path) is ProviderCredentialKind.UNKNOWN
+    (account_dir(stamped_id, tmp_path) / CREDENTIAL_KIND_FILENAME).write_text("oauth", encoding="utf-8")
+    assert read_credential_kind(stamped_id, tmp_path) is ProviderCredentialKind.UNKNOWN
