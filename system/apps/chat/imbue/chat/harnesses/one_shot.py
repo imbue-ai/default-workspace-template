@@ -71,7 +71,8 @@ class OneShotModelTier(LowerCaseStrEnum):
 
 
 class OneShotCompletion(ABC):
-    """Answers one prompt on an account with a model of the size asked for, with no tools and no session left behind."""
+    """Answers one prompt on an account with a model of the size asked for, with no tools and no session left behind,
+    except where a subclass says otherwise."""
 
     @abstractmethod
     def complete(

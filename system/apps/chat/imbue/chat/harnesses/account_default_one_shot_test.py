@@ -4,6 +4,7 @@ from typing import Final
 
 import pytest
 from ai_integration.data_types import AIUsage
+from ai_integration.grok_exec import grok_environment
 from ai_integration.litellm_call import LiteLLMReply
 from ai_integration.litellm_call import LiteLLMRequest
 from ai_integration.testing import write_agy_gemini_api_key
@@ -20,6 +21,7 @@ from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.harnesses.registry import build_one_shot_completion
 from imbue.chat.testing import put_stand_in_cli_on_path
+from imbue.mngr_grok.grok_config import build_pinned_grok_environment
 
 # What grok 2.0.15 prints for a `grok -p --output-format json` run that answered, cut to the fields read.
 _GROK_ANSWER: Final = json.dumps(
@@ -144,6 +146,15 @@ def test_a_grok_call_gives_up_at_the_callers_timeout(tmp_path: Path, monkeypatch
         _name_a_chat(AccountDefaultOneShotCompletion(), account_dir, timeout_seconds=1.0)
 
     assert not Path(_grok_run(tmp_path)["home"]).exists()
+
+
+def test_a_grok_one_shot_runs_on_every_pin_mngr_sets_on_an_isolated_grok(tmp_path: Path) -> None:
+    grok_home = tmp_path / "home"
+
+    environment = grok_environment(tmp_path / "x1", grok_home, {})
+
+    pins = build_pinned_grok_environment(grok_home=grok_home, is_isolated_from_claude_config=True)
+    assert pins.items() <= environment.items()
 
 
 def test_an_account_folder_the_index_does_not_list_raises_before_running_a_cli(

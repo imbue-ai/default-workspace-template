@@ -1,4 +1,4 @@
-"""A one-shot completion through ai_integration on the account's default model, for every tier."""
+"""A one-shot completion through ai_integration on the model it defaults to for the account, for every tier."""
 
 import time
 from pathlib import Path
@@ -28,7 +28,11 @@ _SLOW_WARNING_SECONDS: Final = 15.0
 
 class AccountDefaultOneShotCompletion(OneShotCompletion, FrozenModel):
     """Runs the completion a call from code naming the account of ``account_dir`` runs, the account resolved from
-    the index beside that folder."""
+    the index beside that folder.
+
+    The tier and the thinking allowance are ignored. On a Google sign-in the call is an agy agent turn, which keeps
+    the tools that need no approval, such as fetching web pages.
+    """
 
     litellm_caller: LiteLLMCaller = Field(
         default=call_litellm, description="Answers a call on an account whose API key the library sends to litellm"
