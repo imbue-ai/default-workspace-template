@@ -5,7 +5,7 @@
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
-import { HttpError, errorDetailFromResponse, postJson } from "@imbue/workspace-ui/src/models/http";
+import { HttpError, postJson } from "@imbue/workspace-ui/src/models/http";
 
 /** The chat app's kind for a rename refused because another chat has the name. */
 const NAME_TAKEN_RENAME_REFUSAL_KIND = "name_taken";
@@ -19,21 +19,18 @@ function chatRoute(chatId: string, verb: string): string {
 
 /** Throws ``NameTakenError`` for a name another chat has, and ``HttpError`` for any other refusal. */
 export async function renameChat(chatId: string, title: string): Promise<void> {
-  const response = await fetch(chatRoute(chatId, "rename"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title }),
-    cache: "no-store",
-  });
-  if (response.ok) return;
-  const body = (await response
-    .clone()
-    .json()
-    .catch(() => null)) as { kind?: unknown; detail?: unknown } | null;
-  if (body?.kind === NAME_TAKEN_RENAME_REFUSAL_KIND && typeof body.detail === "string") {
-    throw new NameTakenError(response.status, body.detail);
+  try {
+    await postJson<unknown>(chatRoute(chatId, "rename"), { title });
+  } catch (error) {
+    if (
+      error instanceof HttpError &&
+      error.failure.kind === NAME_TAKEN_RENAME_REFUSAL_KIND &&
+      typeof error.body?.detail === "string"
+    ) {
+      throw new NameTakenError(error.failure);
+    }
+    throw error;
   }
-  throw new HttpError(response.status, await errorDetailFromResponse(response));
 }
 
 /** Star the chat as the workspace's main chat, where a text with no chat of its own goes. */

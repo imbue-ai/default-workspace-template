@@ -514,7 +514,8 @@ closes every window of the app and stops it at once; critical apps offer
 nothing there and are never stopped or parked.
 The stop and start routes remain for agents. A framed page reaches the shell only
 through the contract module (`shell:open`, `shell:focused`, `shell:location`,
-`shell:capabilities`, `shell:start-with-text`); a page that reports the path it is showing gets it
+`shell:capabilities`, `shell:start-with-text`, `shell:ask-agent`,
+`shell:report-bug`, ...); a page that reports the path it is showing gets it
 stored on its window and reopens there, one that declared `navigation`
 is sent `shell:navigate` when an agent points its window elsewhere, and one
 that declared `closeChord` keeps its window on the close chord (it is only sent
@@ -783,8 +784,20 @@ chrome's own. The chat app answers the chat about the app: the one labelled
 titled "<App display name> Chat", made with both on the default provider when
 there is none (so the chat app's own windows open "Chat Chat"), with a pending
 intake whose `hint` the chat root puts on the composer as its placeholder, "How
-do you want to change <App>?", and focuses. The shell names no app in any of
-this.
+do you want to change <App>?", and focuses. A page's ask (`shell:ask-agent`, `store/DesktopStore.ts` `askAgent`;
+a failure's "Ask an agent to fix this" sends it) reaches that same chat: for a
+page in a window of an app that is not internal, the shell runs the first
+launch path of the machine that declares `app_params` and a `text_param` (the
+chat app's `app-chat` again) with the app's name, its display name, and the
+ask's message in that `text_param`,
+through the same `show` target beside the page's window, and the chat app sends
+the message to the chat about the app as it arrived (making that chat with it
+when there is none, and sending it to the main chat when that chat cannot take
+it). With no such launch path, an internal app, or no window (the shell's own
+ask), the ask runs the primary free-text row instead, as `shell:start-with-text`
+does. Either way the shell writes the whole message (`assistRequest`): `/assist `,
+then the app and window the ask came from when it came from one, then the text,
+so the agent runs the workspace's assist flow. The shell names no app in any of this.
 
 **The tray** (the multiplayer spec, section 6; `frontend/src/views/SystemTray.ts`
 and `views/tray/`) is where the people and the agent live: the share button (a
@@ -870,8 +883,14 @@ and after any other failure, or that minute, the toast says why and the text
 is still there to send again. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
-intents and templates use it), and drafts a text into the chat on screen
-through `shell:draft-text`, which the shell answers by running the pinned
+intents and templates use it) and then
+telling the page how it went with `shell:start-with-text-result`, asks an
+agent about its own app through `shell:ask-agent` (see "App chat" above; a
+failure's "Ask an agent to fix this" uses it), which the shell answers with
+`shell:ask-agent-result` (the chat's window opened, or the failure, which
+the shell toasts itself, with "Draft it in a chat" and "Report a bug" where
+it owes help; no page draws it),
+and drafts a text into the chat on screen through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
 uses it). The shell names no app in any of this. A
@@ -884,7 +903,15 @@ of any app that declares no open frame does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
-than a browser alert.
+than a browser alert. A toast whose failure owes the person help offers
+"Report a bug" whenever the Imbue Studio chrome says it opens one, decided as
+the toast draws, and the report it opens carries the toast's sentence and
+details (`minds:open-help {errorDetails}`); a page's `shell:report-bug` does
+the same with the failure the page sent. Only built-in apps (`system = true`
+in `app.toml`) get it: a user's own app's page is told `canReportBug: false`
+and its `shell:report-bug` is dropped, and a toast about a launch such an app
+refused or could not answer offers no "Report a bug"
+(`DesktopStore.isBuiltInApp`, `canReportBugFor`).
 
 ### The phone layout
 

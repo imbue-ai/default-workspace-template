@@ -6,10 +6,22 @@ import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
 import { resetChatsActivityForTesting, workingOn } from "../model/ChatsActivity";
 import { currentResourceGauge, resetResourceGaugeForTesting } from "../model/resourceGauge";
 import { getRoster, resetRosterForTesting } from "../model/Roster";
+import { TOAST_DURATION_MS } from "@imbue/workspace-ui/src/models/toasts";
+import { notAnsweredSentence, readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
+import type { ReportedFailure } from "@imbue/workspace-ui/src/app_contract";
 import { activeFocusedWindowId, activePlacements, barEntries, isLayoutDirty } from "../reducers/desktopState";
 import { STILL_CONNECTING_NOTICE, resolveLaunchRun } from "../reducers/shortcuts";
-import { FakeDesktopApi, FakeDesktopSocket, PINNED_WINDOW_FRAME, offerApps, settle } from "../testing/fakeShell";
 import {
+  FakeDesktopApi,
+  FakeDesktopSocket,
+  PINNED_WINDOW_FRAME,
+  launchNotTaken,
+  offerApps,
+  settle,
+} from "../testing/fakeShell";
+import {
+  appChatLaunchPathRecord,
   appRecord,
   chatLikeAppRecord,
   clientRecord,
@@ -27,7 +39,6 @@ import {
 import type { PixelRect } from "../geometry/frames";
 import type { BubbleWire, Frame, GridCell, Placement, WindowSettings } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
-import { LaunchNotTakenError } from "../model/api";
 import { STANDARD_CHROME, type ThemeChrome } from "../model/themes";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
@@ -107,7 +118,7 @@ function notices(): string[] {
 
 type ExtraStoreDependencies = Pick<
   StoreDependencies,
-  "popOut" | "soloWindowId" | "isSoloReopened" | "outsideLinks" | "immersive"
+  "popOut" | "soloWindowId" | "isSoloReopened" | "outsideLinks" | "reportBug" | "immersive"
 >;
 
 /** A store whose backdrop has not been measured yet, as a page's is until its desktop is first laid out. */
@@ -320,9 +331,24 @@ describe("bootstrap", () => {
     api.refusal = "the shell is restarting";
     const store = makeStore();
     await store.start(NO_LINK);
-    expect(notices()).toEqual(["Could not read the desktops and apps: the shell is restarting"]);
+    expect(notices()).toEqual(["Could not read the desktops and apps."]);
     expect(store.getState().activeDesktopId).toBeNull();
     expect(store.getState().isAppsLoaded).toBe(false);
+  });
+
+  it("takes the note about a failed startup read down once a later read lands the desktop", async () => {
+    api.refusal = "the shell is restarting";
+    const store = makeStore();
+    await store.start(NO_LINK);
+    expect(notices()).toEqual(["Could not read the desktops and apps."]);
+
+    api.refusal = null;
+    store.onVisibilityChange(false);
+    store.onVisibilityChange(true);
+    await settle();
+
+    expect(store.getState().activeDesktopId).toBe("home");
+    expect(notices()).toEqual([]);
   });
 
   it("chooses the first desktop when nothing names one", () => {
@@ -694,7 +720,7 @@ describe("opening", () => {
 
   it("the launcher's text is asked again while no app has taken it, and sent once", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(new LaunchNotTakenError(NOT_READY), new LaunchNotTakenError(NOT_READY));
+    api.launchFailures.push(launchNotTaken(NOT_READY), launchNotTaken(NOT_READY));
     const sent = store.sendLauncherText("buddy", "main", "hello there");
     await settle();
     expect(store.isLauncherSending()).toBe(true);
@@ -720,7 +746,7 @@ describe("opening", () => {
 
   it("the launcher's text is given up after its time, with the user told once", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(...Array.from({ length: 100 }, () => new LaunchNotTakenError(NOT_READY)));
+    api.launchFailures.push(...Array.from({ length: 100 }, () => launchNotTaken(NOT_READY)));
     let isSent: boolean | null = null;
     void store.sendLauncherText("buddy", "main", "hello there").then((answer) => {
       isSent = answer;
@@ -732,7 +758,7 @@ describe("opening", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(isSent).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    expect(notices()).toEqual(["Buddy couldn't open that. Try again."]);
     const asked = buddyLaunches().length;
     expect(asked).toBeGreaterThan(5);
     expect(asked).toBeLessThan(20);
@@ -742,10 +768,19 @@ describe("opening", () => {
 
   it("the launcher's text is not asked again after a refusal, or any failure that may follow an app taking it", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(new Error("buddy refused the launch: no such chat"));
+    api.launchFailures.push(
+      new HttpError(
+        readFailure({
+          status: 400,
+          body: { detail: "buddy refused the launch: no such chat" },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
     expect(await store.sendLauncherText("buddy", "main", "hello there")).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual(["Could not open buddy: buddy refused the launch: no such chat"]);
+    expect(notices()).toEqual(["Buddy couldn't open that."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
   });
@@ -756,7 +791,7 @@ describe("opening", () => {
     api.launchGate = new Promise((resolve) => {
       answerLaunch = resolve;
     });
-    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    api.launchFailures.push(launchNotTaken(NOT_READY));
     const sent = store.sendLauncherText("buddy", "main", "hello there");
     await settle();
     // In flight.
@@ -781,18 +816,21 @@ describe("opening", () => {
 
   it("a free-text row run by a page or the phone's sheet is asked once", async () => {
     const store = await storeWithIntakeBuddy();
-    api.launchFailures.push(new LaunchNotTakenError(NOT_READY));
+    api.launchFailures.push(launchNotTaken(NOT_READY));
     expect(await store.runFreeText("buddy", "main", "hello there")).toBe(false);
     expect(store.isLauncherSending()).toBe(false);
-    expect(notices()).toEqual([`Could not open buddy: ${NOT_READY}`]);
+    expect(notices()).toEqual(["Buddy couldn't open that. Try again."]);
     await vi.advanceTimersByTimeAsync(LAUNCHER_SEND_BUDGET_MS);
     expect(buddyLaunches()).toHaveLength(1);
   });
 
-  it("shell:start-with-text runs the primary text action, and says so when there is none", async () => {
+  it("shell:start-with-text runs the primary text action, and answers its failure without a toast", async () => {
     const store = await startedStore();
-    expect(await store.startWithText("hello")).toBe(false);
-    expect(last(notices())).toBe("No app in this workspace can start a chat");
+    expect(await store.startWithText("hello")).toEqual({
+      isOpened: false,
+      failure: { message: "No app in this workspace can start a chat.", details: null, isHelpOwed: false },
+    });
+    expect(notices()).toEqual([]);
     socket.deliver().onAppsUpdated([
       appRecord("docs", { launcher_rank: 20 }),
       appRecord("notes", {
@@ -803,16 +841,130 @@ describe("opening", () => {
         ],
       }),
     ]);
-    expect(await store.startWithText("hello")).toBe(true);
+    expect(await store.startWithText("hello")).toEqual({ isOpened: true });
     expect(last(api.calls.filter((call) => call.startsWith("launch")))).toBe(
       `launch:home:notes:new:{"message":"hello"}:new`,
     );
+  });
+
+  /** A chat-like app that declares the launch path about an app, taking an ask's text, a Docs app, and a hidden
+   *  monitor, with the chat's pinned window, a Docs window, and a monitor window on the home desktop; only the Docs
+   *  window placed. */
+  function offerAppsWithAnAskPath(): void {
+    const chat = chatLikeAppRecord("chat", {
+      launch_paths: [...chatLikeAppRecord("chat").launch_paths, appChatLaunchPathRecord()],
+    });
+    offerApps(api, socket, [
+      chat,
+      appRecord("docs", { display_name: "Docs" }),
+      appRecord("monitor", { internal: true, display_name: "Monitor" }),
+    ]);
+    api.desktops = [
+      desktopRecord("home", {
+        windows: [
+          windowRecord("win-chat", "chat", "/", { is_pinned: true, scope: "independent" }),
+          windowRecord("win-docs", "docs", "/?doc=1"),
+          windowRecord("win-monitor", "monitor", "/"),
+        ],
+      }),
+    ];
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    api.writeLayout("home", CLIENT, { updated_at: null, placements: [placementRecord("win-docs")] });
+    api.postLaunchAnswer = "/?chat=agent-docs";
+  }
+
+  const launchCalls = (): string[] => api.calls.filter((call) => call.startsWith("launch"));
+
+  it("shell:ask-agent from an app's window sends the ask to the chat about that app, shown beside the window", async () => {
+    const store = await startedStore();
+    offerAppsWithAnAskPath();
+
+    expect(await store.askAgent("Fix this.", "win-docs")).toEqual({ isOpened: true });
+
+    // The shell writes the message: the assist command, then the app and the window the ask was pressed in.
+    expect(launchCalls()).toEqual([
+      `launch:home:chat:app-chat:${JSON.stringify({
+        app: "docs",
+        app_display_name: "Docs",
+        message: "/assist This is about the Docs app (`docs`, window `win-docs`).\n\nFix this.",
+      })}:show:beside:win-docs`,
+    ]);
+    await settle();
+    // The chat's window, never placed here, takes the right half beside the asking window, on top, at the chat
+    // the launch answered.
+    expect(store.getState().layout.placements.map((placement) => [placement.window_id, placement.state])).toEqual([
+      ["win-docs", "SNAPPED_LEFT"],
+      ["win-chat", "SNAPPED_RIGHT"],
+    ]);
+    expect(store.getState().layout.window_paths["win-chat"]?.path).toBe("/?chat=agent-docs");
+    expect(notices()).toEqual([]);
+  });
+
+  it("shell:ask-agent runs the primary text action through the assist command with no window, from an internal app, or with no ask launch path", async () => {
+    const store = await startedStore();
+    offerAppsWithAnAskPath();
+    const primaryWith = (message: string): string =>
+      `launch:home:chat:new:${JSON.stringify({ message })}:window:win-chat`;
+    const primary = primaryWith("/assist Fix this.");
+    const aboutMonitor = primaryWith(
+      "/assist This is about the Monitor app (`monitor`, window `win-monitor`).\n\nFix this.",
+    );
+    const aboutDocs = primaryWith("/assist This is about the Docs app (`docs`, window `win-docs`).\n\nFix this.");
+
+    // The shell's own ask, an ask whose window closed meanwhile, and an ask from an app nothing is said about.
+    for (const windowId of [null, "win-gone", "win-monitor"]) {
+      expect(await store.askAgent("Fix this.", windowId)).toEqual({ isOpened: true });
+    }
+    expect(launchCalls()).toEqual([primary, primary, aboutMonitor]);
+
+    // An ask the page wants in the main chat goes there, still naming the app and window it came from.
+    expect(await store.askAgent("Fix this.", "win-docs", "main-chat")).toEqual({ isOpened: true });
+    expect(launchCalls()).toEqual([primary, primary, aboutMonitor, aboutDocs]);
+
+    // A machine whose launch path about an app takes no text has nowhere to send an ask about an app.
+    offerApps(api, socket, [
+      chatLikeAppRecord("chat", {
+        launch_paths: [
+          ...chatLikeAppRecord("chat").launch_paths,
+          appChatLaunchPathRecord({ params: ["app", "app_display_name"], text_param: null }),
+        ],
+      }),
+      appRecord("docs", { display_name: "Docs" }),
+    ]);
+    expect(await store.askAgent("Fix this.", "win-docs")).toEqual({ isOpened: true });
+    expect(launchCalls()).toEqual([primary, primary, aboutMonitor, aboutDocs, aboutDocs]);
+  });
+
+  it("shell:ask-agent answers a failure for its caller to tell, and leaves no toast of its own", async () => {
+    const store = await startedStore();
+    expect(await store.askAgent("Fix this.", null)).toEqual({
+      isOpened: false,
+      failure: { message: "No app in this workspace can start a chat.", details: null, isHelpOwed: false },
+    });
+    offerAppsWithAnAskPath();
+    api.refusal = "chat refused the launch: An ask about an app names the app and its display name";
+    expect(await store.askAgent("Fix this.", "win-docs")).toEqual({
+      isOpened: false,
+      failure: {
+        message: "Chat couldn't open that.",
+        details: "HTTP 400\nchat refused the launch: An ask about an app names the app and its display name",
+        isHelpOwed: false,
+      },
+    });
+    expect(notices()).toEqual([]);
   });
 
   it("shell:draft-text drafts through the first draft row when no pinned window takes one, and says so with none", async () => {
     const store = await startedStore();
     expect(await store.draftText("Explain this element:")).toBe(false);
     expect(last(notices())).toBe("No app in this workspace can take a draft");
+    // An ask delivered as a draft answers why it could not be made, for its caller to tell: it toasts nothing.
+    for (const toast of store.toasts.current()) store.toasts.dismiss(toast.id);
+    expect(await store.askAgent("Fix this.", null, "draft")).toEqual({
+      isOpened: false,
+      failure: { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false },
+    });
+    expect(notices()).toEqual([]);
     offerApps(api, socket, [
       appRecord("docs", {
         launch_paths: [launchPathRecord({ id: "new", path: "/new", params: ["message"], text_param: "message" })],
@@ -835,6 +987,11 @@ describe("opening", () => {
     expect(last(api.calls.filter((call) => call.startsWith("launch")))).toBe(
       `launch:home:notes:draft:{"message":"Explain this element:"}:new`,
     );
+    // An ask delivered as a draft leaves the message an ask would have sent, unsent.
+    expect(await store.askAgent("Fix this.", null, "draft")).toEqual({ isOpened: true });
+    expect(last(api.calls.filter((call) => call.startsWith("launch")))).toBe(
+      `launch:home:notes:draft:{"message":"/assist Fix this."}:new`,
+    );
   });
 
   it("tells the user when the shell refuses, and about a launch path that does not exist", async () => {
@@ -843,10 +1000,7 @@ describe("opening", () => {
     expect(await store.openWindowAt("docs", "/x", "focus")).toBeNull();
     api.refusal = null;
     await store.runLaunch("gone", "new", "new");
-    expect(notices()).toEqual([
-      "Could not open docs: No registered app named 'docs'",
-      "Cannot open: gone is not registered",
-    ]);
+    expect(notices()).toEqual(["Could not open Docs.", "Cannot open: gone is not registered"]);
   });
 
   it("opens a page's shell:open on the posting window's app and desktop", async () => {
@@ -901,6 +1055,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
+      greetAll: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual([]);
@@ -919,6 +1074,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
+      greetAll: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
@@ -935,6 +1091,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: (id) => id === "win-1",
+      greetAll: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
@@ -981,6 +1138,7 @@ describe("windows", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      greetAll: () => undefined,
     });
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
@@ -997,6 +1155,7 @@ describe("windows", () => {
       reloadApp: () => undefined,
       resendTheme: (app) => void resent.push(app),
       broadcastKeybindingsChanged: () => undefined,
+      greetAll: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
     });
@@ -1016,6 +1175,193 @@ describe("windows", () => {
     deliverDesktopNews("home", 2, null, "other");
     await settle();
     expect(store.getState().activeDesktopId).toBe("work");
+  });
+});
+
+describe("failure toasts", () => {
+  /** The error the REST helper throws for ``status`` answered with ``body`` to a change. */
+  function refusedWith(status: number, body: unknown, rawText: string | null = null): HttpError {
+    return new HttpError(readFailure({ status, body, rawText, requestKind: "change" }));
+  }
+
+  beforeEach(() => {
+    // Docs is built in, so its failures are Imbue's to hear about; Notes is a user's own app.
+    api.apps = [appRecord("docs", { system: true }), appRecord("notes")];
+  });
+
+  async function storeReportingBugs(
+    reportBug: (failure: ReportedFailure | null) => void,
+    isOpeningHelp: boolean,
+    redraw: () => void = () => undefined,
+  ): Promise<DesktopStore> {
+    const store = makeStore(redraw, { reportBug });
+    store.setCanReportBug(isOpeningHelp);
+    await store.start(NO_LINK);
+    return store;
+  }
+
+  it("words an app's refusal of a launch by its display name, with the app's reason behind See details", async () => {
+    const store = await startedStore();
+    api.refusal = refusedWith(400, { detail: "docs refused the launch: no account is signed in" });
+    await store.runLaunch("docs", "new", "new");
+
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "Docs couldn't open that.",
+        details: "HTTP 400\ndocs refused the launch: no account is signed in",
+        actions: [],
+        isLasting: true,
+      },
+    ]);
+  });
+
+  it("words a launch the app could not answer as the fallback, whose Report a bug files the toast's failure", async () => {
+    const reportBug = vi.fn();
+    const store = await storeReportingBugs(reportBug, true);
+    api.refusal = refusedWith(502, { detail: "docs answered the launch with 500: boom" });
+    await store.runLaunch("docs", "new", "new");
+
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({
+      message: "Docs couldn't open that. Try again.",
+      details: "HTTP 502\ndocs answered the launch with 500: boom",
+      actions: [],
+      isLasting: true,
+      isHelpOwed: true,
+      isBugReportOffered: true,
+    });
+    store.reportBugAction()?.({ message: toast.message, details: toast.details });
+    expect(reportBug).toHaveBeenCalledWith({
+      message: "Docs couldn't open that. Try again.",
+      details: "HTTP 502\ndocs answered the launch with 500: boom",
+    });
+  });
+
+  it("offers Report a bug on a toast already up once the embedder says it opens one, and redraws for it", async () => {
+    const reportBug = vi.fn();
+    const redraw = vi.fn();
+    const store = await storeReportingBugs(reportBug, false, redraw);
+    api.refusal = refusedWith(502, { detail: "docs answered the launch with 500: boom" });
+    await store.runLaunch("docs", "new", "new");
+    expect(store.toasts.current()[0].isHelpOwed).toBe(true);
+    expect(store.reportBugAction()).toBeNull();
+
+    redraw.mockClear();
+    store.setCanReportBug(true);
+    expect(redraw).toHaveBeenCalled();
+    store.reportBugAction()?.({ message: "m", details: null });
+    expect(reportBug).toHaveBeenCalledWith({ message: "m", details: null });
+
+    store.setCanReportBug(false);
+    expect(store.reportBugAction()).toBeNull();
+  });
+
+  it("opens a page's bug report with its failure, or with none, only while the embedder opens one", async () => {
+    const reportBug = vi.fn();
+    const store = await storeReportingBugs(reportBug, false);
+    store.reportBugFromPage("docs", { message: "Docs couldn't save.", details: "HTTP 500" });
+    expect(reportBug).not.toHaveBeenCalled();
+    store.setCanReportBug(true);
+    store.reportBugFromPage("docs", { message: "Docs couldn't save.", details: "HTTP 500" });
+    store.reportBugFromPage("docs", null);
+    expect(reportBug.mock.calls).toEqual([[{ message: "Docs couldn't save.", details: "HTTP 500" }], [null]]);
+  });
+
+  it("opens no bug report for a user's own app, from its page or from a toast about its launch", async () => {
+    const reportBug = vi.fn();
+    const store = await storeReportingBugs(reportBug, true);
+    expect([store.canReportBugFor("docs"), store.canReportBugFor("notes")]).toEqual([true, false]);
+    store.reportBugFromPage("notes", { message: "Notes couldn't save.", details: "HTTP 500" });
+    expect(reportBug).not.toHaveBeenCalled();
+
+    api.refusal = refusedWith(502, { detail: "notes answered the launch with 500: boom" });
+    await store.runLaunch("notes", "new", "new");
+    // Help is still owed (the toast stays up), but not by Imbue.
+    expect(store.toasts.current()[0]).toMatchObject({
+      message: "Notes couldn't open that. Try again.",
+      isLasting: true,
+      isHelpOwed: true,
+      isBugReportOffered: false,
+    });
+  });
+
+  it("offers Report a bug for a user's own app's window when the shell failed to open it", async () => {
+    const store = await storeReportingBugs(vi.fn(), true);
+    api.refusal = refusedWith(500, { detail: "the layout could not be written" });
+    await store.openWindowAt("notes", "/c", "new");
+    expect(store.toasts.current()[0]).toMatchObject({ isHelpOwed: true, isBugReportOffered: true });
+  });
+
+  it("shows an app's own sentence as written, and offers Report a bug unless the app calls the refusal routine", async () => {
+    const store = await storeReportingBugs(vi.fn(), true);
+    api.refusal = refusedWith(502, {
+      detail: "docs answered the launch with 503: still loading",
+      user_facing_message: "Docs is still starting. Try again in a few seconds.",
+      routine: true,
+    });
+    await store.runLaunch("docs", "new", "new");
+    api.refusal = refusedWith(502, {
+      detail: "docs answered the launch with 500: index unreadable",
+      user_facing_message: "Docs couldn't read its notes.",
+    });
+    await store.runLaunch("docs", "new", "new");
+
+    expect(store.toasts.current().map((toast) => [toast.message, toast.isHelpOwed])).toEqual([
+      ["Docs is still starting. Try again in a few seconds.", false],
+      ["Docs couldn't read its notes.", true],
+    ]);
+  });
+
+  it("says only that the workspace didn't answer, never prefixed with what failed", async () => {
+    const store = await startedStore();
+    api.refusal = refusedWith(504, null, "Backend timed out");
+    await store.runLaunch("docs", "new", "new");
+    expect(store.toasts.current()[0]).toMatchObject({
+      message: notAnsweredSentence("change"),
+      details: "HTTP 504\nBackend timed out",
+      actions: [],
+    });
+  });
+
+  it("leaves a plain note where the control just pressed is the retry, its reason behind See details", async () => {
+    const store = await startedStore();
+    api.refusal = refusedWith(409, { detail: "Window win-1 is pinned and cannot be closed" });
+    await store.closeWindow("win-1");
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "Could not close the window.",
+        details: "HTTP 409\nWindow win-1 is pinned and cannot be closed",
+        actions: [],
+        isLasting: false,
+      },
+    ]);
+    vi.advanceTimersByTime(TOAST_DURATION_MS);
+    expect(notices()).toEqual([]);
+  });
+
+  it("leaves a plain note for a refusal the server calls routine, in the server's own sentence", async () => {
+    const store = await startedStore();
+    const sentence = "This is a preview of a proposed change; it cannot change the live workspace.";
+    api.refusal = refusedWith(403, { detail: sentence, user_facing_message: sentence, routine: true });
+    expect(await store.relayEmbedderMessage({ type: "open:file", path: "/home/user/plan.md" }, "chat")).toBe(false);
+    expect(store.toasts.current()).toMatchObject([{ message: sentence, details: "HTTP 403", isLasting: false }]);
+    vi.advanceTimersByTime(TOAST_DURATION_MS);
+    expect(notices()).toEqual([]);
+  });
+
+  it("keeps a failure that owes help up with its details, wherever it happened", async () => {
+    const store = await storeReportingBugs(vi.fn(), true);
+    api.refusal = refusedWith(500, "<html>Internal Server Error</html>", "<html>Internal Server Error</html>");
+    await store.closeWindow("win-1");
+    vi.advanceTimersByTime(TOAST_DURATION_MS);
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "Could not close the window. Try again.",
+        details: "HTTP 500\n<html>Internal Server Error</html>",
+        isLasting: true,
+        isHelpOwed: true,
+      },
+    ]);
   });
 });
 
@@ -1523,7 +1869,7 @@ describe("gestures", () => {
     store.endShortcutDrag({ x: 130, y: 40 }, { x: 100, y: 0 });
     await settle();
     expect(cellsByApp(store)).toEqual({ docs: "0,0", notes: "1,0" });
-    expect(notices()).toEqual(["Could not move the shortcut: down"]);
+    expect(notices()).toEqual(["Could not move the shortcut."]);
   });
 });
 
@@ -1704,7 +2050,7 @@ describe("pinned entries", () => {
     expect(api.calls.length).toBe(callsBefore);
     api.refusal = "no such client";
     expect(await store.navigateOwnWindow("win-9", "/?doc=5")).toBe(false);
-    expect(notices()).toEqual(["Could not move the window: no such client"]);
+    expect(notices()).toEqual(["Could not move the window."]);
     expect(store.getDesktopsRevision()).toBe(desktopsBefore + 1);
     expect(store.takeOwnNavigation()).toBeNull();
   });
@@ -1747,7 +2093,7 @@ describe("pinned entries", () => {
     });
     api.refusal = "no such client";
     await store.setEntryMode("buddy", "floating");
-    expect(notices()).toEqual(["Could not change the entry: no such client"]);
+    expect(notices()).toEqual(["Could not change the entry."]);
     expect(store.getState().entries.buddy.mode).toBe("bar");
     // An app with no pinned window on the active desktop has nothing to write.
     api.refusal = null;
@@ -1773,7 +2119,7 @@ describe("pinned entries", () => {
     expect(store.getState().entries.buddy.mode).toBe("floating");
     socket.deliver().onClientEntriesChanged({ clientId: CLIENT, entries: { buddy: PLAIN_BAR } });
     await refused;
-    expect(notices()).toEqual(["Could not change the entry: no such client"]);
+    expect(notices()).toEqual(["Could not change the entry."]);
     expect(store.getState().entries).toEqual({ buddy: PLAIN_BAR });
   });
 
@@ -1846,7 +2192,7 @@ describe("the avatar", () => {
     // The window follows the broadcast, not the answer.
     expect(store.getState().avatar.design).toBe("gummy-seal");
     await store.selectAvatar("nobody");
-    expect(notices()).toEqual(["Could not change the avatar: No design nobody"]);
+    expect(notices()).toEqual(["Could not change the avatar. Try again."]);
   });
 
   it("keeps the initial design when the catalog cannot be read", async () => {
@@ -1881,9 +2227,13 @@ describe("desktops and shortcuts", () => {
     expect(store.getState().desktops.map((desktop) => desktop.id)).toEqual(["work", "home"]);
     api.refusal = "that name is taken";
     await store.renameDesktop("home", "Work");
-    expect(notices()).toContain("Could not rename the desktop: that name is taken");
     await store.deleteDesktop("home");
-    expect(notices()).toContain("Could not delete the desktop: that name is taken");
+    expect(store.toasts.current().map((toast) => [toast.message, toast.details])).toEqual(
+      expect.arrayContaining([
+        ["Could not rename the desktop.", "HTTP 400\nthat name is taken"],
+        ["Could not delete the desktop.", "HTTP 400\nthat name is taken"],
+      ]),
+    );
   });
 
   it("opens and closes the overview, and a desktop switch closes it", async () => {
@@ -1965,7 +2315,7 @@ describe("desktops and shortcuts", () => {
     api.refusal = "critical";
     await store.quitApp("docs");
     expect(api.calls).toContain("quitApp:docs");
-    expect(notices()).toEqual(["Failed to quit docs: critical"]);
+    expect(notices()).toEqual(["Failed to quit Docs."]);
   });
 });
 
@@ -2075,18 +2425,19 @@ describe("embedder messages", () => {
     expect(api.relayedMessages).toEqual([]);
   });
 
-  it("tells the user why, in the relay's words, when a message did not reach every app", async () => {
+  it("tells the user when a message did not reach every app, once for a refusal that says the same", async () => {
     const store = await startedStore();
     socket.deliver().onAppsUpdated([HANDLING_APP]);
     api.refusal = "Nothing in this workspace handles 'open:url'";
 
     expect(await store.relayEmbedderMessage({ type: "open:url", url: "http://localhost:3000/" }, "chat")).toBe(false);
+    expect(await store.relayEmbedderMessage({ type: "open:url", url: "http://localhost:3001/" }, "chat")).toBe(false);
     api.refusal = "buddy did not take it: could not be reached";
     expect(await store.relayEmbedderMessage({ type: "minds:focus-chat", chatId: "agent-7" }, null)).toBe(false);
 
-    expect(notices()).toEqual([
-      "Nothing in this workspace handles 'open:url'",
-      "buddy did not take it: could not be reached",
+    expect(store.toasts.current().map((toast) => [toast.message, toast.details])).toEqual([
+      ["The workspace couldn't do that.", "HTTP 400\nNothing in this workspace handles 'open:url'"],
+      ["The workspace couldn't do that.", "HTTP 400\nbuddy did not take it: could not be reached"],
     ]);
   });
 });
@@ -2804,6 +3155,23 @@ describe("links Imbue Studio hands over", () => {
     expect(api.calls.filter((call) => call.startsWith("openWindow:"))).toEqual([]);
   });
 
+  it("names the app by its display name when the shell's show refuses a link, the reason behind See details", async () => {
+    const store = await startedStore();
+    socket
+      .deliver()
+      .onAppsUpdated([
+        appRecord("docs"),
+        chatLikeAppRecord("chat", { label: "chat-ab12cd34", display_name: "Chats" }),
+      ]);
+    api.refusal = "No chat agent-1";
+
+    await store.openLink("http://chat-ab12cd34.localhost/?chat=agent-1", SHELL_HOST, "notes");
+
+    expect(store.toasts.current()).toMatchObject([
+      { message: "Could not open Chats.", details: "HTTP 400\nNo chat agent-1", actions: [], isLasting: false },
+    ]);
+  });
+
   it("focuses or opens a link to an app's pin page itself, or to its other pages, as any other page", async () => {
     const store = await startedStore();
     socket.deliver().onAppsUpdated([appRecord("docs"), chatLikeAppRecord("chat", { label: "chat-ab12cd34" })]);
@@ -2878,13 +3246,13 @@ describe("links Imbue Studio hands over", () => {
     expect(api.calls.filter((call) => call.startsWith("openWindow"))).toEqual([]);
   });
 
-  it("tells the user why a local URL could not open, in the relay's words", async () => {
+  it("tells the user when a local URL could not open", async () => {
     const store = await startedStore();
     api.refusal = "browser did not take it: Chromium is not installed";
 
     await store.openLink("http://localhost:3000/", SHELL_HOST, null);
 
-    expect(notices()).toEqual(["browser did not take it: Chromium is not installed"]);
+    expect(notices()).toEqual(["The workspace couldn't do that."]);
   });
 
   /** A started store whose links opened outside the workspace are recorded, by where they went. */
@@ -3822,7 +4190,7 @@ describe("the phone layout", () => {
     expect(api.desktops.flatMap((desktop) => desktop.windows).map((window) => window.id)).toEqual(["chat-1"]);
     api.refusal = "the shell is restarting";
     await store.runLaunch("docs", "new", "new");
-    expect(notices()).toEqual(["Could not open docs: the shell is restarting"]);
+    expect(notices()).toEqual(["Docs couldn't open that."]);
   });
 
   it("reads the shell again on coming back into sight, following a desktop deleted meanwhile", async () => {
@@ -3938,6 +4306,7 @@ describe("the phone layout", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      greetAll: () => undefined,
     });
     socket.deliver().onConnected();
     socket.deliver().onConnected();
@@ -3954,6 +4323,7 @@ describe("the phone layout", () => {
       reload: (id) => void reloaded.push(id),
       reloadApp: () => undefined,
       resendTheme: () => undefined,
+      greetAll: () => undefined,
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
@@ -4423,18 +4793,7 @@ describe("the tray (the multiplayer spec, sections 6 and 7.5)", () => {
   it("opens the chat about a window's app beside it through the app-chat launch path, and tells the user when there is none", async () => {
     const store = await startedStore();
     const chat = chatLikeAppRecord("chat", {
-      launch_paths: [
-        ...chatLikeAppRecord("chat").launch_paths,
-        launchPathRecord({
-          id: "app-chat",
-          label: "Chat about this app",
-          path: "/api/chats/intake",
-          method: "POST",
-          params: ["app", "app_display_name"],
-          presets: { target: "app_chat" },
-          app_params: { name: "app", display_name: "app_display_name" },
-        }),
-      ],
+      launch_paths: [...chatLikeAppRecord("chat").launch_paths, appChatLaunchPathRecord()],
     });
     offerApps(api, socket, [chat, appRecord("docs", { display_name: "Docs" })]);
     api.desktops = [
@@ -4502,7 +4861,8 @@ describe("the tray (the multiplayer spec, sections 6 and 7.5)", () => {
     expect(await store.showChat("agent-1")).toBe(false);
     store.openBubble("user:user-bob-4471");
     await settle();
-    expect(notices()).toEqual([NO_MENTION_APP_REASON, NO_CHAT_APP_REASON, NO_CHAT_APP_REASON]);
+    // The bubble's click repeats the chat's notice, which replaces the one already up rather than stacking.
+    expect(notices()).toEqual([NO_MENTION_APP_REASON, NO_CHAT_APP_REASON]);
     // Nothing opened the chat, the click on its bubble included, so the mention of the viewer is still up.
     expect(store.getBubbles().map((bubble) => [bubble.speaker, bubble.isMention])).toEqual([
       ["user:user-bob-4471", true],
@@ -5019,6 +5379,33 @@ describe("viewing another's desktop (the multiplayer spec, section 8.3)", () => 
     expect(calls).toEqual([]);
     expect(api.calls.slice(callsBefore)).toEqual([]);
     expect(notices()).toEqual([STOP_VIEWING_FIRST_NOTICE]);
+  });
+
+  it("answers a page's Ask an agent while viewing with the refusal for its caller to tell, launching and toasting nothing", async () => {
+    api.apps = [
+      chatLikeAppRecord("chat", {
+        launch_paths: [...chatLikeAppRecord("chat").launch_paths, appChatLaunchPathRecord()],
+      }),
+      appRecord("docs"),
+    ];
+    const store = await viewerStore();
+    api.desktops = api.desktops.map((desktop) =>
+      desktop.id === "alice" ? { ...desktop, windows: [windowRecord("win-a", "docs", "/a")] } : desktop,
+    );
+    socket.deliver().onDesktopsUpdated(api.desktops);
+    await store.switchDesktop("alice");
+    const callsBefore = api.calls.length;
+
+    // An ask from a window of the viewed desktop, which would run the ask launch path, and one with no window,
+    // which would run the primary text action.
+    for (const windowId of ["win-a", null]) {
+      expect(await store.askAgent("Fix this.", windowId)).toEqual({
+        isOpened: false,
+        failure: { message: `${STOP_VIEWING_FIRST_NOTICE}.`, details: null, isHelpOwed: false },
+      });
+    }
+    expect(api.calls.slice(callsBefore)).toEqual([]);
+    expect(notices()).toEqual([]);
   });
 
   it("refuses every change to a viewed desktop with one note, and reloads the owner's layout on every poll", async () => {

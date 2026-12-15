@@ -21,6 +21,16 @@ vi.mock("./models/Chats", () => ({
   addChatsUpdatedListener,
   addHeldSendFailedListener: () => undefined,
 }));
+// The composer's module brings in the whole chat page, which every test's fresh import of the shell module would
+// evaluate again; the shell only calls into its composer.
+const focusComposerUnasked = vi.fn(() => false);
+vi.mock("./views/MessageInput", () => ({
+  focusComposerUnasked,
+  prependToComposer: vi.fn(),
+  raiseFailureNotice: vi.fn(),
+  setComposerHint: vi.fn(),
+  stopDictationWhenHidden: vi.fn(),
+}));
 vi.mock("./presence", () => ({
   startPresenceReporting: vi.fn(),
   reportPresence: vi.fn(),
@@ -32,11 +42,6 @@ const ensureParticipants = vi.fn(() => Promise.resolve());
 vi.mock("./models/Participants", () => ({ ensureParticipants }));
 const rereadNextStepSuggestions = vi.fn();
 vi.mock("./models/Suggestions", () => ({ rereadNextStepSuggestions }));
-const focusComposerUnasked = vi.fn(() => false);
-vi.mock("./views/MessageInput", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./views/MessageInput")>()),
-  focusComposerUnasked,
-}));
 
 import { CHAT_ON_SCREEN, PROVIDER_CHOOSER_ON_SCREEN } from "@imbue/workspace-ui/src/embed";
 import { SHELL_HANDSHAKE, SHELL_HIDDEN, SHELL_LOCATION, SHELL_SHOWN } from "@imbue/workspace-ui/src/app_contract";
