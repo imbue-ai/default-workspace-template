@@ -5,6 +5,8 @@ bundles are built in, and the provisioner the apply re-runs.
 
 from __future__ import annotations
 
+from update_self_skill.npm_workspace import LOCKFILE_NAME, NPM_ROOT
+
 # The pinned-toolchain provisioner: the one script every provider runs to
 # install the global toolchain (system packages, language runtimes, pinned
 # CLIs). Its effects land at image-build / workspace-create time rather than at
@@ -30,9 +32,9 @@ CHAT_DIR = "system/apps/chat"
 # The npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
 # Which packages it holds, and which of them build a bundle, is read off the tree being
 # applied (update_frontend_layout.py).
-NPM_ROOT_DIR = "system"
+NPM_ROOT_DIR = NPM_ROOT
 
-NPM_LOCKFILE = f"{NPM_ROOT_DIR}/package-lock.json"
+NPM_LOCKFILE = f"{NPM_ROOT_DIR}/{LOCKFILE_NAME}"
 
 # The tooling every frontend shares; a change re-emits every bundle like a source change.
 FRONTEND_TOOLING_PATHS = frozenset(
