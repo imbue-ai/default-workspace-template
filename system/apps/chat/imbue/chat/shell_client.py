@@ -19,8 +19,8 @@ from imbue.chat.primitives import CHAT_APP_NAME
 
 # One loopback request the shell answers without work; past this it is not answering.
 SHELL_TIMEOUT_SECONDS: Final[float] = 2.0
-# A layout op does work, and on a loaded workspace can take seconds yet still land, so abandoning it early reports a
-# window that then appears as a failure. Kept under the shell's 10s budget for relaying a message to this app.
+# A layout op does work and can take seconds on a busy workspace yet still land. Stays under the shell's budget for
+# relaying a message to this app (MESSAGE_DELIVERY_TIMEOUT_SECONDS), which waits on the op.
 SHELL_OP_TIMEOUT_SECONDS: Final[float] = 8.0
 
 CHAT_APP_REQUESTER: Final[OpRequester] = OpRequester(app=CHAT_APP_NAME, marker="")
