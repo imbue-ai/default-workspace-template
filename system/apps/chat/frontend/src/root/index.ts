@@ -115,6 +115,7 @@ import { prependToComposer, setComposerHint } from "../views/MessageInput";
 import { plainFailureLines } from "../views/failure-lines";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatToasts, toastChatFailure, toastNewChatFailure, tryAgainToastAction } from "../chatToasts";
+import { RootConfirmView, isRootConfirmUp } from "./rootConfirm";
 import { describeIntakeApplyFailure } from "./rootFailures";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 import { createRootDictation } from "./rootDictation";
@@ -468,7 +469,7 @@ const firstSendChooser = makeRootFirstSendChooser({
 const loungeRowHint = makeLoungeRowHint({
   loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
   shownChatId: () => selectedChatId,
-  isRootInView: () => isRootShown && pendingPick === null && !isProviderChooserOpen(),
+  isRootInView: () => isRootShown && pendingPick === null && !isRootConfirmUp() && !isProviderChooserOpen(),
 });
 
 /** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
@@ -612,7 +613,7 @@ const ChatRoot: m.Component = {
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {
               rail,
-              isCovered: pendingPick !== null,
+              isCovered: pendingPick !== null || isRootConfirmUp(),
               onDismiss: () => {
                 isDrawerOpen = false;
               },
@@ -627,6 +628,7 @@ const ChatRoot: m.Component = {
               onPick: pickFor,
               onDismiss: dismissPick,
             }),
+        m(RootConfirmView),
         m(ChatToasts, { connection }),
         // Opened over the whole root when its URL asks for it, and for a chat on screen with no provider to start on;
         // a chat page opens its own for its other asks (the model bar's "+ Add a provider", a provider-fault notice).

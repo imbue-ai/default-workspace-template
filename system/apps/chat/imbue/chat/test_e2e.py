@@ -5099,15 +5099,16 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 ) -> None:
     """The last chat leaves the list and the selection the moment its delete is confirmed, and no new chat is asked
     for while the delete is on its way, since the chat could yet come back. A refusal puts it back on screen and says
-    so in a lasting toast naming the chat, with the chat app's reason behind See details."""
+    so in a lasting toast naming the chat, with the chat app's reason behind See details. The question before it is
+    the workspace's own dialog, not the browser's."""
     dialogs: list[str] = []
     awaiting_requests: list[str] = []
 
-    def record_and_accept(dialog: Dialog) -> None:
+    def record_and_dismiss(dialog: Dialog) -> None:
         dialogs.append(dialog.type)
-        dialog.accept()
+        dialog.dismiss()
 
-    page.on("dialog", record_and_accept)
+    page.on("dialog", record_and_dismiss)
     page.on(
         "request",
         lambda request: awaiting_requests.append(request.url) if request.url.endswith("/api/chats/awaiting") else None,
@@ -5119,6 +5120,8 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 
     rows.first.click(button="right")
     page.locator('.chat-rail-menu [data-menu-row="delete"]').click()
+    expect(rows).to_have_count(1)
+    page.locator(".destroy-dialog-btn-destroy").click()
 
     expect(rows).to_have_count(0)
     expect(page.locator(".chat-root-empty")).to_be_visible()
@@ -5133,7 +5136,7 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(toast).to_contain_text("It's still here.")
     expect(toast.locator(".see-details-text")).to_contain_text("mngr failed")
     expect(page.locator(".modal-card")).to_have_count(0)
-    assert dialogs == ["confirm"]
+    assert dialogs == []
     assert awaiting_requests == []
 
 
@@ -5144,7 +5147,6 @@ def test_deleting_the_only_chat_while_it_awaits_its_first_send_opens_a_new_one(
     """The chat an empty list opened can itself be deleted: the root asks again once it is gone, is handed a new chat
     rather than that one, and the deleted chat's frame goes with it."""
     e2e_server.chat_state.agent_manager.remove_agent(FIXTURE_AGENT_ID)
-    page.on("dialog", lambda dialog: dialog.accept())
     page.goto(f"{e2e_server.chat_url}/")
     rows = page.locator(".chat-rail-row")
     expect(rows).to_have_count(1, timeout=15000)
@@ -5153,6 +5155,7 @@ def test_deleting_the_only_chat_while_it_awaits_its_first_send_opens_a_new_one(
 
     rows.first.click(button="right")
     page.locator('.chat-rail-menu [data-menu-row="delete"]').click()
+    page.locator(".destroy-dialog-btn-destroy").click()
 
     new_row = page.locator(f'.chat-rail-row:not([data-chat-id="{deleted_chat_id}"])')
     expect(new_row).to_have_count(1, timeout=15000)

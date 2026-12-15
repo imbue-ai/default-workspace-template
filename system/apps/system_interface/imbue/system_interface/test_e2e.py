@@ -3894,16 +3894,19 @@ def test_the_phone_home_grid_and_windows_sheet(tmp_path: Path, page: Page) -> No
             phone.locator(f'[data-phone-app="{_SECOND_APP_NAME}"]').tap()
             _wait_for_window_count(server.base_url, 3)
             _phone_pill(phone).tap()
-            prompts: list[str] = []
+            browser_dialogs: list[str] = []
 
-            def _accept(dialog: Any) -> None:
-                prompts.append(dialog.message)
-                dialog.accept()
+            def _dismiss(dialog: Any) -> None:
+                browser_dialogs.append(dialog.message)
+                dialog.dismiss()
 
-            phone.on("dialog", _accept)
+            phone.on("dialog", _dismiss)
             phone.locator("[data-phone-close-all]").tap()
+            question = phone.locator(".modal-card")
+            expect(question).to_contain_text("Close 2 windows?")
+            question.get_by_role("button", name="Close all").tap()
             _wait_for_window_count(server.base_url, 1)
-            assert prompts == ["Close 2 windows?"]
+            assert browser_dialogs == []
             assert [window["id"] for window in _windows(server.base_url)] == [pinned["id"]]
 
 
