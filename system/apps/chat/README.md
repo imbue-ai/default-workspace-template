@@ -2076,8 +2076,9 @@ chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
 provider answers again. A sign-in or usage-limit error's switch, while the
 failure still has a message to send again, takes that message with it rather
-than waiting for the next send: a rebind goes as soon as the account is picked,
-and a handoff when its dialog's "Switch this chat" is pressed. Any other
+than waiting for the next send: a rebind, or any switch off a signed-out
+account, goes as soon as the account is picked, and any other handoff when its
+dialog's "Switch this chat" is pressed. Any other
 failure's switch, or one from a chat that has moved on since, is armed for the
 next message as usual.
 
