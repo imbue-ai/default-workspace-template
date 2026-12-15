@@ -1,0 +1,1 @@
+Changed: The docstring of the boot's Caretaker clock restart says that, unlike the boot's migrations, a failed `caretaker handed-over` is not tried again at a later boot, since only the boot that finds the creator's document runs it; that workspace's Caretaker then introduces itself at its first check after handover.

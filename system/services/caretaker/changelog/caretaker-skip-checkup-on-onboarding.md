@@ -1,0 +1,1 @@
+Changed: `caretaker/old_switch.py` notes that `caretaker handed-over` also writes the Caretaker's `state.json`, after the boot's `reset-old-switch` has already run, so the reset's "no state yet means the nightly check never ran" rule still holds.
