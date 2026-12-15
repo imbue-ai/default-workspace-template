@@ -1,10 +1,12 @@
 import json
 import os
 import subprocess
+import tomllib
 from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -28,6 +30,10 @@ _STRIPPED_ENVIRONMENT_VARIABLES: Final = frozenset(
     {"OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "MNGR_AGENT_STATE_DIR"}
 )
 _CODEX_HOME_ENV_VAR: Final = "CODEX_HOME"
+_CODEX_CONFIG_FILENAME: Final = "config.toml"
+# codex's own key for the endpoint of its built-in OpenAI provider
+_CODEX_BASE_URL_KEY: Final = "openai_base_url"
+_URL_SCHEMES: Final = frozenset({"http", "https"})
 _STDERR_DETAIL_CHARS: Final = 500
 _LINE_DETAIL_CHARS: Final = 200
 
@@ -36,6 +42,10 @@ _ITEM_COMPLETED_EVENT: Final = "item.completed"
 _TURN_COMPLETED_EVENT: Final = "turn.completed"
 _TURN_FAILED_EVENT: Final = "turn.failed"
 _AGENT_MESSAGE_ITEM: Final = "agent_message"
+
+
+class CodexConfigError(Exception):
+    """An account folder's codex config cannot be read, or names an endpoint that is not an http(s) URL."""
 
 
 class CodexExecOutcome(BaseModel):
@@ -83,12 +93,44 @@ class _CodexEvent(BaseModel):
     message: str | None = None
 
 
+def read_codex_base_url(account_dir: Path) -> str | None:
+    """The endpoint the account folder's ``config.toml`` names as ``openai_base_url``, without a trailing slash; None when it names none."""
+    config_path = account_dir / _CODEX_CONFIG_FILENAME
+    try:
+        config = tomllib.loads(config_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise CodexConfigError(
+            f"the codex config {config_path} cannot be read: {e}"
+        ) from e
+    base_url = config.get(_CODEX_BASE_URL_KEY)
+    if base_url is None:
+        return None
+    if not isinstance(base_url, str) or not _is_http_url(base_url.strip()):
+        raise CodexConfigError(
+            f"the codex config {config_path} names an {_CODEX_BASE_URL_KEY} that is not an http(s) URL"
+        )
+    return base_url.strip().rstrip("/")
+
+
+def _is_http_url(text: str) -> bool:
+    """Whether ``text`` parses as an http(s) URL with a host."""
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return False
+    return parts.scheme in _URL_SCHEMES and parts.hostname is not None
+
+
 def codex_exec_argv(
     *,
     model: str | None,
     sandbox_mode: CodexSandboxMode,
     # None for the model's default reasoning effort
     reasoning_effort: str | None = None,
+    # None for codex's default endpoint
+    base_url: str | None = None,
 ) -> list[str]:
     """The ``codex exec`` argv; the prompt goes on stdin (``-``), so a prompt starting with ``-`` is never a flag."""
     return [
@@ -98,6 +140,12 @@ def codex_exec_argv(
         *(
             ["-c", f"model_reasoning_effort={json.dumps(reasoning_effort)}"]
             if reasoning_effort is not None
+            else []
+        ),
+        # --ignore-user-config drops the account's own endpoint, and codex reads none from the environment
+        *(
+            ["-c", f"{_CODEX_BASE_URL_KEY}={json.dumps(base_url)}"]
+            if base_url is not None
             else []
         ),
         "--ignore-user-config",
@@ -211,6 +259,8 @@ def run_codex_exec(
     timeout_seconds: float,
     # None for the model's default reasoning effort
     reasoning_effort: str | None = None,
+    # None for codex's default endpoint
+    base_url: str | None = None,
 ) -> CodexExecOutcome:
     """Run ``codex exec --json`` on the account with the prompt on stdin, then closed, and parse its events."""
     try:
@@ -219,6 +269,7 @@ def run_codex_exec(
                 model=model,
                 sandbox_mode=sandbox_mode,
                 reasoning_effort=reasoning_effort,
+                base_url=base_url,
             ),
             input_text=prompt_text,
             env=codex_exec_environment(account_dir, os.environ),
