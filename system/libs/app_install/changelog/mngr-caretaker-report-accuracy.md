@@ -1,0 +1,1 @@
+The linking tests have a 60-second time limit instead of the suite's 10 seconds. Most of them run git clones and subtree splits, which run several times slower in a workspace than on a laptop, so a full test run in a busy workspace could time them out.

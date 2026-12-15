@@ -52,8 +52,8 @@ checklist was clicked and whether it was already done
 (`user_app_built`: the app's name), when you first opened the workspace
 (`owner_arrived`), which tile, template or app of Getting Started was
 used, and whether its link to the repository was clicked
-(`getting_started_action`: the tile's key or the catalog's own id of the
-template or app, never what you searched for, the message it starts, or the
+(`getting_started_action`: the tile's key, the catalog's own id of the
+template or app, or a Showcase app's slug, never what you searched for, the message it starts, or the
 repository's address), when
 the first run's "connect an AI" page was shown and whether it was left with a
 provider connected (`provider_step_shown`, `provider_step_done`), when an

@@ -19,7 +19,8 @@ usage, one line in the routine's run list. It reads:
 
 - **What is wrong**, through five probes (`findings.py`). Three are problems
   acted on the night they are found: routines that are failing, overdue, broken
-  or waiting on the user (never its own), services supervisord reports as
+  or waiting on the user, or whose command runs keep succeeding while their logs
+  report failures (never its own), services supervisord reports as
   `FATAL`, `BACKOFF` or `EXITED` when their state is not one they are expected
   to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
   machine the disk quota can fill before the disk does). Two are gathered into
@@ -27,9 +28,9 @@ usage, one line in the routine's run list. It reads:
   processes the memory guard stopped. The state keeps how far the last note's
   scan read each log, and the next scan starts there (a rotated or truncated
   log is read from its start), so an error is told once even when its line
-  carries no date. The services and their logs are read
-  through `app_error_scan`, the same survey the `check-app-errors` skill
-  reports.
+  carries no date. The services, their logs and the routines that succeed
+  while logging failures are read through `app_error_scan`, the same survey
+  the `check-app-errors` skill reports.
 - **What is owed**, from `app-manifest harden-status`: the creations with no
   marker or with changes since their marker (`system/libs/app_manifest`,
   "Hardening markers").
