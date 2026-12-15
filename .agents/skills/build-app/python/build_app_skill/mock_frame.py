@@ -297,7 +297,8 @@ def _frame(
     if inner_path is None:
         inner_path = recorded.inner_path if recorded is not None else "/"
     # Checked before the registry is touched: a frame failure restores the plain
-    # registration, which would un-hide an app an earlier run's frame still shows.
+    # registration, which would drop the keep-alive of an app an earlier run's frame
+    # still shows.
     if not inner_path.startswith("/"):
         sys.stderr.write(
             f"mock frame: --path must start with '/', got {inner_path!r}.\n"
@@ -487,7 +488,7 @@ def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
     The frame comes down even when the app itself is gone (removed while still a mock);
     its registration is then left alone, since registering it would add it back. A
     frame still registered after a failed teardown (a window that could not be closed)
-    still shows the app, which then stays hidden behind it.
+    still shows the app, which then keeps the frame's registration.
     """
     code = frames.down(app_name, repo_root)
     if code == 0:
@@ -495,7 +496,7 @@ def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
     if code != 0 and _registered_url(frame_name(app_name), repo_root) is not None:
         sys.stderr.write(
             f"mock frame: the {frame_name(app_name)} frame is still up (see above), so "
-            f"{app_name!r} stays hidden behind it.\n"
+            f"{app_name!r} is left as the frame registered it.\n"
         )
         return code
     try:

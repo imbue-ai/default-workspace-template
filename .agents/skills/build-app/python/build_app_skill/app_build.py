@@ -1178,13 +1178,19 @@ def go_real(
         if code != 0:
             return code
     removal = None
+    # The manifest first: one that cannot be read or written leaves the sketch's scripts in place.
+    swapped = (
+        [str(_manifest_path(app_name))]
+        if _make_manifest_openable(app_name, repo_root)
+        else []
+    )
     if sketch_scripts:
         code = _run(runner, ["git", "rm", "--quiet", "--", *sketch_scripts], repo_root)
         if code != 0:
+            if swapped:
+                _run(runner, ["git", "checkout", "HEAD", "--", *swapped], repo_root)
             return code
-    swapped = [*sketch_scripts]
-    if _make_manifest_openable(app_name, repo_root):
-        swapped.append(str(_manifest_path(app_name)))
+        swapped.extend(sketch_scripts)
     if swapped:
         code = _run(
             runner,

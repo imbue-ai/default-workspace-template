@@ -1071,6 +1071,7 @@ def test_a_swap_that_cannot_remove_the_sketch_or_put_it_back_never_claims_the_sk
     assert app_build.go_real(_APP, repo, runner=runner) == 1
 
     assert (repo / _ASSETS / "sketch.js").is_file()
+    assert _is_hidden(repo)
     assert _git(repo, "status", "--porcelain") == ""
     assert _git(repo, "rev-parse", "HEAD") == head
     assert runner.commands(_RESTART_AND_CHECK) == []
