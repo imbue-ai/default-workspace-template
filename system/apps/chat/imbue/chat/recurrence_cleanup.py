@@ -70,16 +70,16 @@ def prunable_agent_ids(
 def workers_to_stop(agents: Sequence[AgentStateItem], ended_agent_ids: Iterable[str]) -> tuple[str, ...]:
     """Every worker one of ``ended_agent_ids`` launched, and every worker below those, each after its own workers.
 
-    A worker names the agent that launched it in ``lead_agent_id``, or, launched before that label was stamped, in
-    ``lead_agent``; below that, a worker's own workers name it by its chat in ``lead_agent``: its ``chat_id`` label
-    once a switch made it a successor, else its own id (and before launches stamped the chat, the id of whichever of
-    its agents launched them). Each is named once, the ended agents never, and a dead agent not at all, though its
-    running workers are.
+    A worker names the agent that launched it in ``lead_agent_id``; below that, a worker's own workers name it by its
+    chat in ``lead_agent``: its ``chat_id`` label once a switch made it a successor, else its own id. Each is named
+    once, the ended agents never, and a dead agent not at all, though its running workers are.
     """
     worker_ids_by_launching_agent_id: dict[str, list[str]] = {}
     worker_ids_by_lead_id: dict[str, list[str]] = {}
     for agent in agents:
         lead_id = agent.labels.get(LEAD_AGENT_LABEL)
+        # CLEANUP: a worker from before launches stamped ``lead_agent_id`` names its launching agent in ``lead_agent``;
+        # drop the fallback once no workspace keeps a worker from before that stamp.
         launching_agent_id = agent.labels.get(LEAD_AGENT_ID_LABEL) or lead_id
         if launching_agent_id is not None:
             worker_ids_by_launching_agent_id.setdefault(launching_agent_id, []).append(agent.id)

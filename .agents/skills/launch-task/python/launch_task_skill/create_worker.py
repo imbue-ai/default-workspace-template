@@ -18,10 +18,7 @@ address being re-derived downstream:
     workers' workers -- in ``mngr list`` without consulting any task file. A
     chat id, not an agent id or a name: a switch to another account can hand a
     chat to a new agent, and a rename changes its mngr name, and neither may
-    orphan the workers beneath it mid-dispatch. A label from before launches
-    stamped the chat names the launching agent instead, which is one of its
-    chat's agents, so every reader matches a label against the chat's id and
-    every agent of the chat.
+    orphan the workers beneath it mid-dispatch.
 
 ``lead_agent_id``
     The launching agent's own id (``MNGR_AGENT_ID``), stamped and labelled
@@ -1523,8 +1520,9 @@ def _active_member(
 def _lead_record(
     records: Sequence[Mapping[str, object]], lead: str
 ) -> Mapping[str, object] | None:
-    """The current agent of the chat a ``lead_agent`` label names, whether it holds the chat's id or, on an
-    older worker, the id of one of the chat's agents; None when the listing has neither."""
+    """The current agent of the chat a ``lead_agent`` label names; None when the listing has no agent of it."""
+    # CLEANUP: a label from before launches stamped the chat names one of the chat's agents, which the lookup by
+    # id resolves to its chat; drop it once no workspace keeps a worker from before those stamps.
     named = _record_with_id(records, lead)
     return _active_member(
         records, lead if named is None else (_record_chat_id(named) or lead)
@@ -1534,8 +1532,9 @@ def _lead_record(
 def _lead_chat_ids(
     records: Sequence[Mapping[str, object]], record: Mapping[str, object]
 ) -> frozenset[str]:
-    """Every value a worker's ``lead_agent`` label can hold to name the chat ``record`` belongs to: its id, and
-    the id of each of its agents (labels from before launches stamped the chat name the launching agent)."""
+    """Every value a worker's ``lead_agent`` label can hold to name the chat ``record`` belongs to."""
+    # CLEANUP: the ids of the chat's agents match labels from before launches stamped the chat, which name the
+    # launching agent; drop them once no workspace keeps a worker from before those stamps.
     chat_id = _record_chat_id(record)
     if chat_id is None:
         return frozenset()
@@ -1552,7 +1551,7 @@ def _lead_chat_ids(
 
 
 def _read_worker_chat_id(task_file: Path) -> str | None:
-    """The worker's chat id ``launch`` stamped into the task file, or the agent id an older launch stamped."""
+    """The worker's chat id ``launch`` stamped into the task file."""
     return _read_frontmatter_field(
         task_file, _WORKER_CHAT_ID_FIELD
     ) or _read_frontmatter_field(task_file, _LEGACY_WORKER_AGENT_ID_FIELD)
@@ -2057,8 +2056,7 @@ def _dispatch_subtree(
     excluding that chat's own agents.
 
     The chain is walked by chat id because that is what ``launch`` labels each
-    worker with (an older label names one of the chat's agents, which
-    ``_lead_chat_ids`` matches too): a rename anywhere in the tree would
+    worker with: a rename anywhere in the tree would
     otherwise sever it, and a severed subtree is one a teardown silently leaves
     running. A worker a switch handed to a new agent is reached through each of
     its chat's agents, the retired one included. The order is what lets a
@@ -2604,7 +2602,7 @@ def _deliver_report_through_listing(
     Two lookups in one listing give a real destination on disk without either
     agent's cooperation: the worker's own agent record carries the
     ``lead_agent`` label ``launch`` attached at create time (the lead's chat
-    id, or on an older worker the launching agent's id), and that chat's
+    id), and that chat's
     current agent carries its ``work_dir``. Because
     ``finish_report_path`` is repo-relative, joining it onto the lead's work dir
     is the same file the lead's ``await`` is polling for.

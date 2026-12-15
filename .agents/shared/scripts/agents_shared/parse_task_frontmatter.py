@@ -3,8 +3,8 @@
 Pins the required schema so workers can't silently consume a task file
 whose `finish_report_path` was missing, misspelled, or the wrong type.
 `lead_agent` is the dispatching agent's chat id (an `agent-<hex>` value, its
-chat's first agent's id; older launchers stamped the dispatching agent's own id,
-or before that the lead's name, which a rename invalidates), normally
+chat's first agent's id; older launchers stamped the lead's name, which a
+rename invalidates), normally
 stamped by `create_worker.py launch`; it is deliberately OPTIONAL here (absent
 -> warn on stderr, emit no line) because a task file can be authored by a
 *newer* flow than the launcher that provisioned the worker (update-self stages

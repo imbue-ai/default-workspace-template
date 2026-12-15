@@ -428,14 +428,15 @@ def _is_the_leads_own(
     seen: set[str] = set()
     current = agent
     while current.is_worker and current.lead_agent and current.lead_agent not in seen:
-        # A launch names its lead's chat, an older one the launching agent itself.
+        # A launch names its lead's chat, or the lead's own id when it runs in no chat.
         if current.lead_agent in (lead.agent_id, lead.chat_id):
             return True
         seen.add(current.lead_agent)
         parent = by_id.get(current.lead_agent)
         if parent is None:
             return False
-        # An older launch may have named an agent the lead's chat ran on before its current one.
+        # CLEANUP: a launch from before launches stamped the chat may name an agent the lead's chat ran on before
+        # its current one; drop this once no workspace keeps a worker from before those stamps.
         if lead.chat_id and parent.chat_id == lead.chat_id:
             return True
         current = parent
