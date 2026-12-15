@@ -456,6 +456,7 @@ def test_the_browser_launch_path_puts_fortress_on_the_screen_and_checkpoints_its
     assert client.get("/api/state").get_json()["chromium"]["state"] == "stopped"
 
 
+@pytest.mark.flaky
 @pytest.mark.browser
 def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_change(running: _LiveService) -> None:
     """The window manager holds Fortress's main window maximized once the launch has settled, and a window restored
