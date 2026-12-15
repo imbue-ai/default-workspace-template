@@ -124,7 +124,9 @@ STUDIO_COMMAND_CONTRACT_PATHS: Final[tuple[str, ...]] = (
     # depending on them.
     "system/libs/chat_background_tasks",
     "system/libs/supervisord_client",
+    # What the guard itself imports.
     "system/entry_points_testing.py",
+    "system/libs/app_manifest",
     "pyproject.toml",
     "uv.lock",
 )
