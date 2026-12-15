@@ -1104,6 +1104,7 @@ def _report_emergency(
     reason: str,
     dri_agent: str,
     now: Callable[[], float],
+    snapshots: Sequence[SnapshotRecord],
 ) -> None:
     sys.stderr.write(
         "EMERGENCY: rollback did not restore a healthy workspace. The system interface "
@@ -1116,10 +1117,16 @@ def _report_emergency(
     # a plain file copy that needs neither npm nor a registry, so it is the way
     # out of exactly the failure that gets here. Only pointed at when the apply
     # touched the frontend -- after a backend-only apply the bundle copy is
-    # byte-identical to what is already being served.
+    # byte-identical to what is already being served. Each copy is found by where it came
+    # from, not its name: a marker an older apply wrote names its copies its own way.
+    if not plan.frontend:
+        return
+    copy_by_source = {
+        Path(record.source).resolve(): Path(record.copy) for record in snapshots
+    }
     for bundle in plan.frontend_layout.bundles:
-        bundle_copy = snapshots_root(repo_root) / bundle.snapshot_name
-        if plan.frontend and bundle_copy.exists():
+        bundle_copy = copy_by_source.get((repo_root / bundle.static_dir).resolve())
+        if bundle_copy is not None and bundle_copy.exists():
             sys.stderr.write(
                 f"the pre-apply {bundle.app} bundle was kept at {bundle_copy} -- copying it over "
                 f"{repo_root / bundle.static_dir} restores the UI without needing npm or a "
@@ -1840,6 +1847,7 @@ def apply_update(
             f"health: {failure.headline()}",
             marker.dri_agent,
             now,
+            marker.snapshots,
         )
         return 3
 
@@ -2753,5 +2761,6 @@ def recover(
         "confirmed healthy",
         marker.dri_agent,
         now,
+        marker.snapshots,
     )
     return 3

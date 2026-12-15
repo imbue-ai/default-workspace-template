@@ -9531,6 +9531,24 @@ def test_recover_reports_an_emergency_when_it_cannot_restore_health(
     assert _MERGE_REF in record["reason"]
 
 
+def test_an_emergency_points_at_a_kept_copy_an_older_apply_named_its_own_way(
+    apply_repo: Path, capsys
+) -> None:
+    """The shell's kept copy is the way back when the system interface is down, so the report
+    names it wherever a marker an older apply wrote put it."""
+    snapshots = _plant_snapshotted_marker(apply_repo)
+    _plant_marker(apply_repo, snapshots=_named_as_an_older_apply(snapshots))
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _recover(runner, _FakeHttp(lambda _url: 500), apply_repo)
+
+    assert code == 3
+    assert (
+        f"the pre-apply system_interface bundle was kept at {_snapshot_copy(apply_repo, 'bundle')}"
+        in capsys.readouterr().err
+    )
+
+
 def test_recover_clears_the_emergency_record_when_it_confirms_health(
     apply_repo: Path,
 ) -> None:
