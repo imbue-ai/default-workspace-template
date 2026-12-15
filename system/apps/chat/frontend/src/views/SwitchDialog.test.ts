@@ -730,12 +730,30 @@ describe("the switch dialog", () => {
       expect(ROOT().textContent).toBe("");
     });
 
-    it("tells a refused switch on the composer, leaving it armed for the next send, and tries it again", async () => {
+    interface RaisedNotice {
+      retry?: () => Promise<void>;
+    }
+
+    /** Have the switch route refuse its next call: an answered refusal for a ``code`` of 500, none for 0. */
+    async function refuseNextSwitch(code: 0 | 500): Promise<void> {
       const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      vi.mocked(switchChat).mockRejectedValueOnce(
+        code === 0
+          ? Object.assign(new Error(""), { code, response: null })
+          : Object.assign(new Error("{}"), { code, response: {} }),
+      );
+    }
+
+    /** Begin the switch to OTHER_CLAUDE now; the notices raised once it settles. */
+    async function switchNowNotices(): Promise<RaisedNotice[]> {
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
       await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      return state.notices as RaisedNotice[];
+    }
+
+    it("tells a refused switch on the composer, leaving it armed for the next send, and tries it again", async () => {
+      await refuseNextSwitch(500);
+      const [notice] = await switchNowNotices();
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
       await notice.retry?.();
       // The refused call is not recorded: only Try again's is.
@@ -743,34 +761,24 @@ describe("the switch dialog", () => {
     });
 
     it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error(""), { code: 0, response: null }));
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
-      await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      await refuseNextSwitch(0);
+      const [notice] = await switchNowNotices();
       expect(notice.retry).toBeUndefined();
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
     });
 
     it("tells a Try again nothing answered afresh, with no further Try again", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat)
-        .mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }))
-        .mockRejectedValueOnce(Object.assign(new Error(""), { code: 0, response: null }));
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
-      await flush();
-      const [refused] = state.notices as { retry?: () => Promise<void> }[];
+      await refuseNextSwitch(500);
+      await refuseNextSwitch(0);
+      const [refused] = await switchNowNotices();
       await refused.retry?.();
-      const [, unanswered] = state.notices as { retry?: () => Promise<void> }[];
+      const [, unanswered] = state.notices as RaisedNotice[];
       expect(unanswered.retry).toBeUndefined();
     });
 
     it("arms the account Try again moves to, even once the refused choice was taken back", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
-      await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      await refuseNextSwitch(500);
+      const [notice] = await switchNowNotices();
       takeBackSwitch("agent-1");
       await notice.retry?.();
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
