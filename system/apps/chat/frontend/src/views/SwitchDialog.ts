@@ -25,7 +25,7 @@ import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons"
 import { getShellConnection } from "../shellConnection";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
-import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { describeRequestError, describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { composerFailureKindOf, describeSwitchFailure } from "./composer-failures";
 import { plainFailureLines } from "./failure-lines";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
@@ -217,6 +217,7 @@ async function switchAndSendAgain(
     const { returned_block } = await switchChat(chatId, target.id, first.content, messageId, pick?.identity ?? null);
     prependToComposer(chatId, returned_block);
   } catch (error) {
+    console.error(`Failed to switch chat ${chatId} to ${target.id}: ${describeRequestError(error)}`);
     dropOutgoing(chatId, outgoingId);
     const isNotAnswered = composerFailureKindOf(error) === "not_answered";
     if (isNotAnswered) {
