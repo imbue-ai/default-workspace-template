@@ -17,6 +17,8 @@ import pytest
 from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.accounts import AccountError
+from imbue.chat.accounts import CREDENTIAL_KIND_FILENAME
+from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import harness_for
 from imbue.chat.accounts import read_credential_kind
@@ -672,6 +674,29 @@ def test_every_committed_account_is_announced_with_whether_the_sign_in_added_it(
     assert len(committed) == 2
 
 
+def test_a_credential_kind_that_cannot_be_recorded_still_lets_the_sign_in_land_and_be_announced(
+    tmp_path: Path,
+) -> None:
+    committed: list[ProviderCredentialKind] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda _account, _is_new_account, credential_kind: committed.append(credential_kind),
+    )
+    started = service.start("opencode-go", "api_key")
+    service.submit_key(started.flow_id, "first-key", "opencode-go")
+    (account,) = read_index(tmp_path).accounts
+    record = account_dir(account.id, tmp_path) / CREDENTIAL_KIND_FILENAME
+    record.unlink()
+    record.mkdir()
+
+    again = service.start("opencode-go", "api_key", account_id=account.id)
+
+    assert service.submit_key(again.flow_id, "second-key", "opencode-go").state is FlowState.OK
+    assert committed == [ProviderCredentialKind.API_KEY, ProviderCredentialKind.API_KEY]
+
+
 def test_an_adopted_credential_is_announced_as_a_new_account_once_and_each_re_key_of_it_as_a_sign_in_again(
     tmp_path: Path,
 ) -> None:
@@ -733,12 +758,23 @@ def test_a_pasted_claude_credential_is_a_subscription_or_an_api_key_by_what_was_
 def test_each_sign_in_method_says_what_kind_of_credential_it_leaves() -> None:
     kinds = {(lane.id, method.id): method_credential_kind(method) for lane in LANES for method in lane.methods}
 
-    assert kinds[("anthropic", "subscription")] is ProviderCredentialKind.SUBSCRIPTION
-    assert kinds[("anthropic", "setup_token")] is ProviderCredentialKind.SUBSCRIPTION
-    assert kinds[("anthropic", "console")] is ProviderCredentialKind.API_KEY
-    assert kinds[("openai", "chatgpt")] is ProviderCredentialKind.SUBSCRIPTION
-    assert kinds[("openai", "api_key")] is ProviderCredentialKind.API_KEY
-    assert kinds[("openrouter", "api_key")] is ProviderCredentialKind.API_KEY
+    subscription, api_key = ProviderCredentialKind.SUBSCRIPTION, ProviderCredentialKind.API_KEY
+    assert kinds == {
+        ("anthropic", "subscription"): subscription,
+        ("anthropic", "api_key"): api_key,
+        ("anthropic", "setup_token"): subscription,
+        ("anthropic", "console"): api_key,
+        ("openai", "chatgpt"): subscription,
+        ("openai", "device"): subscription,
+        ("openai", "api_key"): api_key,
+        ("google", "oauth"): subscription,
+        ("google", "gcloud"): ProviderCredentialKind.UNKNOWN,
+        ("google", "api_key"): api_key,
+        ("grok", "cursor"): subscription,
+        ("opencode-go", "api_key"): api_key,
+        ("openrouter", "api_key"): api_key,
+        ("api-key", "api_key"): api_key,
+    }
 
 
 def test_a_failed_re_auth_restarts_nothing(tmp_path: Path) -> None:

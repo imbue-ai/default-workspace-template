@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Final
+from typing import assert_never
 
 from ai_integration.account_types import ACCOUNT_TYPES
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
@@ -190,11 +191,15 @@ def method_credential_kind(method: SignInMethod) -> ProviderCredentialKind:
     """What a sign-in by ``method`` leaves the account holding: a pasted key is an API key and a ChatGPT login a
     subscription's; a terminal sign-in says for itself. A claude paste is refined by what was pasted
     (``auth_flows.claude_env_credential_kind``)."""
-    if isinstance(method, PtyMethod):
-        return method.credential_kind
-    if isinstance(method, PasteMethod):
-        return ProviderCredentialKind.API_KEY
-    return ProviderCredentialKind.SUBSCRIPTION
+    match method:
+        case PtyMethod():
+            return method.credential_kind
+        case PasteMethod():
+            return ProviderCredentialKind.API_KEY
+        case AppServerMethod():
+            return ProviderCredentialKind.SUBSCRIPTION
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 class Lane(FrozenModel):
