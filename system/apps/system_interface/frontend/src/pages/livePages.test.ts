@@ -1642,7 +1642,7 @@ describe("the contract", () => {
     await settle();
     const [toast] = store.toasts.current();
     expect(toast).toMatchObject({
-      message: "Chat couldn't open that. Try again.",
+      message: "Chat couldn't open that.",
       details:
         "HTTP 502\nchat answered the launch with 500 instead of a page path\n\nWhat the agent was asked:\nFix this.",
       isLasting: true,
@@ -1722,7 +1722,7 @@ describe("the contract", () => {
         requestId: "req-3",
         isOpened: false,
         failure: {
-          message: "The workspace couldn't do that. Try again.",
+          message: "The workspace couldn't do that.",
           details: "layout state is gone",
           isHelpOwed: true,
         },
@@ -1732,7 +1732,7 @@ describe("the contract", () => {
     // The shell's own toast carries it, owing help (with Report a bug where it can open).
     expect(store.toasts.current()).toMatchObject([
       {
-        message: "The workspace couldn't do that. Try again.",
+        message: "The workspace couldn't do that.",
         isLasting: true,
         isHelpOwed: true,
       },
