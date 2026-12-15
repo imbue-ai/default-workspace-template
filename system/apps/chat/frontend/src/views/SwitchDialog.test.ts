@@ -103,7 +103,7 @@ import type { ChatSnapshot } from "../models/Chats";
 import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
-import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
+import { getPendingAccountId, getPendingPick, isSwitchSending, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
 import {
   SwitchDialog,
@@ -737,7 +737,12 @@ describe("the switch dialog", () => {
       const [notice] = state.notices as { retry?: () => Promise<void> }[];
       expect(notice.retry).toBeDefined();
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
-      await notice.retry?.();
+      expect(isSwitchSending("agent-1")).toBe(false);
+      // Try again's switch reads as underway while it is out, so the composer does not offer the armed one.
+      const retried = notice.retry?.();
+      expect(isSwitchSending("agent-1")).toBe(true);
+      await retried;
+      expect(isSwitchSending("agent-1")).toBe(false);
       // The refused call is not recorded: only Try again's is.
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null, "agent", "err-1"]]);
     });

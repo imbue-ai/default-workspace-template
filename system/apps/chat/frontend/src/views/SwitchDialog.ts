@@ -32,7 +32,6 @@ import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
 import type { ChatSnapshot, TransitionKind } from "../models/Chats";
 import { switchChat } from "../models/Handoffs";
-import type { SwitchChatResult } from "../models/Handoffs";
 import { effortInEffect, startingEffort } from "../models/HarnessCatalog";
 import type { CatalogModelOption } from "../models/HarnessCatalog";
 import type { ModelIdentity } from "../models/ModelSettings";
@@ -178,13 +177,30 @@ async function switchSendingRefused(
 ): Promise<void> {
   if (isSwitchSending(chatId)) return;
   const identity = pick?.identity ?? null;
-  const send = (): Promise<SwitchChatResult> =>
-    switchChat(chatId, target.id, "", mintMessageId(), identity, "agent", resendRefusedBy);
+  // Each attempt, Try again's included, reads as underway while it is out, so the composer does not
+  // offer the armed switch as its next send meanwhile.
+  const send = async (): Promise<void> => {
+    setSwitchSending(chatId, true);
+    m.redraw();
+    try {
+      const { returned_block } = await switchChat(
+        chatId,
+        target.id,
+        "",
+        mintMessageId(),
+        identity,
+        "agent",
+        resendRefusedBy,
+      );
+      prependToComposer(chatId, returned_block);
+    } finally {
+      setSwitchSending(chatId, false);
+      m.redraw();
+    }
+  };
   setPendingSwitch(chatId, target.id, pick);
-  setSwitchSending(chatId, true);
-  m.redraw();
   try {
-    prependToComposer(chatId, (await send()).returned_block);
+    await send();
   } catch (error) {
     console.error(`Failed to switch chat ${chatId} to ${target.id}: ${describeRequestError(error)}`);
     raiseFailureNotice(chatId, {
@@ -197,11 +213,8 @@ async function switchSendingRefused(
               onclick: () => void startNewChatWithDraft(chatId, target.id, identity),
             },
           }
-        : { retry: () => send().then(({ returned_block }) => prependToComposer(chatId, returned_block)) }),
+        : { retry: send }),
     });
-  } finally {
-    setSwitchSending(chatId, false);
-    m.redraw();
   }
 }
 
