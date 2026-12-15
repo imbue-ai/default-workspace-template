@@ -13,10 +13,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.accounts import AccountError
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import harness_for
+from imbue.chat.accounts import read_credential_kind
 from imbue.chat.accounts import read_index
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import FlowError
@@ -24,7 +26,9 @@ from imbue.chat.harnesses.auth_flows import FlowShape
 from imbue.chat.harnesses.auth_flows import FlowState
 from imbue.chat.harnesses.auth_flows import flow_shape
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.lanes import get_method
+from imbue.chat.harnesses.lanes import method_credential_kind
 from imbue.chat.harnesses.registry import build_account_binding
 from imbue.chat.harnesses.sign_in_relay import RelayCallbackError
 from imbue.chat.harnesses.signed_in import SignedIn
@@ -636,46 +640,101 @@ def test_every_sign_in_that_lands_is_announced_and_a_failed_one_is_not(tmp_path:
 
 
 def test_every_committed_account_is_announced_with_whether_the_sign_in_added_it(tmp_path: Path) -> None:
-    """A first sign-in adds an account, a sign-in again to it does not, and one that fails commits nothing."""
+    """A first sign-in adds an account, a sign-in again to it does not, and one that fails commits nothing. Each
+    says the kind of credential it stored, which the account's folder keeps for its removal."""
     verdicts = [SignedIn.YES, SignedIn.YES, SignedIn.NO]
-    committed: list[tuple[str, str, bool]] = []
+    committed: list[tuple[str, str, bool, ProviderCredentialKind]] = []
     service = AuthFlowService.create(
         home=tmp_path,
         work_dir=tmp_path / "work",
         probe=lambda *_a: verdicts.pop(0),
-        on_account_committed=lambda account, is_new_account: committed.append(
-            (account.id, account.lane, is_new_account)
+        on_account_committed=lambda account, is_new_account, credential_kind: committed.append(
+            (account.id, account.lane, is_new_account, credential_kind)
         ),
     )
     started = service.start("opencode-go", "api_key")
     service.submit_key(started.flow_id, "first-key", "opencode-go")
     (account,) = read_index(tmp_path).accounts
-    assert committed == [(account.id, "opencode-go", True)]
+    api_key = ProviderCredentialKind.API_KEY
+    assert committed == [(account.id, "opencode-go", True, api_key)]
+    assert read_credential_kind(account.id, tmp_path) is api_key
 
     again = service.start("opencode-go", "api_key", account_id=account.id)
     service.submit_key(again.flow_id, "second-key", "opencode-go")
-    assert committed == [(account.id, "opencode-go", True), (account.id, "opencode-go", False)]
+    assert committed == [(account.id, "opencode-go", True, api_key), (account.id, "opencode-go", False, api_key)]
 
     failed = service.start("opencode-go", "api_key", account_id=account.id)
     assert service.submit_key(failed.flow_id, "bad", "opencode-go").state is FlowState.FAILED
     assert len(committed) == 2
 
 
-def test_an_adopted_credential_is_announced_as_a_new_account_once_and_a_re_key_of_it_not_at_all(
+def test_an_adopted_credential_is_announced_as_a_new_account_once_and_each_re_key_of_it_as_a_sign_in_again(
     tmp_path: Path,
 ) -> None:
-    committed: list[tuple[str, bool]] = []
+    """The re-key lands in the account the first adoption made, so it adds none; the kind follows what was
+    pasted."""
+    committed: list[tuple[str, int, bool, ProviderCredentialKind]] = []
     service = AuthFlowService.create(
         home=tmp_path,
         work_dir=tmp_path / "work",
         probe=lambda *_a: SignedIn.YES,
-        on_account_committed=lambda account, is_new_account: committed.append((account.lane, is_new_account)),
+        on_account_committed=lambda account, is_new_account, credential_kind: committed.append(
+            (account.lane, account.seq, is_new_account, credential_kind)
+        ),
     )
 
     service.adopt_claude_credentials("sk-ant-api03-" + "A" * 40)
-    service.adopt_claude_credentials("sk-ant-api03-" + "B" * 40)
+    service.adopt_claude_credentials("sk-ant-oat01-" + "B" * 80)
 
-    assert committed == [("anthropic", True)]
+    assert committed == [
+        ("anthropic", 1, True, ProviderCredentialKind.API_KEY),
+        ("anthropic", 1, False, ProviderCredentialKind.SUBSCRIPTION),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pasted", "expected"),
+    [
+        pytest.param("sk-ant-api03-" + "A" * 40, ProviderCredentialKind.API_KEY, id="an API key"),
+        pytest.param("sk-ant-oat01-" + "A" * 80, ProviderCredentialKind.SUBSCRIPTION, id="a subscription token"),
+        pytest.param(
+            "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-" + "A" * 80,
+            ProviderCredentialKind.SUBSCRIPTION,
+            id="a subscription token as an env line",
+        ),
+        pytest.param(
+            "ANTHROPIC_API_KEY=sk-ant-api03-" + "A" * 40 + "\nANTHROPIC_BASE_URL=https://proxy.example.com",
+            ProviderCredentialKind.API_KEY,
+            id="a proxied key",
+        ),
+    ],
+)
+def test_a_pasted_claude_credential_is_a_subscription_or_an_api_key_by_what_was_pasted(
+    tmp_path: Path, pasted: str, expected: ProviderCredentialKind
+) -> None:
+    committed: list[ProviderCredentialKind] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda _account, _is_new_account, credential_kind: committed.append(credential_kind),
+    )
+    started = service.start("anthropic", "api_key")
+
+    service.submit_key(started.flow_id, pasted)
+
+    assert committed == [expected]
+
+
+def test_each_sign_in_method_says_what_kind_of_credential_it_leaves() -> None:
+    kinds = {(lane.id, method.id): method_credential_kind(method) for lane in LANES for method in lane.methods}
+
+    assert kinds[("anthropic", "subscription")] is ProviderCredentialKind.SUBSCRIPTION
+    assert kinds[("anthropic", "setup_token")] is ProviderCredentialKind.SUBSCRIPTION
+    assert kinds[("anthropic", "console")] is ProviderCredentialKind.API_KEY
+    assert kinds[("openai", "chatgpt")] is ProviderCredentialKind.SUBSCRIPTION
+    assert kinds[("openai", "api_key")] is ProviderCredentialKind.API_KEY
+    assert kinds[("openrouter", "api_key")] is ProviderCredentialKind.API_KEY
 
 
 def test_a_failed_re_auth_restarts_nothing(tmp_path: Path) -> None:

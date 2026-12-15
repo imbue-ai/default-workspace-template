@@ -19,6 +19,7 @@ from workspace_layout.answers import TransientOpAnswer
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.records import DesktopLayoutView
 from workspace_layout.records import DesktopView
@@ -31,6 +32,7 @@ from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
@@ -159,6 +161,9 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", CLIENT_ACTIVITY_ROUTE): RouteModels(request_model=ClientActivityReport, success_status=HTTP_NO_CONTENT),
     ("POST", PROVIDER_ACTIVITY_ROUTE): RouteModels(
         request_model=ProviderActivityReport, success_status=HTTP_NO_CONTENT
+    ),
+    ("POST", FIRST_CHAT_ACTIVITY_ROUTE): RouteModels(
+        request_model=FirstChatSuggestionReport, success_status=HTTP_NO_CONTENT
     ),
     ("POST", ONBOARDING_ACTIVITY_ROUTE): RouteModels(
         request_model=OnboardingActivityReport, success_status=HTTP_NO_CONTENT

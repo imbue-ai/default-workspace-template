@@ -48,6 +48,7 @@ from ai_integration.account_index import number_accounts
 from ai_integration.account_index import parse_account_index
 from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.create_defaults import CreateDefaults
 from imbue.chat.create_defaults import create_defaults_path
@@ -63,6 +64,9 @@ logger = _loguru_logger
 # When the account last finished a sign-in, kept in the account's folder rather than the index so
 # the index's shape (and an older build's reading of it) is unchanged.
 SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
+# The kind of credential the account's last sign-in stored, kept beside it for the same reason; read when the
+# account is removed, for the shell's activity log.
+CREDENTIAL_KIND_FILENAME: Final = ".credential_kind"
 
 _INDEX_THREAD_LOCK = threading.Lock()
 _LOCK_FILENAME: Final = "index.lock"
@@ -129,6 +133,24 @@ def read_signed_in_at(account_id: str, home: Path | None = None) -> str | None:
 def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
     """Record that the account finished a sign-in now."""
     atomic_write(account_dir(account_id, home) / SIGNED_IN_AT_FILENAME, datetime.now(timezone.utc).isoformat())
+
+
+def stamp_credential_kind(account_id: str, kind: ProviderCredentialKind, home: Path | None = None) -> None:
+    """Record the kind of credential the account's sign-in just stored."""
+    atomic_write(account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME, kind.value)
+
+
+def read_credential_kind(account_id: str, home: Path | None = None) -> ProviderCredentialKind:
+    """The kind of credential the account's last sign-in stored; unknown for an id the index does not hold, an
+    account signed in before the kind was recorded, and a record that cannot be read."""
+    try:
+        if not any(account.id == account_id for account in read_index(home).accounts):
+            return ProviderCredentialKind.UNKNOWN
+        return ProviderCredentialKind(
+            (account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME).read_text(encoding="utf-8").strip()
+        )
+    except (AccountError, OSError, ValueError):
+        return ProviderCredentialKind.UNKNOWN
 
 
 def index_path(home: Path | None = None) -> Path:

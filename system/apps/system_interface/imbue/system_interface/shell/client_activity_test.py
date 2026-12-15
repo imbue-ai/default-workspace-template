@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from app_manifest.primitives import AppName
 from onboarding_activity.items import OnboardingItem
+from workspace_layout.primitives import FirstChatSuggestionId
+from workspace_layout.primitives import ProviderCredentialKind
 from workspace_layout.primitives import ProviderLane
 
 from imbue.mngr.utils.polling import wait_for
@@ -192,7 +194,7 @@ def test_the_onboarding_facts_name_the_item_the_app_and_the_owners_client_and_no
     assert [_without_envelope(event) for event in log.read_events()] == [
         {"type": "owner_arrived", "client_id": "c1"},
         {"type": "user_app_built", "app": "todo-list"},
-        {"type": "checklist_item_done", "item_id": "build_app"},
+        {"type": "checklist_item_done", "client_id": "", "app": "onboarding-checklist", "item_id": "build_app"},
     ]
 
 
@@ -235,16 +237,37 @@ def test_the_repository_link_of_a_template_and_of_an_app_are_getting_started_act
 def test_the_provider_events_carry_counts_and_a_lane_and_the_page_is_skipped_with_no_account(tmp_path: Path) -> None:
     log = _log(tmp_path)
     log.append_provider_step_shown("c1", 0)
-    log.append_provider_connected(ProviderLane.OPENCODE_GO, is_new_account=True, account_count=1)
+    log.append_provider_connected(
+        ProviderLane.OPENCODE_GO,
+        is_new_account=True,
+        account_count=1,
+        account_seq=2,
+        credential_kind=ProviderCredentialKind.API_KEY,
+    )
     log.append_provider_step_done("c1", 1)
-    log.append_provider_disconnected(ProviderLane.OPENCODE_GO, account_count=0)
+    log.append_provider_disconnected(
+        ProviderLane.OPENCODE_GO, account_count=0, account_seq=2, credential_kind=ProviderCredentialKind.API_KEY
+    )
     log.append_provider_step_done("", 0)
 
     assert [_without_envelope(event) for event in log.read_events()] == [
         {"type": "provider_step_shown", "client_id": "c1", "connected_account_count": 0},
-        {"type": "provider_connected", "lane": "opencode-go", "is_new_account": True, "account_count": 1},
+        {
+            "type": "provider_connected",
+            "lane": "opencode-go",
+            "is_new_account": True,
+            "account_count": 1,
+            "account_seq": 2,
+            "credential_kind": "api_key",
+        },
         {"type": "provider_step_done", "client_id": "c1", "outcome": "connected", "connected_account_count": 1},
-        {"type": "provider_disconnected", "lane": "opencode-go", "account_count": 0},
+        {
+            "type": "provider_disconnected",
+            "lane": "opencode-go",
+            "account_count": 0,
+            "account_seq": 2,
+            "credential_kind": "api_key",
+        },
         {"type": "provider_step_done", "client_id": "", "outcome": "skipped", "connected_account_count": 0},
     ]
 
@@ -255,7 +278,13 @@ def test_an_onboarding_event_advances_last_seen_and_nothing_else_and_a_provider_
     log = _log(tmp_path)
     log.append_message(message_report("c1", "home", "chat", "agent-1", "hello"))
     log.append_tour_card_shown("c1", "agent", 0, 10)
-    log.append_provider_connected(ProviderLane.ANTHROPIC, is_new_account=True, account_count=1)
+    log.append_provider_connected(
+        ProviderLane.ANTHROPIC,
+        is_new_account=True,
+        account_count=1,
+        account_seq=1,
+        credential_kind=ProviderCredentialKind.SUBSCRIPTION,
+    )
     events = log.read_events()
 
     (summary,) = summarize_client_activity(events, [])
@@ -491,3 +520,16 @@ def test_one_archive_thread_runs_at_a_time_and_a_later_append_finishes_what_it_m
         error_message="the staged client-activity log was never compressed",
     )
     assert gzip.decompress(staged.with_suffix(".gz").read_bytes()) == b"older"
+
+
+def test_a_first_chat_pick_names_the_suggestion_by_its_id_the_client_and_whether_it_is_the_owners(
+    tmp_path: Path,
+) -> None:
+    log = _log(tmp_path)
+    log.append_first_chat_suggestion_clicked("c1", FirstChatSuggestionId("start-ideas"), is_owner=True)
+    log.append_first_chat_suggestion_clicked("", FirstChatSuggestionId("idea-2"), is_owner=None)
+
+    assert [_without_envelope(event) for event in log.read_events()] == [
+        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-ideas", "is_owner": True},
+        {"type": "first_chat_suggestion_clicked", "client_id": "", "suggestion_id": "idea-2", "is_owner": None},
+    ]

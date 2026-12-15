@@ -29,6 +29,7 @@ from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.interfaces import ShellLayoutInterface
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import NavigateBody
 from workspace_layout.ops import OpBody
@@ -55,6 +56,7 @@ from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
@@ -69,7 +71,8 @@ AGENT_REQUESTER_APP: Final[AppName] = AppName(AGENT_REQUESTER_APP_NAME)
 # The shell answers every one of these from memory and its state files; past this a request is suspicious.
 SHELL_REQUEST_SLOW_SECONDS: Final[float] = 0.5
 # CLEANUP: drop this, ``_post_quietly``'s ``is_route_newer_than_some_shells`` and the tests of a shell without the
-# provider-activity route once every workspace's shell runs a build that has the route (any released after it).
+# provider-activity and first-chat-activity routes once every workspace's shell runs a build that has them (any
+# released after them).
 # What a shell answers a POST to a route it does not have: not found, or, since its page answers a GET of every
 # path, method not allowed.
 _NO_SUCH_ROUTE_STATUSES: Final[frozenset[int]] = frozenset({404, 405})
@@ -196,6 +199,11 @@ class ShellLayoutClient(ShellLayoutInterface):
     def record_provider_activity(self, report: ProviderActivityReport) -> None:
         self._post_quietly(PROVIDER_ACTIVITY_ROUTE, report, "provider activity", is_route_newer_than_some_shells=True)
 
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
+        self._post_quietly(
+            FIRST_CHAT_ACTIVITY_ROUTE, report, "a first-chat suggestion", is_route_newer_than_some_shells=True
+        )
+
     def post_bubble(self, bubble: BubblePost) -> None:
         self._post_quietly(BUBBLES_ROUTE, bubble, "a bubble")
 
@@ -263,6 +271,9 @@ class DisconnectedShell(ShellLayoutInterface):
         return None
 
     def record_provider_activity(self, report: ProviderActivityReport) -> None:
+        return None
+
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
         return None
 
     def roster(self) -> RosterDocument:

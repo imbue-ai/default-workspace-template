@@ -219,8 +219,8 @@ def build_production_state(
         auth_flows=AuthFlowService.create(
             restart_bound_agents=agent_manager.restart_agents_on_account_in_background,
             on_signed_in=record_connected_in_background,
-            on_account_committed=lambda account, is_new_account: report_provider_connected(
-                shell, account.lane, is_new_account
+            on_account_committed=lambda account, is_new_account, credential_kind: report_provider_connected(
+                shell, account.lane, is_new_account, account.seq, credential_kind
             ),
             is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
         ),

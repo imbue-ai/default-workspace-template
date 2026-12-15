@@ -7,8 +7,11 @@ is the shell's and is keyed by chat id, so the report names the chat alone; a ca
 (a script, a legacy page) is not recorded, and neither is anything a secondary chat (a preview) hears.
 
 The AI provider accounts: a sign-in committed, an account removed, and the first run's provider page shown and left.
-Those reports carry the kind of provider (its lane) and how many accounts are connected, never an account's id, its
-name, or anything it holds.
+Those reports carry the kind of provider (its lane), how many accounts are connected, and for a sign-in or a removal
+the account's number among its lane's and the kind of credential it holds, never an account's id, its name, or the
+credential itself.
+
+A suggestion of the workspace's first conversation picked: its id, one of a fixed set, never its words.
 """
 
 import threading
@@ -17,11 +20,14 @@ from loguru import logger
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.interfaces import ShellLayoutInterface
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import ProviderActivityKind
+from workspace_layout.primitives import ProviderCredentialKind
 from workspace_layout.primitives import ProviderLane
 
 from imbue.chat.accounts import AccountError
@@ -114,9 +120,16 @@ def _report_provider_activity(shell: ShellLayoutInterface, report: ProviderActiv
     ).start()
 
 
-def report_provider_connected(shell: ShellLayoutInterface, lane: str, is_new_account: bool) -> None:
-    """Tell the shell a provider sign-in was committed on ``lane``, with how many accounts are connected now. A lane
-    the shell's log has no word for is not reported."""
+def report_provider_connected(
+    shell: ShellLayoutInterface,
+    lane: str,
+    is_new_account: bool,
+    account_seq: int,
+    credential_kind: ProviderCredentialKind,
+) -> None:
+    """Tell the shell a provider sign-in was committed on ``lane``, with how many accounts are connected now, the
+    account's number among the lane's (its seq) and the kind of credential it stored. A lane the shell's log has no
+    word for is not reported."""
     reported_lane = provider_lane(lane)
     if reported_lane is None:
         logger.warning("Skipped reporting a sign-in on lane {!r}: the shell's log does not list it", lane)
@@ -131,13 +144,17 @@ def report_provider_connected(shell: ShellLayoutInterface, lane: str, is_new_acc
             lane=reported_lane,
             is_new_account=is_new_account,
             account_count=account_count,
+            account_seq=account_seq,
+            credential_kind=credential_kind,
         ),
     )
 
 
-def report_provider_disconnected(shell: ShellLayoutInterface, lane: str) -> None:
-    """Tell the shell an account on ``lane`` was removed, with how many accounts are left. A lane the shell's log
-    has no word for is not reported."""
+def report_provider_disconnected(
+    shell: ShellLayoutInterface, lane: str, account_seq: int, credential_kind: ProviderCredentialKind
+) -> None:
+    """Tell the shell an account on ``lane`` was removed, with how many accounts are left, its number among the
+    lane's (its seq) and the kind of credential it held. A lane the shell's log has no word for is not reported."""
     reported_lane = provider_lane(lane)
     if reported_lane is None:
         logger.warning("Skipped reporting a removed account on lane {!r}: the shell's log does not list it", lane)
@@ -148,7 +165,11 @@ def report_provider_disconnected(shell: ShellLayoutInterface, lane: str) -> None
     _report_provider_activity(
         shell,
         ProviderActivityReport(
-            kind=ProviderActivityKind.PROVIDER_DISCONNECTED, lane=reported_lane, account_count=account_count
+            kind=ProviderActivityKind.PROVIDER_DISCONNECTED,
+            lane=reported_lane,
+            account_count=account_count,
+            account_seq=account_seq,
+            credential_kind=credential_kind,
         ),
     )
 
@@ -167,3 +188,17 @@ def report_provider_step(shell: ShellLayoutInterface, is_done: bool, client_id: 
             account_count=account_count,
         ),
     )
+
+
+def report_first_chat_suggestion(
+    shell: ShellLayoutInterface, suggestion_id: FirstChatSuggestionId, client_id: str, is_owner: bool
+) -> None:
+    """Tell the shell a suggestion of the workspace's first conversation was picked, by its id (never its words),
+    with the client the pick came from (none when the send named none) and whether its sender is the owner.
+    Reported on its own thread: the shell is a separate app, and a send must not wait on it."""
+    report = FirstChatSuggestionReport(
+        suggestion_id=suggestion_id, client_id=reported_client_id(client_id), is_owner=is_owner
+    )
+    threading.Thread(
+        target=shell.record_first_chat_suggestion, args=(report,), name="first-chat-suggestion-report", daemon=True
+    ).start()

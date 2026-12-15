@@ -14,8 +14,8 @@ A ``message``, a ``window_opened``, a ``window_input`` and a ``window_closed`` e
 name is the owner's (``is_owner``), so the owner's use of the workspace can be told from a visitor's.
 
 Every string in an onboarding event (the show-around tour's, the onboarding checklist's, Getting Started's, the AI
-provider accounts', an app the user built, and the owner's first arrival) is a member of a fixed set or a short
-identifier, never text a person typed, a path, a title, or an account's name.
+provider accounts', an app the user built, the owner's first arrival, and a suggestion of the first conversation) is
+a member of a fixed set or a short identifier, never text a person typed, a path, a title, or an account's name.
 
 The log is bounded the way the announcement stream is: past its threshold it is staged aside before a write and
 gzipped on a thread of its own, the newest archives kept; the readers read the live stream alone.
@@ -43,6 +43,8 @@ from workspace_layout.answers import ClientActivitySummary
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
+from workspace_layout.primitives import ProviderCredentialKind
 from workspace_layout.primitives import ProviderLane
 
 from imbue.imbue_common.event_envelope import EventEnvelope
@@ -75,11 +77,15 @@ CHECKLIST_ITEM_CLICKED_EVENT_TYPE: Final[EventType] = EventType("checklist_item_
 CHECKLIST_ITEM_DONE_EVENT_TYPE: Final[EventType] = EventType("checklist_item_done")
 USER_APP_BUILT_EVENT_TYPE: Final[EventType] = EventType("user_app_built")
 OWNER_ARRIVED_EVENT_TYPE: Final[EventType] = EventType("owner_arrived")
+FIRST_CHAT_SUGGESTION_CLICKED_EVENT_TYPE: Final[EventType] = EventType("first_chat_suggestion_clicked")
 GETTING_STARTED_ACTION_EVENT_TYPE: Final[EventType] = EventType("getting_started_action")
 PROVIDER_STEP_SHOWN_EVENT_TYPE: Final[EventType] = EventType("provider_step_shown")
 PROVIDER_STEP_DONE_EVENT_TYPE: Final[EventType] = EventType("provider_step_done")
 PROVIDER_CONNECTED_EVENT_TYPE: Final[EventType] = EventType("provider_connected")
 PROVIDER_DISCONNECTED_EVENT_TYPE: Final[EventType] = EventType("provider_disconnected")
+
+# The app whose checklist the onboarding items are, named on each ``checklist_item_done``.
+ONBOARDING_CHECKLIST_APP_NAME: Final[str] = "onboarding-checklist"
 
 # Past this size the stream is staged aside before a write and gzipped off-thread, this many archives kept.
 CLIENT_ACTIVITY_ARCHIVE_THRESHOLD_BYTES: Final[int] = 8 * 1024 * 1024
@@ -208,6 +214,8 @@ class ChecklistItemDoneEvent(EventEnvelope):
     """An onboarding item became done (desktop contracts.md section 6): written once per item, the first time the
     shell finds it done."""
 
+    client_id: str = Field(description="Always empty: the fact is the workspace's, not a client's")
+    app: str = Field(description="The app whose checklist holds the item")
     item_id: OnboardingItem = Field(description="The item that is done")
 
 
@@ -258,6 +266,10 @@ class ProviderConnectedEvent(EventEnvelope):
     lane: ProviderLane = Field(description="The kind of provider signed in to")
     is_new_account: bool = Field(description="Whether the sign-in added an account, rather than repeating one")
     account_count: int = Field(description="How many accounts are connected after it")
+    account_seq: int = Field(
+        description="The account's number among its lane's accounts (from 1); 0 from a chat app that does not say"
+    )
+    credential_kind: ProviderCredentialKind = Field(description="The kind of credential the sign-in stored")
 
 
 class ProviderDisconnectedEvent(EventEnvelope):
@@ -266,6 +278,22 @@ class ProviderDisconnectedEvent(EventEnvelope):
 
     lane: ProviderLane = Field(description="The kind of provider the account was of")
     account_count: int = Field(description="How many accounts are left")
+    account_seq: int = Field(
+        description="The account's number among its lane's accounts (from 1); 0 from a chat app that does not say"
+    )
+    credential_kind: ProviderCredentialKind = Field(description="The kind of credential the account held")
+
+
+class FirstChatSuggestionClickedEvent(EventEnvelope):
+    """A suggestion of the workspace's first conversation was picked (desktop contracts.md section 6): which one,
+    by its id, never its words."""
+
+    client_id: str = Field(description="The client the pick came from; empty when the sender named none")
+    suggestion_id: FirstChatSuggestionId = Field(description="The suggestion picked")
+    is_owner: bool | None = Field(
+        description="Whether the sender is the workspace's owner, as the app that took the pick says; None from an "
+        "app that does not say"
+    )
 
 
 class DesktopSwitchEvent(EventEnvelope):
@@ -540,6 +568,8 @@ class ClientActivityLog(MutableModel):
                 type=CHECKLIST_ITEM_DONE_EVENT_TYPE,
                 event_id=_new_event_id(),
                 source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id="",
+                app=ONBOARDING_CHECKLIST_APP_NAME,
                 item_id=item_id,
             )
         )
@@ -582,6 +612,21 @@ class ClientActivityLog(MutableModel):
             )
         )
 
+    def append_first_chat_suggestion_clicked(
+        self, client_id: str, suggestion_id: FirstChatSuggestionId, is_owner: bool | None
+    ) -> None:
+        self._append(
+            FirstChatSuggestionClickedEvent(
+                timestamp=_now_iso(),
+                type=FIRST_CHAT_SUGGESTION_CLICKED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                suggestion_id=suggestion_id,
+                is_owner=is_owner,
+            )
+        )
+
     def append_provider_step_shown(self, client_id: str, connected_account_count: int) -> None:
         self._append(
             ProviderStepShownEvent(
@@ -608,7 +653,14 @@ class ClientActivityLog(MutableModel):
             )
         )
 
-    def append_provider_connected(self, lane: ProviderLane, is_new_account: bool, account_count: int) -> None:
+    def append_provider_connected(
+        self,
+        lane: ProviderLane,
+        is_new_account: bool,
+        account_count: int,
+        account_seq: int,
+        credential_kind: ProviderCredentialKind,
+    ) -> None:
         self._append(
             ProviderConnectedEvent(
                 timestamp=_now_iso(),
@@ -618,10 +670,14 @@ class ClientActivityLog(MutableModel):
                 lane=lane,
                 is_new_account=is_new_account,
                 account_count=account_count,
+                account_seq=account_seq,
+                credential_kind=credential_kind,
             )
         )
 
-    def append_provider_disconnected(self, lane: ProviderLane, account_count: int) -> None:
+    def append_provider_disconnected(
+        self, lane: ProviderLane, account_count: int, account_seq: int, credential_kind: ProviderCredentialKind
+    ) -> None:
         self._append(
             ProviderDisconnectedEvent(
                 timestamp=_now_iso(),
@@ -630,6 +686,8 @@ class ClientActivityLog(MutableModel):
                 source=CLIENT_ACTIVITY_EVENT_SOURCE,
                 lane=lane,
                 account_count=account_count,
+                account_seq=account_seq,
+                credential_kind=credential_kind,
             )
         )
 

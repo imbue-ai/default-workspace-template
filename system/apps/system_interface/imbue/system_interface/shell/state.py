@@ -32,6 +32,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import field_validator
 from watchdog.observers.api import BaseObserver
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import requester_spelling
@@ -1040,10 +1041,16 @@ class ShellState(MutableModel):
             match report.kind:
                 case ProviderActivityKind.PROVIDER_CONNECTED:
                     self.activity.append_provider_connected(
-                        report.account_lane(), report.is_new_account, report.account_count
+                        report.account_lane(),
+                        report.is_new_account,
+                        report.account_count,
+                        report.account_seq,
+                        report.credential_kind,
                     )
                 case ProviderActivityKind.PROVIDER_DISCONNECTED:
-                    self.activity.append_provider_disconnected(report.account_lane(), report.account_count)
+                    self.activity.append_provider_disconnected(
+                        report.account_lane(), report.account_count, report.account_seq, report.credential_kind
+                    )
                 case ProviderActivityKind.PROVIDER_STEP_SHOWN:
                     self.activity.append_provider_step_shown(client_id, report.account_count)
                 case ProviderActivityKind.PROVIDER_STEP_DONE:
@@ -1052,6 +1059,17 @@ class ShellState(MutableModel):
                     assert_never(unreachable)
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record a {} report", report.kind)
+
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
+        """Record what the chat app reported of a suggestion picked in the workspace's first conversation in the
+        client-activity log, naming the client only when the shell knows it; a failed append is logged and never
+        fails the report."""
+        try:
+            self.activity.append_first_chat_suggestion_clicked(
+                self._logged_client_id(report.client_id), report.suggestion_id, report.is_owner
+            )
+        except OSError as e:
+            logger.opt(exception=e).warning("Failed to record a first-chat suggestion report")
 
     def record_window_input(self, client_id: ClientId, reports: Sequence[WindowInputReport]) -> None:
         """Record a heartbeat's input reports in the client-activity log as ``window_input`` events (the

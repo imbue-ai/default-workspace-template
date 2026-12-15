@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from ai_integration.account_index import UnreadableAccountIndexError
 from ai_integration.testing import UNREADABLE_INDEX_CONTENTS
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
@@ -27,6 +28,7 @@ from imbue.chat.accounts import delete_account
 from imbue.chat.accounts import discard_account_dir
 from imbue.chat.accounts import index_path
 from imbue.chat.accounts import mint_account_dir
+from imbue.chat.accounts import read_credential_kind
 from imbue.chat.accounts import read_index
 from imbue.chat.accounts import read_signed_in_at
 from imbue.chat.accounts import reconcile
@@ -35,6 +37,7 @@ from imbue.chat.accounts import rename_account
 from imbue.chat.accounts import resolve_account
 from imbue.chat.accounts import set_default_account
 from imbue.chat.accounts import set_mru
+from imbue.chat.accounts import stamp_credential_kind
 from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.testing import read_create_defaults_type
 from imbue.imbue_common.model_update import to_update
@@ -714,3 +717,19 @@ def test_regenerating_writes_the_file_for_an_index_that_predates_it(tmp_path: Pa
     regenerate_create_defaults(tmp_path)
 
     assert _written_create_section()["label__extend"] == [f"account={account.id}"]
+
+
+def test_an_accounts_credential_kind_is_what_its_sign_in_stamped_and_unknown_otherwise(tmp_path: Path) -> None:
+    stamped_id, _ = mint_account_dir(tmp_path)
+    commit_account(stamped_id, "anthropic", "Anthropic", tmp_path)
+    stamp_credential_kind(stamped_id, ProviderCredentialKind.SUBSCRIPTION, tmp_path)
+    unstamped_id, _ = mint_account_dir(tmp_path)
+    commit_account(unstamped_id, "openai", "OpenAI", tmp_path)
+    uncommitted_id, _ = mint_account_dir(tmp_path)
+    stamp_credential_kind(uncommitted_id, ProviderCredentialKind.API_KEY, tmp_path)
+
+    assert read_credential_kind(stamped_id, tmp_path) is ProviderCredentialKind.SUBSCRIPTION
+    assert read_credential_kind(unstamped_id, tmp_path) is ProviderCredentialKind.UNKNOWN
+    # Only an account the index holds is read, so an id from a request is never joined into a path it names.
+    assert read_credential_kind(uncommitted_id, tmp_path) is ProviderCredentialKind.UNKNOWN
+    assert read_credential_kind("../elsewhere", tmp_path) is ProviderCredentialKind.UNKNOWN

@@ -489,6 +489,11 @@ def test_a_message_and_each_window_event_say_whether_their_client_is_the_owners(
     assert owner_flags("message") == [(owners, True), (owners, False), (owners, None), (owners, None)]
 
 
+def _item_done(item_id: str) -> dict[str, str]:
+    """A ``checklist_item_done`` as the shell writes it: the item, the checklist's app, and no client."""
+    return {"type": "checklist_item_done", "client_id": "", "app": "onboarding-checklist", "item_id": item_id}
+
+
 def _write_user_built_app(repo_root: Path, package: str, name: str) -> None:
     """A package under ``repo_root`` that its user scaffolded: one the root project does not list, with a manifest."""
     write_repo_file(repo_root, "pyproject.toml", '[project]\nname = "workspace"\nversion = "0.1.0"\n')
@@ -511,7 +516,7 @@ def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_firs
     mark(Marker.SECOND_CHAT_STARTED)
     shell.record_onboarding_facts()
     shell.record_onboarding_facts()
-    new_chat_done = {"type": "checklist_item_done", "item_id": "new_chat"}
+    new_chat_done = _item_done("new_chat")
     assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
 
     # The app is on disk and registered while its sketch frames it, which is not yet an app a person can open.
@@ -526,7 +531,7 @@ def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_firs
     assert _events_of(app, "checklist_item_done", "user_app_built") == [
         new_chat_done,
         {"type": "user_app_built", "app": "todo-list"},
-        {"type": "checklist_item_done", "item_id": "build_app"},
+        _item_done("build_app"),
     ]
 
     # The app unregistered and registered again, and an arrival, find nothing new.
@@ -552,7 +557,7 @@ def test_a_started_shell_writes_an_item_done_when_its_marker_is_set_and_one_foun
     shell = _shell(app)
     mark(Marker.PERMISSION_REQUEST_FILED)
     _arrive(client, "owner-laptop", None)
-    connect_data_done = {"type": "checklist_item_done", "item_id": "connect_data"}
+    connect_data_done = _item_done("connect_data")
     assert _events_of(app, "checklist_item_done") == [connect_data_done]
 
     shell.start()
@@ -568,7 +573,7 @@ def test_a_started_shell_writes_an_item_done_when_its_marker_is_set_and_one_foun
 
     assert _events_of(app, "checklist_item_done") == [
         connect_data_done,
-        {"type": "checklist_item_done", "item_id": "new_chat"},
+        _item_done("new_chat"),
     ]
 
 
@@ -576,12 +581,15 @@ def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(clie
     """Section 6: the chat app's reports of the provider accounts, as counts and a lane; the provider page is left
     connected when an account is, skipped otherwise. A client the shell has never seen is not named."""
     _register_client(app, "c1", "home")
+    signed_in = {"account_seq": 3, "credential_kind": "subscription"}
     reports: list[dict[str, Any]] = [
         {"kind": "provider_step_shown", "client_id": "c1", "account_count": 0},
-        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1},
-        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1},
+        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1, **signed_in},
+        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1, **signed_in},
         {"kind": "provider_step_done", "client_id": "c1", "account_count": 1},
-        {"kind": "provider_disconnected", "lane": "anthropic", "account_count": 0},
+        {"kind": "provider_disconnected", "lane": "anthropic", "account_count": 0, **signed_in},
+        # A chat app from before the account's seq and credential kind were reported.
+        {"kind": "provider_connected", "lane": "openai", "is_new_account": True, "account_count": 1},
         {"kind": "provider_step_done", "client_id": "a-client-nobody-arrived-as", "account_count": 0},
     ]
     for report in reports:
@@ -592,10 +600,18 @@ def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(clie
         app, "provider_step_shown", "provider_connected", "provider_step_done", "provider_disconnected"
     ) == [
         {"type": "provider_step_shown", "client_id": "c1", "connected_account_count": 0},
-        {"type": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1},
-        {"type": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1},
+        {"type": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1, **signed_in},
+        {"type": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1, **signed_in},
         {"type": "provider_step_done", "client_id": "c1", "outcome": "connected", "connected_account_count": 1},
-        {"type": "provider_disconnected", "lane": "anthropic", "account_count": 0},
+        {"type": "provider_disconnected", "lane": "anthropic", "account_count": 0, **signed_in},
+        {
+            "type": "provider_connected",
+            "lane": "openai",
+            "is_new_account": True,
+            "account_count": 1,
+            "account_seq": 0,
+            "credential_kind": "unknown",
+        },
         {"type": "provider_step_done", "client_id": "", "outcome": "skipped", "connected_account_count": 0},
     ]
 
@@ -613,12 +629,64 @@ def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(clie
             id="an account's name",
         ),
         pytest.param({"kind": "provider_step_done", "account_count": -1}, id="a negative count"),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "credential_kind": "oauth"},
+            id="a credential kind outside the set",
+        ),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "account_seq": -1},
+            id="a negative seq",
+        ),
     ],
 )
 def test_a_provider_report_with_anything_outside_its_fixed_sets_is_refused_and_writes_nothing(
     client: FlaskClient, app: Flask, report: dict[str, Any]
 ) -> None:
     assert client.post("/api/provider-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the chat app's report of a suggestion picked in the first conversation, by the suggestion's id. A
+    client the shell has never seen is not named, and a report that says nothing of the sender is written as
+    ``null``."""
+    _register_client(app, "c1", "home")
+    reports: list[dict[str, Any]] = [
+        {"suggestion_id": "start-ideas", "client_id": "c1", "is_owner": True},
+        {"suggestion_id": "idea-3", "client_id": "a-client-nobody-arrived-as", "is_owner": False},
+        {"suggestion_id": "something-else"},
+    ]
+    for report in reports:
+        assert client.post("/api/first-chat-activity", json=report).status_code == 204
+    assert client.post("/api/first-chat-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
+
+    assert _events_of(app, "first_chat_suggestion_clicked") == [
+        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-ideas", "is_owner": True},
+        {"type": "first_chat_suggestion_clicked", "client_id": "", "suggestion_id": "idea-3", "is_owner": False},
+        {
+            "type": "first_chat_suggestion_clicked",
+            "client_id": "",
+            "suggestion_id": "something-else",
+            "is_owner": None,
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"suggestion_id": "Get ideas for what to make"}, id="the suggestion's words"),
+        pytest.param({"suggestion_id": "generated-1"}, id="a generated next-step suggestion"),
+        pytest.param({"suggestion_id": "build_app"}, id="a new-chat suggestion"),
+        pytest.param({"suggestion_id": "idea-0"}, id="an idea before the first"),
+        pytest.param({"client_id": "c1"}, id="no suggestion"),
+        pytest.param({"suggestion_id": "show-ideas", "label": "Show me some ideas"}, id="the label beside the id"),
+    ],
+)
+def test_a_first_chat_report_outside_the_fixed_set_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/first-chat-activity", json=report).status_code == 400
     assert _shell(app).activity.read_events() == []
 
 

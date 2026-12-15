@@ -135,6 +135,7 @@ from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
+from imbue.chat.client_activity import report_first_chat_suggestion
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.compaction_status import compact_command_instructions
@@ -1024,11 +1025,17 @@ def _consider_naming_chat(state: ChatAppState, chat_id: ChatId, message: str) ->
         state.chat_namer.consider_message(chat_id, without_dictation_notes(message))
 
 
-def _advance_first_run_tree(state: ChatAppState, chat_id: ChatId, message: str) -> None:
+def _advance_first_run_tree(
+    state: ChatAppState, chat_id: ChatId, message: str, client_id: str, is_owner: bool
+) -> None:
     """Move a first-run chat's first conversation on by a message its user sent that the chat took, delivered or
     held for its agent (``first_run_tree.py``): the words alone, as the namer reads them. A send the chat refused
-    moves nothing, since the user sends it again."""
-    state.agent_manager.advance_first_run_tree(chat_id, without_dictation_notes(message))
+    moves nothing, since the user sends it again. A message that picked one of the conversation's suggestions is
+    reported to the shell, by the suggestion's id, with the client it came from and whether its sender is the
+    owner; a secondary chat (a preview) reports nothing."""
+    picked = state.agent_manager.advance_first_run_tree(chat_id, without_dictation_notes(message))
+    if picked is not None and not state.is_secondary:
+        report_first_chat_suggestion(state.shell, picked, client_id, is_owner)
 
 
 # The send-failure kind a chat whose account was signed out answers with. The composer already
@@ -1220,7 +1227,9 @@ def _hold_send_for_chat_being_created(
     record_client_message_activity(
         state.shell, chat_id, send_message_request, state.is_secondary, is_owner_participant(identity)
     )
-    _advance_first_run_tree(state, chat_id, send_message_request.message)
+    _advance_first_run_tree(
+        state, chat_id, send_message_request.message, send_message_request.client_id, is_owner_participant(identity)
+    )
     _act_on_accepted_send(state, chat_id, message_id, send_message_request.message, identity)
     return True
 
@@ -1492,7 +1501,13 @@ def _send_message(
     if isinstance(accepted, _SendRefused):
         return model_response(accepted.answer, accepted.status)
     if not accepted.is_withdrawn:
-        _advance_first_run_tree(state, ChatId(chat_id), send_message_request.message)
+        _advance_first_run_tree(
+            state,
+            ChatId(chat_id),
+            send_message_request.message,
+            send_message_request.client_id,
+            is_owner_participant(request_identity()),
+        )
     _act_on_accepted_send(state, ChatId(chat_id), message_id, send_message_request.message, request_identity())
     # A 202 tells the page to keep its "Sending" placeholder and the script that nothing needs
     # backing off.
@@ -2637,7 +2652,13 @@ def _run_create_chat() -> CreatedChat | Response:
     if create_request.kind is not ChatKind.ROOM:
         _consider_naming_chat(state, created.chat_id, create_request.message)
         if create_request.message:
-            _advance_first_run_tree(state, created.chat_id, create_request.message)
+            _advance_first_run_tree(
+                state,
+                created.chat_id,
+                create_request.message,
+                create_request.client_id,
+                is_owner_participant(identity),
+            )
         _bubble_new_chats_first_message(state, created, create_request.message, identity, first_message_id)
     if not create_request.should_wait:
         return created
@@ -2903,7 +2924,7 @@ def _deliver_intake_send(
     if isinstance(accepted, _SendRefused):
         return accepted
     if not accepted.is_withdrawn:
-        _advance_first_run_tree(state, chat_id, intake.message)
+        _advance_first_run_tree(state, chat_id, intake.message, intake.client_id, is_owner_participant(identity))
     _act_on_accepted_send(state, chat_id, message_id, intake.message, identity)
     return None
 

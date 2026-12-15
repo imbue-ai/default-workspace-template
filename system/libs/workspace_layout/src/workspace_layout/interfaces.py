@@ -11,6 +11,7 @@ from workspace_layout.answers import TransientOpAnswer
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import OpenArgs
 from workspace_layout.ops import PlaceArgs
@@ -70,6 +71,11 @@ class ShellLayoutInterface(MutableModel, ABC):
     def record_provider_activity(self, report: ProviderActivityReport) -> None:
         """Tell the shell an AI provider was connected or removed, or the first run's provider page shown or left,
         for its activity log; best-effort, never raises."""
+
+    @abstractmethod
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
+        """Tell the shell a suggestion of the workspace's first conversation was picked, for its activity log;
+        best-effort, never raises."""
 
     @abstractmethod
     def roster(self) -> RosterDocument:

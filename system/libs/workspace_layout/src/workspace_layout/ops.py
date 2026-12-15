@@ -20,9 +20,11 @@ from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import IfPresent
 from workspace_layout.primitives import LayoutOp
 from workspace_layout.primitives import ProviderActivityKind
+from workspace_layout.primitives import ProviderCredentialKind
 from workspace_layout.primitives import ProviderLane
 from workspace_layout.primitives import SpecialWindow
 from workspace_layout.primitives import WindowId
@@ -164,6 +166,17 @@ class ProviderActivityReport(FrozenModel):
         description="For a sign-in, whether it added an account, rather than signing in again to one already connected",
     )
     account_count: int = Field(ge=0, description="How many accounts are connected once this has happened")
+    account_seq: int = Field(
+        default=0,
+        ge=0,
+        description="For a sign-in or a removal, the account's number among its lane's accounts (the account index's "
+        "seq, from 1); 0 for the provider page's kinds and from a reporter that does not say",
+    )
+    credential_kind: ProviderCredentialKind = Field(
+        default=ProviderCredentialKind.UNKNOWN,
+        description="For a sign-in or a removal, the kind of credential the account holds; unknown for the provider "
+        "page's kinds and from a reporter that does not say",
+    )
 
     @model_validator(mode="after")
     def _require_a_lane_for_an_account(self) -> "ProviderActivityReport":
@@ -180,6 +193,21 @@ class ProviderActivityReport(FrozenModel):
         if self.lane is None:
             raise InvalidLayoutValueError(f"a {self.kind.value} report names no provider lane")
         return self.lane
+
+
+class FirstChatSuggestionReport(FrozenModel):
+    """The body of ``POST /api/first-chat-activity`` (desktop contracts.md section 5.1): a suggestion of the
+    workspace's first conversation was picked, by its id and never by its words."""
+
+    suggestion_id: FirstChatSuggestionId = Field(description="The suggestion picked")
+    client_id: ClientId | None = Field(
+        default=None, description="The client the pick came from; None when the sender named none"
+    )
+    is_owner: bool | None = Field(
+        default=None,
+        description="Whether the sender is the workspace's owner, as the reporting app's own identity rule has it; "
+        "None from a reporter that does not say",
+    )
 
 
 # Each op's arguments (desktop contracts.md section 8), as the body's ``args`` spells them

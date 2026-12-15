@@ -448,11 +448,12 @@ def abort_flow(flow_id: str) -> Response:
 def delete_account(account_id: str) -> Response:
     """Remove an account. Chats bound to it keep their transcripts and stop taking messages until
     they move to another provider. The confirmation is the client's job."""
+    credential_kind = accounts.read_credential_kind(account_id)
     try:
         removed = accounts.delete_account(account_id)
     except accounts.AccountError as e:
         return _error_response(str(e), status_code=404)
-    report_provider_disconnected(get_state().shell, removed.lane)
+    report_provider_disconnected(get_state().shell, removed.lane, removed.seq, credential_kind)
     return model_response(OkResponse())
 
 

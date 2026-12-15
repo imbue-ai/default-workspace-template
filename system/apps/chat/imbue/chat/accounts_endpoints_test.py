@@ -319,8 +319,8 @@ def _reporting_service(tmp_path: Path, shell: FakeShell) -> AuthFlowService:
         home=None,
         work_dir=tmp_path / "work",
         probe=lambda *_a: SignedIn.YES,
-        on_account_committed=lambda account, is_new_account: report_provider_connected(
-            shell, account.lane, is_new_account
+        on_account_committed=lambda account, is_new_account, credential_kind: report_provider_connected(
+            shell, account.lane, is_new_account, account.seq, credential_kind
         ),
     )
 
@@ -338,7 +338,14 @@ def test_a_sign_in_a_sign_in_again_and_a_removal_are_each_reported_to_the_shell_
     with _client_for(build_test_state(auth_flows=_reporting_service(tmp_path, shell), shell=shell)) as client:
         first = _paste_key(client, "opencode-go", "sk-first")
         assert _provider_reports(shell, 1) == [
-            {"kind": "provider_connected", "lane": "opencode-go", "is_new_account": True, "account_count": 1}
+            {
+                "kind": "provider_connected",
+                "lane": "opencode-go",
+                "is_new_account": True,
+                "account_count": 1,
+                "account_seq": 1,
+                "credential_kind": "api_key",
+            }
         ]
         _paste_key(client, "anthropic", "sk-ant-second")
         again = client.post(
@@ -346,18 +353,40 @@ def test_a_sign_in_a_sign_in_again_and_a_removal_are_each_reported_to_the_shell_
         )
         client.post(f"/api/accounts/flow/{again.get_json()['flow_id']}", json={"api_key": "sk-first-again"})
         assert _provider_reports(shell, 3)[1:] == [
-            {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 2},
-            {"kind": "provider_connected", "lane": "opencode-go", "account_count": 2},
+            {
+                "kind": "provider_connected",
+                "lane": "anthropic",
+                "is_new_account": True,
+                "account_count": 2,
+                "account_seq": 1,
+                "credential_kind": "api_key",
+            },
+            {
+                "kind": "provider_connected",
+                "lane": "opencode-go",
+                "account_count": 2,
+                "account_seq": 1,
+                "credential_kind": "api_key",
+            },
         ]
 
         assert client.delete(f"/api/accounts/{first}").status_code == 200
         assert client.delete(f"/api/accounts/{first}").status_code == 404
 
     reports = _provider_reports(shell, 4)
-    assert reports[3] == {"kind": "provider_disconnected", "lane": "opencode-go", "account_count": 1}
+    assert reports[3] == {
+        "kind": "provider_disconnected",
+        "lane": "opencode-go",
+        "account_count": 1,
+        "account_seq": 1,
+        "credential_kind": "api_key",
+    }
     assert len(reports) == 4
     # Nothing of the account itself is in any report: not its id, and not the name its row shows.
-    assert all(set(report) <= {"kind", "lane", "is_new_account", "account_count"} for report in reports)
+    assert all(
+        set(report) <= {"kind", "lane", "is_new_account", "account_count", "account_seq", "credential_kind"}
+        for report in reports
+    )
 
 
 def test_the_first_runs_provider_page_is_reported_shown_and_left_with_the_accounts_connected_then(

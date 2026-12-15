@@ -74,7 +74,9 @@ from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.first_run import finish_provider_step
+from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -6382,7 +6384,13 @@ def test_the_owners_first_load_and_an_item_becoming_done_are_each_logged_once_by
 
         mark(Marker.SECOND_CHAT_STARTED)
 
-        new_chat_done = {"type": "checklist_item_done", "source": "client_activity", "item_id": "new_chat"}
+        new_chat_done = {
+            "type": "checklist_item_done",
+            "source": "client_activity",
+            "client_id": "",
+            "app": _CHECKLIST_APP_NAME,
+            "item_id": "new_chat",
+        }
         done = _wait_for_logged_activity(server, "checklist_item_done")
         assert [_without_the_envelope(event) for event in done] == [new_chat_done]
         # Putting the window away and bringing it back has the page read again; its slow timer would too.
@@ -6401,6 +6409,38 @@ def test_the_owners_first_load_and_an_item_becoming_done_are_each_logged_once_by
         )
         logged = _logged_activity(server, "owner_arrived", "checklist_item_done")
         assert [_without_the_envelope(event) for event in logged] == [owner_arrived, new_chat_done]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_click_on_a_suggestion_of_the_first_conversation_is_logged_by_its_id_as_the_owners(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on one of the welcome's start suggestions in a new workspace's first chat writes a
+    ``first_chat_suggestion_clicked`` naming the client it came from, the suggestion by its id (never its words), and
+    that the owner picked it; the chat's first conversation moves on as the pick says."""
+    # Under reduced motion the welcome is drawn whole at once, with its suggestions open.
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        client_id = _client_id(page)
+        pills = _chat(page, main_chat_id).locator(".suggestion-layer .suggestion-pill")
+        expect(pills).to_have_text([START_DESCRIBE_LABEL, START_IDEAS_LABEL, START_FEATURES_LABEL], timeout=15000)
+        assert _logged_activity(server, "first_chat_suggestion_clicked") == []
+
+        pills.nth(1).click()
+
+        clicked = _wait_for_logged_activity(server, "first_chat_suggestion_clicked")
+        assert [_without_the_envelope(event) for event in clicked] == [
+            {
+                "type": "first_chat_suggestion_clicked",
+                "source": "client_activity",
+                "client_id": client_id,
+                "suggestion_id": "start-ideas",
+                "is_owner": True,
+            }
+        ]
+        step = server.chat_state.agent_manager.get_first_run_tree_step(ChatId(main_chat_id))
+        assert step is FirstRunTreeStep.CATEGORIES
 
 
 @contextmanager

@@ -16,6 +16,7 @@ from workspace_layout.errors import ShellRefusedOpError
 from workspace_layout.errors import ShellUnreachableError
 from workspace_layout.errors import WindowPoppedOutError
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import OpenArgs
 from workspace_layout.ops import OpRequester
@@ -27,8 +28,10 @@ from workspace_layout.ops import WindowArgs
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import IfPresent
 from workspace_layout.primitives import ProviderActivityKind
+from workspace_layout.primitives import ProviderCredentialKind
 from workspace_layout.primitives import ProviderLane
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowId
@@ -38,6 +41,7 @@ from workspace_layout.records import Frame
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import DESKTOPS_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 from workspace_layout.testing import FAKE_TIME
@@ -66,7 +70,15 @@ _ACTIVITY = ClientActivityReport(
     text="hi",
 )
 _PROVIDER_ACTIVITY = ProviderActivityReport(
-    kind=ProviderActivityKind.PROVIDER_CONNECTED, lane=ProviderLane.OPENCODE_GO, is_new_account=True, account_count=2
+    kind=ProviderActivityKind.PROVIDER_CONNECTED,
+    lane=ProviderLane.OPENCODE_GO,
+    is_new_account=True,
+    account_count=2,
+    account_seq=2,
+    credential_kind=ProviderCredentialKind.API_KEY,
+)
+_FIRST_CHAT_SUGGESTION = FirstChatSuggestionReport(
+    suggestion_id=FirstChatSuggestionId("start-features"), client_id=_CLIENT, is_owner=True
 )
 
 
@@ -390,9 +402,36 @@ def test_provider_activity_is_posted_to_the_shells_provider_activity_route(loopb
                 "lane": "opencode-go",
                 "is_new_account": True,
                 "account_count": 2,
+                "account_seq": 2,
+                "credential_kind": "api_key",
             },
         )
     ]
+
+
+def test_a_first_chat_pick_is_posted_to_the_shells_first_chat_activity_route(loopback_shell: LoopbackShell) -> None:
+    loopback_shell.post_answers[FIRST_CHAT_ACTIVITY_ROUTE] = (204, "")
+
+    _client(loopback_shell.url).record_first_chat_suggestion(_FIRST_CHAT_SUGGESTION)
+
+    assert loopback_shell.posted == [
+        (
+            FIRST_CHAT_ACTIVITY_ROUTE,
+            {"suggestion_id": "start-features", "client_id": str(_CLIENT), "is_owner": True},
+        )
+    ]
+
+
+@pytest.mark.parametrize("status", [404, 405])
+def test_a_first_chat_pick_to_a_shell_without_the_route_is_a_debug_log_and_no_error(
+    loopback_shell: LoopbackShell, loguru_records: list[str], status: int
+) -> None:
+    loopback_shell.post_answers[FIRST_CHAT_ACTIVITY_ROUTE] = (status, {"detail": "no such route"})
+
+    _client(loopback_shell.url).record_first_chat_suggestion(_FIRST_CHAT_SUGGESTION)
+
+    assert any(record.startswith("DEBUG") and "no route" in record for record in loguru_records)
+    assert not any(record.startswith("WARNING") for record in loguru_records)
 
 
 @pytest.mark.parametrize("status", [404, 405])
@@ -424,6 +463,7 @@ def test_the_disconnected_shell_reaches_nobody() -> None:
     assert shell.desktops() == []
     shell.record_client_activity(_ACTIVITY)
     shell.record_provider_activity(_PROVIDER_ACTIVITY)
+    shell.record_first_chat_suggestion(_FIRST_CHAT_SUGGESTION)
     with pytest.raises(ShellUnreachableError):
         shell.show(_SHOW)
     with pytest.raises(ShellUnreachableError):

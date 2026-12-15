@@ -46,6 +46,28 @@ class ClientId(NonEmptyStr):
         return _string_schema(cls)
 
 
+# The ids of the suggestions the chat app offers in a workspace's first conversation: the three ways to start, the
+# two fixed replies under its later questions, the reply that asks for more ideas, and an idea by its position in
+# the list the agent gave (never its words).
+_FIRST_CHAT_SUGGESTION_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
+    r"^(start-describe|start-ideas|start-features|show-ideas|more-ideas|something-else|idea-[1-9][0-9]?)$"
+)
+
+
+class FirstChatSuggestionId(NonEmptyStr):
+    """The id of a suggestion of a workspace's first conversation (a wire value): one of a fixed set, so it can
+    carry nothing a person or an agent wrote."""
+
+    def __new__(cls, value: str) -> Self:
+        if not _FIRST_CHAT_SUGGESTION_ID_PATTERN.fullmatch(value):
+            raise InvalidLayoutValueError(f"invalid first-chat suggestion id {value!r}")
+        return super().__new__(cls, value)
+
+    @classmethod
+    def __get_pydantic_core_schema__(cls, source_type: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+        return _string_schema(cls)
+
+
 class DesktopId(NonEmptyStr):
     """The slugified name of a desktop, stable across renames (desktop contracts.md section 1)."""
 
@@ -178,6 +200,15 @@ class ProviderLane(LowerCaseStrEnum):
     OPENCODE_GO = "opencode-go"
     OPENROUTER = auto()
     API_KEY = "api-key"
+
+
+class ProviderCredentialKind(LowerCaseStrEnum):
+    """What kind of credential an AI provider sign-in stored (a wire value): a subscription's sign-in or token, an
+    API key, or one this build cannot tell."""
+
+    SUBSCRIPTION = auto()
+    API_KEY = auto()
+    UNKNOWN = auto()
 
 
 class ChatActivityStatus(LowerCaseStrEnum):

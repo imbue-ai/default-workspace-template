@@ -36,6 +36,7 @@ from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.interfaces import ShellLayoutInterface
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import NavigateArgs
 from workspace_layout.ops import OpenArgs
 from workspace_layout.ops import PlaceArgs
@@ -213,6 +214,9 @@ class FakeShell(ShellLayoutInterface):
     provider_activities: list[ProviderActivityReport] = Field(
         default_factory=list, description="Every provider activity reported"
     )
+    first_chat_suggestions: list[FirstChatSuggestionReport] = Field(
+        default_factory=list, description="Every first-chat suggestion report it was given, in order"
+    )
     bubbles: list[BubblePost] = Field(default_factory=list, description="Every bubble posted")
     chats_activity: list[ChatsActivityReport] = Field(default_factory=list, description="Every chats-activity report")
     roster_document: RosterDocument = Field(
@@ -294,6 +298,9 @@ class FakeShell(ShellLayoutInterface):
 
     def record_provider_activity(self, report: ProviderActivityReport) -> None:
         self.provider_activities.append(report)
+
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
+        self.first_chat_suggestions.append(report)
 
     def post_bubble(self, bubble: BubblePost) -> None:
         self.bubbles.append(bubble)

@@ -18,6 +18,7 @@ from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import parse_op_body
@@ -29,6 +30,7 @@ from workspace_layout.shell_url import BUBBLES_ROUTE
 from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
@@ -210,6 +212,16 @@ def provider_activity_route() -> ResponseReturnValue:
     if refusal is not None:
         return refusal
     _shell().record_provider_activity(parse_request_body(ProviderActivityReport))
+    return "", HTTP_NO_CONTENT
+
+
+def first_chat_activity_route() -> ResponseReturnValue:
+    """Record what the chat app reports of a suggestion picked in the workspace's first conversation, for the
+    shell's activity log; loopback only."""
+    refusal = require_loopback()
+    if refusal is not None:
+        return refusal
+    _shell().record_first_chat_suggestion(parse_request_body(FirstChatSuggestionReport))
     return "", HTTP_NO_CONTENT
 
 
@@ -535,6 +547,12 @@ def register_shell_routes(application: Flask) -> None:
         view_func=provider_activity_route,
         methods=["POST"],
         endpoint="provider_activity_route",
+    )
+    application.add_url_rule(
+        FIRST_CHAT_ACTIVITY_ROUTE,
+        view_func=first_chat_activity_route,
+        methods=["POST"],
+        endpoint="first_chat_activity_route",
     )
     application.add_url_rule(
         ONBOARDING_ACTIVITY_ROUTE,
