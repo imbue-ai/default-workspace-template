@@ -1,6 +1,9 @@
 """The desktop's records (desktop contracts.md section 4): what the shell keeps in its state files, and the views of
 them its answers carry (section 5)."""
 
+from collections.abc import Mapping
+from collections.abc import Sequence
+from typing import Any
 from typing import Final
 
 from app_manifest.manifest import EntryMode
@@ -113,11 +116,21 @@ class ShortcutTarget(FrozenModel):
 
 
 class DesktopShortcut(FrozenModel):
-    """One shortcut on a desktop's backdrop: a launch path, in focus or new mode, in one grid cell."""
+    """One shortcut on a person's backdrop: a launch path, in focus or new mode, in one grid cell. A person holds one
+    list of them, drawn on every desktop they own (the per-person desktop icons plan)."""
 
     target: ShortcutTarget = Field(description="What the shortcut runs")
     mode: ShortcutMode = Field(description="Focus the app's most recent window first, or always run the launch path")
     cell: GridCell = Field(description="The stored cell; rendering fits it to the current grid")
+
+
+@pure
+def shortcuts_wire_json(lists: Mapping[ParticipantKey, Sequence[DesktopShortcut]]) -> dict[str, list[dict[str, Any]]]:
+    """Every person's shortcuts as the inventory and the ``shortcuts_updated`` message carry them: by person."""
+    return {
+        str(person): [shortcut.model_dump(mode="json") for shortcut in shortcuts]
+        for person, shortcuts in lists.items()
+    }
 
 
 class Window(FrozenModel):
@@ -138,14 +151,14 @@ class Window(FrozenModel):
 
 
 class Desktop(FrozenModel):
-    """A named, shared collection of windows and shortcuts over a wallpaper (desktop contracts.md section 4.1)."""
+    """A named, shared collection of windows over a wallpaper (desktop contracts.md section 4.1). Its backdrop draws
+    its owner's shortcuts, which the desktop itself does not hold."""
 
     id: DesktopId = Field(description="The slugified name, stable across renames")
     name: str = Field(description="Free-form name shown in the UI")
     color: str = Field(description="Accent colour as a '#RRGGBB' string")
     glyph: int = Field(description="Index into the frontend's glyph table")
     wallpaper: Wallpaper | None = Field(description="The backdrop image; None draws the theme's default")
-    shortcuts: tuple[DesktopShortcut, ...] = Field(description="At most one per (app, launch), in insertion order")
     windows: tuple[Window, ...] = Field(description="Every window on the desktop, in opening order")
     owner: ParticipantKey | None = Field(
         default=None,

@@ -1,10 +1,12 @@
 """Tests for the shell's HTTP routes (desktop contracts.md sections 5, 6, and 8) over a test state and the two-app registry."""
 
+import json
 import queue
 from pathlib import Path
 from typing import Any
 
 import pytest
+import simple_websocket
 from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
@@ -64,6 +66,8 @@ from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import BUNDLED_WALLPAPERS_DIRNAME
 from imbue.system_interface.testing import FakeSupervisorServer
+from imbue.system_interface.testing import close_ws
+from imbue.system_interface.testing import open_ws
 from imbue.system_interface.testing import serve_app
 from imbue.system_interface.ws_broadcaster import WebSocketBroadcaster
 
@@ -73,6 +77,9 @@ _NOT_LOOPBACK = {"REMOTE_ADDR": "10.0.0.7"}
 _PAGE_HEADERS = identity_headers(ANONYMOUS_OWNER)
 _BOB_IDENTITY = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
 _TERMINAL_REQUESTER = {"app": "terminal", "marker": "terminal-7"}
+_WS_RECEIVE_TIMEOUT = 15.0
+# How many messages a socket test reads past while it waits for one of a type: more than a connect sends.
+_MOST_MESSAGES_READ_PAST = 20
 
 
 def _shell(app: Flask) -> ShellState:
@@ -508,7 +515,7 @@ def test_clients_and_the_inventory_document_are_served(client: FlaskClient, app:
     ]
 
     document = client.get("/api/inventory").get_json()
-    assert set(document) == {"is_preview", "workspace_name", "desktops", "apps", "clients"}
+    assert set(document) == {"is_preview", "workspace_name", "desktops", "shortcuts", "apps", "clients"}
     assert document["is_preview"] is False
     assert [desktop["id"] for desktop in document["desktops"]] == ["home"]
     assert [window["id"] for window in document["desktops"][0]["windows"]] == [window["id"]]
@@ -885,8 +892,9 @@ def test_every_desktop_holds_one_pinned_window_per_pinned_app_and_a_new_desktop_
     (pinned,) = home["windows"]
     assert (pinned["app"], pinned["path"], pinned["is_pinned"], pinned["scope"]) == ("buddy", "/", True, "linked")
     assert pinned["title"] == ""
-    # The reconcile that created it was announced once, after the read; a second read announces nothing.
-    assert [message["type"] for message in drain_messages(client_queue)] == ["desktops_updated"]
+    # The owner's shortcuts the read seeded and the reconcile that created the window were each announced once,
+    # after the read; a second read announces nothing.
+    assert [message["type"] for message in drain_messages(client_queue)] == ["shortcuts_updated", "desktops_updated"]
     assert client.get("/api/desktops").get_json()["desktops"][0]["windows"] == [pinned]
     assert drain_messages(client_queue) == []
     # The inventory's app carries the pin.
@@ -1263,24 +1271,33 @@ def test_a_clients_entry_presentation_is_written_announced_to_that_client_and_ch
 # The desktop routes (desktop contracts.md section 5)
 
 
-def test_the_default_desktop_is_seeded_from_the_registry_on_the_first_read(client: FlaskClient) -> None:
+# The standard set the two-app registry seeds the workspace owner with, as the routes answer it.
+_TERMINAL_SHORTCUT = {
+    "target": {"kind": "launch", "app": "terminal", "launch": "new"},
+    "mode": "new",
+    "cell": {"column": 0, "row": 0},
+}
+_FILES_SHORTCUT = {
+    "target": {"kind": "launch", "app": "files", "launch": "open"},
+    "mode": "focus",
+    "cell": {"column": 1, "row": 0},
+}
+
+
+def test_the_default_desktop_and_the_owners_shortcuts_are_seeded_from_the_registry_on_the_first_read(
+    client: FlaskClient,
+) -> None:
     desktops = client.get("/api/desktops").get_json()["desktops"]
     assert [desktop["id"] for desktop in desktops] == ["home"]
     (home,) = desktops
     assert home["name"] == "Home" and home["wallpaper"] is None and "sharing" not in home
     assert home["windows"] == []
-    assert home["shortcuts"] == [
-        {
-            "target": {"kind": "launch", "app": "terminal", "launch": "new"},
-            "mode": "new",
-            "cell": {"column": 0, "row": 0},
-        },
-        {
-            "target": {"kind": "launch", "app": "files", "launch": "open"},
-            "mode": "focus",
-            "cell": {"column": 1, "row": 0},
-        },
-    ]
+    # A desktop carries no shortcuts: they are its owner's, answered by the shortcut routes.
+    assert "shortcuts" not in home
+    assert client.get("/api/shortcuts/me").get_json() == {
+        "person": "owner",
+        "shortcuts": [_TERMINAL_SHORTCUT, _FILES_SHORTCUT],
+    }
 
 
 def test_desktops_are_created_settled_papered_and_deleted(client: FlaskClient, app: Flask) -> None:
@@ -1288,7 +1305,7 @@ def test_desktops_are_created_settled_papered_and_deleted(client: FlaskClient, a
     client_queue = _register_client(app, "c1", "home")
     created = client.post("/api/desktops", json={"name": "Research", "color": "#12B5A5", "glyph": 4})
     assert created.status_code == 201
-    assert created.get_json()["id"] == "research" and len(created.get_json()["shortcuts"]) == 2
+    assert created.get_json()["id"] == "research" and "shortcuts" not in created.get_json()
     assert client.post("/api/desktops", json={"name": "research!", "color": "#12B5A5", "glyph": 4}).status_code == 409
     assert client.post("/api/desktops", json={"name": "Bad", "color": "red", "glyph": 4}).status_code == 400
     assert client.post("/api/desktops", json={"name": "Bad", "glyph": GLYPH_COUNT}).status_code == 400
@@ -1358,37 +1375,6 @@ def test_desktops_are_created_settled_papered_and_deleted(client: FlaskClient, a
     assert client.get("/wallpapers/odd/mine").status_code == 404
     assert client.post("/api/desktops/research/wallpaper", json={"wallpaper": None}).get_json()["wallpaper"] is None
 
-    # Shortcuts: a launch path the app does not declare is refused; set replaces in place; move displaces.
-    bad_shortcut = {
-        "target": {"kind": "launch", "app": "terminal", "launch": "open"},
-        "mode": "new",
-        "cell": {"column": 1, "row": 1},
-    }
-    assert client.post("/api/desktops/research/shortcuts", json=bad_shortcut).status_code == 400
-    flipped = client.post(
-        "/api/desktops/research/shortcuts",
-        json={
-            "target": {"kind": "launch", "app": "terminal", "launch": "new"},
-            "mode": "focus",
-            "cell": {"column": 2, "row": 2},
-        },
-    )
-    assert flipped.status_code == 200
-    assert flipped.get_json()["shortcuts"][0]["mode"] == "focus" and flipped.get_json()["shortcuts"][0]["cell"] == {
-        "column": 2,
-        "row": 2,
-    }
-    moved = client.post(
-        "/api/desktops/research/shortcuts/move",
-        json={"app": "files", "launch": "open", "cell": {"column": 2, "row": 2}},
-    )
-    assert {entry["target"]["app"]: entry["cell"] for entry in moved.get_json()["shortcuts"]} == {
-        "files": {"column": 2, "row": 2},
-        "terminal": {"column": 1, "row": 2},
-    }
-    removed = client.post("/api/desktops/research/shortcuts/remove", json={"app": "files", "launch": "open"})
-    assert [entry["target"]["app"] for entry in removed.get_json()["shortcuts"]] == ["terminal"]
-
     # Deleting a desktop moves the clients on it to the fallback; the last desktop is refused.
     shell.set_client_active_desktop(ClientId("c1"), DesktopId("research"))
     deleted = client.post("/api/desktops/research/delete")
@@ -1399,6 +1385,203 @@ def test_desktops_are_created_settled_papered_and_deleted(client: FlaskClient, a
     assert client.post("/api/desktops/home/delete").status_code == 409
     types = [message["type"] for message in drain_messages(client_queue)]
     assert "desktops_updated" in types and "active_desktop_changed" in types
+
+
+# The shortcut routes (the per-person desktop icons plan): the requester's own list
+
+
+def _own_shortcuts(client: FlaskClient, identity: RequestIdentity | None) -> dict[str, Any]:
+    """What ``GET /api/shortcuts/me`` answers the requester: the workspace owner for no identity."""
+    response = client.get("/api/shortcuts/me", headers={} if identity is None else identity_headers(identity))
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return response.get_json()
+
+
+def test_the_requesters_own_shortcuts_are_set_moved_and_removed(client: FlaskClient, app: Flask) -> None:
+    client_queue = _register_client(app, "c1", "home")
+    client.post("/api/desktops", json={"name": "Research", "color": "#12B5A5", "glyph": 4})
+    drain_messages(client_queue)
+
+    # A launch path the app does not declare is refused; set replaces in place; move displaces.
+    bad_shortcut = {
+        "target": {"kind": "launch", "app": "terminal", "launch": "open"},
+        "mode": "new",
+        "cell": {"column": 1, "row": 1},
+    }
+    assert client.post("/api/shortcuts/me", json=bad_shortcut).status_code == 400
+    assert client.post("/api/shortcuts/me/move", json={"app": "files", "launch": "open"}).status_code == 400
+    assert client.post("/api/shortcuts/me/remove", json={"app": "files"}).status_code == 400
+    assert drain_messages(client_queue) == []
+    flipped = client.post(
+        "/api/shortcuts/me",
+        json={
+            "target": {"kind": "launch", "app": "terminal", "launch": "new"},
+            "mode": "focus",
+            "cell": {"column": 2, "row": 2},
+        },
+    )
+    assert flipped.status_code == 200
+    moved_terminal = {**_TERMINAL_SHORTCUT, "mode": "focus", "cell": {"column": 2, "row": 2}}
+    assert flipped.get_json() == {"person": "owner", "shortcuts": [moved_terminal, _FILES_SHORTCUT]}
+    moved = client.post(
+        "/api/shortcuts/me/move", json={"app": "files", "launch": "open", "cell": {"column": 2, "row": 2}}
+    )
+    assert moved.get_json()["person"] == "owner"
+    assert {entry["target"]["app"]: entry["cell"] for entry in moved.get_json()["shortcuts"]} == {
+        "files": {"column": 2, "row": 2},
+        "terminal": {"column": 1, "row": 2},
+    }
+    removed = client.post("/api/shortcuts/me/remove", json={"app": "files", "launch": "open"})
+    assert removed.status_code == 200
+    assert [entry["target"]["app"] for entry in removed.get_json()["shortcuts"]] == ["terminal"]
+    assert _own_shortcuts(client, None) == removed.get_json()
+    # Each edit told every window every person's shortcuts; no desktop changed, so none was announced.
+    told = drain_messages(client_queue)
+    assert [message["type"] for message in told] == ["shortcuts_updated"] * 3
+    assert told[-1]["shortcuts"] == {"owner": removed.get_json()["shortcuts"]}
+    # An edit that changes nothing answers the list and tells nobody.
+    again = client.post("/api/shortcuts/me/remove", json={"app": "files", "launch": "open"})
+    assert again.status_code == 200 and again.get_json() == removed.get_json()
+    assert drain_messages(client_queue) == []
+    # The list is the person's, not a desktop's: no desktop holds one, on any listing.
+    assert all("shortcuts" not in desktop for desktop in client.get("/api/desktops").get_json()["desktops"])
+
+
+def test_the_shortcut_routes_act_on_the_requester_and_on_nobody_else(client: FlaskClient, app: Flask) -> None:
+    """The owner and a visiting user each read and edit their own list through the same four routes."""
+    client_queue = _register_client(app, "c-owner", "home")
+    _arrive(client, "alice-laptop", _ALICE)
+    alice = identity_headers(_ALICE)
+    seeded = [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+    assert _own_shortcuts(client, None) == {"person": "owner", "shortcuts": seeded}
+    assert _own_shortcuts(client, _ALICE) == {"person": "user:user-alice", "shortcuts": seeded}
+    drain_messages(client_queue)
+
+    newer_files = {**_FILES_SHORTCUT, "mode": "new", "cell": {"column": 4, "row": 3}}
+    set_by_alice = client.post("/api/shortcuts/me", json=newer_files, headers=alice)
+    moved_by_alice = client.post(
+        "/api/shortcuts/me/move",
+        json={"app": "terminal", "launch": "new", "cell": {"column": 4, "row": 3}},
+        headers=alice,
+    )
+    removed_by_owner = client.post("/api/shortcuts/me/remove", json={"app": "terminal", "launch": "new"})
+
+    assert set_by_alice.get_json() == {"person": "user:user-alice", "shortcuts": [_TERMINAL_SHORTCUT, newer_files]}
+    alices = moved_by_alice.get_json()["shortcuts"]
+    assert moved_by_alice.get_json()["person"] == "user:user-alice"
+    assert {entry["target"]["app"]: entry["cell"] for entry in alices} == {
+        "terminal": {"column": 4, "row": 3},
+        "files": {"column": 3, "row": 3},
+    }
+    assert removed_by_owner.get_json() == {"person": "owner", "shortcuts": [_FILES_SHORTCUT]}
+    assert _own_shortcuts(client, _ALICE) == {"person": "user:user-alice", "shortcuts": alices}
+    assert _own_shortcuts(client, None) == {"person": "owner", "shortcuts": [_FILES_SHORTCUT]}
+    # Every window is told every person's list after each edit, so a viewer of her desktop follows hers live.
+    told = [message for message in drain_messages(client_queue) if message["type"] == "shortcuts_updated"]
+    assert [sorted(message["shortcuts"]) for message in told] == [["owner", "user:user-alice"]] * 3
+    assert told[-1]["shortcuts"] == {"owner": [_FILES_SHORTCUT], "user:user-alice": alices}
+    # The workspace owner is one person under either of their keys.
+    assert _own_shortcuts(client, _OWNER) == {"person": "owner", "shortcuts": [_FILES_SHORTCUT]}
+    restored = client.post("/api/shortcuts/me", json=_TERMINAL_SHORTCUT, headers=identity_headers(_OWNER))
+    assert restored.get_json() == {"person": "owner", "shortcuts": [_FILES_SHORTCUT, _TERMINAL_SHORTCUT]}
+    assert _own_shortcuts(client, None) == restored.get_json()
+    assert sorted(_shell(app).shortcuts.list_shortcuts()) == ["owner", "user:user-alice"]
+
+
+def test_a_requester_with_no_list_is_answered_the_owners_and_their_first_edit_starts_their_own(
+    client: FlaskClient,
+) -> None:
+    """A person who has not arrived (so was given no copy) sees what their backdrop draws, the workspace owner's
+    shortcuts; an edit from that state writes their own list and leaves the owner's as it was."""
+    bob = identity_headers(_BOB)
+    seeded = [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+    assert _own_shortcuts(client, _BOB) == {"person": "user:user-bob", "shortcuts": seeded}
+    assert set(client.get("/api/inventory").get_json()["shortcuts"]) == {"owner"}
+
+    removed = client.post("/api/shortcuts/me/remove", json={"app": "terminal", "launch": "new"}, headers=bob)
+
+    assert removed.get_json() == {"person": "user:user-bob", "shortcuts": [_FILES_SHORTCUT]}
+    assert _own_shortcuts(client, _BOB) == removed.get_json()
+    assert _own_shortcuts(client, None) == {"person": "owner", "shortcuts": seeded}
+
+
+def test_the_per_desktop_shortcut_routes_are_gone(client: FlaskClient) -> None:
+    """A page left open across the update cannot edit shortcuts until it is reloaded: the routes it calls answer as
+    any path the shell has no route for does, and change nothing."""
+    before = _own_shortcuts(client, None)
+    shortcut = {**_FILES_SHORTCUT, "mode": "new"}
+
+    assert client.post("/api/desktops/home/shortcuts", json=shortcut).status_code == 405
+    moved = client.post(
+        "/api/desktops/home/shortcuts/move", json={"app": "files", "launch": "open", "cell": {"column": 3, "row": 1}}
+    )
+    assert moved.status_code == 405
+    removed = client.post("/api/desktops/home/shortcuts/remove", json={"app": "files", "launch": "open"})
+    assert removed.status_code == 405
+    assert client.post("/api/definitely-not-a-route", json=shortcut).status_code == 405
+    assert client.get("/api/desktops/home/shortcuts").status_code == 404
+
+    assert _own_shortcuts(client, None) == before
+
+
+def test_the_inventory_carries_every_persons_shortcuts_and_none_on_a_desktop(client: FlaskClient, app: Flask) -> None:
+    _register_client(app, "c-owner", "home")
+    _arrive(client, "alice-laptop", _ALICE)
+    client.post(
+        "/api/shortcuts/me/remove", json={"app": "terminal", "launch": "new"}, headers=identity_headers(_ALICE)
+    )
+
+    document = client.get("/api/inventory").get_json()
+    by_op = _op(client, "desktops", {}, None).get_json()
+
+    expected = {"owner": [_TERMINAL_SHORTCUT, _FILES_SHORTCUT], "user:user-alice": [_FILES_SHORTCUT]}
+    assert document["shortcuts"] == expected and by_op["shortcuts"] == expected
+    assert [desktop["id"] for desktop in document["desktops"]] == ["home", "alice"]
+    assert all("shortcuts" not in desktop for desktop in (*document["desktops"], *by_op["desktops"]))
+
+
+def _receive_until(ws: simple_websocket.Client, message_type: str) -> dict[str, Any]:
+    """The next message of ``message_type`` the socket delivers, the ones before it read past."""
+    for _ in range(_MOST_MESSAGES_READ_PAST):
+        raw = ws.receive(timeout=_WS_RECEIVE_TIMEOUT)
+        assert raw is not None, f"the socket delivered no {message_type}"
+        message = json.loads(raw)
+        if message["type"] == message_type:
+            return message
+    raise AssertionError(f"no {message_type} among the socket's next {_MOST_MESSAGES_READ_PAST} messages")
+
+
+@pytest.mark.flaky
+@pytest.mark.timeout(15)
+def test_a_window_is_sent_every_persons_shortcuts_when_it_connects_and_after_each_edit(
+    client: FlaskClient, app: Flask
+) -> None:
+    """A viewer of somebody else's desktop draws that person's shortcuts, so a window takes every list with its
+    first load, right after the desktops, and again after any change."""
+    _arrive(client, "alice-laptop", _ALICE)
+    seeded = [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+    with serve_app(app) as served:
+        ws = open_ws(served, "/api/ws")
+        try:
+            first_load = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(3)]
+            _receive_until(ws, "resource_gauge_changed")
+            removed = client.post(
+                "/api/shortcuts/me/remove",
+                json={"app": "terminal", "launch": "new"},
+                headers=identity_headers(_ALICE),
+            )
+            after_edit = _receive_until(ws, "shortcuts_updated")
+        finally:
+            close_ws(ws)
+
+    assert [message["type"] for message in first_load] == ["apps_updated", "desktops_updated", "shortcuts_updated"]
+    assert all("shortcuts" not in desktop for desktop in first_load[1]["desktops"])
+    assert first_load[2] == {"type": "shortcuts_updated", "shortcuts": {"owner": seeded, "user:user-alice": seeded}}
+    assert removed.status_code == 200
+    assert after_edit == {
+        "type": "shortcuts_updated",
+        "shortcuts": {"owner": seeded, "user:user-alice": [_FILES_SHORTCUT]},
+    }
 
 
 def test_file_wallpapers_are_served_from_a_relative_configured_directory(
@@ -1440,11 +1623,12 @@ def test_windows_open_focus_locate_and_close_across_clients(client: FlaskClient,
     assert placed["window_id"] == window["id"] and placed["is_minimized"] is False and placed["state"] == "NORMAL"
     assert placed["frame"] == {"x": 0.05, "y": 0.06, "width": 0.6, "height": 0.7}
     assert _placements(client, "c2") == []
-    # The opener hears of the window before the placement that arranges it.
+    # The opener hears of the window before the placement that arranges it. The open was this shell's first read of
+    # the desktops, which seeded the owner's shortcuts and announced them first.
     announced = [
         message["type"] for message in drain_messages(first_queue) if message["type"] != "active_desktop_changed"
     ]
-    assert announced == ["desktops_updated", "placements_updated"]
+    assert announced == ["shortcuts_updated", "desktops_updated", "placements_updated"]
 
     # The same app at the same path is answered rather than opened, and raised in the requesting client's layout.
     focused = _open_window(client, "terminal", "/new?workdir=%2Ftmp", client_id="c2")
@@ -1592,7 +1776,8 @@ def test_ops_open_and_edit_windows_in_the_target_clients_layout(client: FlaskCli
     listed = _op(client, "desktops", {}, requester)
     assert listed.status_code == 200 and [desktop["id"] for desktop in listed.get_json()["desktops"]] == ["home"]
     # The read ops answer the whole inventory document, apps and clients included.
-    assert set(listed.get_json()) == {"ok", "is_preview", "workspace_name", "desktops", "apps", "clients"}
+    assert set(listed.get_json()) == {"ok", "is_preview", "workspace_name", "desktops", "shortcuts", "apps", "clients"}
+    assert all("shortcuts" not in desktop for desktop in listed.get_json()["desktops"])
     assert [entry["id"] for entry in listed.get_json()["clients"]] == ["c1"]
 
     # An open at a launch path with params, and one at an explicit path.
@@ -1709,23 +1894,114 @@ def test_an_op_targets_the_named_desktop_and_load_switches_the_client(client: Fl
     assert _op(client, "load", {}, requester).status_code == 400
 
 
-def test_shortcut_and_wallpaper_ops_edit_the_target_desktop(client: FlaskClient, app: Flask) -> None:
+def test_the_wallpaper_op_edits_the_target_desktop(client: FlaskClient, app: Flask) -> None:
     _register_client(app, "c1", "home")
     requester = _TERMINAL_REQUESTER
 
-    shortcuts = _op(client, "shortcuts", {}, requester).get_json()["desktop"]["shortcuts"]
-    assert [entry["target"]["app"] for entry in shortcuts] == ["terminal", "files"]
+    assert _op(client, "wallpaper", {"wallpaper": {"kind": "bundled", "name": "nope"}}, requester).status_code == 404
+    papered = _op(client, "wallpaper", {"wallpaper": None}, requester).get_json()
+    assert papered["desktop"]["wallpaper"] is None and "shortcuts" not in papered["desktop"]
+
+
+def test_shortcut_ops_edit_the_list_of_the_person_behind_the_target_client(client: FlaskClient, app: Flask) -> None:
+    """The four shortcut ops answer the person's shortcuts as they stand after the op, and nothing of a desktop."""
+    client_queue = _register_client(app, "c1", "home")
+    requester = _TERMINAL_REQUESTER
+
+    listed = _op(client, "shortcuts", {}, requester)
+    assert listed.status_code == 200
+    assert listed.get_json() == {
+        "ok": True,
+        "client_id": "c1",
+        "person": "owner",
+        "shortcuts": [_TERMINAL_SHORTCUT, _FILES_SHORTCUT],
+    }
+    drain_messages(client_queue)
     added = _op(client, "shortcut_set", {"app": "files", "launch": "open", "mode": "new"}, requester).get_json()
-    assert added["desktop"]["shortcuts"][1]["mode"] == "new"
+    assert set(added) == {"ok", "client_id", "person", "shortcuts"}
+    assert (added["client_id"], added["person"]) == ("c1", "owner")
+    assert [entry["target"]["app"] for entry in added["shortcuts"]] == ["terminal", "files"]
+    assert added["shortcuts"][0] == _TERMINAL_SHORTCUT and added["shortcuts"][1]["mode"] == "new"
+    # A shortcut the person does not hold lands at the next free cell when the op names none.
+    _op(client, "shortcut_remove", {"app": "files", "launch": "open"}, requester)
+    placed = _op(client, "shortcut_set", {"app": "files", "launch": "open", "mode": "focus"}, requester).get_json()
+    assert placed["shortcuts"] == [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
     moved = _op(
         client, "shortcut_move", {"app": "files", "launch": "open", "cell": {"column": 3, "row": 1}}, requester
     ).get_json()
-    assert moved["desktop"]["shortcuts"][1]["cell"] == {"column": 3, "row": 1}
+    assert moved["shortcuts"][1]["cell"] == {"column": 3, "row": 1}
     assert _op(client, "shortcut_move", {"app": "files", "launch": "open"}, requester).status_code == 400
+    assert _op(client, "shortcut_set", {"app": "terminal", "launch": "open"}, requester).status_code == 400
     removed = _op(client, "shortcut_remove", {"app": "files", "launch": "open"}, requester).get_json()
-    assert [entry["target"]["app"] for entry in removed["desktop"]["shortcuts"]] == ["terminal"]
-    assert _op(client, "wallpaper", {"wallpaper": {"kind": "bundled", "name": "nope"}}, requester).status_code == 404
-    assert _op(client, "wallpaper", {"wallpaper": None}, requester).get_json()["desktop"]["wallpaper"] is None
+    assert [entry["target"]["app"] for entry in removed["shortcuts"]] == ["terminal"]
+    # Each edit told every window every person's shortcuts, and no op touched a desktop.
+    told = drain_messages(client_queue)
+    assert [message["type"] for message in told] == ["shortcuts_updated"] * 5
+    assert told[-1]["shortcuts"] == {"owner": [_TERMINAL_SHORTCUT]}
+    assert client.get("/api/shortcuts/me").get_json()["shortcuts"] == [_TERMINAL_SHORTCUT]
+
+
+def test_a_shortcut_op_aimed_at_a_visitors_client_edits_that_visitors_list(client: FlaskClient, app: Flask) -> None:
+    """``--client`` picks the person, connected or not: a visiting user's client edits their list and leaves the
+    owner's alone, and a client with no person on record counts as the workspace owner's."""
+    _register_client(app, "c-owner", "home")
+    alices_client_id = _arrive(client, "alice-laptop", _ALICE)["client_id"]
+    assert alices_client_id not in _shell(app).broadcaster.connected_client_ids()
+
+    listed = _op(client, "shortcuts", {"client": alices_client_id}, None).get_json()
+    assert (listed["client_id"], listed["person"]) == (alices_client_id, "user:user-alice")
+    assert listed["shortcuts"] == [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+    removed = _op(
+        client, "shortcut_remove", {"app": "terminal", "launch": "new", "client": alices_client_id}, None
+    ).get_json()
+
+    assert (removed["person"], removed["shortcuts"]) == ("user:user-alice", [_FILES_SHORTCUT])
+    assert _own_shortcuts(client, _ALICE) == {"person": "user:user-alice", "shortcuts": [_FILES_SHORTCUT]}
+    assert _own_shortcuts(client, None)["shortcuts"] == [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+    # With no client named, the op falls to the one connected client: the owner's.
+    by_default = _op(client, "shortcut_remove", {"app": "files", "launch": "open"}, None).get_json()
+    assert (by_default["client_id"], by_default["person"]) == ("c-owner", "owner")
+    assert by_default["shortcuts"] == [_TERMINAL_SHORTCUT]
+    assert _own_shortcuts(client, _ALICE)["shortcuts"] == [_FILES_SHORTCUT]
+    # A client that names no user (the owner's, or one from before the record kept one) is the owner's.
+    _record_client(app, "c-old", "home")
+    assert _op(client, "shortcuts", {"client": "c-old"}, None).get_json()["person"] == "owner"
+    assert _op(client, "shortcuts", {"client": "ghost"}, None).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("op", "args"),
+    [
+        ("shortcuts", {}),
+        ("shortcut_set", {"app": "files", "launch": "open", "mode": "new"}),
+        ("shortcut_move", {"app": "files", "launch": "open", "cell": {"column": 3, "row": 1}}),
+        ("shortcut_remove", {"app": "files", "launch": "open"}),
+    ],
+)
+def test_a_shortcut_op_takes_no_desktop_and_switches_nobody(
+    client: FlaskClient, app: Flask, op: str, args: dict[str, Any]
+) -> None:
+    """A person holds one list whatever desktop they are on, so the op refuses a ``desktop`` and leaves the client
+    on the desktop it was on."""
+    client.post("/api/desktops", json={"name": "Research", "color": "#12B5A5", "glyph": 4})
+    client_queue = _register_client(app, "c1", "research")
+    drain_messages(client_queue)
+    before = _own_shortcuts(client, None)
+
+    refused = _op(client, op, {**args, "desktop": "home", "client": "c1"}, None)
+
+    assert refused.status_code == 400 and "desktop" in refused.get_json()["detail"]
+    assert _own_shortcuts(client, None) == before
+    applied = _op(client, op, {**args, "client": "c1"}, None)
+    assert applied.status_code == 200
+    assert set(applied.get_json()) == {"ok", "client_id", "person", "shortcuts"}
+    assert _shell(app).active_desktop_of_client("c1") == "research"
+    assert "active_desktop_changed" not in {message["type"] for message in drain_messages(client_queue)}
+
+
+def test_a_shortcut_op_with_no_client_to_target_is_a_412(client: FlaskClient) -> None:
+    refused = _op(client, "shortcuts", {}, None)
+    assert refused.status_code == 412 and "--client" in refused.get_json()["detail"]
 
 
 def test_an_op_with_no_client_to_target_is_a_412(client: FlaskClient) -> None:
@@ -2553,7 +2829,9 @@ def test_a_window_whose_app_left_the_registry_is_maximized_like_a_standard_windo
     ("op", "args", "status"),
     [
         pytest.param("refresh", {"window": "win-00000000000000ff"}, 404, id="refresh-of-a-missing-window"),
-        pytest.param("shortcut_move", {"app": "files", "launch": "new"}, 400, id="shortcut-move-with-no-cell"),
+        pytest.param(
+            "wallpaper", {"wallpaper": {"kind": "bundled", "name": "nope"}}, 404, id="wallpaper-that-does-not-exist"
+        ),
     ],
 )
 def test_an_op_that_fails_leaves_the_client_on_its_desktop(
@@ -2998,7 +3276,12 @@ def test_a_visiting_user_gets_a_desktop_seeded_from_the_first_and_their_later_cl
     # Named after her email's local part: the shell of this test can reach no connector for her profile.
     assert created["id"] == "alice" and created["name"] == "alice" and created["glyph"] == 1
     home = client.get("/api/desktops").get_json()["desktops"][0]
-    assert created["shortcuts"] == home["shortcuts"]
+    # Her desktop carries no shortcuts; her own list starts as a copy of the owner's.
+    assert "shortcuts" not in created
+    assert _own_shortcuts(client, _ALICE) == {
+        "person": "user:user-alice",
+        "shortcuts": _own_shortcuts(client, None)["shortcuts"],
+    }
     (copied,) = created["windows"]
     assert copied["id"] != opened["id"] and (copied["app"], copied["path"]) == ("terminal", "/?session=terminal-1")
     assert home["windows"] == [opened]

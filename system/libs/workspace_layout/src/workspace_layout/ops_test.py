@@ -150,6 +150,8 @@ def test_an_op_that_reads_no_arguments_ignores_whatever_it_is_sent() -> None:
         ({"op": "show", "args": {"app": "files", "path": "//elsewhere"}}, "single '/'"),
         ({"op": "show", "args": {"app": "files", "path": "/a", "repoint": ["/?x"]}}, "no query string"),
         ({"op": "shortcut_move", "args": {"app": "files", "launch": "new", "cell": "0,1"}}, "cell"),
+        ({"op": "shortcuts", "args": {"desktop": "work"}}, "desktop"),
+        ({"op": "shortcut_remove", "args": {"app": "files", "launch": "new", "desktop": "work"}}, "desktop"),
         ({"op": "load", "args": {}}, "desktop"),
         ({"op": "load", "args": {"desktop": ""}}, "desktop"),
         ({"op": "focus", "args": {"window": "self", "desktop": ""}}, "desktop"),

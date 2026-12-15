@@ -26,7 +26,9 @@ from workspace_layout.answers import InventoryOpAnswer
 from workspace_layout.answers import LayoutOpMessage
 from workspace_layout.answers import LayoutOpMessageArgs
 from workspace_layout.answers import OpenAnswer
+from workspace_layout.answers import PersonShortcuts
 from workspace_layout.answers import PoppedOutWindow
+from workspace_layout.answers import ShortcutsOpAnswer
 from workspace_layout.answers import ShowAnswer
 from workspace_layout.answers import TransientOpAnswer
 from workspace_layout.ops import ContextBody
@@ -81,6 +83,7 @@ from workspace_layout.records import Viewport
 from workspace_layout.records import Wallpaper
 from workspace_layout.records import Window
 from workspace_layout.shell_url import DESKTOPS_ROUTE
+from workspace_layout.shell_url import OWN_SHORTCUTS_ROUTE
 
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
@@ -118,12 +121,15 @@ from imbue.system_interface.shell.desktop_document import paired_frames
 from imbue.system_interface.shell.desktop_document import path_carries_marker
 from imbue.system_interface.shell.desktop_document import placement_of
 from imbue.system_interface.shell.desktop_document import require_window
+from imbue.system_interface.shell.desktop_document import with_shortcut
+from imbue.system_interface.shell.desktop_document import with_shortcut_moved
 from imbue.system_interface.shell.desktop_document import with_window_frame
 from imbue.system_interface.shell.desktop_document import with_window_minimized
 from imbue.system_interface.shell.desktop_document import with_window_minimized_on_desktop
 from imbue.system_interface.shell.desktop_document import with_window_raised
 from imbue.system_interface.shell.desktop_document import with_window_restored
 from imbue.system_interface.shell.desktop_document import with_window_state
+from imbue.system_interface.shell.desktop_document import without_shortcut
 from imbue.system_interface.shell.desktops import find_desktop_by_name_or_id
 from imbue.system_interface.shell.desktops import resolve_active_desktop
 from imbue.system_interface.shell.errors import DesktopNotFoundError
@@ -133,6 +139,8 @@ from imbue.system_interface.shell.errors import WallpaperNotFoundError
 from imbue.system_interface.shell.errors import WindowNotFoundError
 from imbue.system_interface.shell.errors import WindowPoppedOutError
 from imbue.system_interface.shell.ownership import owners_clients_newest_first
+from imbue.system_interface.shell.ownership import shortcut_holder_of
+from imbue.system_interface.shell.ownership import shortcut_holder_of_client
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
@@ -184,7 +192,7 @@ class DesktopWallpaperRequest(FrozenModel):
     wallpaper: Wallpaper | None = Field(description="The wallpaper reference, or null for the theme's default")
 
 
-class DesktopShortcutRequest(FrozenModel):
+class ShortcutSetRequest(FrozenModel):
     """The body of the shortcut set route."""
 
     target: ShortcutTarget = Field(description="The launch path the shortcut runs")
@@ -234,7 +242,7 @@ def _existing_wallpaper(wallpaper: Wallpaper | None) -> Wallpaper | None:
 
 
 def list_desktops() -> ResponseReturnValue:
-    """Every desktop of the workspace, with its windows and shortcuts."""
+    """Every desktop of the workspace, with its windows."""
     shell = _shell()
     return model_response(DesktopsListing(desktops=tuple(shell.desktop_views(shell.list_desktops()))))
 
@@ -290,32 +298,47 @@ def delete_desktop(desktop_id: str) -> ResponseReturnValue:
     return model_response(DesktopDeletedResponse(fallback_desktop_id=str(outcome.fallback_desktop_id)))
 
 
-def set_desktop_shortcut(desktop_id: str) -> ResponseReturnValue:
-    """Put a shortcut to an app's launch path in a cell of a desktop's grid."""
-    body = parse_request_body(DesktopShortcutRequest)
+# The per-person desktop icons plan: shortcuts are the requester's own, whatever desktop they are on
+
+
+def list_own_shortcuts() -> ResponseReturnValue:
+    """The requester's own shortcuts: the list every desktop of theirs draws on its backdrop. A requester with none
+    on file is answered the workspace owner's, which is what their backdrop draws."""
     shell = _shell()
+    person = shortcut_holder_of(request_identity())
+    return model_response(PersonShortcuts(person=person, shortcuts=shell.shortcuts_of(person)))
+
+
+def set_own_shortcut() -> ResponseReturnValue:
+    """Put a shortcut to an app's launch path in a cell of the requester's grid, replacing their shortcut to the same
+    launch path when they hold one."""
+    body = parse_request_body(ShortcutSetRequest)
+    shell = _shell()
+    person = shortcut_holder_of(request_identity())
     shortcut = DesktopShortcut(target=_validated_target(shell, body.target), mode=body.mode, cell=body.cell)
-    desktop = shell.desktops.set_shortcut(desktop_id, shortcut)
-    shell.broadcast_desktops_updated()
-    return model_response(shell.desktop_view(desktop))
+    edited = shell.edit_shortcuts(person, lambda shortcuts: with_shortcut(shortcuts, shortcut))
+    return model_response(PersonShortcuts(person=person, shortcuts=edited))
 
 
-def move_desktop_shortcut(desktop_id: str) -> ResponseReturnValue:
-    """Move a desktop's shortcut to another cell."""
+def move_own_shortcut() -> ResponseReturnValue:
+    """Move one of the requester's shortcuts to another cell; a shortcut already there moves to the nearest free
+    one."""
     body = parse_request_body(ShortcutMoveRequest)
     shell = _shell()
-    desktop = shell.desktops.move_shortcut(desktop_id, body.app, body.launch, body.cell)
-    shell.broadcast_desktops_updated()
-    return model_response(shell.desktop_view(desktop))
+    person = shortcut_holder_of(request_identity())
+    edited = shell.edit_shortcuts(
+        person, lambda shortcuts: with_shortcut_moved(shortcuts, body.app, body.launch, body.cell)
+    )
+    return model_response(PersonShortcuts(person=person, shortcuts=edited))
 
 
-def remove_desktop_shortcut(desktop_id: str) -> ResponseReturnValue:
-    """Take a shortcut off a desktop."""
+def remove_own_shortcut() -> ResponseReturnValue:
+    """Take a shortcut off the requester's list, and so off every desktop of theirs."""
     body = parse_request_body(ShortcutRemoveRequest)
     shell = _shell()
-    desktop = shell.desktops.remove_shortcut(desktop_id, body.app, body.launch)
-    shell.broadcast_desktops_updated()
-    return model_response(shell.desktop_view(desktop))
+    person = shortcut_holder_of(request_identity())
+    edited = shell.edit_shortcuts(person, lambda shortcuts: without_shortcut(shortcuts, body.app, body.launch))
+    return model_response(PersonShortcuts(person=person, shortcuts=edited))
 
 
 # Section 5.3: windows
@@ -530,6 +553,7 @@ def inventory_document(shell: ShellState) -> InventoryDocument:
         is_preview=get_state().is_preview,
         workspace_name=get_state().workspace_name.resolve(),
         desktops=tuple(shell.desktop_views(desktops)),
+        shortcuts=shell.list_shortcuts(),
         apps=tuple(shell.inventory.views()),
         clients=tuple(inventory_clients(shell, desktops)),
     )
@@ -561,22 +585,19 @@ def register_desktop_routes(application: Flask) -> None:
         "/api/desktops/<desktop_id>/delete", view_func=delete_desktop, methods=["POST"], endpoint="delete_desktop"
     )
     application.add_url_rule(
-        "/api/desktops/<desktop_id>/shortcuts",
-        view_func=set_desktop_shortcut,
-        methods=["POST"],
-        endpoint="set_desktop_shortcut",
+        OWN_SHORTCUTS_ROUTE, view_func=list_own_shortcuts, methods=["GET"], endpoint="list_own_shortcuts"
     )
     application.add_url_rule(
-        "/api/desktops/<desktop_id>/shortcuts/move",
-        view_func=move_desktop_shortcut,
-        methods=["POST"],
-        endpoint="move_desktop_shortcut",
+        OWN_SHORTCUTS_ROUTE, view_func=set_own_shortcut, methods=["POST"], endpoint="set_own_shortcut"
     )
     application.add_url_rule(
-        "/api/desktops/<desktop_id>/shortcuts/remove",
-        view_func=remove_desktop_shortcut,
+        f"{OWN_SHORTCUTS_ROUTE}/move", view_func=move_own_shortcut, methods=["POST"], endpoint="move_own_shortcut"
+    )
+    application.add_url_rule(
+        f"{OWN_SHORTCUTS_ROUTE}/remove",
+        view_func=remove_own_shortcut,
         methods=["POST"],
-        endpoint="remove_desktop_shortcut",
+        endpoint="remove_own_shortcut",
     )
     application.add_url_rule(
         "/api/desktops/<desktop_id>/windows", view_func=open_window, methods=["POST"], endpoint="open_window"
@@ -867,29 +888,54 @@ def _applied(
     return model_response(_answer_document(shell, target, window_id, notes))
 
 
-_ShortcutBody = ShortcutsBody | ShortcutSetBody | ShortcutMoveBody | ShortcutRemoveBody | WallpaperBody
+_ShortcutBody = ShortcutsBody | ShortcutSetBody | ShortcutMoveBody | ShortcutRemoveBody
 
 
-def _op_shortcuts(shell: ShellState, body: _ShortcutBody, target: _DesktopOpTarget) -> None:
-    desktop_id = target.desktop.id
+def _op_shortcuts(shell: ShellState, body: _ShortcutBody, requester: OpRequester | None) -> ResponseReturnValue:
+    """A shortcut op: read or edit the shortcuts of the person behind the target client (the per-person desktop
+    icons plan), whatever desktop that client is on, and answer the list as it stands after it."""
+    client_id = require_client(shell, body.args.client, requester)
+    person = shortcut_holder_of_client(shell.clients.get_client(client_id))
+    # Each case names its arguments apart: an edit reads them from a lambda, where a name the cases shared would
+    # stand for any case's arguments.
     match body:
         case ShortcutsBody():
-            return
-        case ShortcutSetBody(args=arguments):
-            shortcut_target = _validated_target(shell, ShortcutTarget(app=arguments.app, launch=arguments.launch))
-            cell = arguments.cell if arguments.cell is not None else next_shortcut_cell(target.desktop)
-            shell.desktops.set_shortcut(
-                desktop_id, DesktopShortcut(target=shortcut_target, mode=arguments.mode, cell=cell)
+            shortcuts = shell.shortcuts_of(person)
+        case ShortcutSetBody(args=set_arguments):
+            shortcut_target = _validated_target(
+                shell, ShortcutTarget(app=set_arguments.app, launch=set_arguments.launch)
             )
-        case ShortcutMoveBody(args=arguments):
-            shell.desktops.move_shortcut(desktop_id, arguments.app, arguments.launch, arguments.cell)
-        case ShortcutRemoveBody(args=arguments):
-            shell.desktops.remove_shortcut(desktop_id, arguments.app, arguments.launch)
-        case WallpaperBody(args=arguments):
-            shell.desktops.set_wallpaper(desktop_id, _existing_wallpaper(arguments.wallpaper))
+            shortcuts = shell.edit_shortcuts(
+                person,
+                lambda held: with_shortcut(
+                    held,
+                    DesktopShortcut(
+                        target=shortcut_target,
+                        mode=set_arguments.mode,
+                        cell=set_arguments.cell if set_arguments.cell is not None else next_shortcut_cell(held),
+                    ),
+                ),
+            )
+        case ShortcutMoveBody(args=move_arguments):
+            shortcuts = shell.edit_shortcuts(
+                person,
+                lambda held: with_shortcut_moved(held, move_arguments.app, move_arguments.launch, move_arguments.cell),
+            )
+        case ShortcutRemoveBody(args=remove_arguments):
+            shortcuts = shell.edit_shortcuts(
+                person, lambda held: without_shortcut(held, remove_arguments.app, remove_arguments.launch)
+            )
         case _:
             assert_never(body)
-    shell.broadcast_desktops_updated()
+    logger.info(
+        "layout op={} requester={} person={} client={} args={}",
+        body.op,
+        requester,
+        person,
+        client_id,
+        _logged(body.args),
+    )
+    return model_response(ShortcutsOpAnswer(client_id=client_id, person=person, shortcuts=shortcuts))
 
 
 class _NamedWindow(FrozenModel):
@@ -1339,9 +1385,12 @@ def dispatch_desktop_op(shell: ShellState, body: OpBody) -> ResponseReturnValue:
             window_id = _navigate(shell, arguments, target, requester)
             _switch_as_asked(shell, target)
             return _applied(shell, body, target, window_id, _PopOutNotes())
-        case ShortcutsBody() | ShortcutSetBody() | ShortcutMoveBody() | ShortcutRemoveBody() | WallpaperBody():
-            target = _resolve_target(shell, body.args, requester)
-            _op_shortcuts(shell, body, target)
+        case ShortcutsBody() | ShortcutSetBody() | ShortcutMoveBody() | ShortcutRemoveBody():
+            return _op_shortcuts(shell, body, requester)
+        case WallpaperBody(args=arguments):
+            target = _resolve_target(shell, arguments, requester)
+            shell.desktops.set_wallpaper(target.desktop.id, _existing_wallpaper(arguments.wallpaper))
+            shell.broadcast_desktops_updated()
             _switch_as_asked(shell, target)
             return _applied(shell, body, target, None, _PopOutNotes())
         case _:

@@ -26,6 +26,7 @@ from simple_websocket import ConnectionClosed
 from werkzeug.exceptions import NotFound
 from workspace_layout.primitives import ParticipantKind
 from workspace_layout.primitives import UserId
+from workspace_layout.records import shortcuts_wire_json
 
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import register_api_schema_route
@@ -872,6 +873,9 @@ def _run_ws_broadcast_loop(
                     ],
                 }
             )
+        )
+        websocket.send(
+            json.dumps({"type": "shortcuts_updated", "shortcuts": shortcuts_wire_json(shell.list_shortcuts())})
         )
         websocket.send(json.dumps({"type": "avatar_status", **avatar_status_wire_json(shell.avatar_status.current())}))
         # The notice too, so a window that reconnects after a rollback restarted this shell

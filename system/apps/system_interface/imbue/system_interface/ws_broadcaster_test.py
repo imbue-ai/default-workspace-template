@@ -3,12 +3,19 @@
 import json
 import queue
 
+from app_manifest.manifest import ShortcutMode
 from app_manifest.primitives import AppName
+from app_manifest.primitives import LaunchPathId
 from workspace_layout.answers import LayoutOpMessage
 from workspace_layout.answers import LayoutOpMessageArgs
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import LayoutOp
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WindowId
+from workspace_layout.records import DesktopShortcut
+from workspace_layout.records import GridCell
+from workspace_layout.records import ShortcutTarget
 from workspace_layout.testing import fake_app
 from workspace_layout.testing import fake_desktop
 
@@ -406,4 +413,30 @@ def test_desktops_placements_and_active_desktop_events_are_typed() -> None:
         "desktop_id": "home",
         "revision": 3,
         "report_id": "report-0123456789abcdef",
+    }
+
+
+def test_a_shortcuts_event_carries_every_persons_list_by_person() -> None:
+    broadcaster = WebSocketBroadcaster()
+    client_queue = broadcaster.register()
+    chat = DesktopShortcut(
+        target=ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("new")),
+        mode=ShortcutMode.NEW,
+        cell=GridCell(column=2, row=1),
+    )
+
+    broadcaster.broadcast_shortcuts_updated({OWNER_PARTICIPANT_KEY: (chat,), ParticipantKey("user:user-alice"): ()})
+
+    assert json.loads(_get_message(client_queue)) == {
+        "type": "shortcuts_updated",
+        "shortcuts": {
+            "owner": [
+                {
+                    "target": {"kind": "launch", "app": "chat", "launch": "new"},
+                    "mode": "new",
+                    "cell": {"column": 2, "row": 1},
+                }
+            ],
+            "user:user-alice": [],
+        },
     }

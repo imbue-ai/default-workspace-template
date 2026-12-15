@@ -22,6 +22,7 @@ from workspace_layout.answers import ClientActivitySummary
 from workspace_layout.answers import InventoryClient
 from workspace_layout.answers import InventoryDocument
 from workspace_layout.answers import PoppedOutWindow
+from workspace_layout.answers import ShortcutsOpAnswer
 from workspace_layout.cli import EXIT_CONFLICT
 from workspace_layout.cli import EXIT_ERROR
 from workspace_layout.cli import EXIT_OK
@@ -31,8 +32,10 @@ from workspace_layout.cli import LayoutCliContext
 from workspace_layout.cli import app_name_argument
 from workspace_layout.cli import run_layout_cli
 from workspace_layout.cli import window_argument
+from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import WindowView
@@ -503,16 +506,14 @@ def test_desktops_and_list_read_the_inventory_document(
         launch_paths=[new_viewer],
         default_shortcuts=[DefaultShortcut(launch=LaunchPathId("new"), mode=ShortcutMode.FOCUS)],
     )
-    shortcuts = [
+    shortcut = DesktopShortcut.model_validate(
         {
             "target": {"kind": "launch", "app": "files", "launch": "new"},
             "mode": "focus",
             "cell": {"column": 0, "row": 0},
         }
-    ]
-    home = fake_desktop(
-        "home", [_FILES_WINDOW], shortcuts=[DesktopShortcut.model_validate(shortcut) for shortcut in shortcuts]
     )
+    home = fake_desktop("home", [_FILES_WINDOW])
     popped_out = PoppedOutWindow(window_id=WindowId(_FILES_ID), desktop_id=DesktopId("home"), is_ghost_hidden=False)
     clients = (
         InventoryClient(
@@ -532,6 +533,7 @@ def test_desktops_and_list_read_the_inventory_document(
         desktops=(home,),
         apps=(files, fake_app("terminal-pty", is_internal=True)),
         clients=clients,
+        shortcuts={OWNER_PARTICIPANT_KEY: (shortcut,)},
     )
     loopback_shell.get_answers[INVENTORY_ROUTE] = (200, inventory.model_dump(mode="json"))
     assert run_layout_cli(["desktops", "--json"], layout_context) == 0
@@ -541,7 +543,6 @@ def test_desktops_and_list_read_the_inventory_document(
             "id": "home",
             "name": "Home",
             "wallpaper": None,
-            "shortcuts": shortcuts,
             "windows": [
                 {
                     "id": _FILES_ID,
@@ -651,7 +652,7 @@ def test_list_reads_the_one_default_shortcut_of_a_shell_older_than_the_shortcut_
 # shortcuts and the wallpaper
 
 
-def test_shortcut_verbs_post_to_the_desktop_and_print_its_shortcuts(
+def test_shortcut_verbs_post_for_the_person_behind_the_client_and_print_their_shortcuts(
     loopback_shell: LoopbackShell, layout_context: LayoutCliContext, capsys: pytest.CaptureFixture[str]
 ) -> None:
     row = {
@@ -659,39 +660,69 @@ def test_shortcut_verbs_post_to_the_desktop_and_print_its_shortcuts(
         "mode": "new",
         "cell": {"column": 1, "row": 0},
     }
-    loopback_shell.op_answer = desktop_answer(
-        fake_desktop("research", shortcuts=[DesktopShortcut.model_validate(row)]), "c1", None
-    )
-    assert run_layout_cli(["shortcuts", "--desktop", "Research", "--json"], layout_context) == 0
-    assert json.loads(capsys.readouterr().out) == {"desktop": "research", "shortcuts": [row]}
+    loopback_shell.op_answer = ShortcutsOpAnswer(
+        client_id=ClientId("c2"),
+        person=ParticipantKey("user:u-2"),
+        shortcuts=(DesktopShortcut.model_validate(row),),
+    ).model_dump(mode="json")
+    assert run_layout_cli(["shortcuts", "--client", "c2", "--json"], layout_context) == 0
+    assert json.loads(capsys.readouterr().out) == {"person": "user:u-2", "shortcuts": [row]}
     assert (
         run_layout_cli(
-            ["shortcut", "set", "docs", "open", "--mode", "new", "--cell", "1,0", "--desktop", "Research"],
-            layout_context,
+            ["shortcut", "set", "docs", "open", "--mode", "new", "--cell", "1,0", "--client", "c2"], layout_context
         )
         == 0
     )
     assert run_layout_cli(["shortcut", "move", "docs", "open", "--cell", "2,0"], layout_context) == 0
     assert run_layout_cli(["shortcut", "remove", "docs", "open"], layout_context) == 0
-    assert run_layout_cli(["wallpaper", "bundled", "dunes"], layout_context) == 0
-    assert run_layout_cli(["wallpaper", "none"], layout_context) == 0
     assert loopback_shell.posted_ops() == [
-        ("shortcuts", {"desktop": "Research"}),
+        ("shortcuts", {"client": "c2"}),
         (
             "shortcut_set",
-            {"app": "docs", "launch": "open", "mode": "new", "cell": {"column": 1, "row": 0}, "desktop": "Research"},
+            {"app": "docs", "launch": "open", "mode": "new", "cell": {"column": 1, "row": 0}, "client": "c2"},
         ),
         ("shortcut_move", {"app": "docs", "launch": "open", "cell": {"column": 2, "row": 0}}),
         ("shortcut_remove", {"app": "docs", "launch": "open"}),
-        ("wallpaper", {"wallpaper": {"kind": "bundled", "name": "dunes"}}),
+    ]
+    captured = capsys.readouterr()
+    assert "set shortcut docs open (new) for user:u-2 (client c2)" in captured.err
+    assert "moved shortcut docs open to cell 2,0" in captured.err
+    assert "removed shortcut docs open" in captured.err
+    assert _json_documents(captured.out) == [{"person": "user:u-2", "shortcuts": [row]}] * 3
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["shortcuts", "--desktop", "Research"],
+        ["shortcut", "set", "docs", "open", "--desktop", "Research"],
+        ["shortcut", "move", "docs", "open", "--cell", "1,0", "--desktop", "Research"],
+        ["shortcut", "remove", "docs", "open", "--desktop", "Research"],
+    ],
+    ids=lambda argv: " ".join(argv),
+)
+def test_shortcut_verbs_take_no_desktop(
+    loopback_shell: LoopbackShell, layout_context: LayoutCliContext, argv: list[str]
+) -> None:
+    """Shortcuts are a person's, so naming a desktop is a usage error and nothing is posted."""
+    with pytest.raises(SystemExit):
+        run_layout_cli(argv, layout_context)
+    assert loopback_shell.posted_ops() == []
+
+
+def test_wallpaper_verb_posts_to_the_desktop(
+    loopback_shell: LoopbackShell, layout_context: LayoutCliContext, capsys: pytest.CaptureFixture[str]
+) -> None:
+    loopback_shell.op_answer = desktop_answer(fake_desktop("research"), "c1", None)
+    assert run_layout_cli(["wallpaper", "bundled", "dunes", "--desktop", "Research"], layout_context) == 0
+    assert run_layout_cli(["wallpaper", "none"], layout_context) == 0
+    assert loopback_shell.posted_ops() == [
+        ("wallpaper", {"wallpaper": {"kind": "bundled", "name": "dunes"}, "desktop": "Research"}),
         ("wallpaper", {"wallpaper": None}),
     ]
     captured = capsys.readouterr()
-    assert "set shortcut docs open (new) on desktop research" in captured.err
-    assert "moved shortcut docs open to cell 2,0" in captured.err
-    assert "removed shortcut docs open" in captured.err
-    assert "set the wallpaper to bundled dunes" in captured.err and "cleared the wallpaper" in captured.err
-    assert [document["desktop"] for document in _json_documents(captured.out)] == ["research"] * 3
+    assert "set the wallpaper to bundled dunes on desktop research" in captured.err
+    assert "cleared the wallpaper" in captured.err
     with pytest.raises(SystemExit):
         run_layout_cli(["wallpaper", "sky"], layout_context)
     with pytest.raises(SystemExit):
@@ -824,7 +855,13 @@ def test_every_subcommand_posts_a_body_the_shells_own_request_models_take(
 ) -> None:
     """The command spells each body by hand and the shell reads it with the request models, so every subcommand, and
     every word a flag chooses, is checked against those models here."""
-    loopback_shell.op_answer = {**_answer([_FILES_WINDOW], _FILES_ID), "shown": "raised"}
+    # One answer with what every verb reads from its own: a desktop op's, a show's, and a shortcut op's.
+    loopback_shell.op_answer = {
+        **_answer([_FILES_WINDOW], _FILES_ID),
+        "shown": "raised",
+        "person": OWNER_PARTICIPANT_KEY,
+        "shortcuts": [],
+    }
 
     assert run_layout_cli(argv, layout_context) == EXIT_OK
 

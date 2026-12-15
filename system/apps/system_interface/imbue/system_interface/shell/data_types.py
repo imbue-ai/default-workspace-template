@@ -19,6 +19,7 @@ from workspace_layout.answers import InventoryApp
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import IfPresent
+from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
@@ -29,6 +30,7 @@ from workspace_layout.records import ClientRecord
 from workspace_layout.records import Desktop
 from workspace_layout.records import DesktopLayout
 from workspace_layout.records import DesktopLayoutView
+from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import DesktopView
 from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import StoredWindowPath
@@ -244,16 +246,44 @@ class ThemeChoices(FrozenModel):
     theme_by_desktop_id: dict[DesktopId, ThemeId] = Field(description="Each desktop that wears its own theme")
 
 
+class ShortcutsDocument(FrozenModel):
+    """The whole of ``shortcuts.json``: every person's shortcuts (the per-person desktop icons plan).
+
+    Kept beside ``desktops.json`` rather than in it: a shell from before per-person shortcuts still reads that file
+    after a rollback, and its records refuse a key they do not know.
+    """
+
+    version: int = Field(description="The file format version")
+    people: dict[ParticipantKey, tuple[DesktopShortcut, ...]] = Field(
+        description="Each person's shortcuts, at most one per (app, launch), in insertion order: under ``owner`` for "
+        "the workspace owner, else under the person's own key"
+    )
+
+
+class ShortcutsChangeOutcome(FrozenModel):
+    """What an edit over every person's shortcuts that may change nothing came to."""
+
+    lists: dict[ParticipantKey, tuple[DesktopShortcut, ...]] = Field(description="Every person's list after the edit")
+    is_written: bool = Field(description="Whether the edit changed a list and the file was written")
+
+
+class ShortcutsEditOutcome(FrozenModel):
+    """What an edit of one person's shortcuts that may change nothing came to."""
+
+    shortcuts: tuple[DesktopShortcut, ...] = Field(description="The person's list after the edit")
+    is_written: bool = Field(description="Whether the edit changed the list and the file was written")
+
+
 class DefaultShortcutsOfferedDocument(FrozenModel):
     """The whole of ``default_shortcuts_offered.json``: the default shortcuts the shell has offered."""
 
     version: int = Field(description="The file format version")
     targets: tuple[ShortcutTarget, ...] = Field(
-        description="The target of every default shortcut the shell has put on a desktop or found there, sorted"
+        description="The target of every default shortcut the shell has put in a person's list or found there, sorted"
     )
 
 
-# CLEANUP: drop ``AppsOfferedDocument`` and its read in ``DesktopStore._read_offered_unlocked`` once every workspace
+# CLEANUP: drop ``AppsOfferedDocument`` and its read in ``ShortcutStore._read_offered_unlocked`` once every workspace
 # has taken the release after minds-v0.10.0; the first shell read after that update rewrites the record.
 class AppsOfferedDocument(FrozenModel):
     """``default_shortcuts_offered.json`` as it was while an app had at most one default shortcut: the apps offered."""

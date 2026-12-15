@@ -60,6 +60,28 @@ def desktop_owner_of(identity: RequestIdentity) -> ParticipantKey | None:
 
 
 @pure
+def shortcut_holder_of(identity: RequestIdentity) -> ParticipantKey:
+    """Whose shortcuts a request reads and edits (the per-person desktop icons plan): the workspace owner's list is
+    kept under ``owner`` whichever of the owner's keys the request carries; anyone else's under their own key."""
+    return OWNER_PARTICIPANT_KEY if is_owner_participant(identity) else participant_key_of(identity)
+
+
+@pure
+def shortcut_holder_of_desktop(desktop: Desktop) -> ParticipantKey:
+    """Whose shortcuts a desktop's backdrop draws: its owner's, the workspace owner's for a desktop with none."""
+    return desktop.owner if desktop.owner is not None else OWNER_PARTICIPANT_KEY
+
+
+@pure
+def shortcut_holder_of_client(client: ClientRecord | None) -> ParticipantKey:
+    """Whose shortcuts an op aimed at a client reads and edits: the visiting user the client last arrived as, else
+    the workspace owner (whose clients record no user, as a client from before the record kept one does not)."""
+    if client is None or client.user_id is None:
+        return OWNER_PARTICIPANT_KEY
+    return ParticipantKey(f"user:{client.user_id}")
+
+
+@pure
 def visitor_desktop_owners(records: Sequence[UserRecord]) -> dict[DesktopId, ParticipantKey]:
     """Each desktop the shell made for a signed-in visitor, by id, with the key of the visitor it was made for."""
     return {record.desktop_id: ParticipantKey(f"user:{record.user_id}") for record in records}
