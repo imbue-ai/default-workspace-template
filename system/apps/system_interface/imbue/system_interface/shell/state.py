@@ -660,7 +660,7 @@ class ShellState(MutableModel):
             if not is_raised_in_own_window:
                 self.edit_desktop_layout(shown_on, client_id, lambda current: with_window_raised(current, window_id))
         if is_for_attention:
-            self.attention.note_shown(client_id, window_id, datetime.now(timezone.utc), self._window_ids())
+            self._hold_for_attention(client_id, window_id)
         return ShownWindow(
             desktop=self.get_desktop(shown_on.id),
             window_id=window_id,
@@ -1337,8 +1337,16 @@ class ShellState(MutableModel):
                 continue
             try:
                 self.attention.note_input(client_id, report.window_id, input_at)
-            except OSError as e:
+            except ShellStateError as e:
                 logger.opt(exception=e).warning("Failed to clear the attention record of window {}", report.window_id)
+
+    def _hold_for_attention(self, client_id: ClientId, window_id: WindowId) -> None:
+        """Record that a show put something in the window for the person to see. The show is on screen already, so a
+        failed write is logged and never fails it: a later show may then repoint the window, as before the record."""
+        try:
+            self.attention.note_shown(client_id, window_id, datetime.now(timezone.utc), self._window_ids())
+        except ShellStateError as e:
+            logger.opt(exception=e).warning("Failed to record the show in window {} for attention", window_id)
 
     def _append_window(self, desktop: Desktop, app: AppName, path: WindowPath) -> tuple[Desktop, Window]:
         """Mint a window and write it onto the desktop."""
