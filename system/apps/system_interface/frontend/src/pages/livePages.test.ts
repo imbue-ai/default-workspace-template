@@ -2944,15 +2944,13 @@ describe("a window the shell shows by itself", () => {
 
   beforeEach(() => {
     // Notes shows a page for the message, as the checklist's manifest declares for its own.
-    socket
-      .deliver()
-      .onAppsUpdated([
-        docs,
-        appRecord("notes", {
-          url: "http://127.0.0.1:7002",
-          message_handlers: [{ type: SHOW_TYPE, path: null, show: "/" }],
-        }),
-      ]);
+    socket.deliver().onAppsUpdated([
+      docs,
+      appRecord("notes", {
+        url: "http://127.0.0.1:7002",
+        message_handlers: [{ type: SHOW_TYPE, path: null, show: "/" }],
+      }),
+    ]);
     store.restoreWindow("win-2");
     layer.reconcile();
     store.raiseWindow("win-1");
