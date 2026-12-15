@@ -371,6 +371,7 @@ A status without the member is a template from before the initial data, which ig
 | `update.skip` | `POST /api/workspace/update/skip` |
 | `update.dismiss` | `POST /api/workspace/update/dismissals` |
 | `update.settings.write` | `PUT /api/workspace/update/settings` |
+| `update.check` | `POST /api/workspace/update/check` |
 | `suggestions.read` | `GET /api/workspace/suggestions` |
 | `suggestions.write` | `PUT /api/workspace/suggestions` |
 | `cloud_connections.read` | `GET /api/workspace/cloud-connections` |
@@ -482,6 +483,7 @@ Every other setting is required, and an answer carries them all.
 The update dispatcher, which cron runs every minute, reads `<feed_base_url>/<channel>-workspace.json` at most once an hour and keeps the version it names (`templateRef`). That is the channel's version: the newest version the workspace may take.
 While arming is on, nothing is armed or running, and no decision waits for the user, the dispatcher arms a schedule for the channel's version when the workspace is behind it, unless the user skipped that version or a run already went out for it.
 A channel file that cannot be read arms nothing, and the last version read stays on display.
+`POST /api/workspace/update/check` reads the channel's file now, whenever the last read was, and the dispatcher's next read is an hour after it. It answers `200` with an outcome and the workspace's updates as the check left them: `CHECKED`, `CHANNEL_UNREADABLE` (with why the file could not be read; the last version read stands), `NO_UPDATE_SETTINGS`, or `NO_RELEASE_FEED` when the settings name no feed. The check arms nothing itself: while arming is on, the dispatcher's next minute arms the version it found, as for any read.
 The dispatcher's cron line is written at every boot as well as by the routes, so a workspace no client has asked anything of runs it.
 A write of the update settings is one of the routes that write it: a desktop from before these routes points the line at the dispatcher it ships, which arms nothing by itself, and a current client writes the settings each time it opens the workspace.
 

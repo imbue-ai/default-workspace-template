@@ -198,6 +198,29 @@ def refresh_channel_version(
     state = read_channel_version(settings)
     if not _is_read_due(state, now, is_due_when_unread):
         return state
+    return _read_off_feed(settings, state, now, fetch)
+
+
+def read_channel_version_now(
+    settings: UpdateSettings, now: float, fetch: ChannelFileFetcher
+) -> dict[str, object] | None:
+    """The channel's version read off the feed now, however recent the last read: what a user asks for when they
+    check for an update. The dispatcher's next read is then an hour after this one.
+
+    A read that fails keeps the version the last one read and records why it failed. None where the settings
+    name no feed.
+    """
+    if not settings.feed_base_url:
+        return None
+    return _read_off_feed(settings, read_channel_version(settings), now, fetch)
+
+
+def _read_off_feed(
+    settings: UpdateSettings,
+    state: Mapping[str, object] | None,
+    now: float,
+    fetch: ChannelFileFetcher,
+) -> dict[str, object]:
     refreshed: dict[str, object] = {
         "schema": UPDATE_PROGRAM_SCHEMA,
         "channel": settings.channel,
