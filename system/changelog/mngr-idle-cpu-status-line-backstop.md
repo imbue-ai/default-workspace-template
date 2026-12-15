@@ -1,0 +1,1 @@
+Claude Code re-runs the status line script every 60 seconds rather than every 2, which takes about 0.04 of a core off each idle Claude chat. The model bar still shows a model, effort or fast-mode change within about a second: Claude Code runs the script on those changes itself.

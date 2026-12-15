@@ -3,6 +3,20 @@
 Status: SHIPPED (statusline writer `b5da867c`, hook replacement `17ef6a78`, shared
 reader/matcher `3fb837f6`, merged `3bf4a470`; codex-path decision recorded in `dfc18866`).
 
+Update 2026-12-14: `refreshInterval` in `.claude/settings.json` is now 60 seconds,
+not the 2 this plan set; read "2", "~2s" and "refresh tick" below with that in
+mind. At 2 seconds the timer started the script's processes often enough to cost
+about 0.04 cores per idle claude chat under gVisor. The model bar does not need
+it: Claude Code re-runs the statusline within about a second of `/model`,
+`/effort` and `/fast` with no timer at all (measured on 2.1.331; its docs list
+session start and each assistant message as triggers, but not those three). The
+60-second timer is a backstop in case a release stops doing that. It is also
+what now bounds the "one skipped write at session start" of Phase 1: a new chat
+whose first run comes before the SessionStart hook has written
+`claude_session_id` gets its file at its first reply or model change, or within
+60 seconds. A running session picks up a changed `refreshInterval` without a
+restart, which settles open item 2.
+
 Reference artifact: `statusline-payload-v2.1.207.json` (a real statusline stdin
 payload captured live from this workspace's Claude Code 2.1.207).
 
@@ -142,7 +156,7 @@ above.
   `.claude/settings.json`. RESOLVED: 2.1.207 supports and honors it (verified in
   the installed binary); no Claude Code bump needed. Unverified minor: whether an
   already-running session picks up the new key without restart (next-message
-  fallback applies regardless).
+  fallback applies regardless). Now 60: see the update note at the top.
 - Rollout reach: the script runs from `${MNGR_AGENT_WORK_DIR}/system/scripts/...`
   per agent checkout -- all chat agents share this checkout, so running chat
   agents pick the writer up on their next fire. Launch-task workers in worktrees
