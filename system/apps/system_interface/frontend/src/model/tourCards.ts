@@ -48,13 +48,13 @@ export interface TourImage {
   readonly aspect: number;
 }
 
-/** The services a card's link can go to; the stylesheet gives each one's button the service's own colour. */
-export type TourLinkService = "discord";
+/** The places a card's link can go to; the stylesheet gives each one's button that place's own colour. */
+export type TourLinkBrand = "discord";
 
 export interface TourLink {
   readonly label: string;
   readonly url: string;
-  readonly service: TourLinkService;
+  readonly brand: TourLinkBrand;
   /** Whether a code for the link stands above its button, to follow it from a phone. */
   readonly hasQr: boolean;
 }
@@ -171,7 +171,7 @@ export const TOUR_CARDS: readonly TourCard[] = [
       "Come hang out with the team and other Studio users:",
     chromeAnchor: "help",
     width: 330,
-    links: [{ label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", service: "discord", hasQr: true }],
+    links: [{ label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", brand: "discord", hasQr: true }],
   }),
   card({
     id: "done",

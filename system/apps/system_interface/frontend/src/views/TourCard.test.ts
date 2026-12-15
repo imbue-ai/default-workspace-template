@@ -11,7 +11,7 @@ import { TOUR_GAP } from "../model/tourPlacement";
 import { FAKE_TOUR_CARDS as CARDS, FakeTourApi } from "../testing/fakeTour";
 import type { ChromeTargets, PageTargets } from "./TourCard";
 import { TourCard, TourRing, placeCard, tourTravelMs } from "./TourCard";
-import { TOUR_LOGO_SERVICE_COUNT } from "./TourLogoStrip";
+import { TOUR_LOGO_COUNT } from "./TourLogoStrip";
 
 afterEach(() => {
   unmountViews();
@@ -209,8 +209,8 @@ describe("TourCard", () => {
       {
         ...CARDS[0],
         links: [
-          { label: "Join Discord", url: "https://example.com/discord", service: "discord", hasQr: true },
-          { label: "Read more", url: "https://example.com/more", service: "discord", hasQr: false },
+          { label: "Join Discord", url: "https://example.com/discord", brand: "discord", hasQr: true },
+          { label: "Read more", url: "https://example.com/more", brand: "discord", hasQr: false },
         ],
       },
       CARDS[2],
@@ -267,8 +267,8 @@ describe("TourCard", () => {
     expect(strip?.getAttribute("role")).toBe("img");
     expect(strip?.getAttribute("aria-label")).toContain("Gmail");
     const logos = [...(strip?.querySelectorAll("img") ?? [])].map((logo) => logo.getAttribute("src"));
-    expect(logos).toHaveLength(2 * TOUR_LOGO_SERVICE_COUNT);
-    expect(logos.slice(TOUR_LOGO_SERVICE_COUNT)).toEqual(logos.slice(0, TOUR_LOGO_SERVICE_COUNT));
+    expect(logos).toHaveLength(2 * TOUR_LOGO_COUNT);
+    expect(logos.slice(TOUR_LOGO_COUNT)).toEqual(logos.slice(0, TOUR_LOGO_COUNT));
     // The next card carries none.
     press("data-tour-next");
     expect(card()?.querySelector("[data-tour-logos]")).toBeNull();

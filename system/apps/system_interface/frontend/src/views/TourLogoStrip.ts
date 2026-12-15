@@ -11,7 +11,7 @@
 import m from "mithril";
 
 /** The services shown, in order, by the name their artwork is filed under. */
-const LOGO_SERVICES: readonly string[] = [
+const LOGO_NAMES: readonly string[] = [
   "google-gmail",
   "slack",
   "google-drive",
@@ -35,19 +35,19 @@ const LOGO_MODULES = import.meta.glob<string>(
   { eager: true, query: "?url&no-inline", import: "default" },
 );
 
-const LOGO_URL_BY_SERVICE: Readonly<Record<string, string>> = Object.fromEntries(
+const LOGO_URL_BY_NAME: Readonly<Record<string, string>> = Object.fromEntries(
   Object.entries(LOGO_MODULES).map(([filePath, url]): [string, string] => [
     filePath.slice(filePath.lastIndexOf("/") + 1, -".svg".length),
     url,
   ]),
 );
 
-/** The logos the build found, in the order they are shown. Fewer than ``LOGO_SERVICES`` means the artwork moved,
+/** The logos the build found, in the order they are shown. Fewer than ``LOGO_NAMES`` means the artwork moved,
  *  which would otherwise show only as a shorter row. */
-export const TOUR_LOGO_URLS: readonly string[] = LOGO_SERVICES.map((service) => LOGO_URL_BY_SERVICE[service]).filter(
+export const TOUR_LOGO_URLS: readonly string[] = LOGO_NAMES.map((name) => LOGO_URL_BY_NAME[name]).filter(
   (url): url is string => url !== undefined,
 );
-export const TOUR_LOGO_SERVICE_COUNT = LOGO_SERVICES.length;
+export const TOUR_LOGO_COUNT = LOGO_NAMES.length;
 
 const LOGOS_LABEL =
   "Logos of services a workspace can connect to: Gmail, Slack, Google Drive, Notion, Dropbox, Figma, and more";

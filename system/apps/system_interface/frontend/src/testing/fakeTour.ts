@@ -29,7 +29,7 @@ export const FAKE_TOUR_CARDS: readonly TourCard[] = [
     id: "b",
     text: "About sharing.",
     chromeAnchor: "share",
-    links: [{ label: "Join us", url: "https://example.com/discord", service: "discord", hasQr: false }],
+    links: [{ label: "Join us", url: "https://example.com/discord", brand: "discord", hasQr: false }],
   },
   {
     ...PLAIN_CARD,

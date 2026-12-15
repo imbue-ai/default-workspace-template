@@ -7,10 +7,10 @@
 import m from "mithril";
 import qrcode from "qrcode-generator";
 
-/** The code's side, in px, and the tile's whole width with its padding and edge: what stands under a code (a link's
- *  button) is as wide. */
+/** The code's side, in px, and the tile's whole width: the code (24 units of spacing) with the tile's padding (2.5 a
+ *  side) and its edge (a quarter a side). What stands under a code (a link's button) is as wide. */
 const QR_SIZE_PX = 96;
-export const TOUR_QR_TILE_WIDTH_CLASS = "w-[118px]";
+export const TOUR_QR_TILE_WIDTH_CLASS = "w-29.5";
 
 interface QrDrawing {
   /** How many modules the code is across. */

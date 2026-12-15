@@ -89,7 +89,7 @@ describe("the tour's state machine", () => {
     expect(TOUR_CARDS.find((card) => card.id === "devices")?.chromeAnchor).toBe("share");
     expect(idsWhere((card) => card.links.length > 0)).toEqual(["feedback"]);
     expect(TOUR_CARDS.find((card) => card.id === "feedback")?.links).toEqual([
-      { label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", service: "discord", hasQr: true },
+      { label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", brand: "discord", hasQr: true },
     ]);
     expect(idsWhere((card) => card.image !== null || card.bullets !== null)).toEqual([]);
     // The icons a card's words name are ones the card can draw.

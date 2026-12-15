@@ -313,7 +313,7 @@ function cardLinks(links: readonly TourLink[], openLink: (url: string) => void):
         m(
           "a",
           {
-            "data-tour-link": link.service,
+            "data-tour-link": link.brand,
             href: link.url,
             target: "_blank",
             rel: "noopener",
