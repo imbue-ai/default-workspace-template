@@ -2562,15 +2562,20 @@ def _install_from_an_older_lockfile(node_modules: Path) -> None:
     _finish_npm_install(node_modules, _LEFT_PAD)
 
 
-def _make_apply_repo(tmp_path: Path) -> Path:
-    """A repo root shaped like the live tree: the npm workspace at ``system/`` over every app's frontend."""
-    repo_root = tmp_path / "repo"
+def _copy_frontend_manifests(repo_root: Path) -> None:
+    """Every app's frontend directory under ``repo_root``, holding the workspace's real package.json."""
     for bundle in update_layout.FRONTEND_BUNDLES:
         (repo_root / bundle.frontend_dir).mkdir(parents=True)
         shutil.copy(
             _WORKSPACE_ROOT / bundle.frontend_dir / "package.json",
             repo_root / bundle.frontend_dir / "package.json",
         )
+
+
+def _make_apply_repo(tmp_path: Path) -> Path:
+    """A repo root shaped like the live tree: the npm workspace at ``system/`` over every app's frontend."""
+    repo_root = tmp_path / "repo"
+    _copy_frontend_manifests(repo_root)
     (repo_root / update_layout.NPM_ROOT_DIR / "package.json").write_text("{}")
     # A live workspace has its dependencies installed; a tree without them is the
     # exception, and the tests that want it remove this.
@@ -4301,12 +4306,7 @@ def test_the_apply_expects_the_stamp_each_build_writes_and_sees_a_library_change
     """The apply's expectation is the build's own stamp, so a chat bundle built before a change to
     the dictation library only the chat compiles in no longer passes for the merged source."""
     repo = tmp_path / "repo"
-    for bundle in update_layout.FRONTEND_BUNDLES:
-        (repo / bundle.frontend_dir).mkdir(parents=True)
-        shutil.copy(
-            _WORKSPACE_ROOT / bundle.frontend_dir / "package.json",
-            repo / bundle.frontend_dir / "package.json",
-        )
+    _copy_frontend_manifests(repo)
     for directory in update_layout.FRONTEND_LIB_DIRS:
         (repo / directory / "src").mkdir(parents=True)
         (repo / directory / "src" / "index.ts").write_text("export {};\n")
