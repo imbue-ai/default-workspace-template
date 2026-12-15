@@ -169,6 +169,10 @@ export const SHELL_PROMPT_SETTLE_TICKS = 2;
  *  when they lose it do not turn every press into a fight over the stack. */
 export const WATCHER_RAISE_HOLD_TICKS = 3;
 
+/** How many watcher ticks after the shell answers a show of its own (``leaveKeyboardWhileShowing``) a layout that
+ *  puts the shown window in front is still taken for that show. */
+export const OWN_SHOW_SETTLE_TICKS = 50;
+
 // A parked page is moved far out of the viewport, where browsers stop rendering a cross-origin frame, and made
 // invisible, which keeps it out of clicks, focus, find-in-page and the accessibility tree. Unlike ``display: none``,
 // it keeps the page's size, layout and scroll.
@@ -312,6 +316,13 @@ export interface OverviewPresentation {
   readonly scaleOf: (windowId: string) => number | null;
 }
 
+/** A show the shell is doing by itself: the windows it put on screen once the shell has answered (null until
+ *  then), and the last tick a layout putting one of them in front is taken for it (null until the answer). */
+interface OwnShow {
+  windowIds: ReadonlySet<string> | null;
+  lastTick: number | null;
+}
+
 /** A pixel box relative to the pages' host. */
 interface HostRect {
   left: number;
@@ -333,6 +344,13 @@ export class LivePagesLayer implements PageDriver {
    *  reconcile sees only where the focus ended up, and a window raised and covered again between two redraws (a
    *  press into its page whose click has the shell raise another window) can still hold the document's focus. */
   private readonly passedFocusWindowIds = new Set<string>();
+  /** The show the shell is doing by itself, until the layout that puts its window in front has been reconciled. */
+  private ownShow: OwnShow | null = null;
+  /** The window whose page kept the keyboard as a show of the shell's own put another window in front of it, for as
+   *  long as its frame holds the document's focus: the focus being there is no press to raise it for. */
+  private keptKeyboardWindowId: string | null = null;
+  /** The store's layout loads revision as the last reconcile saw it. */
+  private focusedLayoutLoadsRevision = 0;
   /** Drops the ``ttyd-focus`` posts still pending for the window last focused. */
   private cancelFrameFocus: () => void = () => undefined;
   /** Lets go of what ``start`` took hold of. */
@@ -425,6 +443,7 @@ export class LivePagesLayer implements PageDriver {
     // A focus move from one frame to another fires no event on this document, so a timer reads it too.
     const watchTimer = setInterval(() => {
       this.watchedTicks += 1;
+      this.forgetSettledKeyboardHolds();
       this.raiseWindowOfActiveFrame(true);
       this.pageToHandBack = null;
     }, FOCUS_WATCH_INTERVAL_MS);
@@ -497,6 +516,41 @@ export class LivePagesLayer implements PageDriver {
     const page = this.activePage();
     if (page === undefined || page.windowId === windowId) return;
     this.host.focus({ preventScroll: true });
+  }
+
+  /** The shell is showing a page by itself, nobody having asked (``shown`` settles with the windows that show it).
+   *  Until the layout that puts one of those windows in front has been reconciled, a change of the focused window
+   *  that arrives with a layout leaves the keyboard where it is when another window's page or a field of the
+   *  shell's own holds it: whoever is typing keeps typing, and the window shown stands in front all the same. */
+  leaveKeyboardWhileShowing(shown: Promise<readonly string[]>): void {
+    const show: OwnShow = { windowIds: null, lastTick: null };
+    this.ownShow = show;
+    shown.then(
+      (windowIds) => {
+        if (this.ownShow !== show) return;
+        const isSettled =
+          windowIds.length === 0 ||
+          (this.lastFocusedWindowId !== null && windowIds.includes(this.lastFocusedWindowId));
+        if (isSettled) {
+          this.ownShow = null;
+          return;
+        }
+        show.windowIds = new Set(windowIds);
+        show.lastTick = this.watchedTicks + OWN_SHOW_SETTLE_TICKS;
+      },
+      () => {
+        if (this.ownShow === show) this.ownShow = null;
+      },
+    );
+  }
+
+  /** Drop a show of the shell's own whose layout never came in time, and the keyboard kept from one once the focus
+   *  has left that page. */
+  private forgetSettledKeyboardHolds(): void {
+    if (this.ownShow?.lastTick != null && this.watchedTicks > this.ownShow.lastTick) this.ownShow = null;
+    if (this.keptKeyboardWindowId !== null && this.activePage()?.windowId !== this.keptKeyboardWindowId) {
+      this.keptKeyboardWindowId = null;
+    }
   }
 
   /** Make every page inert for the length of a press on a handle (the drag it may become begins
@@ -888,13 +942,20 @@ export class LivePagesLayer implements PageDriver {
 
   /** When the focused window changes, however it was raised, take the document's focus off every other window's
    *  page and give the focused window's page the frame focus once. A focus that went to another window and came
-   *  back since the last reconcile is a change too. */
+   *  back since the last reconcile is a change too. A change a show of the shell's own brought leaves the keyboard
+   *  with whatever holds it (``leaveKeyboardWhileShowing``). */
   private focusIfChanged(focused: string | null): void {
+    const isOwnShow = this.isOwnShowArriving(focused);
     const hasPassedThroughAnother = this.passedFocusWindowIds.size > 0;
     this.passedFocusWindowIds.clear();
     if (focused === this.lastFocusedWindowId && !hasPassedThroughAnother) return;
     this.lastFocusedWindowId = focused;
     this.cancelFrameFocus();
+    if (isOwnShow && this.isKeyboardHeldOutside(focused)) {
+      this.keptKeyboardWindowId = this.activePage()?.windowId ?? null;
+      return;
+    }
+    this.keptKeyboardWindowId = null;
     this.takeFocusFromOtherPages(focused);
     const page = focused === null ? undefined : this.pages.get(focused);
     if (page === undefined) return;
@@ -908,6 +969,36 @@ export class LivePagesLayer implements PageDriver {
     // nothing more about what happens in it. A page that has not loaded yet (the shell's boot, a window just
     // opened) may still declare the contract, so its raise says nothing; a click into it still counts.
     if (page.greetedDesktopId !== null) this.noteFocusLandingIn(page);
+  }
+
+  /** Whether the desktop's focused window is ``focused`` because of the show the shell is doing by itself: a layout
+   *  arrived since the last reconcile while that show was out, or put one of the windows it showed in front, which
+   *  settles it. A change a gesture of this client's made comes with no layout. */
+  private isOwnShowArriving(focused: string | null): boolean {
+    const layoutLoadsRevision = this.store.getLayoutLoadsRevision();
+    const isLayoutLoaded = layoutLoadsRevision !== this.focusedLayoutLoadsRevision;
+    this.focusedLayoutLoadsRevision = layoutLoadsRevision;
+    const show = this.ownShow;
+    if (show === null || !isLayoutLoaded || !this.isOnDesktop() || this.overview !== null) return false;
+    if (show.windowIds === null) return true;
+    if (focused === null || !show.windowIds.has(focused)) return false;
+    this.ownShow = null;
+    return true;
+  }
+
+  /** Whether the keyboard is somewhere other than ``focused``'s page that a show of the shell's own leaves it: in
+   *  another window's page, or in a field of the shell's own (the launcher's). */
+  private isKeyboardHeldOutside(focused: string | null): boolean {
+    const active = document.activeElement;
+    if (active instanceof HTMLIFrameElement) {
+      const page = this.pageOfFrame(active);
+      return page !== undefined && page.windowId !== focused;
+    }
+    return (
+      active instanceof HTMLInputElement ||
+      active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLElement && active.isContentEditable)
+    );
   }
 
   /** Whether ``windowId`` is the window the last reconcile focused and, on the desktop, still the one the store focuses. */
@@ -932,6 +1023,7 @@ export class LivePagesLayer implements PageDriver {
   private landedPage(): LivePage | undefined {
     const page = this.activePage();
     if (page === undefined || page.windowId === this.lastFocusedWindowId) return undefined;
+    if (page.windowId === this.keptKeyboardWindowId) return undefined;
     // A window focused since the last reconcile may hold the focus from then, whatever the store focuses now.
     if (this.passedFocusWindowIds.has(page.windowId)) return undefined;
     if (!this.isShown(page) || page.isCovered || this.isGestureActive) return undefined;

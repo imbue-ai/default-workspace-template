@@ -73,6 +73,7 @@ import {
   LivePagesLayer,
   DESKTOP_ROOT_ATTRIBUTE,
   FOCUS_WATCH_INTERVAL_MS,
+  OWN_SHOW_SETTLE_TICKS,
   PAGE_FRAME_ALLOW,
   SHELL_PROMPT_SETTLE_TICKS,
   WATCHER_RAISE_HOLD_TICKS,
@@ -2916,6 +2917,177 @@ describe("raising the window the document's focus lands in", () => {
     expect(vi.getTimerCount()).toBe(timers);
     newer.stop();
     expect(vi.getTimerCount()).toBe(timers - 1);
+  });
+});
+
+describe("a window the shell shows by itself", () => {
+  const SHOW_TYPE = "onboarding:show-checklist";
+
+  /** The window the active desktop's stack ends with. */
+  function topWindowId(): string | undefined {
+    const placements = activePlacements(store.getState());
+    return placements[placements.length - 1]?.window_id;
+  }
+
+  /** The shell's layout of this client with ``windowId`` raised in front of win-1 and win-2, delivered as the shell's
+   *  broadcast of it, read and reconciled. */
+  async function deliverLayoutWithRaised(windowId: string): Promise<void> {
+    const others = ["win-1", "win-2", "win-3"].filter((id) => id !== windowId);
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [...others.map((id) => placementRecord(id)), placementRecord(windowId)],
+    });
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+    layer.reconcile();
+  }
+
+  beforeEach(() => {
+    // Notes shows a page for the message, as the checklist's manifest declares for its own.
+    socket
+      .deliver()
+      .onAppsUpdated([
+        docs,
+        appRecord("notes", {
+          url: "http://127.0.0.1:7002",
+          message_handlers: [{ type: SHOW_TYPE, path: null, show: "/" }],
+        }),
+      ]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    store.raiseWindow("win-1");
+    layer.reconcile();
+    api.relayDeliveries = [{ app: "notes", window_id: "win-2", has_no_desktop_window: false }];
+  });
+
+  it("leaves the keyboard in the page that holds it while the shown window comes in front, and raises nothing back", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    const grants = spyOnFrame("win-2");
+
+    const showing = store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    await showing;
+
+    expect(activeFocusedWindowId(store.getState())).toBe("win-2");
+    expect(document.activeElement).toBe(frameOf("win-1"));
+    window.dispatchEvent(new Event("blur"));
+    vi.advanceTimersByTime(FOCUS_GRANT_SCHEDULE_MS);
+    tick(WATCHER_RAISE_HOLD_TICKS + 1);
+    expect(grantsSeen(grants)).toBe(0);
+    expect(topWindowId()).toBe("win-2");
+    expect(document.activeElement).toBe(frameOf("win-1"));
+  });
+
+  it("leaves the keyboard where it is when the shell answers before the layout arrives", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+
+    expect(topWindowId()).toBe("win-2");
+    expect(document.activeElement).toBe(frameOf("win-1"));
+  });
+
+  it("leaves the keyboard in a field of the shell's own and asks the shown page to take none", async () => {
+    const field = document.createElement("textarea");
+    document.body.appendChild(field);
+    field.focus();
+    const grants = spyOnFrame("win-2");
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    vi.advanceTimersByTime(FOCUS_GRANT_SCHEDULE_MS);
+
+    expect(document.activeElement).toBe(field);
+    expect(grantsSeen(grants)).toBe(0);
+    field.remove();
+  });
+
+  it("gives the shown window's page the keyboard, as any raise does, when nothing holds it", async () => {
+    host.focus();
+    const grants = spyOnFrame("win-2");
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    vi.advanceTimersByTime(FOCUS_GRANT_SCHEDULE_MS);
+
+    expect(grantsSeen(grants)).toBe(3);
+  });
+
+  it("raises the window of the page that kept the keyboard once a press lands in it again", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+    tick();
+    expect(topWindowId()).toBe("win-2");
+
+    // A press on the shell's own chrome, then one into the page.
+    host.focus();
+    tick();
+    frameOf("win-1").focus();
+    window.dispatchEvent(new Event("blur"));
+
+    expect(topWindowId()).toBe("win-1");
+  });
+
+  it("takes the keyboard from the page that kept it for any raise after the show's own", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    await store.showRegisteredPage(SHOW_TYPE);
+    await deliverLayoutWithRaised("win-2");
+
+    // Another window raised by the shell's layout (an agent's open), then one raised by this client.
+    await deliverLayoutWithRaised("win-3");
+    expect(document.activeElement).toBe(host);
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+    store.raiseWindow("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("takes the keyboard for a raise of this client's own while the shell has yet to answer", async () => {
+    let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
+    vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    const showing = store.showRegisteredPage(SHOW_TYPE);
+    await settle();
+    store.raiseWindow("win-2");
+    layer.reconcile();
+    expect(document.activeElement).toBe(host);
+
+    answer({ deliveries: api.relayDeliveries });
+    await showing;
+  });
+
+  it("takes the keyboard for a layout that brings the shown window in front only after the show stopped waiting for it", async () => {
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    tick(OWN_SHOW_SETTLE_TICKS + 1);
+    await deliverLayoutWithRaised("win-2");
+
+    expect(document.activeElement).toBe(host);
+  });
+
+  it("takes the keyboard as before when the relay fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    api.refusal = "notes did not take it: could not be reached";
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    api.refusal = null;
+    await deliverLayoutWithRaised("win-2");
+
+    expect(document.activeElement).toBe(host);
+    warn.mockRestore();
   });
 });
 
