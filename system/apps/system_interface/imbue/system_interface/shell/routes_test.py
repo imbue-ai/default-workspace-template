@@ -2800,28 +2800,29 @@ def _show_path(client: FlaskClient, path: str) -> Any:
     return _op(client, "show", {"app": "buddy", "path": path, "client": "c1"}, _BUDDY_REQUESTER)
 
 
-def _clicked_in(client: FlaskClient, window_id: str, seconds_ago: float) -> None:
-    """A heartbeat of c1's page reporting a click in ``window_id`` ``seconds_ago``."""
+def _clicked_in(client: FlaskClient, window_id: str, seconds_ago: float, is_window_dated: bool = True) -> None:
+    """A heartbeat of c1's page reporting a click in ``window_id`` ``seconds_ago``; a page from before the per-window
+    age (not ``is_window_dated``) dates it only by the heartbeat's own age."""
+    report: dict[str, Any] = {"window_id": window_id, "app": "buddy", "kind": "input"}
+    if is_window_dated:
+        report["input_age_seconds"] = seconds_ago
     beat = client.post(
         "/api/presence/heartbeat",
-        json={
-            "input_age_seconds": seconds_ago,
-            "client_id": "c1",
-            "input_windows": [
-                {"window_id": window_id, "app": "buddy", "kind": "input", "input_age_seconds": seconds_ago}
-            ],
-        },
+        json={"input_age_seconds": seconds_ago, "client_id": "c1", "input_windows": [report]},
         headers=identity_headers(_BOB_IDENTITY),
     )
     assert beat.status_code == 200
 
 
+# CLEANUP: drop the undated case with the shell's fallback for pages that send no per-window age (shell/state.py).
+@pytest.mark.parametrize("is_window_dated", [True, False])
 def test_a_show_never_repoints_the_window_an_earlier_show_put_up_until_the_person_clicks_in_it(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, is_window_dated: bool
 ) -> None:
     """An app's show puts its path in the pinned window; a second show while nobody has touched that window opens a
     window of its own rather than replacing what the first put up. A click in the pinned window from before the first
-    show changes nothing; one after it does, and the next show takes the pinned window again."""
+    show changes nothing; one after it does, and the next show takes the pinned window again. A page that dates no
+    window's input is dated by its heartbeat's newest input instead."""
     app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
     client = app.test_client()
     _register_client(app, "c1", "home")
@@ -2837,12 +2838,12 @@ def test_a_show_never_repoints_the_window_an_earlier_show_put_up_until_the_perso
     assert window_paths[pinned_id]["path"] == _SHOW_PATH
     assert _paths_by_window(client)[second["window_id"]] == _LATER_SHOW_PATH
 
-    _clicked_in(client, pinned_id, seconds_ago=3600.0)
+    _clicked_in(client, pinned_id, seconds_ago=3600.0, is_window_dated=is_window_dated)
     third = _show_path(client, "/?doc=agent-10").get_json()
     assert third["shown"] == "opened"
     assert third["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
 
-    _clicked_in(client, pinned_id, seconds_ago=0.0)
+    _clicked_in(client, pinned_id, seconds_ago=0.0, is_window_dated=is_window_dated)
     fourth = _show_path(client, "/?doc=agent-11").get_json()
     assert (fourth["shown"], fourth["window_id"]) == ("pinned", pinned_id)
     assert fourth["layout"]["window_paths"][pinned_id]["path"] == "/?doc=agent-11"
