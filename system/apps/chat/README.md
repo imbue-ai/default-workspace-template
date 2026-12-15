@@ -425,10 +425,11 @@ place of the ready line) until a read reports it false.
 A handoff (`chat_handoffs.py`) is how a chat moves to another harness:
 `POST /api/chats/<chat-id>/handoff` with an `account_id` and the message typed
 for the new agent. In place of a message, `resend_refused_by` names a sign-in or
-usage-limit failure whose refused messages the switch carries, as they were first
-sent: the first as its message, the rest held behind it (what "Switch to another
-provider" on that failure's card sends). The chat app stops the current agent's turn and hands its
-queue back (draining), asks the agent for a summary through the
+usage-limit failure whose refused messages the switch carries, as they were
+first sent: the first as its message, the rest held behind it (what "Switch to
+another provider" on that failure's card sends). The chat app stops the current
+agent's turn and hands its queue back (draining), asks the agent for a summary
+through the
 `handoff-summary` skill unless a fresh one exists (summarizing), then archives
 it under `archived-<seq>-<name>-<id>` with one `mngr rename`, stops it while it
 creates the successor under a pre-minted id with the chat's name, the account's
