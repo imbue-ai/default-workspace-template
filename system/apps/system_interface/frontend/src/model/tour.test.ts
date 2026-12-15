@@ -187,6 +187,11 @@ function controller(
   return { tour, highlights, actions, scheduled, redraws: () => redraws };
 }
 
+/** The delays of the starts the controller scheduled and not yet run. */
+function delays(scheduled: readonly { delayMs: number }[]): number[] {
+  return scheduled.map((entry) => entry.delayMs);
+}
+
 /** Run every start the controller scheduled and not yet run. */
 function fire(scheduled: { callback: () => void }[]): void {
   const pending = scheduled.splice(0);
@@ -200,7 +205,7 @@ describe("TourController", () => {
     await tour.load();
     expect(scheduled).toEqual([]);
     tour.noteAgentWorking(true);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([4000]);
+    expect(delays(scheduled)).toEqual([4000]);
     fire(scheduled);
     await settle();
 
@@ -237,7 +242,7 @@ describe("TourController", () => {
     tour.noteAgentWorking(false);
     const firstStretch = scheduled.splice(0);
     tour.noteAgentWorking(true);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
 
     // The first stretch's wait runs out while the agent is at work again.
     fire(firstStretch);
@@ -255,7 +260,7 @@ describe("TourController", () => {
     tour.noteAgentWorking(true);
     expect(scheduled).toEqual([]);
     await tour.load();
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
@@ -479,11 +484,6 @@ describe("TourController", () => {
   });
 });
 
-/** The delays of the starts the controller scheduled and not yet run. */
-function delays(scheduled: readonly { delayMs: number }[]): number[] {
-  return scheduled.map((entry) => entry.delayMs);
-}
-
 describe("the checklist's wait, which the tour's own begin and resume do not wait out", () => {
   it("puts the checklist up only after the default wait of work", async () => {
     const api = new FakeTourApi();
@@ -614,7 +614,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     expect(tour.getState()).toEqual(IDLE_TOUR);
 
     tour.noteFirstConversationPending(false, true, false);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
 
@@ -794,7 +794,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
       // A word dropped with its page is no page's word.
       tour.noteFirstConversationPending(false, false, false);
 
-      expect(scheduled.map((entry) => entry.delayMs)).toEqual([FIRST_CONVERSATION_WORD_WAIT_MS]);
+      expect(delays(scheduled)).toEqual([FIRST_CONVERSATION_WORD_WAIT_MS]);
       await settle();
       expect(tour.getState()).toEqual(IDLE_TOUR);
       expect(actions).toEqual([]);
@@ -825,7 +825,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     const wordWait = scheduled.splice(0);
 
     tour.noteFirstConversationPending(false, true, false);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
@@ -872,7 +872,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     await tour.load();
     tour.noteAgentWorking(true);
     fire(scheduled);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
