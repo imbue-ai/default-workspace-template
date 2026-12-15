@@ -38,7 +38,7 @@ Its examples are the bar to brainstorm against: suggest them where they fit the 
 | Writing | Notes to draft; Novel scene and character planner; Daily journal; Reading tracker |
 | Art & design | Client and booking tracker; Commission tracker; Creative brief from a client email; Portfolio site |
 | Film & video | Shoot planner and shot list; YouTube video pipeline; Editing clients and invoices |
-| Game dev | Indie game production tracker; Living game design doc; Playtest feedback log |
+| Game dev | [Examples](app-ideas/game-dev.md) |
 | Books | Reading tracker with goals; Book club picks and notes; Quotes and highlights library |
 | Movies | Movie and TV watchlist; Movie night picker; Watched log with ratings |
 | Music | Song ideas bank; Practice log and setlist builder; Concert tracker |
