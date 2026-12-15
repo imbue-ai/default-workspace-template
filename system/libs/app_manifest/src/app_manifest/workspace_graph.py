@@ -94,16 +94,6 @@ def _read_toml(path: Path) -> dict[str, object]:
         raise SuiteSelectionError(f"cannot read {path}: {e}") from e
 
 
-def _read_json(path: Path) -> dict[str, object]:
-    try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
-        raise SuiteSelectionError(f"cannot read {path}: {e}") from e
-    if not isinstance(loaded, dict):
-        raise SuiteSelectionError(f"{path} is not a JSON object")
-    return loaded
-
-
 def _table(value: object) -> dict[str, object]:
     return {str(key): item for key, item in value.items()} if isinstance(value, dict) else {}
 
