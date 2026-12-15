@@ -1069,16 +1069,8 @@ def test_a_boot_that_cannot_tell_its_host_directory_holds_nothing_back(
     ids=["a_creations_boot", "any_other_boot"],
 )
 def test_the_boot_goes_on_when_the_first_pages_hold_cannot_be_marked_or_cleared(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    is_creation_boot: bool,
-    expected_warning: str,
+    tmp_path: Path, is_creation_boot: bool, expected_warning: str
 ) -> None:
-    host_dir = _stage_the_initial_data_entry(
-        tmp_path, monkeypatch, _UV_RUNNING_THE_ENTRY
-    )
-    if is_creation_boot:
-        (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
     a_file_where_a_directory_is_needed = tmp_path / "not-a-directory"
     a_file_where_a_directory_is_needed.write_text("")
 
