@@ -30,7 +30,7 @@ LOCKFILE_NAME = "package-lock.json"
 INSTALLED_LOCKFILE = "node_modules/.package-lock.json"
 
 # A stamping ``postbuild``: ``git rev-parse HEAD:<path>... > <dir>/.source-tree-hash``.
-STAMPING_POSTBUILD_PATTERN = re.compile(
+_STAMPING_POSTBUILD_PATTERN = re.compile(
     r"git rev-parse (?P<refs>(?:HEAD:\S+\s+)+)>\s*(?P<stamp>\S+/\.source-tree-hash)"
 )
 
@@ -62,7 +62,7 @@ class NpmWorkspace(NamedTuple):
 
 def read_build_stamp(postbuild: str) -> BuildStamp | None:
     """The stamp a ``postbuild`` writes, or None for one that writes no stamp."""
-    match = STAMPING_POSTBUILD_PATTERN.search(postbuild)
+    match = _STAMPING_POSTBUILD_PATTERN.search(postbuild)
     if match is None:
         return None
     return BuildStamp(
