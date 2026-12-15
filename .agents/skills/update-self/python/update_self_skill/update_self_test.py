@@ -2212,6 +2212,13 @@ def _app_dir(bundle: update_layout.FrontendBundle) -> str:
     return bundle.frontend_dir.removesuffix("/frontend")
 
 
+def _bundle_entries() -> list[tuple[str, str]]:
+    """Each bundle the apply installs, as the ``(app, static dir)`` a ``--worker-bundle`` names."""
+    return sorted(
+        (bundle.app, bundle.static_dir) for bundle in update_layout.FRONTEND_BUNDLES
+    )
+
+
 def test_the_worker_reports_every_bundle_the_apply_installs() -> None:
     """The lead passes each reported bundle to the apply as a ``--worker-bundle``, and the apply
     installs the worker's builds only when every app's is named: a bundle missing here sends the
@@ -2220,9 +2227,7 @@ def test_the_worker_reports_every_bundle_the_apply_installs() -> None:
     entries = re.findall(
         r"^  - `([a-z_]+)=<your work_dir>/([^`]+)`$", item, re.MULTILINE
     )
-    assert sorted(entries) == sorted(
-        (bundle.app, bundle.static_dir) for bundle in update_layout.FRONTEND_BUNDLES
-    )
+    assert sorted(entries) == _bundle_entries()
 
 
 def test_the_critical_app_go_live_passes_every_bundle_the_apply_installs() -> None:
@@ -2234,9 +2239,7 @@ def test_the_critical_app_go_live_passes_every_bundle_the_apply_installs() -> No
     entries = re.findall(
         r'--worker-bundle "([a-z_]+)=\$WORK_DIR/([^"]+)"', critical_app
     )
-    assert sorted(entries) == sorted(
-        (bundle.app, bundle.static_dir) for bundle in update_layout.FRONTEND_BUNDLES
-    )
+    assert sorted(entries) == _bundle_entries()
 
 
 def test_a_catch_up_rebuilds_the_bundles_when_any_of_their_inputs_moved() -> None:
