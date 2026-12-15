@@ -2059,7 +2059,7 @@
                 "type": "null"
               }
             ],
-            "description": "The version the settings' channel is on, as the workspace last read it; null when it has read nothing for that channel. The workspace reads it at most once an hour, or at once when a client checks for an update, and this read does not"
+            "description": "The version the settings' channel is on, as the workspace last read it; null when it has read nothing for that channel. The workspace reads it at most once an hour, or at once when a client checks for an update (POST /api/workspace/update/check); this read does not read the feed"
           },
           "installed_version": {
             "description": "The version of the workspace's checkout, as the status route answers it; '' when it names none",
