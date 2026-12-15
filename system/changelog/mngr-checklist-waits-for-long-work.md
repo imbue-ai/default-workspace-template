@@ -1,0 +1,1 @@
+The desktop-interface contract says the onboarding checklist comes up by itself after 15 seconds of the agent's unbroken work (`checklist_wait_ms` per visit), and that the tour's own begin and resume wait for nothing.

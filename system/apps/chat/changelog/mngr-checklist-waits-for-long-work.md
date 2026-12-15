@@ -1,0 +1,1 @@
+The browser tests of the onboarding checklist and the tour land on the shell with `checklist_wait_ms=0`, so the checklist comes up as soon as the agent works there, as it did before the shell's default wait became 15 seconds.
