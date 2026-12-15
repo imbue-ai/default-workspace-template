@@ -41,9 +41,10 @@ class FrontendLayout(NamedTuple):
     """What one tree's frontend build reads and writes.
 
     ``unlocated`` holds the packages with a ``build`` whose bundle cannot be found: a
-    ``postbuild`` that writes no stamp this reader can parse, or a manifest it cannot
-    read. Their bundles can be neither verified nor copied, so their presence makes the
-    apply build live.
+    ``postbuild`` that writes no stamp this reader can parse, a manifest it cannot
+    read, or a bundle that shares its app's name with another (the apply keys its
+    stamps and copies by that name). Their bundles can be neither verified nor copied,
+    so their presence makes the apply build live.
     """
 
     is_npm_workspace: bool
@@ -121,6 +122,10 @@ def read_frontend_layout(repo_root: Path) -> FrontendLayout:
             unlocated.append(package.directory)
         else:
             bundles.append(bundle)
+    apps = [bundle.app for bundle in bundles]
+    shared = {bundle for bundle in bundles if apps.count(bundle.app) > 1}
+    unlocated.extend(bundle.frontend_dir for bundle in bundles if bundle in shared)
+    bundles = [bundle for bundle in bundles if bundle not in shared]
     builds = {bundle.frontend_dir for bundle in bundles} | set(unlocated)
     reached = workspace_dependencies(workspace.packages)
     libraries = {
