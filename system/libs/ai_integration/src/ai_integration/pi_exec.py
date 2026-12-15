@@ -315,17 +315,25 @@ def run_pi(
 
 
 def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
-    """The error a pi that exited non-zero raises: its stderr's, else the failure its stdout records."""
+    """The error a pi that exited non-zero raises: the failure its stdout records when that names a kind, else its stderr's."""
     prefix = f"pi exited {finished.returncode}"
     stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]
+    try:
+        parse_pi_json_output(finished.stdout)
+        recorded = None
+    except ProviderCallError as e:
+        recorded = e
+    if recorded is not None and recorded.kind is not None:
+        stderr_suffix = f"; stderr: {stderr_tail}" if stderr_tail else ""
+        return provider_call_error(
+            f"{prefix}: {recorded}{stderr_suffix}", recorded.kind
+        )
     if stderr_tail:
         return provider_call_error(
             f"{prefix}: {stderr_tail}", classify_pi_failure(stderr_tail)
         )
-    try:
-        parse_pi_json_output(finished.stdout)
-    except ProviderCallError as e:
-        return provider_call_error(f"{prefix}: {e}", e.kind)
+    if recorded is not None:
+        return provider_call_error(f"{prefix}: {recorded}", recorded.kind)
     return ProviderCallError(
         f"{prefix}: {finished.stdout.strip()[-_STDERR_DETAIL_CHARS:] or 'no output'}"
     )

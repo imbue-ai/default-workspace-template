@@ -1847,6 +1847,16 @@ _PI_REJECTED_KEY = _pi_failed_call(
         ),
         pytest.param(
             "pi",
+            _PI_CHATGPT_USAGE_LIMIT,
+            "(node:4242) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.",
+            1,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "hit your ChatGPT usage limit",
+            id="pi-usage-limit-exiting-1-with-a-warning-on-stderr",
+        ),
+        pytest.param(
+            "pi",
             _PI_REJECTED_KEY,
             "",
             0,
