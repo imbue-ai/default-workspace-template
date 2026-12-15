@@ -96,8 +96,8 @@ let isAgentWorkingReported = false;
 
 /**
  * After a look at this page's chat: tell the shell whether a reply is under way in it, when that has changed since
- * the shell was last told. The shell puts the onboarding checklist up, or begins the show-around tour, when an agent
- * goes to work, and a chat page knows a turn's start and end on every harness.
+ * the shell was last told. The shell begins or resumes its show-around tour when an agent goes to work, and puts the
+ * onboarding checklist up once one has worked a while, and a chat page knows a turn's start and end on every harness.
  */
 export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
