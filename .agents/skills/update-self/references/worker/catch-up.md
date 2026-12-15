@@ -89,14 +89,15 @@ your edits.
   already live in that state.
 - **Playwright** for a web surface with a file you resolved a conflict in, as
   4b drives it.
-- **Bundles**: rebuild all eight when you reported them and `$PRE..HEAD`
-  touches what they are built from: the directory of any of the eight apps
+- **Bundles**: rebuild them all when you reported them and `$PRE..HEAD`
+  touches what they are built from: the directory of any app with a bundle
   (`system/apps/system_interface/`, `system/apps/chat/`,
   `system/apps/getting_started/`, `system/apps/files/`,
   `system/apps/routines/`, `system/apps/screen/`,
-  `system/apps/style_guide/`, `system/apps/onboarding_checklist/`),
-  `system/libs/workspace_ui/`,
-  `system/package.json`, or `system/package-lock.json`.
+  `system/apps/style_guide/`, `system/apps/onboarding_checklist/`,
+  `system/apps/system_monitor/`), `system/libs/workspace_ui/`,
+  `system/libs/workspace_voice/`, `system/package.json`, or
+  `system/package-lock.json`.
 - **Customization survival** for a creation the update touches (the scope
   files) whose files the incoming commits also change.
 - **Review gates**: a conflict you resolved here is merge work, in 4c's

@@ -68,31 +68,17 @@ SYSTEM_MONITOR_DIR = "system/apps/system_monitor"
 
 SYSTEM_MONITOR_FRONTEND_DIR = f"{SYSTEM_MONITOR_DIR}/frontend"
 
-# The frontends' shared library (source only: each app's build compiles what it imports) and
+# The frontends' shared libraries (source only: each app's build compiles what it imports) and
 # the npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
 FRONTEND_LIB_DIR = "system/libs/workspace_ui"
+
+FRONTEND_VOICE_LIB_DIR = "system/libs/workspace_voice"
+
+FRONTEND_LIB_DIRS = (FRONTEND_LIB_DIR, FRONTEND_VOICE_LIB_DIR)
 
 NPM_ROOT_DIR = "system"
 
 NPM_LOCKFILE = f"{NPM_ROOT_DIR}/package-lock.json"
-
-# The manifests whose change means the frontends' dependencies moved (an ``npm ci``).
-NPM_MANIFEST_PATHS = frozenset(
-    {
-        f"{NPM_ROOT_DIR}/package.json",
-        NPM_LOCKFILE,
-        f"{FRONTEND_DIR}/package.json",
-        f"{CHAT_FRONTEND_DIR}/package.json",
-        f"{GETTING_STARTED_FRONTEND_DIR}/package.json",
-        f"{FILES_FRONTEND_DIR}/package.json",
-        f"{ROUTINES_FRONTEND_DIR}/package.json",
-        f"{SCREEN_FRONTEND_DIR}/package.json",
-        f"{STYLE_GUIDE_FRONTEND_DIR}/package.json",
-        f"{ONBOARDING_CHECKLIST_FRONTEND_DIR}/package.json",
-        f"{SYSTEM_MONITOR_FRONTEND_DIR}/package.json",
-        f"{FRONTEND_LIB_DIR}/package.json",
-    }
-)
 
 # The tooling every frontend shares; a change re-emits every bundle like a source change.
 FRONTEND_TOOLING_PATHS = frozenset(
@@ -101,20 +87,6 @@ FRONTEND_TOOLING_PATHS = frozenset(
         f"{NPM_ROOT_DIR}/.prettierrc",
         f"{NPM_ROOT_DIR}/tsconfig.base.json",
     }
-)
-
-# Every directory whose change re-emits a bundle: each frontend and the library they share.
-FRONTEND_SOURCE_DIRS = (
-    FRONTEND_DIR,
-    CHAT_FRONTEND_DIR,
-    GETTING_STARTED_FRONTEND_DIR,
-    FILES_FRONTEND_DIR,
-    ROUTINES_FRONTEND_DIR,
-    SCREEN_FRONTEND_DIR,
-    STYLE_GUIDE_FRONTEND_DIR,
-    ONBOARDING_CHECKLIST_FRONTEND_DIR,
-    SYSTEM_MONITOR_FRONTEND_DIR,
-    FRONTEND_LIB_DIR,
 )
 
 # mngr is installed from the public repo at the commit pyproject.toml pins in
@@ -275,6 +247,21 @@ FRONTEND_BUNDLES = (
         SYSTEM_MONITOR_STATIC_DIR,
         SYSTEM_MONITOR_FRONTEND_BUILD_INDEX,
     ),
+)
+
+# Every directory whose change re-emits a bundle: each frontend and the libraries they compile in.
+FRONTEND_SOURCE_DIRS = (
+    *(bundle.frontend_dir for bundle in FRONTEND_BUNDLES),
+    *FRONTEND_LIB_DIRS,
+)
+
+# The manifests whose change means the frontends' dependencies moved (an ``npm ci``).
+NPM_MANIFEST_PATHS = frozenset(
+    {
+        f"{NPM_ROOT_DIR}/package.json",
+        NPM_LOCKFILE,
+        *(f"{directory}/package.json" for directory in FRONTEND_SOURCE_DIRS),
+    }
 )
 
 # The identity stamp each frontend build writes into its bundle: the git tree

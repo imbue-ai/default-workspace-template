@@ -2194,6 +2194,70 @@ def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     )
 
 
+def _list_item(text: str, label: str) -> str:
+    """One top-level ``- **<label>**`` item of a markdown list, its nested lines included."""
+    start = text.index(f"\n- **{label}**")
+    end = text.find("\n- ", start + 1)
+    return text[start : None if end == -1 else end]
+
+
+_CODE_SPAN = re.compile(r"`([^`\n]+)`")
+
+
+def _code_spans(text: str) -> set[str]:
+    return set(_CODE_SPAN.findall(text))
+
+
+def _app_dir(bundle: update_layout.FrontendBundle) -> str:
+    return bundle.frontend_dir.removesuffix("/frontend")
+
+
+def test_the_worker_reports_every_bundle_the_apply_installs() -> None:
+    """The lead passes each reported bundle to the apply as a ``--worker-bundle``, and the apply
+    installs the worker's builds only when every app's is named: a bundle missing here sends the
+    apply into a live ``npm ci``, which a workspace short on memory cannot afford."""
+    item = _list_item(_reference("worker/report.md"), "Built frontend bundles")
+    entries = re.findall(
+        r"^  - `([a-z_]+)=<your work_dir>/([^`]+)`$", item, re.MULTILINE
+    )
+    assert sorted(entries) == sorted(
+        (bundle.app, bundle.static_dir) for bundle in update_layout.FRONTEND_BUNDLES
+    )
+
+
+def test_a_catch_up_rebuilds_the_bundles_when_any_of_their_inputs_moved() -> None:
+    item = _list_item(_reference("worker/catch-up.md"), "Bundles")
+    named = _code_spans(item)
+    built_from = {
+        *(f"{_app_dir(bundle)}/" for bundle in update_layout.FRONTEND_BUNDLES),
+        *(f"{directory}/" for directory in update_layout.FRONTEND_LIB_DIRS),
+        f"{update_layout.NPM_ROOT_DIR}/package.json",
+        update_layout.NPM_LOCKFILE,
+    }
+    assert built_from - named == set()
+
+
+def test_the_apply_takes_the_critical_app_leases_for_any_frontend_it_rebuilds() -> None:
+    """One build emits every bundle, the critical apps' included, so a change under any frontend
+    or a library they compile in must take the leases."""
+    named = _code_spans(
+        _section(
+            _reference("applying-the-update.md"), "## 4. Take the critical-app leases"
+        )
+    )
+    rebuilt = [
+        *(bundle.frontend_dir for bundle in update_layout.FRONTEND_BUNDLES),
+        *update_layout.FRONTEND_LIB_DIRS,
+    ]
+    assert [
+        directory
+        for directory in rebuilt
+        if not any(
+            f"{directory}/".startswith(path) for path in named if path.endswith("/")
+        )
+    ] == []
+
+
 def _run_prose(repo: Path, script: str) -> str:
     """Run commands lifted from the skill's prose in ``repo``; their stdout."""
     return subprocess.run(
@@ -3102,6 +3166,35 @@ def test_plan_apply_counts_every_frontend_file_not_just_src(path: str) -> None:
 def test_plan_apply_reads_every_npm_manifest_of_the_workspace(path: str) -> None:
     plan = _plan([path])
     assert plan.frontend_manifest and not plan.frontend_src
+
+
+def _npm_workspace_packages() -> list[str]:
+    """Every package of the frontends' npm workspace, as ``system/package.json`` declares it."""
+    manifest = json.loads(
+        (_WORKSPACE_ROOT / update_layout.NPM_ROOT_DIR / "package.json").read_text()
+    )
+    return [
+        f"{update_layout.NPM_ROOT_DIR}/{package}" for package in manifest["workspaces"]
+    ]
+
+
+@pytest.mark.parametrize("package", _npm_workspace_packages())
+def test_plan_apply_rebuilds_on_a_change_to_any_package_the_build_compiles(
+    package: str,
+) -> None:
+    """A package of the npm workspace the plan does not know is one whose change lands without a
+    rebuild, leaving every page on the bundle built before it."""
+    assert _plan([f"{package}/src/index.ts"]).frontend_src
+    assert _plan([f"{package}/package.json"]).frontend_manifest
+
+
+def test_every_app_the_npm_build_emits_has_a_bundle_the_apply_installs() -> None:
+    apps = {
+        package
+        for package in _npm_workspace_packages()
+        if package.startswith(f"{update_layout.APPS_DIR}/")
+    }
+    assert apps == {bundle.frontend_dir for bundle in update_layout.FRONTEND_BUNDLES}
 
 
 @pytest.mark.parametrize(

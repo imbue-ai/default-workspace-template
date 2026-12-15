@@ -1834,10 +1834,9 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="APP=PATH",
         help="An app's already-built static/ bundle from the worker (the artifact "
-        "the worker validated): system_interface=<path>, chat=<path>, "
-        "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, onboarding_checklist=<path>, "
-        "system_monitor=<path>, or screen=<path>, once per app. "
-        "Installed as-is only when every "
+        "the worker validated), once per app: "
+        + ", ".join(f"{bundle.app}=<path>" for bundle in FRONTEND_BUNDLES)
+        + ". Installed as-is only when every "
         "app's is given and verified; a live build is the fallback.",
     )
     apply_parser.add_argument(
