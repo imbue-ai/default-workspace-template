@@ -22,10 +22,10 @@ from migrate_workspace_skill.source_agents import (
 )
 from migrate_workspace_skill.source_ssh import shell_quote
 
-# The creation labels, which drive the OOM shedding bands.
 # The ledger of the agents recreated so far, one JSON record per line, under the checkpoint dir.
 RECREATE_LEDGER = "recreated-agents.jsonl"
 
+# The creation labels, which drive the OOM shedding bands.
 _USER_CREATED_LABEL = "user_created"
 _AGENT_CREATED_LABEL = "agent_created"
 
