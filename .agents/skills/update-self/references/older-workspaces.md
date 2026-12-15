@@ -113,9 +113,11 @@ CLEANUP: remove this section, its pointers in `applying-the-update.md` and
 
 A worker launched before `launch` stamped chat ids, the update's own worker on
 the first pass across that change included, has `worker_agent_id` in its task
-file instead of `worker_chat_id`, no `lead_agent_id`, and a `lead_agent` that
-names the launching agent rather than its chat. The commands and code that read
-these fall back to the older fields, so nothing here is done by hand.
+file instead of `worker_chat_id`, a `lead_agent` that names the launching agent
+rather than its chat, and no `lead_agent_id` label (nor that field, unless its
+task file's author wrote it, as `launching-the-worker.md` does). The commands
+and code that read these fall back to the older fields, so nothing here is done
+by hand.
 
 CLEANUP: once the floor reaches the first release that ships those stamps and
 no workspace keeps a worker from before them, remove this section, the
