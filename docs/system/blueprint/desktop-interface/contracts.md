@@ -140,10 +140,10 @@ Under `data/.state/system_interface/`, written atomically under one process-wide
 
 ### 4.1b `shortcut_names.json`
 
-`{"version": 1, "shortcuts": [{"app": "docs", "launch": "new", "app_display_name": "Docs", "launch_label": "New doc"}, ...]}`: what the app and the launch path of each shortcut on a desktop were called while the app was registered, sorted by app and launch, so a window still showing a shortcut whose app has left the registry can name it.
+`{"version": 1, "shortcuts": [{"app": "docs", "launch": "new", "app_display_name": "Docs", "launch_label": "New doc"}, ...]}`: what the app and the launch path of each shortcut in somebody's list (section 4.1c) were called while the app was registered, sorted by app and launch, so a window still showing a shortcut whose app has left the registry can name it.
 
-- The reconcile (section 4.1a) records the names of every shortcut whose app is registered, and keeps an entry whose app is not while a desktop still holds its shortcut; an entry whose shortcut is on no desktop goes. It is written only when that changes it, and a write that fails is logged (the names are a courtesy).
-- A missing file, or one of another version or that fails validation (logged), reads as naming nothing. `desktops.json` carries none of it, since a shell from before the names reads that file and refuses a key it does not know.
+- The reconcile (section 4.1a), and every write of `shortcuts.json` before it is pushed (section 6), records the names of every shortcut whose app is registered, and keeps an entry whose app is not while somebody's list still holds its shortcut; an entry whose shortcut is in nobody's list goes. It is written only when that changes it, and a write that fails is logged (the names are a courtesy).
+- A missing file, or one of another version or that fails validation (logged), reads as naming nothing. `desktops.json` carries none of it, since a shell from before the names reads that file and refuses a key it does not know, and neither do the lists of `shortcuts.json`.
 
 ### 4.1b `desktop_themes.json`
 
@@ -280,7 +280,7 @@ Shortcuts are the requester's own (section 4.1c), whatever desktop they are on, 
 | `POST /api/shortcuts/me/move` | `{"app", "launch", "cell"}` | `200 {"person", "shortcuts"}`; an occupant of the cell is moved to the nearest free cell (section 10) |
 | `POST /api/shortcuts/me/remove` | `{"app", "launch"}` | `200 {"person", "shortcuts"}` |
 
-Every `shortcut` the shell answers or pushes (these routes, the inventory's `shortcuts` of section 5.5, and `shortcuts_updated` of section 6) carries two fields the file does not store, `app_display_name` and `launch_label` (section 4.1b; null where nothing was recorded); a request sends neither. An edit that changed the list is pushed to every window as `shortcuts_updated` (section 6). No route edits another person's list: a page viewing somebody else's desktop draws that person's shortcuts and refuses to add, move, remove, or run one.
+Every `shortcut` the shell answers or pushes (these routes, the inventory's `shortcuts` of section 5.5, `shortcuts_updated` of section 6, and the shortcut ops' answers of section 8) carries two fields the file does not store, `app_display_name` and `launch_label` (section 4.1b; null where nothing was recorded); a request sends neither. An edit that changed the list is pushed to every window as `shortcuts_updated` (section 6). No route edits another person's list: a page viewing somebody else's desktop draws that person's shortcuts and refuses to add, move, remove, or run one.
 
 ### 5.3 Windows
 

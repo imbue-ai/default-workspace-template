@@ -44,6 +44,7 @@ from workspace_layout.records import DesktopLayout
 from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import DesktopView
 from workspace_layout.records import EntryPresentation
+from workspace_layout.records import ShortcutView
 from workspace_layout.records import StoredWindowPath
 from workspace_layout.records import Viewport
 from workspace_layout.records import Window
@@ -104,6 +105,7 @@ from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.data_types import desktop_view
 from imbue.system_interface.shell.data_types import effective_launch_paths
 from imbue.system_interface.shell.data_types import effective_window
+from imbue.system_interface.shell.data_types import shortcut_views
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.data_types import window_view
 from imbue.system_interface.shell.desktop_document import BackdropSize
@@ -400,7 +402,7 @@ class ShellState(MutableModel):
         the lists the desktops held, else the standard set for the workspace owner when there is a ``seed``."""
         outcome = self.shortcuts.ensure_lists(self.desktops.read_retired_shortcuts, seed)
         if outcome.is_written:
-            self.broadcaster.broadcast_shortcuts_updated(outcome.lists)
+            self._announce_shortcuts(outcome.lists)
 
     def reconcile_desktops_with_registry(self) -> None:
         """Reconcile every desktop with the registry as it reads now: what the inventory calls after a read that
@@ -421,21 +423,27 @@ class ShellState(MutableModel):
         (pinned-taskbar-entries plan section 3.2). A reconcile that wrote is announced once, after it, so nothing
         here recurses into itself. Callers hold the state lock and read ``rows`` under it."""
         shortcuts_outcome = self.shortcuts.reconcile_with(rows)
+        self._record_shortcut_names(shortcuts_outcome.lists)
         if shortcuts_outcome.is_written:
-            self.broadcaster.broadcast_shortcuts_updated(shortcuts_outcome.lists)
+            self.broadcaster.broadcast_shortcuts_updated(self.shortcut_views_by_person(shortcuts_outcome.lists))
         pinned_outcome = self.desktops.ensure_pinned_windows(pinned_apps(rows), datetime.now(timezone.utc))
-        self._record_shortcut_names(pinned_outcome.desktops)
         if pinned_outcome.is_written:
             self.broadcaster.broadcast_desktops_updated(self.desktop_views(pinned_outcome.desktops))
         return pinned_outcome.desktops
 
-    def _record_shortcut_names(self, desktops: Sequence[Desktop]) -> None:
+    def _announce_shortcuts(self, lists: ShortcutLists) -> None:
+        """Tell every window every person's shortcuts as they now stand, their names recorded first so the push
+        carries them."""
+        self._record_shortcut_names(lists)
+        self.broadcaster.broadcast_shortcuts_updated(self.shortcut_views_by_person(lists))
+
+    def _record_shortcut_names(self, lists: ShortcutLists) -> None:
         """Keep what each shortcut's app and launch path are called while the app is registered, so a window still
         showing a shortcut whose app has left the app list can name it. A record that cannot be written is logged:
         the names are a courtesy, and the next reconcile records them again."""
         entry_by_name = {str(entry.row.name): entry for entry in self.inventory.entries()}
         known: list[ShortcutNames] = []
-        targets = shortcut_targets_on(desktops)
+        targets = shortcut_targets_on(lists.values())
         for target in targets:
             entry = entry_by_name.get(str(target.app))
             label = (
@@ -452,7 +460,7 @@ class ShellState(MutableModel):
         try:
             self.desktops.record_shortcut_names(known, targets)
         except ShellStateError as e:
-            logger.warning("Could not record the names of the desktops' shortcuts: {}", e)
+            logger.warning("Could not record the names of the shortcuts: {}", e)
 
     def create_desktop(self, name: str, color: str | None, glyph: int | None, identity: RequestIdentity) -> Desktop:
         """Register a desktop born with one pinned window per pinned app, owned by the requester (the multiplayer
@@ -816,7 +824,18 @@ class ShellState(MutableModel):
         return outcome.shortcuts
 
     def broadcast_shortcuts_updated(self) -> None:
-        self.broadcaster.broadcast_shortcuts_updated(self.shortcuts.list_shortcuts())
+        self._announce_shortcuts(self.shortcuts.list_shortcuts())
+
+    def shortcut_views(self, shortcuts: Sequence[DesktopShortcut]) -> tuple[ShortcutView, ...]:
+        """One person's shortcuts as an answer carries them: each with what its app and launch path were called."""
+        return shortcut_views(shortcuts, self.desktops.read_shortcut_names())
+
+    def shortcut_views_by_person(
+        self, lists: Mapping[ParticipantKey, Sequence[DesktopShortcut]]
+    ) -> dict[ParticipantKey, tuple[ShortcutView, ...]]:
+        """Every person's shortcuts as the inventory and a ``shortcuts_updated`` carry them, the names read once."""
+        names_by_target = self.desktops.read_shortcut_names()
+        return {person: shortcut_views(shortcuts, names_by_target) for person, shortcuts in lists.items()}
 
     @property
     def workspace_color(self) -> WorkspaceColorKeeper:
@@ -852,11 +871,7 @@ class ShellState(MutableModel):
             for window_id, stored in paths.items():
                 by_window.setdefault(window_id, {})[client_id] = stored.path
         theme_by_desktop_id = self.desktops.read_theme_choices().theme_by_desktop_id
-        names_by_target = self.desktops.read_shortcut_names()
-        return [
-            desktop_view(desktop, by_window, theme_by_desktop_id.get(desktop.id), names_by_target)
-            for desktop in desktops
-        ]
+        return [desktop_view(desktop, by_window, theme_by_desktop_id.get(desktop.id)) for desktop in desktops]
 
     def desktop_view(self, desktop: Desktop) -> DesktopView:
         (view,) = self.desktop_views((desktop,))

@@ -1185,7 +1185,7 @@ export class DesktopStore {
   private shortcutRemoval(shortcut: ShortcutTarget | undefined): ToastAction[] {
     const desktop = activeDesktop(this.state);
     if (shortcut === undefined || desktop === null) return [];
-    if (findShortcut(desktop, shortcut.app, shortcut.launch) === undefined) return [];
+    if (findShortcut(this.state, desktop, shortcut.app, shortcut.launch) === undefined) return [];
     return [{ label: "Remove shortcut", run: () => void this.removeShortcut(shortcut.app, shortcut.launch) }];
   }
 
@@ -3575,7 +3575,7 @@ export class DesktopStore {
         isLasting: false,
         app: appByName(this.state, shortcut.target.app),
         launchLabel: this.launchLabelOf(shortcut.target.app, shortcut.target.launch),
-        retry: () => void this.setShortcut(desktopId, shortcut),
+        retry: () => void this.setShortcut(shortcut),
       });
     }
   }
@@ -3703,7 +3703,7 @@ export class DesktopStore {
    *  open what they meant to. */
   private unavailableNotice(app: string, launch: string, reason: UnavailableReason): FailureNotice {
     const desktop = activeDesktop(this.state);
-    const shortcut = desktop === null ? undefined : findShortcut(desktop, app, launch);
+    const shortcut = desktop === null ? undefined : findShortcut(this.state, desktop, app, launch);
     const removal = this.shortcutRemoval({ kind: "launch", app, launch });
     switch (reason.kind) {
       case "app_gone": {

@@ -875,7 +875,12 @@ def _run_ws_broadcast_loop(
             )
         )
         websocket.send(
-            json.dumps({"type": "shortcuts_updated", "shortcuts": shortcuts_wire_json(shell.list_shortcuts())})
+            json.dumps(
+                {
+                    "type": "shortcuts_updated",
+                    "shortcuts": shortcuts_wire_json(shell.shortcut_views_by_person(shell.list_shortcuts())),
+                }
+            )
         )
         websocket.send(json.dumps({"type": "avatar_status", **avatar_status_wire_json(shell.avatar_status.current())}))
         # The notice too, so a window that reconnects after a rollback restarted this shell

@@ -1859,12 +1859,12 @@ describe("an agent by default", () => {
   });
 
   it("says a shortcut's app couldn't be found, offers to remove the shortcut and an agent, and reads the apps again", async () => {
-    api.desktops = [desktopRecord("home", { shortcuts: [shortcutRecord("docs", { column: 0, row: 0 })] })];
+    api.shortcuts = { [OWNER_KEY]: [shortcutRecord("docs", { column: 0, row: 0 })] };
     const store = await startedStore();
     const reads = (): number => api.calls.filter((call) => call === "fetchInventory").length;
     const readsBefore = reads();
     api.nextRefusal = shellRefusal(400, "No registered app named 'docs'", APP_GONE_SENTENCE, "app_unavailable");
-    await store.runShortcut(store.getState().desktops[0].shortcuts[0]);
+    await store.runShortcut(store.getState().shortcutsByPerson[OWNER_KEY][0]);
     await settle();
     const [toast] = store.toasts.current();
     expect(toast.message).toBe("Docs couldn't be found in this workspace, so nothing was opened.");
@@ -1872,40 +1872,38 @@ describe("an agent by default", () => {
     expect(reads()).toBe(readsBefore + 1);
     toast.actions[0].run();
     await settle();
-    expect(api.calls).toContain("removeDesktopShortcut:home:docs:new");
+    expect(api.calls).toContain("removeOwnShortcut:docs:new");
   });
 
   it("offers no Remove shortcut once the workspace, read again, no longer holds the shortcut", async () => {
-    api.desktops = [desktopRecord("home", { shortcuts: [shortcutRecord("docs", { column: 0, row: 0 })] })];
+    api.shortcuts = { [OWNER_KEY]: [shortcutRecord("docs", { column: 0, row: 0 })] };
     const store = await startedStore();
-    const [shortcut] = store.getState().desktops[0].shortcuts;
+    const [shortcut] = store.getState().shortcutsByPerson[OWNER_KEY];
     // The shell drops a gone app's shortcuts itself; this window has not heard yet.
-    api.desktops = [desktopRecord("home")];
+    api.shortcuts = { [OWNER_KEY]: [] };
     api.nextRefusal = shellRefusal(400, "No registered app named 'docs'", APP_GONE_SENTENCE, "app_unavailable");
     await store.runShortcut(shortcut);
     await settle();
-    expect(store.getState().desktops[0].shortcuts).toEqual([]);
+    expect(store.getState().shortcutsByPerson[OWNER_KEY]).toEqual([]);
     const [toast] = store.toasts.current();
     expect(toast.message).toBe("Docs couldn't be found in this workspace, so nothing was opened.");
     expect(toast.actions.map((action) => action.label)).toEqual(["Ask an agent to fix this"]);
   });
 
   it("names a shortcut whose app is gone by the names it was made with, and a launch path by its label", async () => {
-    api.desktops = [
-      desktopRecord("home", {
-        shortcuts: [
-          { ...shortcutRecord("buildlog", { column: 0, row: 0 }), app_display_name: "Build log", launch_label: "Log" },
-          {
-            ...shortcutRecord("docs", { column: 1, row: 0 }, "old"),
-            app_display_name: "Docs",
-            launch_label: "Old doc",
-          },
-          shortcutRecord("gone", { column: 2, row: 0 }),
-        ],
-      }),
-    ];
+    api.shortcuts = {
+      [OWNER_KEY]: [
+        { ...shortcutRecord("buildlog", { column: 0, row: 0 }), app_display_name: "Build log", launch_label: "Log" },
+        {
+          ...shortcutRecord("docs", { column: 1, row: 0 }, "old"),
+          app_display_name: "Docs",
+          launch_label: "Old doc",
+        },
+        shortcutRecord("gone", { column: 2, row: 0 }),
+      ],
+    };
     const store = await startedStore();
-    for (const shortcut of store.getState().desktops[0].shortcuts) await store.runShortcut(shortcut);
+    for (const shortcut of store.getState().shortcutsByPerson[OWNER_KEY]) await store.runShortcut(shortcut);
     expect(
       store.toasts.current().map((toast) => [toast.message, toast.actions.map((action) => action.label)]),
     ).toEqual([
@@ -2708,7 +2706,7 @@ describe("gestures", () => {
     api.refusal = null;
     toast.actions[0].run();
     await settle();
-    const moves = api.calls.filter((call) => call.startsWith("moveDesktopShortcut"));
+    const moves = api.calls.filter((call) => call.startsWith("moveOwnShortcut"));
     expect(moves).toHaveLength(2);
     expect(moves[1]).toBe(moves[0]);
     expect(cellsByApp(store)).toEqual({ docs: "1,0", notes: "0,0" });
@@ -3326,7 +3324,11 @@ describe("each person's shortcuts (the per-person desktop icons plan)", () => {
     api.participant = ALICE;
     const store = await startedStore();
     await store.addShortcut("notes", "new", "focus");
-    const added = shortcutRecord("notes", { column: 1, row: 0 });
+    const added = {
+      ...shortcutRecord("notes", { column: 1, row: 0 }),
+      app_display_name: "Notes",
+      launch_label: "New notes",
+    };
     expect(store.getState().shortcutsByPerson[ALICE]).toEqual([added]);
     // The broadcast every edit is followed by is the map of record, and takes the drawn edit back off the owner's.
     socket.deliver().onShortcutsUpdated(api.shortcuts);
@@ -3356,10 +3358,10 @@ describe("each person's shortcuts (the per-person desktop icons plan)", () => {
     await store.setShortcut({ ...notes, mode: "new" });
     expect(store.getState().shortcutsByPerson[ALICE]).toEqual([notes]);
     expect(notices()).toEqual([
-      "Could not add the shortcut: down",
-      "Could not remove the shortcut: down",
-      "Could not move the shortcut: down",
-      "Could not change the shortcut: down",
+      "Couldn't add this shortcut, so it's been taken off again.",
+      "Couldn't remove this shortcut, so it's back.",
+      "Couldn't move this shortcut, so it's back where it was.",
+      "Couldn't change this shortcut.",
     ]);
     expect(api.shortcuts).toEqual({ [OWNER_KEY]: [docs], [ALICE]: [notes] });
   });

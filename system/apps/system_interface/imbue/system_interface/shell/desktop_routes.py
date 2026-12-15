@@ -306,7 +306,7 @@ def list_own_shortcuts() -> ResponseReturnValue:
     on file is answered the workspace owner's, which is what their backdrop draws."""
     shell = _shell()
     person = shortcut_holder_of(request_identity())
-    return model_response(PersonShortcuts(person=person, shortcuts=shell.shortcuts_of(person)))
+    return model_response(PersonShortcuts(person=person, shortcuts=shell.shortcut_views(shell.shortcuts_of(person))))
 
 
 def set_own_shortcut() -> ResponseReturnValue:
@@ -317,7 +317,7 @@ def set_own_shortcut() -> ResponseReturnValue:
     person = shortcut_holder_of(request_identity())
     shortcut = DesktopShortcut(target=_validated_target(shell, body.target), mode=body.mode, cell=body.cell)
     edited = shell.edit_shortcuts(person, lambda shortcuts: with_shortcut(shortcuts, shortcut))
-    return model_response(PersonShortcuts(person=person, shortcuts=edited))
+    return model_response(PersonShortcuts(person=person, shortcuts=shell.shortcut_views(edited)))
 
 
 def move_own_shortcut() -> ResponseReturnValue:
@@ -329,7 +329,7 @@ def move_own_shortcut() -> ResponseReturnValue:
     edited = shell.edit_shortcuts(
         person, lambda shortcuts: with_shortcut_moved(shortcuts, body.app, body.launch, body.cell)
     )
-    return model_response(PersonShortcuts(person=person, shortcuts=edited))
+    return model_response(PersonShortcuts(person=person, shortcuts=shell.shortcut_views(edited)))
 
 
 def remove_own_shortcut() -> ResponseReturnValue:
@@ -338,7 +338,7 @@ def remove_own_shortcut() -> ResponseReturnValue:
     shell = _shell()
     person = shortcut_holder_of(request_identity())
     edited = shell.edit_shortcuts(person, lambda shortcuts: without_shortcut(shortcuts, body.app, body.launch))
-    return model_response(PersonShortcuts(person=person, shortcuts=edited))
+    return model_response(PersonShortcuts(person=person, shortcuts=shell.shortcut_views(edited)))
 
 
 # Section 5.3: windows
@@ -560,7 +560,7 @@ def inventory_document(shell: ShellState) -> InventoryDocument:
         is_preview=get_state().is_preview,
         workspace_name=get_state().workspace_name.resolve(),
         desktops=tuple(shell.desktop_views(desktops)),
-        shortcuts=shell.list_shortcuts(),
+        shortcuts=shell.shortcut_views_by_person(shell.list_shortcuts()),
         apps=tuple(shell.inventory.views()),
         clients=tuple(inventory_clients(shell, desktops)),
     )
@@ -942,7 +942,9 @@ def _op_shortcuts(shell: ShellState, body: _ShortcutBody, requester: OpRequester
         client_id,
         _logged(body.args),
     )
-    return model_response(ShortcutsOpAnswer(client_id=client_id, person=person, shortcuts=shortcuts))
+    return model_response(
+        ShortcutsOpAnswer(client_id=client_id, person=person, shortcuts=shell.shortcut_views(shortcuts))
+    )
 
 
 class _NamedWindow(FrozenModel):

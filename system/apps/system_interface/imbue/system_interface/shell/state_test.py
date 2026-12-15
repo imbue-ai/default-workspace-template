@@ -51,6 +51,7 @@ from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
 from imbue.system_interface.shell.data_types import LaunchRequest
 from imbue.system_interface.shell.data_types import LaunchTarget
+from imbue.system_interface.shell.data_types import ShortcutNames
 from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.desktop_document import seed_shortcuts
@@ -1251,6 +1252,106 @@ def test_the_conversion_runs_before_the_registry_has_been_read(
     assert [desktop.id for desktop in shell.list_desktops()] == ["home", "alice", "work"]
 
     assert shell.shortcuts.list_shortcuts() == {_OWNER: _OLD_HOME_LIST, _ALICE: _OLD_ALICE_LIST}
+
+
+def _record_names_from_before_per_person_shortcuts(state_directory: Path) -> None:
+    """``shortcut_names.json`` as a shell that kept a list on each desktop left it beside the desktops of
+    ``_write_desktops_from_before_per_person_shortcuts``: every desktop's shortcuts named as their apps were called
+    then."""
+    held = (*_OLD_HOME_LIST, *_OLD_ALICE_LIST, *_OLD_WORK_LIST)
+    DesktopStore(state_directory=state_directory).record_shortcut_names(
+        [
+            ShortcutNames(
+                app=shortcut.target.app,
+                launch=shortcut.target.launch,
+                app_display_name=f"Old {shortcut.target.app}",
+                launch_label=f"Old {shortcut.target.launch}",
+            )
+            for shortcut in held
+        ],
+        {shortcut.target for shortcut in held},
+    )
+
+
+def _record_every_default_shortcut_as_offered(state_directory: Path, registry_directory: Path) -> None:
+    """The offered record of a shell that had offered every built-in app's default shortcuts, so a reconcile adds
+    none to a list."""
+    _, with_chat = builtin_registry_rows(registry_directory)
+    targets = [{"app": app, "launch": launch} for app, launch in default_target_pairs(with_chat)]
+    (state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME).write_text(json.dumps({"version": 2, "targets": targets}))
+
+
+def _names_shown(shell: ShellState) -> dict[str, list[tuple[str, str | None, str | None]]]:
+    """What each person's shortcuts are answered as being called, in their list's order, by person and app."""
+    return {
+        str(person): [
+            (str(shortcut.target.app), shortcut.app_display_name, shortcut.launch_label) for shortcut in shortcuts
+        ]
+        for person, shortcuts in shell.shortcut_views_by_person(shell.shortcuts.list_shortcuts()).items()
+    }
+
+
+def test_the_names_kept_for_the_desktops_shortcuts_carry_over_to_the_lists_they_become(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A workspace whose shell kept its shortcuts on its desktops and what they were called beside them: the first
+    read gives each person their list with every shortcut named as its app is called now, and what the shortcut of
+    the owner's second desktop was called goes, since nobody holds it."""
+    state_directory = tmp_path / "state"
+    _write_desktops_from_before_per_person_shortcuts(state_directory)
+    _record_names_from_before_per_person_shortcuts(state_directory)
+    _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
+    client_queue = broadcaster.register()
+
+    shell.list_desktops()
+
+    named = {
+        "owner": [("terminal", "Terminal", "Terminal"), ("chat", "Chat", "Chat")],
+        "user:user-alice": [("files", "Files", "Files")],
+    }
+    assert _names_shown(shell) == named
+    assert sorted(str(target.app) for target in shell.desktops.read_shortcut_names()) == ["chat", "files", "terminal"]
+    # The push that tells every window the converted lists already names them.
+    (told,) = [message for message in drain_messages(client_queue) if message["type"] == "shortcuts_updated"]
+    assert {
+        person: [
+            (shortcut["target"]["app"], shortcut["app_display_name"], shortcut["launch_label"]) for shortcut in held
+        ]
+        for person, held in told["shortcuts"].items()
+    } == named
+
+
+def test_a_conversion_before_the_registry_has_been_read_keeps_the_names_the_shortcuts_had(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """With no app known yet there is nothing to name a shortcut by but what was recorded, so a list converted then
+    is answered under those names, and the first read of the registry brings them up to date."""
+    state_directory = tmp_path / "state"
+    _write_desktops_from_before_per_person_shortcuts(state_directory)
+    _record_names_from_before_per_person_shortcuts(state_directory)
+    _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
+    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
+    inventory = AppInventory(
+        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
+    )
+    shell = build_shell_state(state_directory, registry_path, broadcaster, inventory=inventory)
+
+    shell.list_desktops()
+
+    assert _names_shown(shell) == {
+        "owner": [("terminal", "Old terminal", "Old new"), ("chat", "Old chat", "Old root")],
+        "user:user-alice": [("files", "Old files", "Old new")],
+    }
+    assert sorted(str(target.app) for target in shell.desktops.read_shortcut_names()) == ["chat", "files", "terminal"]
+
+    inventory.reload_registry()
+    shell.list_desktops()
+
+    assert _names_shown(shell) == {
+        "owner": [("terminal", "Terminal", "Terminal"), ("chat", "Chat", "Chat")],
+        "user:user-alice": [("files", "Files", "Files")],
+    }
 
 
 def test_a_second_update_after_a_rollback_keeps_the_per_person_lists(

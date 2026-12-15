@@ -33,8 +33,8 @@ from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import WindowId
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import DesktopLayoutView
-from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import DesktopView
+from workspace_layout.records import ShortcutView
 from workspace_layout.transport import quote_answer
 
 
@@ -75,7 +75,10 @@ class PersonShortcuts(FrozenModel):
         description="Whose shortcuts these are: ``owner`` for the workspace owner, under either of the owner's keys, "
         "else the person's own key"
     )
-    shortcuts: tuple[DesktopShortcut, ...] = Field(description="At most one per (app, launch), in insertion order")
+    shortcuts: tuple[ShortcutView, ...] = Field(
+        description="At most one per (app, launch), in insertion order, each with what its app and launch path were "
+        "called"
+    )
 
 
 class ShortcutsOpAnswer(PersonShortcuts):
@@ -183,7 +186,7 @@ class InventoryDocument(FrozenModel):
     is_preview: bool = Field(description="Whether a preview shell answered")
     workspace_name: str = Field(description="The workspace's name")
     desktops: tuple[DesktopView, ...] = Field(description="Every desktop, in the shell's order")
-    shortcuts: dict[ParticipantKey, tuple[DesktopShortcut, ...]] = Field(
+    shortcuts: dict[ParticipantKey, tuple[ShortcutView, ...]] = Field(
         default_factory=dict,
         description="Every person's shortcuts, by person (``owner`` for the workspace owner); a desktop's backdrop "
         "draws its owner's",

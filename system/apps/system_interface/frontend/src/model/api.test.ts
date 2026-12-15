@@ -100,7 +100,9 @@ describe("launch", () => {
 
 describe("the requester's own shortcuts", () => {
   const docs = shortcutRecord("docs", { column: 1, row: 0 });
-  const ANSWER = { person: "user:user-bob-4471", shortcuts: [docs] };
+  // As the shell answers it: with what its app and launch path are called, which a request never carries.
+  const named = { ...docs, app_display_name: "Docs", launch_label: "New doc" };
+  const ANSWER = { person: "user:user-bob-4471", shortcuts: [named] };
 
   /** The route and the body of the one request made. */
   function requestOf(fetchMock: ReturnType<typeof vi.fn>): { url: string; body: unknown } {
@@ -111,7 +113,7 @@ describe("the requester's own shortcuts", () => {
 
   it("sets a shortcut in the requester's own list and answers whose list the shell edited", async () => {
     const fetchMock = answerRequest(200, ANSWER);
-    expect(await setOwnShortcut(docs)).toEqual(ANSWER);
+    expect(await setOwnShortcut(named)).toEqual(ANSWER);
     expect(requestOf(fetchMock)).toEqual({ url: "/api/shortcuts/me", body: docs });
   });
 

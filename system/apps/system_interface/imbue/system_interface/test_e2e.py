@@ -4244,7 +4244,9 @@ def test_a_persons_shortcuts_are_the_same_on_their_desktops_and_only_theirs_to_c
         }
         assert _request_as(alice, own_shortcuts_url, put_back) == {
             "person": "user:user-alice",
-            "shortcuts": [put_back],
+            "shortcuts": [
+                {**put_back, "app_display_name": _STUB_APP_DISPLAY_NAME, "launch_label": _STUB_LAUNCH_LABEL}
+            ],
         }
         expect(viewed_shortcut).to_be_visible(timeout=15000)
         expect(visitor.locator(shortcut_selector)).to_be_visible(timeout=15000)

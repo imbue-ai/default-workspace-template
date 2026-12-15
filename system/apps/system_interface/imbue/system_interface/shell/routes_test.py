@@ -14,7 +14,6 @@ import simple_websocket
 from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
-from app_manifest.registry import RegistryRow
 from disk_headroom.full import DISK_FULL_HTTP_STATUS
 from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
@@ -32,7 +31,6 @@ from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowTitle
 from workspace_layout.records import Desktop
-from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import StoredWindowPath
 from workspace_layout.records import Window
 from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
@@ -52,6 +50,7 @@ from imbue.system_interface.shell.desktop_document import open_frame
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
 from imbue.system_interface.shell.desktops import DesktopStore
+from imbue.system_interface.shell.desktops import SHORTCUT_NAMES_FILENAME
 from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
 from imbue.system_interface.shell.errors import DESKTOP_GONE_SENTENCE
 from imbue.system_interface.shell.errors import LAST_DESKTOP_SENTENCE
@@ -66,6 +65,7 @@ from imbue.system_interface.shell.liveness import probe_all_app_liveness
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
+from imbue.system_interface.shell.shortcuts import SHORTCUTS_FILENAME
 from imbue.system_interface.shell.state import ShellState
 from imbue.system_interface.shell.state_files import state_write_error
 from imbue.system_interface.shell.testing import FakeLivenessProber
@@ -1297,12 +1297,21 @@ _TERMINAL_SHORTCUT = {
     "target": {"kind": "launch", "app": "terminal", "launch": "new"},
     "mode": "new",
     "cell": {"column": 0, "row": 0},
+    "app_display_name": "Terminal",
+    "launch_label": "New terminal",
 }
 _FILES_SHORTCUT = {
     "target": {"kind": "launch", "app": "files", "launch": "open"},
     "mode": "focus",
     "cell": {"column": 1, "row": 0},
+    "app_display_name": "Files",
+    "launch_label": "Files",
 }
+
+
+def _as_request(shortcut: dict[str, Any]) -> dict[str, Any]:
+    """The body a shortcut is set with: its target, mode, and cell, without the names only an answer carries."""
+    return {key: shortcut[key] for key in ("target", "mode", "cell")}
 
 
 def test_the_default_desktop_and_the_owners_shortcuts_are_seeded_from_the_registry_on_the_first_read(
@@ -1479,7 +1488,7 @@ def test_the_shortcut_routes_act_on_the_requester_and_on_nobody_else(client: Fla
     drain_messages(client_queue)
 
     newer_files = {**_FILES_SHORTCUT, "mode": "new", "cell": {"column": 4, "row": 3}}
-    set_by_alice = client.post("/api/shortcuts/me", json=newer_files, headers=alice)
+    set_by_alice = client.post("/api/shortcuts/me", json=_as_request(newer_files), headers=alice)
     moved_by_alice = client.post(
         "/api/shortcuts/me/move",
         json={"app": "terminal", "launch": "new", "cell": {"column": 4, "row": 3}},
@@ -1503,7 +1512,7 @@ def test_the_shortcut_routes_act_on_the_requester_and_on_nobody_else(client: Fla
     assert told[-1]["shortcuts"] == {"owner": [_FILES_SHORTCUT], "user:user-alice": alices}
     # The workspace owner is one person under either of their keys.
     assert _own_shortcuts(client, _OWNER) == {"person": "owner", "shortcuts": [_FILES_SHORTCUT]}
-    restored = client.post("/api/shortcuts/me", json=_TERMINAL_SHORTCUT, headers=identity_headers(_OWNER))
+    restored = client.post("/api/shortcuts/me", json=_as_request(_TERMINAL_SHORTCUT), headers=identity_headers(_OWNER))
     assert restored.get_json() == {"person": "owner", "shortcuts": [_FILES_SHORTCUT, _TERMINAL_SHORTCUT]}
     assert _own_shortcuts(client, None) == restored.get_json()
     assert sorted(_shell(app).shortcuts.list_shortcuts()) == ["owner", "user:user-alice"]
@@ -1545,7 +1554,7 @@ def test_the_per_desktop_shortcut_routes_are_gone(client: FlaskClient) -> None:
     """A page left open across the update cannot edit shortcuts until it is reloaded: the routes it calls answer as
     any path the shell has no route for does, and change nothing."""
     before = _own_shortcuts(client, None)
-    shortcut = {**_FILES_SHORTCUT, "mode": "new"}
+    shortcut = _as_request({**_FILES_SHORTCUT, "mode": "new"})
 
     assert client.post("/api/desktops/home/shortcuts", json=shortcut).status_code == 405
     moved = client.post(
@@ -1937,20 +1946,19 @@ def test_an_op_targets_the_named_desktop_and_load_switches_the_client(client: Fl
     assert _op(client, "load", {}, requester).status_code == 400
 
 
-def test_a_shortcut_is_answered_with_what_its_app_and_launch_path_are_called_kept_beside_the_desktops(
+def test_a_shortcut_is_answered_with_what_its_app_and_launch_path_are_called_kept_beside_the_lists(
     client: FlaskClient, tmp_path: Path
 ) -> None:
     """A window still showing a shortcut whose app has since left the app list names it by these; they live in a
-    file of their own, since a shell from before them still reads the desktops file and refuses a key it does not
-    know."""
+    file of their own, and the lists as stored carry none of them."""
     # The seeded shortcuts carry their names from the first read.
-    (home,) = client.get("/api/desktops").get_json()["desktops"]
-    assert [(shortcut["app_display_name"], shortcut["launch_label"]) for shortcut in home["shortcuts"]] == [
+    listed = client.get("/api/shortcuts/me").get_json()
+    assert [(shortcut["app_display_name"], shortcut["launch_label"]) for shortcut in listed["shortcuts"]] == [
         ("Terminal", "New terminal"),
         ("Files", "Files"),
     ]
     answer = client.post(
-        "/api/desktops/home/shortcuts",
+        "/api/shortcuts/me",
         json={
             "target": {"kind": "launch", "app": "terminal", "launch": "new"},
             "mode": "new",
@@ -1965,10 +1973,16 @@ def test_a_shortcut_is_answered_with_what_its_app_and_launch_path_are_called_kep
         {"column": 3, "row": 0},
     )
 
-    (desktops_file,) = tmp_path.rglob("desktops.json")
-    for desktop in json.loads(desktops_file.read_text())["desktops"]:
-        for shortcut in desktop["shortcuts"]:
-            assert set(shortcut) == {"target", "mode", "cell"}
+    (shortcuts_file,) = tmp_path.rglob(SHORTCUTS_FILENAME)
+    stored = [shortcut for held in json.loads(shortcuts_file.read_text())["people"].values() for shortcut in held]
+    assert len(stored) == 2
+    for shortcut in stored:
+        assert set(shortcut) == {"target", "mode", "cell"}
+    (names_file,) = tmp_path.rglob(SHORTCUT_NAMES_FILENAME)
+    assert [(names["app"], names["launch"]) for names in json.loads(names_file.read_text())["shortcuts"]] == [
+        ("files", "open"),
+        ("terminal", "new"),
+    ]
 
 
 def test_the_wallpaper_op_edits_the_target_desktop(client: FlaskClient, app: Flask) -> None:
@@ -4212,7 +4226,7 @@ def test_a_refusal_for_something_this_window_held_says_it_is_gone_and_that_nothi
         "mode": "focus",
         "cell": {"column": 0, "row": 0},
     }
-    assert client.post("/api/desktops/home/shortcuts", json=shortcut).get_json()["kind"] == "app_unavailable"
+    assert client.post("/api/shortcuts/me", json=shortcut).get_json()["kind"] == "app_unavailable"
     quit_answer = client.post("/api/apps/gone/quit")
     assert quit_answer.status_code == 404 and quit_answer.get_json()["kind"] == "app_unavailable"
 
@@ -4235,8 +4249,8 @@ def test_a_refusal_for_something_this_window_held_says_it_is_gone_and_that_nothi
         # A stale view the window recovers from by reading again: a routine refusal, which owes no help.
         assert into_gone.get_json()["routine"] is True
 
-    terminal_shortcut = {**shortcut, "target": {"kind": "launch", "app": "terminal", "launch": "new"}}
-    deleted = client.post("/api/desktops/research/shortcuts", json=terminal_shortcut)
+    # A desktop that has gone, by its wallpaper: a shortcut is a person's and names no desktop.
+    deleted = client.post("/api/desktops/research/wallpaper", json={"wallpaper": None})
     assert deleted.status_code == 404
     assert deleted.get_json() == {
         "detail": "Desktop 'research' not found",
@@ -4521,10 +4535,8 @@ class _DesktopStoreOnAFullDisk(DesktopStore):
         name: str,
         color: str,
         glyph: int,
-        shortcuts: Sequence[DesktopShortcut],
         windows: Sequence[Window],
         owner: ParticipantKey | None,
-        rows: Sequence[RegistryRow],
     ) -> Desktop:
         full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
         raise state_write_error(self.state_directory / DESKTOPS_FILENAME, full) from full

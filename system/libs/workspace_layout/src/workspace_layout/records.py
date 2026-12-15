@@ -124,15 +124,6 @@ class DesktopShortcut(FrozenModel):
     cell: GridCell = Field(description="The stored cell; rendering fits it to the current grid")
 
 
-@pure
-def shortcuts_wire_json(lists: Mapping[ParticipantKey, Sequence[DesktopShortcut]]) -> dict[str, list[dict[str, Any]]]:
-    """Every person's shortcuts as the inventory and the ``shortcuts_updated`` message carry them: by person."""
-    return {
-        str(person): [shortcut.model_dump(mode="json") for shortcut in shortcuts]
-        for person, shortcuts in lists.items()
-    }
-
-
 class Window(FrozenModel):
     """One app page on one desktop: the app, the path the page is at, and the title it last reported; shared."""
 
@@ -273,8 +264,8 @@ class WindowView(Window):
 
 
 class ShortcutView(DesktopShortcut):
-    """A desktop's shortcut as a listing shows it: the record, with what its app and launch path were called while
-    the app was registered, so a shortcut whose app is gone can still be named."""
+    """A person's shortcut as an answer or a push carries it: the record, with what its app and launch path were
+    called while the app was registered, so a shortcut whose app is gone can still be named."""
 
     app_display_name: str | None = Field(
         default=None, description="The app's display name; None when the shell never knew it for this shortcut"
@@ -284,10 +275,18 @@ class ShortcutView(DesktopShortcut):
     )
 
 
-class DesktopView(Desktop):
-    """The ``desktop`` object of desktop contracts.md section 5.2: the record, its shortcuts and windows as views."""
+@pure
+def shortcuts_wire_json(lists: Mapping[ParticipantKey, Sequence[ShortcutView]]) -> dict[str, list[dict[str, Any]]]:
+    """Every person's shortcuts as the inventory and the ``shortcuts_updated`` message carry them: by person."""
+    return {
+        str(person): [shortcut.model_dump(mode="json") for shortcut in shortcuts]
+        for person, shortcuts in lists.items()
+    }
 
-    shortcuts: tuple[ShortcutView, ...] = Field(description="At most one per (app, launch), in insertion order")
+
+class DesktopView(Desktop):
+    """The ``desktop`` object of desktop contracts.md section 5.2: the record, its windows as views."""
+
     windows: tuple[WindowView, ...] = Field(description="Every window on the desktop, in opening order")
     theme: str | None = Field(
         default=None, description="The desktop's own workspace theme id; None when it wears the workspace's default"

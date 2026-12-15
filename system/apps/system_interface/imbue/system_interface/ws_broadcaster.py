@@ -12,8 +12,8 @@ from pydantic import PrivateAttr
 from workspace_layout.answers import InventoryApp
 from workspace_layout.answers import LayoutOpMessage
 from workspace_layout.primitives import ParticipantKey
-from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import DesktopView
+from workspace_layout.records import ShortcutView
 from workspace_layout.records import shortcuts_wire_json
 
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -230,7 +230,7 @@ class WebSocketBroadcaster(MutableModel):
             {"type": "desktops_updated", "desktops": [desktop.model_dump(mode="json") for desktop in desktops]}
         )
 
-    def broadcast_shortcuts_updated(self, lists: Mapping[ParticipantKey, Sequence[DesktopShortcut]]) -> None:
+    def broadcast_shortcuts_updated(self, lists: Mapping[ParticipantKey, Sequence[ShortcutView]]) -> None:
         """Broadcast every person's shortcuts after a write of ``shortcuts.json`` (desktop contracts.md section 6):
         a viewer of somebody else's desktop draws that person's, so every window takes every list."""
         self.broadcast({"type": "shortcuts_updated", "shortcuts": shortcuts_wire_json(lists)})

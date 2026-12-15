@@ -206,6 +206,8 @@ describe("ShellSocket", () => {
       target: { kind: "launch", app: "docs", launch: "new" },
       mode: "focus",
       cell: { column: 1, row: 2 },
+      app_display_name: "Docs",
+      launch_label: "New doc",
     };
     current().receive({ type: "shortcuts_updated", shortcuts: { owner: [shortcut], "user:user-bob-4471": [] } });
     expect(handlers.onShortcutsUpdated).toHaveBeenCalledWith({ owner: [shortcut], "user:user-bob-4471": [] });

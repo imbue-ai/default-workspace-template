@@ -65,11 +65,10 @@ DESKTOPS_FILENAME: Final[str] = "desktops.json"
 DESKTOP_THEMES_FILENAME: Final[str] = "desktop_themes.json"
 DESKTOP_THEMES_FILE_VERSION: Final[int] = 1
 # What each shortcut's app and launch path were called while the app was registered. A file of its own because a
-# shell older than the one that keeps desktops.json's unknown fields reads an unknown field there as an unreadable
-# file and seeds a fresh desktop over it, and an update's rollback can put such a shell back.
-# CLEANUP: move these names onto the shortcut records in desktops.json once every shell a rollback can return to
-# keeps desktops.json's unknown fields (dwt PR #1205), reading this file once
-# to carry the names over.
+# shell a rollback can put back reads a shortcut record with a field it does not know as an unreadable file, and
+# makes the lists again over it.
+# CLEANUP: move these names onto the shortcut records in shortcuts.json once every shell a rollback can return to
+# reads them there, reading this file once to carry the names over.
 SHORTCUT_NAMES_FILENAME: Final[str] = "shortcut_names.json"
 SHORTCUT_NAMES_FILE_VERSION: Final[int] = 1
 # Written once the visitors' desktops from before desktop owners have been given their visitors, so the fill-in
@@ -404,8 +403,8 @@ class DesktopStore(MutableModel):
 
     def record_shortcut_names(self, known: Sequence[ShortcutNames], kept: AbstractSet[ShortcutTarget]) -> None:
         """Record ``known`` (the names of shortcuts whose app is registered now) over the recorded names, keeping a
-        recorded entry while a desktop still holds its target (``kept``), so a shortcut whose app has gone keeps the
-        names it had; written only when that changes the record. Raises ShellStateError when it cannot be written."""
+        recorded entry while somebody's list still holds its target (``kept``), so a shortcut whose app has gone keeps
+        the names it had; written only when that changes the record. Raises ShellStateError when it cannot be written."""
         with STATE_FILES_LOCK:
             recorded = self._read_shortcut_names_unlocked()
             merged = {target: names for target, names in recorded.items() if target in kept}

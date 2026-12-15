@@ -30,6 +30,8 @@ const SHORTCUT_WIRE = {
   target: { kind: "launch", app: "docs", launch: "new" },
   mode: "new",
   cell: { column: 0, row: 0 },
+  app_display_name: "Docs",
+  launch_label: "New doc",
 };
 
 const DESKTOP_WIRE = {
@@ -405,7 +407,17 @@ describe("a person's shortcuts", () => {
       target: { kind: "launch", app: "docs", launch: "new" },
       mode: "new",
       cell: { column: 0, row: 0 },
+      app_display_name: "Docs",
+      launch_label: "New doc",
     });
+  });
+
+  it("reads a shortcut the shell never knew the names of with none", () => {
+    const { app_display_name: _name, launch_label: _label, ...unnamed } = SHORTCUT_WIRE;
+    expect(parseShortcutsByPerson({ owner: [unnamed] }).owner).toEqual([
+      { ...unnamed, app_display_name: null, launch_label: null },
+    ]);
+    expect(() => parseShortcutsByPerson({ owner: [{ ...unnamed, launch_label: 3 }] })).toThrow(WireShapeError);
   });
 
   it("refuses a map that is not one, a list that is not one, and a malformed shortcut", () => {

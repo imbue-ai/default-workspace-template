@@ -291,7 +291,7 @@ class ShortcutNames(FrozenModel):
 
 
 class ShortcutNamesDocument(FrozenModel):
-    """The whole of ``shortcut_names.json``: what each shortcut on a desktop was called while its app was
+    """The whole of ``shortcut_names.json``: what each shortcut in somebody's list was called while its app was
     registered. Kept beside ``desktops.json`` rather than in it: a shell from before these names still reads that file,
     and its records refuse a key they do not know."""
 
@@ -539,21 +539,25 @@ def window_view(window: Window, client_paths: Mapping[ClientId, WindowPath]) -> 
 
 @pure
 def desktop_view(
-    desktop: Desktop,
-    client_paths: Mapping[WindowId, Mapping[ClientId, WindowPath]],
-    theme: ThemeId | None,
-    names_by_target: Mapping[ShortcutTarget, ShortcutNames],
+    desktop: Desktop, client_paths: Mapping[WindowId, Mapping[ClientId, WindowPath]], theme: ThemeId | None
 ) -> DesktopView:
     """The ``desktop`` object of desktop contracts.md section 5.2: the record of section 4.1 with each window
     carrying ``client_paths``, the path each client's page of an independent window is at (empty for a linked
-    window, and for a client at the home path), so a reader of the shell's windows sees what every client shows;
-    each shortcut carrying what its app and launch path were called (``names_by_target``); and ``theme``, the
-    desktop's own theme, or None when it wears the workspace's default."""
+    window, and for a client at the home path), so a reader of the shell's windows sees what every client shows; and
+    ``theme``, the desktop's own theme, or None when it wears the workspace's default."""
     windows = tuple(window_view(window, client_paths.get(window.id, {})) for window in desktop.windows)
-    shortcuts = tuple(_shortcut_view(shortcut, names_by_target.get(shortcut.target)) for shortcut in desktop.shortcuts)
     return DesktopView.model_validate(
-        {**dict(desktop), "shortcuts": shortcuts, "windows": windows, "theme": None if theme is None else str(theme)}
+        {**dict(desktop), "windows": windows, "theme": None if theme is None else str(theme)}
     )
+
+
+@pure
+def shortcut_views(
+    shortcuts: Sequence[DesktopShortcut], names_by_target: Mapping[ShortcutTarget, ShortcutNames]
+) -> tuple[ShortcutView, ...]:
+    """A person's shortcuts as an answer or a push carries them (desktop contracts.md section 5.2): each record with
+    what its app and launch path were called (``names_by_target``), None for one never recorded."""
+    return tuple(_shortcut_view(shortcut, names_by_target.get(shortcut.target)) for shortcut in shortcuts)
 
 
 @pure

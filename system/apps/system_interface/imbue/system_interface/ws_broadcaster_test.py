@@ -13,9 +13,9 @@ from workspace_layout.primitives import LayoutOp
 from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WindowId
-from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import GridCell
 from workspace_layout.records import ShortcutTarget
+from workspace_layout.records import ShortcutView
 from workspace_layout.testing import fake_app
 from workspace_layout.testing import fake_desktop
 
@@ -419,10 +419,12 @@ def test_desktops_placements_and_active_desktop_events_are_typed() -> None:
 def test_a_shortcuts_event_carries_every_persons_list_by_person() -> None:
     broadcaster = WebSocketBroadcaster()
     client_queue = broadcaster.register()
-    chat = DesktopShortcut(
+    chat = ShortcutView(
         target=ShortcutTarget(app=AppName("chat"), launch=LaunchPathId("new")),
         mode=ShortcutMode.NEW,
         cell=GridCell(column=2, row=1),
+        app_display_name="Chat",
+        launch_label="New chat",
     )
 
     broadcaster.broadcast_shortcuts_updated({OWNER_PARTICIPANT_KEY: (chat,), ParticipantKey("user:user-alice"): ()})
@@ -435,6 +437,8 @@ def test_a_shortcuts_event_carries_every_persons_list_by_person() -> None:
                     "target": {"kind": "launch", "app": "chat", "launch": "new"},
                     "mode": "new",
                     "cell": {"column": 2, "row": 1},
+                    "app_display_name": "Chat",
+                    "launch_label": "New chat",
                 }
             ],
             "user:user-alice": [],
