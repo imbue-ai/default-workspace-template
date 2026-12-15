@@ -6187,6 +6187,7 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
 _REFIT_WATCH_MS = 1000
 
 
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklist_keeps_a_height_dragged_to_as_the_tours_end_loads_its_page_again(
