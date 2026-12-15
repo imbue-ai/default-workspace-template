@@ -265,9 +265,11 @@ from update_self_skill.update_chat_pause import (
     list_agents,
     merge_stopped,
     pause,
+    pause_routines,
     read_background_runners,
     read_main_chat_id,
     resume,
+    resume_routines,
     run_command,
     select_pause_targets,
     send_note,
@@ -1423,6 +1425,16 @@ def _cmd_run_status_stop_chats(args: argparse.Namespace) -> int:
         return 1
     recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     status = _run_status_for_recorder(repo_root, recorder, now)
+    routine_problems: list[str] = []
+    if not args.agent:
+        # The apply's pause holds the routines too, and they go first: a routine's run waiting on its chat is then
+        # stopped as paused, not failed by the chat stopping under it. Their pause belongs to this run, whose record
+        # says so.
+        write_run_status(status, repo_root, now)
+        routines = pause_routines(run_command, repo_root)
+        for line in routines.lines:
+            print(line)
+        routine_problems = routines.problems
     try:
         targets = select_pause_targets(
             list_agents(run_command),
@@ -1432,23 +1444,29 @@ def _cmd_run_status_stop_chats(args: argparse.Namespace) -> int:
             read_main_chat_id(repo_root),
         )
     except (AgentListingError, UnknownAgentError, MainChatPauseError) as e:
-        print(f"error: {e}; nothing was paused.", file=sys.stderr)
+        print(f"error: {e}; no chat was paused.", file=sys.stderr)
+        _print_problems(routine_problems)
         return 1
     if not targets:
         if args.agent:
             print("Nothing to pause: every agent named is already stopped.")
         else:
             print("Nothing to pause: no other chat or background agent is busy.")
-        return 0
+        _print_problems(routine_problems)
+        return 1 if routine_problems else 0
 
     def record(stopped: StoppedAgent) -> None:
         merge_stopped(status.stopped_agents, stopped)
         write_run_status(status, repo_root, now)
 
-    problems = pause(targets, run_command, stop_runner, record)
+    problems = [*routine_problems, *pause(targets, run_command, stop_runner, record)]
+    _print_problems(problems)
+    return 1 if problems else 0
+
+
+def _print_problems(problems: list[str]) -> None:
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
-    return 1 if problems else 0
 
 
 def _cmd_run_status_started_by(args: argparse.Namespace) -> int:
@@ -1516,29 +1534,34 @@ def _cmd_run_status_resume_chats(args: argparse.Namespace) -> int:
     now = time.time
     recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     status = _run_status_for_recorder(repo_root, recorder, now)
+    problems: list[str] = []
     if not status.stopped_agents:
         print("Nothing to resume: this run's record names no paused chat or agent.")
-        return 0
     # An agent left stopped as idle goes through the resume, which names it for the results message.
-    if all(entry.is_restarted and entry.is_told for entry in status.stopped_agents):
+    elif all(entry.is_restarted and entry.is_told for entry in status.stopped_agents):
         print(
             "Nothing to resume: every paused chat is running again and has been told."
         )
-        return 0
+    else:
 
-    def save() -> None:
-        write_run_status(status, repo_root, now)
+        def save() -> None:
+            write_run_status(status, repo_root, now)
 
-    problems = resume(
-        status.stopped_agents,
-        run_command,
-        lambda chat_id, note: send_note(repo_root, run_command, chat_id, note),
-        landed_ref=args.landed or None,
-        wip_commit=args.wip_commit,
-        save=save,
-    )
-    for problem in problems:
-        print(f"error: {problem}", file=sys.stderr)
+        problems = resume(
+            status.stopped_agents,
+            run_command,
+            lambda chat_id, note: send_note(repo_root, run_command, chat_id, note),
+            landed_ref=args.landed or None,
+            wip_commit=args.wip_commit,
+            save=save,
+        )
+    # The routines run again after the chats are back, so a routine's run the pause stopped finds its chat at work
+    # again and waits on that turn rather than starting another.
+    routines = resume_routines(run_command, repo_root)
+    for line in routines.lines:
+        print(line)
+    problems = [*problems, *routines.problems]
+    _print_problems(problems)
     return 1 if problems else 0
 
 
@@ -2024,9 +2047,10 @@ def build_parser() -> argparse.ArgumentParser:
     resume_parser.set_defaults(func=_cmd_run_status_resume)
     stop_chats_parser = run_status_sub.add_parser(
         "stop-chats",
-        help="Pause the other chats and background agents that are busy (or the ones "
-        "named), recording each so resume-chats brings it back. A busy main chat is only "
-        "interrupted: the chat app starts it again as soon as it stops.",
+        help="Pause the workspace's routines and the other chats and background agents "
+        "that are busy (or only the agents named), recording each so resume-chats brings it "
+        "back. A busy main chat is only interrupted: the chat app starts it again as soon as "
+        "it stops.",
         parents=[common],
     )
     stop_chats_parser.add_argument(
@@ -2036,7 +2060,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Pause this chat or background agent whatever it is doing (to free memory); "
         "repeatable, and refused for the main chat. One idle when paused stays stopped "
-        "through the resume. Without it, every busy one is paused.",
+        "through the resume. Without it, the routines and every busy one are paused.",
     )
     stop_chats_parser.add_argument(
         "--chat",
@@ -2047,7 +2071,8 @@ def build_parser() -> argparse.ArgumentParser:
     resume_chats_parser = run_status_sub.add_parser(
         "resume-chats",
         help="Start every agent stop-chats paused again and send each chat concerned the "
-        "resume note, leaving one that was idle when paused stopped; safe to re-run.",
+        "resume note, leaving one that was idle when paused stopped, then let the routines "
+        "run again; safe to re-run.",
         parents=[common],
     )
     resume_chats_parser.add_argument(

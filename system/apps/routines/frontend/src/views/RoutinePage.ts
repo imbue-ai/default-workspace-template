@@ -36,6 +36,8 @@ const OUTCOME_CLASS: Record<Outcome, string> = {
   FAILED: "text-content-danger",
   TIMED_OUT: "text-content-danger",
   INTERRUPTED: "text-content-warning",
+  // Paused for the workspace's update, and run again after it: nothing went wrong.
+  PAUSED: "text-content-subtle",
 };
 
 /** One run as a row that is a link to its page, like a routine's row on the list (its chat is linked there). */

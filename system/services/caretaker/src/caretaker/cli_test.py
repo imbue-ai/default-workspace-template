@@ -35,6 +35,7 @@ from caretaker.cli import is_harden_time
 from caretaker.cli import perform_check
 from caretaker.cli import read_hardening
 from caretaker.cli import read_stale_state
+from caretaker.cli import wait_for_tonights_update
 from caretaker.findings import Finding
 from caretaker.findings import GatheredFindings
 from caretaker.quiet_hours import read_quiet_hours
@@ -43,6 +44,7 @@ from caretaker.state import CaretakerStateStore
 from caretaker.state import FindingKind
 from caretaker.state import FindingStatus
 from caretaker.state import PassStatus
+from caretaker.state import UpdateWait
 from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
 from caretaker.testing import mngr_agent
@@ -60,6 +62,9 @@ from oom_priority.testing import chat_app_agent
 from routines.data_types import RoutineRow
 from routines.mock_http_server_test import FakeHttpServer
 from routines.paths import RoutinesPaths
+from routines.primitives import RunId
+from routines.runner import RESUMES_RUN_ID_ENV
+from routines.runner import RUN_ID_ENV
 from routines.service import RoutinesService
 from routines.service import build_service
 from workspace_update_control.settings import take_update_settings
@@ -630,3 +635,27 @@ def test_the_nightly_cleanup_stops_the_chats_whose_process_ended_and_says_how_ma
         "/api/chats/agent-shed/stop",
         "/api/chats/agent-crashed/stop",
     ]
+
+
+def test_a_check_that_takes_over_one_the_update_paused_goes_on_with_its_wait(caretaker_workspace: Path) -> None:
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+    service = _service(caretaker_workspace)
+    paused_id, taking_over_id = str(RunId.generate()), str(RunId.generate())
+    began = service.clock.now() - timedelta(hours=2)
+    close = began + timedelta(hours=3)
+    paused_wait = UpdateWait(run_id=NonEmptyStr(paused_id), started_at=began, quiet_hours_close=close)
+    store.update(lambda state: state.model_copy_update(to_update(state.field_ref().update_wait, paused_wait)))
+
+    night = wait_for_tonights_update(
+        caretaker_workspace, service, store, {RUN_ID_ENV: taking_over_id, RESUMES_RUN_ID_ENV: paused_id}
+    )
+
+    assert store.read().update_wait == UpdateWait(
+        run_id=NonEmptyStr(taking_over_id), started_at=began, quiet_hours_close=close
+    )
+    assert night.harden_until is not None and night.harden_until >= close + timedelta(hours=2)
+    # A check that takes over none waits afresh, under its own run.
+    fresh_id = str(RunId.generate())
+    wait_for_tonights_update(caretaker_workspace, service, store, {RUN_ID_ENV: fresh_id})
+    fresh = store.read().update_wait
+    assert fresh is not None and fresh.run_id == fresh_id and fresh.started_at > began

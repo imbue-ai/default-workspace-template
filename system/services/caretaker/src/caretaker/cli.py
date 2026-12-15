@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from datetime import datetime
 from datetime import timedelta
@@ -50,6 +51,7 @@ from caretaker.state import FindingStatus
 from caretaker.state import PassRecord
 from caretaker.state import PassStatus
 from caretaker.state import PendingIssue
+from caretaker.state import UpdateWait
 from caretaker.state import write_atomically
 from caretaker.tickets import StaleState
 from caretaker.tickets import TICKETS_DIRECTORY
@@ -60,6 +62,7 @@ from caretaker.updates import UpdateNight
 from caretaker.updates import UpdateReading
 from caretaker.updates import read_workspace_update
 from caretaker.updates import start_workspace_update
+from caretaker.updates import update_wait_to_go_on_with
 from caretaker.updates import wait_out_update
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
@@ -78,8 +81,10 @@ from routines.paths import paths_from_environment
 from routines.primitives import RoutineId
 from routines.primitives import RunOutcome
 from routines.primitives import TimeOfDay
+from routines.runner import RESUMES_RUN_ID_ENV
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
+from routines.runner import RUN_ID_ENV
 from routines.schedule import schedule_of
 from routines.service import RoutinesService
 from routines.service import build_service
@@ -243,14 +248,31 @@ def read_tonights_update(repo_root: Path, quiet_hours: QuietHours, now: datetime
     )
 
 
-def wait_for_tonights_update(repo_root: Path, service: RoutinesService) -> UpdateNight:
-    """Wait while the workspace's update runs or is about to start, so the Caretaker never works beside it."""
+def wait_for_tonights_update(
+    repo_root: Path, service: RoutinesService, store: CaretakerStateStore, environ: Mapping[str, str]
+) -> UpdateNight:
+    """Wait while the workspace's update runs or is about to start, so the Caretaker never works beside it.
+
+    The update pauses routines around its apply, which stops a check that is waiting on it; the check that takes
+    over goes on with the stopped one's wait, so the time the update took is counted from when the night's wait
+    began and the night's quiet hours are the ones it began in.
+    """
     quiet_hours = read_quiet_hours()
     clock = service.clock
+    now = clock.now()
+    run_id = environ.get(RUN_ID_ENV, "")
+    continued = update_wait_to_go_on_with(store.read().update_wait, environ.get(RESUMES_RUN_ID_ENV, ""))
+    started_at = continued.started_at if continued is not None else now
+    quiet_hours_close = continued.quiet_hours_close if continued is not None else close_of_current(quiet_hours, now)
+    if run_id:
+        begun = UpdateWait(run_id=NonEmptyStr(run_id), started_at=started_at, quiet_hours_close=quiet_hours_close)
+        store.update(lambda state: state.model_copy_update(to_update(state.field_ref().update_wait, begun)))
     return wait_out_update(
         lambda: read_tonights_update(repo_root, quiet_hours, clock.now()),
         clock,
-        close_of_current(quiet_hours, clock.now()),
+        quiet_hours_close,
+        started_at,
+        continued is not None,
     )
 
 
@@ -305,7 +327,7 @@ def check_command() -> None:
     service = _service()
     store = _store()
     try:
-        update = wait_for_tonights_update(repo_root, service)
+        update = wait_for_tonights_update(repo_root, service, store, os.environ)
         decision, state_before = perform_check(
             repo_root,
             service,
