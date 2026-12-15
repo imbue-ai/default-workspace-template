@@ -60,6 +60,10 @@ _TITLE_PROPERTY: Final[str] = "_NET_WM_NAME"
 _LEGACY_TITLE_PROPERTY: Final[str] = "WM_NAME"
 # The parts of a ``WM_CLASS`` (instance, class) each end with a NUL.
 _PROPERTY_TEXT_SEPARATOR: Final[str] = "\0"
+# How much of a property one request reads, in the 4-byte units the request counts in: 4096 bytes, where a longer
+# title is cut. One request, because python-xlib's ``get_full_property`` asks twice for a property over 40 bytes
+# and raises ``AttributeError`` when the property is deleted in between.
+_PROPERTY_READ_LENGTH: Final[int] = 1024
 NORMAL_WINDOW_TYPE: Final[str] = "_NET_WM_WINDOW_TYPE_NORMAL"
 MAXIMIZED_STATES: Final[frozenset[str]] = frozenset({"_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"})
 FULLSCREEN_STATE: Final[str] = "_NET_WM_STATE_FULLSCREEN"
@@ -212,7 +216,9 @@ class XlibDisplayConnection(DisplayConnectionInterface):
     xlib_display: Xlib.display.Display = Field(frozen=True, description="The open connection")
 
     def _read_property(self, window: Xlib.xobject.drawable.Window, property_name: str) -> XPropertyValue | None:
-        found = window.get_full_property(self.xlib_display.get_atom(property_name), Xlib.X.AnyPropertyType)
+        found = window.get_property(
+            self.xlib_display.get_atom(property_name), Xlib.X.AnyPropertyType, 0, _PROPERTY_READ_LENGTH
+        )
         if found is None:
             return None
         return found.value if isinstance(found.value, bytes) else tuple(int(item) for item in found.value)
