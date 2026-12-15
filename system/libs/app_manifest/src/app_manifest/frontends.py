@@ -1,4 +1,3 @@
-import json
 import os
 import shutil
 import subprocess
@@ -17,7 +16,8 @@ from app_manifest.npm_workspace import LOCKFILE_NAME
 from app_manifest.npm_workspace import NPM_ROOT
 from app_manifest.npm_workspace import is_install_current
 from app_manifest.npm_workspace import read_build_stamp
-from app_manifest.workspace_graph import npm_consumers
+from app_manifest.npm_workspace import read_npm_workspace
+from app_manifest.npm_workspace import workspace_dependencies
 from app_manifest.workspace_graph import read_npm_packages
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -144,27 +144,22 @@ def find_stale_bundles(repo_root: Path) -> tuple[str, ...]:
         assets_fetched_at = (repo_root / _MNGR_ASSETS_MARKER).stat().st_mtime
     except OSError:
         assets_fetched_at = float("inf")
-    packages = read_npm_packages(repo_root)
-    consumers_by_directory = npm_consumers(packages)
+    workspace = read_npm_workspace(repo_root)
+    if workspace is None:
+        return ()
+    if workspace.unreadable:
+        raise FrontendPreparationError(f"cannot read the package.json of {', '.join(workspace.unreadable)}")
+    dependencies_by_directory = workspace_dependencies(workspace.packages)
     stale: list[str] = []
-    for package in packages:
+    for package in workspace.packages:
         if "build" not in package.scripts:
             continue
-        package_directory = repo_root / package.directory
-        try:
-            scripts = json.loads((package_directory / "package.json").read_text()).get("scripts", {})
-        except (OSError, ValueError) as e:
-            raise FrontendPreparationError(f"cannot read {package_directory / 'package.json'}: {e}") from e
-        postbuild = scripts.get("postbuild") if isinstance(scripts, dict) else None
-        dependency_directories = [
-            repo_root / directory
-            for directory, consumers in consumers_by_directory.items()
-            if str(package.directory) in consumers
-        ]
-        if not isinstance(postbuild, str) or not _is_bundle_current(
-            package_directory, postbuild, assets_fetched_at, dependency_directories
+        postbuild = package.scripts.get("postbuild")
+        dependency_directories = [repo_root / directory for directory in dependencies_by_directory[package.directory]]
+        if postbuild is None or not _is_bundle_current(
+            repo_root / package.directory, postbuild, assets_fetched_at, dependency_directories
         ):
-            stale.append(str(package.directory))
+            stale.append(package.directory)
     return tuple(stale)
 
 
