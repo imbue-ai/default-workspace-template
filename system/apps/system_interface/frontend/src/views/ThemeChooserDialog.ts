@@ -8,14 +8,16 @@
 
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
-import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { TILE_PART } from "@imbue/workspace-ui/src/themes/parts";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { Desktop } from "../model/records";
+import type { FailureConnection } from "../store/DesktopStore";
 import { availableTheme, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { glyph as genericGlyph } from "./glyphs";
 import { IMBUE_MARK_MARKUP, THEME_PALETTE_MARKUP } from "./themePictures";
@@ -25,10 +27,18 @@ const THEME_TILE_LAYOUT = "flex w-28 shrink-0 flex-col items-center gap-1 p-2";
 
 export interface ThemeChooserDialogAttrs {
   readonly desktop: Desktop;
+  /** Tell a save that failed, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   readonly onSave: (themeChoice: ThemeChoice) => Promise<void>;
   readonly onCancel: () => void;
   /** The workspace's themes; null until they have been read. */
   readonly themes: ThemeCatalog | null;
+  /** Why the themes could not be read, in place of them; null while they load or once they have. */
+  readonly themesLoadError: ShownFailure | null;
+  /** What that failure's remedies ask through (the store's ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
+  /** Read the themes again. */
+  readonly onRetryThemes: () => void;
   /** Draft the theme prompt into the chat and close the dialog; null when no window on this desktop takes a draft. */
   readonly onMakeTheme: (() => void) | null;
   /** Show a picked theme (a theme id, or null for the workspace's default) before it is saved. */
@@ -49,6 +59,8 @@ export interface ThemeChoice {
 /** The app whose icon pictures a theme that draws icons of its own. */
 const THEME_PREVIEW_APP = "files";
 
+const THEME_NOT_SAVED = "The theme couldn't be saved";
+
 /** The prompt "Make your own..." drafts, unsent, into the pinned window's chat. */
 export const THEME_DESIGN_PROMPT =
   "I'd like to make my own workspace theme. Design it, show me how it looks, and let me try it " +
@@ -64,14 +76,12 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
   let theme: string | null = null;
   let isWorkspaceDefault = false;
   let isSaving = false;
-  let error: string | null = null;
   /** Whether a theme has been pressed since the dialog opened: from then on the desktop behind is left undimmed. */
   let hasPicked = false;
 
   async function save(attrs: ThemeChooserDialogAttrs): Promise<void> {
     if (isSaving) return;
     isSaving = true;
-    error = null;
     m.redraw();
     try {
       await attrs.onSave({
@@ -80,7 +90,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
           isWorkspaceDefault && attrs.themes !== null && availableTheme(attrs.themes, theme) !== null,
       });
     } catch (e) {
-      error = (e as Error).message;
+      attrs.onFailure(THEME_NOT_SAVED, e);
       isSaving = false;
     }
     m.redraw();
@@ -191,6 +201,15 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
 
   function themeRow(attrs: ThemeChooserDialogAttrs): m.Children {
     const catalog = attrs.themes;
+    if (catalog === null && attrs.themesLoadError !== null) {
+      return m(FailureState, {
+        connection: attrs.failureConnection,
+        failure: attrs.themesLoadError,
+        action: { label: "Try again", onclick: attrs.onRetryThemes },
+        inline: true,
+        extra: "themes-failure",
+      });
+    }
     if (catalog === null) {
       return m(
         "p",
@@ -279,10 +298,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
             ),
           ],
         },
-        m("div", { class: "mb-6" }, [
-          themeRow(attrs),
-          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
-        ]),
+        m("div", { class: "mb-6" }, themeRow(attrs)),
       );
     },
   };

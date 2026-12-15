@@ -23,8 +23,12 @@ import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows"
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { watchWallpaper, type WallpaperWatch } from "../theme/wallpaperWatch";
-import { appShortcutsOf, launchPathOf } from "../model/launch";
+import { ONLY_DESKTOP_REASON } from "../model/failures";
+import { appShortcutsOf, draftRowsOf, launchPathOf } from "../model/launch";
 import { SHELL_APP_NAME } from "../model/UpdateNotice";
 import {
   SYSTEM_MONITOR_APP_NAME,
@@ -70,6 +74,7 @@ import {
   effectiveWindowTitle,
   entryLook,
   floatingEntries,
+  openableApps,
   isEntryFloating,
   pinnedWindowOf,
   windowSettingsOf,
@@ -90,12 +95,13 @@ import type { PageBox } from "@imbue/workspace-ui/src/app_contract";
 import type { PageTourTarget } from "../model/tourCards";
 import { firstRunCoverView } from "./FirstRunCover";
 import type { MountPolicy } from "../pages/livePages";
-import type { DesktopStore } from "../store/DesktopStore";
+import type { DesktopStore, DraftPurpose } from "../store/DesktopStore";
 import { locateChromeAnchor } from "../store/embedderBridge";
 import { isSameBox } from "../model/tourPlacement";
 import type { TourController } from "../model/tour";
-import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog } from "./AvatarChooserDialog";
+import { AVATAR_DESIGN_PROMPT, AvatarChooserDialog, designOwnDisabledReason } from "./AvatarChooserDialog";
 import { Backdrop } from "./Backdrop";
+import { bootNotice, bootSpinner } from "./BootNotice";
 import type { BackdropLetterbox } from "./Backdrop";
 import { THEME_DESIGN_PROMPT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import { KeyboardShortcutsDialog } from "./KeyboardShortcutsDialog";
@@ -224,8 +230,13 @@ interface OverviewTiling {
 interface AvatarChooserState {
   /** The designs the chooser lists; null until the catalog answers. */
   readonly designs: readonly AvatarDesign[] | null;
-  readonly loadError: string | null;
+  readonly loadError: ShownFailure | null;
 }
+
+/** What failed when the avatar chooser could not read its designs, which it says in place of them. */
+const DESIGNS_NOT_LOADED = "Avatar designs couldn't be loaded";
+/** What failed when the wallpaper chooser could not read the wallpapers, which it says in place of them. */
+const WALLPAPERS_NOT_LOADED = "The wallpapers couldn't be loaded";
 
 export interface AppAttrs {
   readonly store: DesktopStore;
@@ -267,7 +278,12 @@ export function App(): m.Component<AppAttrs> {
   let avatarFlightTimer: ReturnType<typeof setTimeout> | null = null;
   /** How many flights have landed as the avatar, which it answers with a landing. */
   let avatarLandingCount = 0;
+  /** The wallpapers on offer as last read; null until a read answers. */
   let wallpapers: WallpaperListing[] | null = null;
+  /** Why the last read of the wallpapers failed, which the chooser says in place of them; null otherwise. */
+  let wallpapersLoadError: ShownFailure | null = null;
+  /** The reads of the wallpapers asked so far: only the latest one's answer is taken. */
+  let wallpaperReads = 0;
   let launcherQuery = "";
   // The row the arrows or a hover moved the highlight to; null follows the default rule for the rows shown.
   let launcherHighlight: number | null = null;
@@ -1026,11 +1042,14 @@ export function App(): m.Component<AppAttrs> {
           },
         ]
       : [];
+    const isOnlyDesktop = current.getState().desktops.length <= 1;
     rows.push({
       kind: "action",
       key: "delete",
       label: "Delete desktop...",
       tone: "danger",
+      isDisabled: isOnlyDesktop,
+      tooltip: isOnlyDesktop ? ONLY_DESKTOP_REASON : undefined,
       onSelect: () => current.setOverviewDeletingId(desktopId),
     });
     return rows;
@@ -1064,15 +1083,25 @@ export function App(): m.Component<AppAttrs> {
     if (desktopId === null) return;
     wallpaperDialogDesktopId = desktopId;
     wallpaperPreview = null;
-    // Read on every open: a file dropped into the wallpapers directory shows up, and a read that failed
-    // last time is tried again; the last list stays on screen meanwhile.
+    readWallpapers();
+  }
+
+  /** Read the wallpapers, on every open and on the chooser's Try again: a file dropped into the wallpapers directory
+   *  shows up, and a read that failed is tried again; the last list stays on screen meanwhile. */
+  function readWallpapers(): void {
+    const read = ++wallpaperReads;
+    wallpapersLoadError = null;
     void fetchWallpapers()
       .then((listed) => {
-        wallpapers = listed;
+        if (read === wallpaperReads) wallpapers = listed;
       })
       .catch((error: unknown) => {
         console.warn("[si] could not list the wallpapers", error);
-        wallpapers ??= [];
+        if (read === wallpaperReads) {
+          wallpapersLoadError = failureSentence(describeRequestFailure(error, "read"), WALLPAPERS_NOT_LOADED, {
+            retry: "button",
+          });
+        }
       })
       .finally(() => m.redraw());
   }
@@ -1244,7 +1273,10 @@ export function App(): m.Component<AppAttrs> {
       .catch((error: unknown) => {
         console.warn("[si] could not list the avatar designs", error);
         if (avatarChooser === opened) {
-          avatarChooser = { designs: null, loadError: `Could not list the designs: ${(error as Error).message}` };
+          const loadError = failureSentence(describeRequestFailure(error, "read"), DESIGNS_NOT_LOADED, {
+            retry: "button",
+          });
+          avatarChooser = { designs: null, loadError };
         }
       })
       .finally(() => m.redraw());
@@ -1256,14 +1288,17 @@ export function App(): m.Component<AppAttrs> {
     return m(AvatarChooserDialog, {
       designs: chooser.designs,
       loadError: chooser.loadError,
+      failureConnection: current.failureConnection,
+      onRetry: () => openAvatarChooser(current),
       selected: state.avatar.design,
       onSelect: (design) => void current.selectAvatar(design),
+      designOwnDisabledReason: designOwnDisabledReason(draftRowsOf(openableApps(state))[0]?.app.display_name ?? null),
       onDesignOwn:
         target === null
           ? null
           : () => {
               avatarChooser = null;
-              void draftForTyping(current, AVATAR_DESIGN_PROMPT, false);
+              void draftForTyping(current, AVATAR_DESIGN_PROMPT, false, "avatar-request");
             },
       onClose: () => {
         avatarChooser = null;
@@ -1274,9 +1309,14 @@ export function App(): m.Component<AppAttrs> {
 
   /** Draft a request a chooser started into the pinned window's chat, and put the keyboard in that page once it
    *  has landed: the request is unfinished, and the person goes on typing it. */
-  function draftForTyping(current: DesktopStore, text: string, isAboutPage: boolean): Promise<boolean> {
+  function draftForTyping(
+    current: DesktopStore,
+    text: string,
+    isAboutPage: boolean,
+    purpose: DraftPurpose = "page-draft",
+  ): Promise<boolean> {
     const target = draftTargetOf(current.getState());
-    const drafted = current.draftIntoPinnedWindow(text, isAboutPage);
+    const drafted = current.draftIntoPinnedWindow(text, isAboutPage, purpose);
     void drafted.then((isDrafted) => {
       if (isDrafted && target !== null) pages?.focusPage(target.window.id);
     });
@@ -1324,6 +1364,11 @@ export function App(): m.Component<AppAttrs> {
     return m(WallpaperChooserDialog, {
       desktop,
       wallpapers,
+      loadError: wallpapersLoadError,
+      failureConnection: current.failureConnection,
+      onRetry: readWallpapers,
+      // A refused pick is toasted while the dialog is open, whose tiles are how it is picked again.
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       // The desktop shows the pick at once, for this viewer, while the shell takes it; a refusal puts its own back.
       onPick: async (wallpaper) => {
         // A pick made while an earlier one is still on its way is weighed against that one, which the desktop
@@ -1395,11 +1440,12 @@ export function App(): m.Component<AppAttrs> {
     void current.showAppPage(SYSTEM_MONITOR_APP_NAME, systemMonitorPathOf(resource), SYSTEM_MONITOR_PAGES);
   }
 
-  function resourceGaugeDialogView(): m.Children {
+  function resourceGaugeDialogView(current: DesktopStore): m.Children {
     const view = currentResourceGauge();
     if (view === null) return null;
     return m(ResourceGaugeDialog, {
       settings: view.settings,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onSave: (settings) => saveResourceGaugeSettings(settings, () => m.redraw()),
       onClose: () => {
         isResourceGaugeDialogOpen = false;
@@ -1407,8 +1453,10 @@ export function App(): m.Component<AppAttrs> {
     });
   }
 
-  function keyboardShortcutsDialogView(): m.Children {
+  function keyboardShortcutsDialogView(current: DesktopStore): m.Children {
     return m(KeyboardShortcutsDialog, {
+      failureConnection: current.failureConnection,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onClose: () => {
         isKeyboardShortcutsDialogOpen = false;
       },
@@ -1420,6 +1468,7 @@ export function App(): m.Component<AppAttrs> {
     if (desktop === null) return null;
     return m(ThemeChooserDialog, {
       desktop,
+      onFailure: (whatFailed, error) => current.toastChangeFailure(whatFailed, error, { isDialogOpen: true }),
       onSave: async (themeChoice) => {
         // A theme made the workspace's default is worn by this desktop as the default, not as its own.
         if (themeChoice.isWorkspaceDefault) await current.setDefaultTheme(themeChoice.theme);
@@ -1431,17 +1480,35 @@ export function App(): m.Component<AppAttrs> {
         themeDialogDesktopId = null;
       },
       themes: current.isThemeCatalogKnown() ? current.getThemeCatalog() : null,
+      themesLoadError: current.getThemeReadFailure(),
+      failureConnection: current.failureConnection,
+      onRetryThemes: () => current.readThemesAgain(),
       onMakeTheme:
         draftTargetOf(current.getState()) === null
           ? null
           : () => {
               themeDialogDesktopId = null;
-              void draftForTyping(current, THEME_DESIGN_PROMPT, true);
+              void draftForTyping(current, THEME_DESIGN_PROMPT, true, "theme-request");
             },
       onPreviewTheme: (choice) => current.previewDesktopTheme(desktop.id, choice),
       isDesktopShown: activeDesktop(current.getState())?.id === desktop.id,
       onClearPreview: () => current.clearThemePreview(),
     });
+  }
+
+  /** The backdrop with no desktop to draw: why nothing has answered the startup read (until a read does), else a
+   *  spinner while the desktops are loading, or that there is none. */
+  function emptyBackdrop(current: DesktopStore): m.Vnode {
+    const bootFailure = current.getBootFailure();
+    return m(
+      "div",
+      { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
+      bootFailure !== null
+        ? bootNotice(bootFailure, current.failureConnection)
+        : current.hasBootAnswered()
+          ? "No desktop yet."
+          : bootSpinner(),
+    );
   }
 
   function replacedDesktopNotice(current: DesktopStore): m.Children {
@@ -1692,7 +1759,13 @@ export function App(): m.Component<AppAttrs> {
               observeBackdropSize(current, host);
             },
           }),
-          m(Toasts, { toasts: current.toasts.current(), placementClass: "fixed bottom-(--desk-toast-gap)" }),
+          m(Toasts, {
+            toasts: current.toasts.current(),
+            placementClass: "fixed bottom-(--desk-toast-gap)",
+            onDismiss: (id) => current.toasts.dismiss(id),
+            onHold: (id) => current.toasts.hold(id),
+            onReportBug: current.reportBugAction(),
+          }),
         ]);
       }
       if (current.isPhoneLayout()) {
@@ -1777,11 +1850,7 @@ export function App(): m.Component<AppAttrs> {
             },
             [
               desktop === null
-                ? m(
-                    "div",
-                    { class: "flex h-full items-center justify-center type-body text-content-subtlest" },
-                    state.isDesktopsLoaded ? "No desktop yet." : "Loading…",
-                  )
+                ? emptyBackdrop(current)
                 : m(Backdrop, {
                     store: current,
                     desktop,
@@ -1929,12 +1998,15 @@ export function App(): m.Component<AppAttrs> {
           m(Toasts, {
             toasts: current.toasts.current(),
             placementClass: "fixed bottom-[calc(var(--desk-taskbar-height)+var(--desk-toast-gap))]",
+            onDismiss: (id) => current.toasts.dismiss(id),
+            onHold: (id) => current.toasts.hold(id),
+            onReportBug: current.reportBugAction(),
           }),
           menuRows === null ? null : menu.view(menuRows),
           wallpaperDialogDesktopId === null ? null : wallpaperDialogView(current, wallpaperDialogDesktopId),
           themeDialogDesktopId === null ? null : themeDialogView(current, themeDialogDesktopId),
-          isKeyboardShortcutsDialogOpen ? keyboardShortcutsDialogView() : null,
-          isResourceGaugeDialogOpen ? resourceGaugeDialogView() : null,
+          isKeyboardShortcutsDialogOpen ? keyboardShortcutsDialogView(current) : null,
+          isResourceGaugeDialogOpen ? resourceGaugeDialogView(current) : null,
           replacedDesktopNotice(current),
           avatarChooser === null ? null : avatarChooserView(current, avatarChooser),
           tourCardView(current, vnode.attrs.tour),

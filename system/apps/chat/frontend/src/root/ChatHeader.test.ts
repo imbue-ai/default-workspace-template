@@ -21,7 +21,7 @@ import { ChatDrawer } from "./ChatDrawer";
 import { ChatHeader } from "./ChatHeader";
 import { chatRailAttrsFixture } from "./chatRailAttrsFixture";
 import { chatRowFixture } from "./chatRowFixture";
-import { RootNoticeView } from "./rootNotice";
+import { RootConfirmView } from "./rootConfirm";
 import type { ChatRow } from "./rows";
 
 // The workspace's only chat, so its main chat too.
@@ -47,7 +47,7 @@ describe("the chat header", () => {
     m.mount(root, {
       view: () => [
         m(ChatHeader, { row: ONLY_CHAT, context, isListOpen: false, onOpenList: () => undefined, isTouch: true }),
-        m(RootNoticeView),
+        m(RootConfirmView),
       ],
     });
 

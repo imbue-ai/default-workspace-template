@@ -242,7 +242,7 @@ describe("StyleGuidePage", () => {
   it("draws every icon, every button variant, badge tone and banner tone, a toast and every kind of field", () => {
     const root = mountPage();
     for (const name of ICON_NAMES) expect(root.querySelector(`#icon-${name} svg`), name).not.toBeNull();
-    expect(BUTTON_VARIANTS).toHaveLength(8);
+    expect(BUTTON_VARIANTS).toHaveLength(10);
     for (const variant of BUTTON_VARIANTS)
       expect(root.querySelector(`#button-${variant}.btn--${variant}`), variant).not.toBeNull();
     for (const tone of BADGE_TONES) expect(root.querySelector(`#badge-${tone}.badge`)).not.toBeNull();
@@ -316,6 +316,24 @@ describe("StyleGuidePage", () => {
     expect(root.querySelector("#pattern-empty-note")?.textContent).toBe("Nothing is paused.");
   });
 
+  it("shows the failure state page-sized with its ask, and inline with Report a bug where no agent is asked", () => {
+    const root = mountPage();
+    const buttonsOf = (selector: string): string[] =>
+      Array.from(root.querySelectorAll(`${selector} button`)).map((button) => button.textContent ?? "");
+    expect(buttonsOf(".pattern-failure-state")).toEqual(["Try again", "Ask an agent to fix this"]);
+    expect(buttonsOf(".pattern-failure-inline")).toEqual(["Try again", "Report a bug"]);
+    expect(buttonsOf(".pattern-failure-inverse")).toEqual(["Start", "Ask an agent to fix this"]);
+    const variantsOf = (selector: string): string[] =>
+      Array.from(root.querySelectorAll(`${selector} button`)).map(
+        (button) => button.getAttribute("data-variant") ?? "",
+      );
+    expect(variantsOf(".pattern-failure-state")).toEqual(["primary", "secondary"]);
+    expect(variantsOf(".pattern-failure-inverse")).toEqual(["primary-inverse", "secondary-inverse"]);
+    expect(variantsOf(".pattern-failure-inverse-inline")).toEqual(["primary-inverse"]);
+    click(root.querySelector(".pattern-failure-inline .report-bug"));
+    expect(document.querySelector(".page-toasts [data-toast]")?.textContent).toContain("Report a bug ran");
+  });
+
   it("opens the menu from its trigger, with its header, a section label and a submenu row stating its value", () => {
     const root = mountPage();
     click(root.querySelector("#demo-menu-trigger"));
@@ -338,10 +356,45 @@ describe("StyleGuidePage", () => {
     expect(document.querySelector(".modal-title")?.textContent).toBe("Rename project");
   });
 
-  it("shows a toast on request", () => {
+  it("shows a toast on request, which its close button takes away", () => {
     const root = mountPage();
     click(root.querySelector("#show-toast"));
-    expect(document.querySelector("[data-toast]")?.textContent).toContain("the disk is full");
+    expect(document.querySelector(".page-toasts [data-toast]")?.textContent).toContain("the disk is full");
+    click(document.querySelector(".page-toasts [data-toast] [data-toast-dismiss]"));
+    expect(document.querySelector(".page-toasts [data-toast]")).toBeNull();
+  });
+
+  it("shows a lasting toast with its details, which its Try again takes away", () => {
+    const root = mountPage();
+    click(root.querySelector("#show-lasting-toast"));
+    const lasting = document.querySelector(".page-toasts .toast--lasting");
+    expect(lasting?.querySelector(".see-details-text")?.textContent).toContain("HTTP 503");
+    const retry = Array.from(lasting?.querySelectorAll(".toast-action") ?? []).find(
+      (button) => button.textContent === "Try again",
+    );
+    click(retry ?? null);
+    expect(document.querySelector(".page-toasts .toast--lasting")).toBeNull();
+    expect(document.querySelector(".page-toasts [data-toast]")?.textContent).toContain("Loaded the routines.");
+  });
+
+  it("shows a toast with its buttons in place, on the page and over a dark cover, its first button leading", () => {
+    const root = mountPage();
+    for (const place of ["#toast-on-page", "#toast-on-dark"]) {
+      const buttons = Array.from(root.querySelectorAll(`${place} .toast-action`));
+      expect(
+        buttons.map((button) => [button.textContent, button.getAttribute("data-variant")]),
+        place,
+      ).toEqual([
+        ["Try again", "primary-inverse"],
+        ["Ask an agent to fix this", "secondary-inverse"],
+      ]);
+    }
+  });
+
+  it("shows the notice's details behind See details", () => {
+    const root = mountPage();
+    click(root.querySelector("#open-notice"));
+    expect(document.querySelector(".notice-details .see-details-text")?.textContent).toContain("HTTP 504");
   });
 
   it("moves the segmented control's choice on a click", () => {
