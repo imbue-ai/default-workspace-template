@@ -810,6 +810,21 @@ describe("the switch dialog", () => {
       expect(resendStateOf(LIMITED_AGAIN.event_id, null)).toBe("sent");
     });
 
+    it("sends nothing from a later refused message's Try again once the user has moved on", async () => {
+      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
+      state.sendRefusal = serverError();
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
+      await flush();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      state.events = [
+        ...state.events,
+        { type: "user_message", event_id: "u-3", content: "hello", timestamp: "t6" },
+        { type: "user_message", event_id: "u-4", content: "never mind", timestamp: "t7" },
+      ];
+      await notice.retry?.();
+      expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
+    });
+
     it("tells the failed turn its message is on its way, so the turn does not offer it a second time", async () => {
       const { switchChat } = await import("../models/Handoffs");
       let accept: (result: { kind: string; phase: string; returned_block: string }) => void = () => undefined;

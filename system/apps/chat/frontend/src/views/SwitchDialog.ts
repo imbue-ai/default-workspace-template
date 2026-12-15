@@ -242,7 +242,7 @@ async function switchAndSendAgain(
   }
   if (rest.length > 0) {
     await sendAgain(chatId, failed.event_id, rest, (error, unsent) =>
-      tellUnsentAfterSwitch(chatId, target, failed, error, unsent),
+      tellUnsentAfterSwitch(chatId, target, failedTurn, error, unsent),
     );
   } else {
     setResendState(failed.event_id, "sent");
@@ -289,7 +289,7 @@ function tellCardSwitchFailed(
 function tellUnsentAfterSwitch(
   chatId: string,
   target: ProviderAccount,
-  failed: AssistantMessageEvent,
+  failedTurn: FailedTurn,
   error: unknown,
   unsent: UserMessageEvent[],
 ): void {
@@ -298,15 +298,26 @@ function tellUnsentAfterSwitch(
     describe: (failure, retry) =>
       plainFailureLines(failure, `This chat moved to ${target.label}, but ${others} sent again`, { retry }),
     error,
-    ...(resendStateOf(failed.event_id, unsent) === "unconfirmed"
+    ...(resendStateOf(failedTurn.event.event_id, unsent) === "unconfirmed"
       ? {}
-      : {
-          retry: () =>
-            sendAgain(chatId, failed.event_id, unsent, (again, stillUnsent) =>
-              tellUnsentAfterSwitch(chatId, target, failed, again, stillUnsent),
-            ),
-        }),
+      : { retry: () => sendUnsentAfterSwitchAgain(chatId, target, failedTurn, unsent) }),
   });
+}
+
+/** Send again those of ``unsent`` the failed turn still has to send: its notice can outlast them going another way,
+ *  or the user moving on from the failure. */
+function sendUnsentAfterSwitchAgain(
+  chatId: string,
+  target: ProviderAccount,
+  failedTurn: FailedTurn,
+  unsent: UserMessageEvent[],
+): Promise<void> {
+  const stillRefusedIds = new Set(refusedMessagesOf(chatId, failedTurn)?.map((prompt) => prompt.event_id));
+  const stillUnsent = unsent.filter((prompt) => stillRefusedIds.has(prompt.event_id));
+  if (stillUnsent.length === 0) return Promise.resolve();
+  return sendAgain(chatId, failedTurn.event.event_id, stillUnsent, (again, notSent) =>
+    tellUnsentAfterSwitch(chatId, target, failedTurn, again, notSent),
+  );
 }
 
 /** Make the chat a room (the multiplayer spec, section 7.6): a switch with nothing to hand over, since the room
