@@ -277,10 +277,17 @@ export function setResendState(
 }
 
 /** Send `prompts` again for the turn `failedEventId`, each painted at once like any send. Each goes
- *  as it was first sent, machine context included: the agent never read any of it. */
-export async function sendAgain(chatId: string, failedEventId: string, prompts: UserMessageEvent[]): Promise<void> {
+ *  as it was first sent, machine context included: the agent never read any of it. A failure is recorded in the
+ *  turn's resend state and handed to `onFailed` with the messages from the one that failed on, for a caller whose
+ *  surface does not show that state. */
+export async function sendAgain(
+  chatId: string,
+  failedEventId: string,
+  prompts: UserMessageEvent[],
+  onFailed: (error: unknown, unsent: UserMessageEvent[]) => void = () => undefined,
+): Promise<void> {
   setResendState(failedEventId, "sending");
-  for (const prompt of prompts) {
+  for (const [index, prompt] of prompts.entries()) {
     const messageId = resendMessageIdOf(prompt);
     const outgoingId = addOutgoing(chatId, wordsOf(prompt), messageId);
     m.redraw();
@@ -297,6 +304,7 @@ export async function sendAgain(chatId: string, failedEventId: string, prompts: 
       } else {
         setResendState(failedEventId, "failed");
       }
+      onFailed(err, prompts.slice(index));
       return;
     }
   }

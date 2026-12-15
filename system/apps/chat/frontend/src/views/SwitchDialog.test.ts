@@ -14,8 +14,9 @@ const state = vi.hoisted(() => {
     options: [] as unknown[],
     optionsError: null as string | Error | null,
     switches: [] as unknown[][],
-    // Every ordinary send, as the arguments it was made with.
+    // Every ordinary send, as the arguments it was made with, and the error the next one is refused with.
     sends: [] as unknown[][],
+    sendRefusal: null as Error | null,
     started: [] as unknown[][],
     notices: [] as unknown[],
     draft: "",
@@ -64,7 +65,9 @@ vi.mock("../models/Response", () => ({
   mintMessageId: () => "m-1",
   sendMessage: (...args: unknown[]) => {
     state.sends.push(args);
-    return Promise.resolve("held");
+    const refusal = state.sendRefusal;
+    state.sendRefusal = null;
+    return refusal === null ? Promise.resolve("held") : Promise.reject(refusal);
   },
   USAGE_LIMIT_KIND: "usage_limit",
 }));
@@ -235,6 +238,7 @@ describe("the switch dialog", () => {
     state.optionsError = null;
     state.switches.length = 0;
     state.sends.length = 0;
+    state.sendRefusal = null;
     state.started.length = 0;
     state.notices.length = 0;
     state.restored.length = 0;
@@ -775,6 +779,30 @@ describe("the switch dialog", () => {
       await flush();
       expect(state.switches).toEqual([["agent-1", CODEX.id, "hello", "m-1", null]]);
       expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
+    });
+
+    it("tells on the composer a later refused message that did not go after the switch, and sends it on Try again", async () => {
+      const second = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
+      const limitedAgain = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
+      state.events = [...state.events, second, limitedAgain];
+      state.sendRefusal = Object.assign(new Error("{}"), { code: 500, response: {} });
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, {
+        event: limitedAgain as AssistantMessageEvent,
+        isFailure: isUsageLimitFailure,
+      });
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+      const [notice] = state.notices as {
+        describe: (error: unknown, retry: string) => FailureLines;
+        error: unknown;
+        retry?: () => Promise<void>;
+      }[];
+      expect(notice.describe(notice.error, "button").body.join(" ")).toContain(
+        "This chat moved to Anthropic 2 (Claude Code), but your other message wasn't sent again",
+      );
+      await notice.retry?.();
+      expect(state.sends.map((send) => send[1])).toEqual(["and this", "and this"]);
+      expect(resendStateOf(limitedAgain.event_id, null)).toBe("sent");
     });
 
     it("tells the failed turn its message is on its way, so the turn does not offer it a second time", async () => {

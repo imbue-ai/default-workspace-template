@@ -256,10 +256,37 @@ async function switchAndSendAgain(
     m.redraw();
   }
   if (rest.length > 0) {
-    await sendAgain(chatId, failed.event_id, rest);
+    await sendAgain(chatId, failed.event_id, rest, (error, unsent) =>
+      tellUnsentAfterSwitch(chatId, target, failed, error, unsent),
+    );
   } else {
     setResendState(failed.event_id, "sent");
   }
+}
+
+/** Tell on the composer that the messages after a carried-out switch's own did not all go: the failed turn shows its
+ *  card, not how a send of its messages went. A send that may have reached the agent offers no Try again. */
+function tellUnsentAfterSwitch(
+  chatId: string,
+  target: ProviderAccount,
+  failed: AssistantMessageEvent,
+  error: unknown,
+  unsent: UserMessageEvent[],
+): void {
+  const others = unsent.length > 1 ? "your other messages weren't" : "your other message wasn't";
+  raiseFailureNotice(chatId, {
+    describe: (failure, retry) =>
+      plainFailureLines(failure, `This chat moved to ${target.label}, but ${others} sent again`, { retry }),
+    error,
+    ...(resendStateOf(failed.event_id, unsent) === "unconfirmed"
+      ? {}
+      : {
+          retry: () =>
+            sendAgain(chatId, failed.event_id, unsent, (again, stillUnsent) =>
+              tellUnsentAfterSwitch(chatId, target, failed, again, stillUnsent),
+            ),
+        }),
+  });
 }
 
 /** Make the chat a room (the multiplayer spec, section 7.6): a switch with nothing to hand over, since the room
