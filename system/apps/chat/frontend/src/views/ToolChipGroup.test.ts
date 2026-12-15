@@ -141,7 +141,7 @@ describe("the tool chip row", () => {
     expect(labels()).toEqual(["Grep"]);
   });
 
-  it("carries the whole phrase and the tool it came from in the hover title", () => {
+  it("carries the whole phrase in the tooltip, and the tool's name only for an outside tool", () => {
     const edit: ToolCall = {
       tool_call_id: "c-title",
       tool_name: "Edit",
@@ -149,10 +149,22 @@ describe("the tool chip row", () => {
       action_verb: "edited",
       action_target: "timeline-node.ts",
     };
-    mount([chip(edit)]);
-    // The row truncates a long target, and the chip does not name its tool
-    // anywhere -- the title is where both are recoverable.
-    expect(chipButtons()[0].title).toBe("edited timeline-node.ts\nEdit");
+    const outside: ToolCall = {
+      tool_call_id: "c-mcp",
+      tool_name: "mcp__linear__create_issue",
+      input_chars: 20,
+      action_verb: "called create issue",
+      action_target: "",
+    };
+    mount([chip(edit), chip(outside, "a-2")]);
+    const [builtIn, connected] = chipButtons();
+    // The row truncates a long target, so the tooltip carries the whole phrase. A built-in tool's verb already
+    // says which tool ran ("edited" is Edit); an outside tool's does not say which service it came from.
+    expect(builtIn.getAttribute("data-hover-tooltip")).toBe("edited timeline-node.ts");
+    expect(builtIn.hasAttribute("data-hover-tooltip-detail")).toBe(false);
+    expect(builtIn.hasAttribute("title")).toBe(false);
+    expect(connected.getAttribute("data-hover-tooltip")).toBe("called create issue");
+    expect(connected.getAttribute("data-hover-tooltip-detail")).toBe("mcp__linear__create_issue");
   });
 
   it("shows no detail until a chip is picked", () => {
@@ -520,7 +532,7 @@ describe("a status chip in the row", () => {
     const button = chipButtons()[1];
     expect(button.className).toContain("tool-chip");
     expect(button.className).toContain("status-marker");
-    expect(button.title).toBe("Status sc-1");
+    expect(button.getAttribute("data-hover-tooltip")).toBe("Status sc-1");
     expect(labels()[1]).toBe("Status sc-1");
     // lucide `package`: the polyline that draws its lid.
     expect(button.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");
