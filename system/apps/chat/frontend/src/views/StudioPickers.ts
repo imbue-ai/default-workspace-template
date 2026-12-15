@@ -43,7 +43,9 @@ export const PICKER_CATEGORY_COLUMNS: readonly CategoryColumn[] = [
     title: "Life",
     categories: [
       "Personal",
+      "Relationships",
       "Money",
+      "Shopping",
       "Health",
       "Home & family",
       "Travel & events",

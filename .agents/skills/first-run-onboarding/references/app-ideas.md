@@ -25,8 +25,10 @@ Its examples are the bar to brainstorm against: suggest them where they fit the 
 | Recruiting | Candidate pipeline; Interview scheduler and scorecards; New hire onboarding checklist |
 | Fundraising | Investor CRM; Runway and burn; Founder weekly dashboard; Customer interview log |
 | Small business | Client follow-up tracker; Income, expenses and profit; Invoices and owed to me; Orders and stock |
-| Personal | Weekly planner; Habit tracker; Daily mood check-in; Wishlist and gift planner |
+| Personal | [Examples](app-ideas/personal.md) |
+| Relationships | Friend check-ins with conversation starters; Gift ideas from things friends mention; Weekly check-in questions for couples; Reasons to reach out to your contacts |
 | Money | Budget and expense tracker; Subscription tracker; Trading journal; Savings goals and debt payoff |
+| Shopping | A 30-day wait list for purchases; Return deadlines from your receipts; Sizes that fit across brands; Deals only on things you need |
 | Health | Daily habit and mood check-in; Workout planner and log; Run and ride training log; Health appointments and medications |
 | Home & family | Family chore rotation; Family and school calendar; Pet care and vet tracker; Home maintenance binder |
 | Travel & events | Trip planner; Group trip planner; Event host planner; Gift tracker |

@@ -80,7 +80,7 @@ Reply with exactly this message, the tag on a line of its own:
 The picker offers these categories, and the user's answer is the ones they picked, in the order they picked them, or words of their own:
 
 - Work: Knowledge work, Team projects, Sales, Marketing, Operations, Recruiting, Fundraising, Small business
-- Life: Personal, Money, Health, Home & family, Travel & events, Job search, School, Notes & archives
+- Life: Personal, Relationships, Money, Shopping, Health, Home & family, Travel & events, Job search, School, Notes & archives
 - Creative: Writing, Art & design, Film & video, Game dev, Books, Movies, Music
 
 The pickers' "Other" pills put "Write whatever you want!" and "Write whatever data you want here!" in the message as prompts to write over, so either sentence arriving unchanged names no category and no app.

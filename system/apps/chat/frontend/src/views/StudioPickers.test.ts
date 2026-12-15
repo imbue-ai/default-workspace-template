@@ -54,7 +54,7 @@ beforeEach(() => {
 });
 
 describe("the category picker", () => {
-  it("draws the twenty-three categories in three titled columns, and Other at the end of the last", () => {
+  it("draws the twenty-five categories in three titled columns, and Other at the end of the last", () => {
     draw("category_picker");
 
     const columns = [...root.querySelectorAll(".studio-picker-column")];
@@ -63,8 +63,8 @@ describe("the category picker", () => {
       "Life",
       "Creative",
     ]);
-    expect(columns.map((column) => column.querySelectorAll(".studio-picker-pill").length)).toEqual([8, 8, 8]);
-    expect(PICKER_CATEGORY_COLUMNS.flatMap((column) => column.categories)).toHaveLength(23);
+    expect(columns.map((column) => column.querySelectorAll(".studio-picker-pill").length)).toEqual([8, 10, 8]);
+    expect(PICKER_CATEGORY_COLUMNS.flatMap((column) => column.categories)).toHaveLength(25);
     expect([...columns[2].querySelectorAll(".studio-picker-pill")].map((each) => each.textContent)).toEqual([
       "Writing",
       "Art & design",
