@@ -1,13 +1,21 @@
 """The append-only client-activity log: which client sent which message, which desktop it switched to, which
-windows were opened, and which windows a person interacted with.
+windows were opened and closed, which windows a person interacted with, and what was done with the onboarding
+surfaces.
 
-Lives at ``<state dir>/events/client_activity/events.jsonl`` with the ``message``, ``desktop_switch``,
-``window_opened`` and ``window_input`` shapes of desktop contracts.md section 6. An app posts a ``message`` whenever a
-user sends one to one of its pages, the shell records a ``desktop_switch`` on every client report that names a
-different previous desktop, so an agent can work out which client (and desktop) a request came from, it records a
-``window_opened`` on every open (an app, never a path or a title), and it records a ``window_input`` once per
-client, window and minute in which the window's page reported keyboard or pointer input (or, for a page that reports
-none, focus landing in it), which is how use of an app shows in the log.
+Lives at ``<state dir>/events/client_activity/events.jsonl`` with the shapes of desktop contracts.md section 6. An
+app posts a ``message`` whenever a user sends one to one of its pages, the shell records a ``desktop_switch`` on every
+client report that names a different previous desktop, so an agent can work out which client (and desktop) a request
+came from, it records a ``window_opened`` on every open and a ``window_closed`` on every close (an app, never a path
+or a title), and it records a ``window_input`` once per client, window and minute in which the window's page reported
+keyboard or pointer input (or, for a page that reports none, focus landing in it), which is how use of an app shows
+in the log.
+
+A ``message``, a ``window_opened``, a ``window_input`` and a ``window_closed`` each say whether the client they
+name is the owner's (``is_owner``), so the owner's use of the workspace can be told from a visitor's.
+
+Every string in an onboarding event (the show-around tour's, the onboarding checklist's, Getting Started's, the AI
+provider accounts', an app the user built, the owner's first arrival, and a suggestion of the first conversation) is
+a member of a fixed set or a short identifier, never text a person typed, a path, a title, or an account's name.
 
 The log is bounded the way the announcement stream is: past its threshold it is staged aside before a write and
 gzipped on a thread of its own, the newest archives kept; the readers read the live stream alone.
@@ -22,10 +30,12 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
+from app_manifest.primitives import AppName
 from event_streams.archive import compress_staged_streams
 from event_streams.archive import stage_oversized_stream
 from event_streams.archive import staged_streams
 from loguru import logger
+from onboarding_activity.items import OnboardingItem
 from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import ValidationError
@@ -33,6 +43,9 @@ from workspace_layout.answers import ClientActivitySummary
 from workspace_layout.ops import ClientActivityReport
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
+from workspace_layout.primitives import ProviderCredentialKind
+from workspace_layout.primitives import ProviderLane
 
 from imbue.imbue_common.event_envelope import EventEnvelope
 from imbue.imbue_common.event_envelope import EventId
@@ -43,6 +56,10 @@ from imbue.imbue_common.logging import format_nanosecond_iso_timestamp
 from imbue.imbue_common.logging import generate_log_event_id
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
+from imbue.system_interface.shell.primitives import GettingStartedActionKind
+from imbue.system_interface.shell.primitives import ProviderStepOutcome
+from imbue.system_interface.shell.primitives import TourOutcome
+from imbue.system_interface.shell.primitives import TourTrigger
 from imbue.system_interface.shell.primitives import WindowInputKind
 from imbue.system_interface.ws_broadcaster import ConnectionRegistration
 
@@ -51,6 +68,24 @@ MESSAGE_EVENT_TYPE: Final[EventType] = EventType("message")
 DESKTOP_SWITCH_EVENT_TYPE: Final[EventType] = EventType("desktop_switch")
 WINDOW_OPENED_EVENT_TYPE: Final[EventType] = EventType("window_opened")
 WINDOW_INPUT_EVENT_TYPE: Final[EventType] = EventType("window_input")
+WINDOW_CLOSED_EVENT_TYPE: Final[EventType] = EventType("window_closed")
+TOUR_STARTED_EVENT_TYPE: Final[EventType] = EventType("tour_started")
+TOUR_CARD_SHOWN_EVENT_TYPE: Final[EventType] = EventType("tour_card_shown")
+TOUR_PAUSED_EVENT_TYPE: Final[EventType] = EventType("tour_paused")
+TOUR_ENDED_EVENT_TYPE: Final[EventType] = EventType("tour_ended")
+CHECKLIST_ITEM_CLICKED_EVENT_TYPE: Final[EventType] = EventType("checklist_item_clicked")
+CHECKLIST_ITEM_DONE_EVENT_TYPE: Final[EventType] = EventType("checklist_item_done")
+USER_APP_BUILT_EVENT_TYPE: Final[EventType] = EventType("user_app_built")
+OWNER_ARRIVED_EVENT_TYPE: Final[EventType] = EventType("owner_arrived")
+FIRST_CHAT_SUGGESTION_CLICKED_EVENT_TYPE: Final[EventType] = EventType("first_chat_suggestion_clicked")
+GETTING_STARTED_ACTION_EVENT_TYPE: Final[EventType] = EventType("getting_started_action")
+PROVIDER_STEP_SHOWN_EVENT_TYPE: Final[EventType] = EventType("provider_step_shown")
+PROVIDER_STEP_DONE_EVENT_TYPE: Final[EventType] = EventType("provider_step_done")
+PROVIDER_CONNECTED_EVENT_TYPE: Final[EventType] = EventType("provider_connected")
+PROVIDER_DISCONNECTED_EVENT_TYPE: Final[EventType] = EventType("provider_disconnected")
+
+# The app whose checklist the onboarding items are, named on each ``checklist_item_done``.
+ONBOARDING_CHECKLIST_APP_NAME: Final[str] = "onboarding-checklist"
 
 # Past this size the stream is staged aside before a write and gzipped off-thread, this many archives kept.
 CLIENT_ACTIVITY_ARCHIVE_THRESHOLD_BYTES: Final[int] = 8 * 1024 * 1024
@@ -76,6 +111,10 @@ class ClientMessageEvent(EventEnvelope):
     )
     text: str = Field(description="The message text, truncated at write time")
     is_text_truncated: bool = Field(description="Whether the text was cut to the limit")
+    is_owner: bool | None = Field(
+        description="Whether the sender is the workspace's owner, as the app that took the message says; None from "
+        "an app that does not say"
+    )
 
 
 class WindowOpenedEvent(EventEnvelope):
@@ -89,6 +128,10 @@ class WindowOpenedEvent(EventEnvelope):
     requester: str = Field(
         description="The op requester's spelling (an app, or app:marker) when an op opened it; empty for a client's own"
     )
+    is_owner: bool | None = Field(
+        description="Whether the client is the owner's; None when the event names no client, or one the shell has "
+        "no record of"
+    )
 
 
 class WindowInputEvent(EventEnvelope):
@@ -100,6 +143,157 @@ class WindowInputEvent(EventEnvelope):
     app: str = Field(description="The app whose page the window shows; never the path or the title")
     window_id: str = Field(description="The window")
     kind: WindowInputKind = Field(description="The page's own report, or focus landing in a page that reports none")
+    is_owner: bool | None = Field(
+        description="Whether the client is the owner's; None when the event names no client, or one the shell has "
+        "no record of"
+    )
+
+
+class WindowClosedEvent(EventEnvelope):
+    """A window was closed (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client that asked for the close; empty when no client did")
+    desktop_id: str = Field(description="The desktop the window was on")
+    app: str = Field(description="The app whose page the window showed; never the path or the title")
+    window_id: str = Field(description="The window")
+    requester: str = Field(
+        description="The op requester's spelling (an app, or app:marker) when an op closed it; empty otherwise"
+    )
+    is_owner: bool | None = Field(
+        description="Whether the client is the owner's; None when the event names no client, or one the shell has "
+        "no record of"
+    )
+
+
+class TourStartedEvent(EventEnvelope):
+    """The first card of a run of the show-around tour was shown (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client the tour runs on")
+    trigger: TourTrigger = Field(description="What began the run")
+    card_id: str = Field(description="The card the run began at")
+
+
+class TourCardShownEvent(EventEnvelope):
+    """A card of the show-around tour was shown, the first of a run included (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client the tour runs on")
+    card_id: str = Field(description="The card shown")
+    card_index: int = Field(description="The card's position among the tour's cards, from 0")
+    card_count: int = Field(description="How many cards the tour has")
+
+
+class TourPausedEvent(EventEnvelope):
+    """The show-around tour's pause notice was acknowledged (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client the tour runs on")
+    card_id: str = Field(description="The card that was up when the tour paused")
+    resume_card_id: str = Field(description="The card the tour resumes at")
+
+
+class TourEndedEvent(EventEnvelope):
+    """A run of the show-around tour ended on a person's press (desktop contracts.md section 6); a run a reload
+    cut off writes none."""
+
+    client_id: str = Field(description="The client the tour ran on")
+    outcome: TourOutcome = Field(description="Done on the last card, or Exit walkthrough")
+    card_id: str = Field(description="The last card shown")
+    card_index: int = Field(description="That card's position among the tour's cards, from 0")
+    card_count: int = Field(description="How many cards the tour has")
+
+
+class ChecklistItemClickedEvent(EventEnvelope):
+    """An entry of the onboarding checklist was clicked (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client whose page reported")
+    app: str = Field(description="The app whose page reported the click")
+    item_id: OnboardingItem = Field(description="The entry clicked")
+    is_done: bool = Field(description="Whether the entry was done when it was clicked")
+
+
+class ChecklistItemDoneEvent(EventEnvelope):
+    """An onboarding item became done (desktop contracts.md section 6): written once per item, the first time the
+    shell finds it done."""
+
+    client_id: str = Field(description="Always empty: the fact is the workspace's, not a client's")
+    app: str = Field(description="The app whose checklist holds the item")
+    item_id: OnboardingItem = Field(description="The item that is done")
+
+
+class UserAppBuiltEvent(EventEnvelope):
+    """An app the user built was registered (desktop contracts.md section 6): written once per app, the first time
+    the shell finds it in the registry as an app a person can open."""
+
+    app: AppName = Field(description="The app's name")
+
+
+class OwnerArrivedEvent(EventEnvelope):
+    """The workspace's owner arrived for the first time (desktop contracts.md section 6): written once, on the
+    first load of the shell's page by a client of the owner's."""
+
+    client_id: str = Field(description="The owner's client that arrived")
+
+
+class GettingStartedActionEvent(EventEnvelope):
+    """A tile or a catalog entry of the Getting Started page was used (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client whose page reported")
+    app: str = Field(description="The app whose page reported the action")
+    action_kind: GettingStartedActionKind = Field(description="Which part of the page was used")
+    action_key: str = Field(
+        description="The tile's key, or the catalog's own id of the template or app; never the search or the prompt"
+    )
+
+
+class ProviderStepShownEvent(EventEnvelope):
+    """The first run's provider page was shown to the owner (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client the page was shown on; empty when the page named none")
+    connected_account_count: int = Field(description="How many provider accounts were connected then")
+
+
+class ProviderStepDoneEvent(EventEnvelope):
+    """The first run's provider page was left (desktop contracts.md section 6)."""
+
+    client_id: str = Field(description="The client the page was left on; empty when the page named none")
+    outcome: ProviderStepOutcome = Field(description="Whether any provider account was connected then")
+    connected_account_count: int = Field(description="How many provider accounts were connected then")
+
+
+class ProviderConnectedEvent(EventEnvelope):
+    """An AI provider's sign-in was committed (desktop contracts.md section 6): the kind of provider, never the
+    account."""
+
+    lane: ProviderLane = Field(description="The kind of provider signed in to")
+    is_new_account: bool = Field(description="Whether the sign-in added an account, rather than repeating one")
+    account_count: int = Field(description="How many accounts are connected after it")
+    account_seq: int = Field(
+        description="The account's number among its lane's accounts (from 1); 0 from a chat app that does not say"
+    )
+    credential_kind: ProviderCredentialKind = Field(description="The kind of credential the sign-in stored")
+
+
+class ProviderDisconnectedEvent(EventEnvelope):
+    """A connected AI provider account was removed (desktop contracts.md section 6): the kind of provider, never
+    the account."""
+
+    lane: ProviderLane = Field(description="The kind of provider the account was of")
+    account_count: int = Field(description="How many accounts are left")
+    account_seq: int = Field(
+        description="The account's number among its lane's accounts (from 1); 0 from a chat app that does not say"
+    )
+    credential_kind: ProviderCredentialKind = Field(description="The kind of credential the account held")
+
+
+class FirstChatSuggestionClickedEvent(EventEnvelope):
+    """A suggestion of the workspace's first conversation was picked (desktop contracts.md section 6): which one,
+    by its id, never its words."""
+
+    client_id: str = Field(description="The client the pick came from; empty when the sender named none")
+    suggestion_id: FirstChatSuggestionId = Field(description="The suggestion picked")
+    is_owner: bool | None = Field(
+        description="Whether the sender is the workspace's owner, as the app that took the pick says; None from an "
+        "app that does not say"
+    )
 
 
 class DesktopSwitchEvent(EventEnvelope):
@@ -195,6 +389,7 @@ class ClientActivityLog(MutableModel):
                 key=report.key,
                 text=truncated,
                 is_text_truncated=is_truncated,
+                is_owner=report.is_owner,
             )
         )
 
@@ -212,7 +407,14 @@ class ClientActivityLog(MutableModel):
         )
 
     def append_window_opened(
-        self, client_id: str, desktop_id: str, app: str, window_id: str, is_new: bool, requester: str
+        self,
+        client_id: str,
+        desktop_id: str,
+        app: str,
+        window_id: str,
+        is_new: bool,
+        requester: str,
+        is_owner: bool | None,
     ) -> None:
         self._append(
             WindowOpenedEvent(
@@ -226,11 +428,19 @@ class ClientActivityLog(MutableModel):
                 window_id=window_id,
                 is_new=is_new,
                 requester=requester,
+                is_owner=is_owner,
             )
         )
 
     def append_window_input(
-        self, client_id: str, desktop_id: str, app: str, window_id: str, kind: WindowInputKind, now: datetime
+        self,
+        client_id: str,
+        desktop_id: str,
+        app: str,
+        window_id: str,
+        kind: WindowInputKind,
+        now: datetime,
+        is_owner: bool | None,
     ) -> bool:
         """Record input in a window once per client, window and minute of ``now``; answers whether a line was
         written (a second report of the window inside the minute writes nothing, whatever its kind). A write that
@@ -256,10 +466,230 @@ class ClientActivityLog(MutableModel):
                     app=app,
                     window_id=window_id,
                     kind=kind,
+                    is_owner=is_owner,
                 )
             )
             remembered[key] = minute
         return True
+
+    def append_window_closed(
+        self, client_id: str, desktop_id: str, app: str, window_id: str, requester: str, is_owner: bool | None
+    ) -> None:
+        self._append(
+            WindowClosedEvent(
+                timestamp=_now_iso(),
+                type=WINDOW_CLOSED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                desktop_id=desktop_id,
+                app=app,
+                window_id=window_id,
+                requester=requester,
+                is_owner=is_owner,
+            )
+        )
+
+    def append_tour_started(self, client_id: str, trigger: TourTrigger, card_id: str) -> None:
+        self._append(
+            TourStartedEvent(
+                timestamp=_now_iso(),
+                type=TOUR_STARTED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                trigger=trigger,
+                card_id=card_id,
+            )
+        )
+
+    def append_tour_card_shown(self, client_id: str, card_id: str, card_index: int, card_count: int) -> None:
+        self._append(
+            TourCardShownEvent(
+                timestamp=_now_iso(),
+                type=TOUR_CARD_SHOWN_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                card_id=card_id,
+                card_index=card_index,
+                card_count=card_count,
+            )
+        )
+
+    def append_tour_paused(self, client_id: str, card_id: str, resume_card_id: str) -> None:
+        self._append(
+            TourPausedEvent(
+                timestamp=_now_iso(),
+                type=TOUR_PAUSED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                card_id=card_id,
+                resume_card_id=resume_card_id,
+            )
+        )
+
+    def append_tour_ended(
+        self, client_id: str, outcome: TourOutcome, card_id: str, card_index: int, card_count: int
+    ) -> None:
+        self._append(
+            TourEndedEvent(
+                timestamp=_now_iso(),
+                type=TOUR_ENDED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                outcome=outcome,
+                card_id=card_id,
+                card_index=card_index,
+                card_count=card_count,
+            )
+        )
+
+    def append_checklist_item_clicked(self, client_id: str, app: str, item_id: OnboardingItem, is_done: bool) -> None:
+        self._append(
+            ChecklistItemClickedEvent(
+                timestamp=_now_iso(),
+                type=CHECKLIST_ITEM_CLICKED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                app=app,
+                item_id=item_id,
+                is_done=is_done,
+            )
+        )
+
+    def append_checklist_item_done(self, item_id: OnboardingItem) -> None:
+        self._append(
+            ChecklistItemDoneEvent(
+                timestamp=_now_iso(),
+                type=CHECKLIST_ITEM_DONE_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id="",
+                app=ONBOARDING_CHECKLIST_APP_NAME,
+                item_id=item_id,
+            )
+        )
+
+    def append_user_app_built(self, app: AppName) -> None:
+        self._append(
+            UserAppBuiltEvent(
+                timestamp=_now_iso(),
+                type=USER_APP_BUILT_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                app=app,
+            )
+        )
+
+    def append_owner_arrived(self, client_id: str) -> None:
+        self._append(
+            OwnerArrivedEvent(
+                timestamp=_now_iso(),
+                type=OWNER_ARRIVED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+            )
+        )
+
+    def append_getting_started_action(
+        self, client_id: str, app: str, action_kind: GettingStartedActionKind, action_key: str
+    ) -> None:
+        self._append(
+            GettingStartedActionEvent(
+                timestamp=_now_iso(),
+                type=GETTING_STARTED_ACTION_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                app=app,
+                action_kind=action_kind,
+                action_key=action_key,
+            )
+        )
+
+    def append_first_chat_suggestion_clicked(
+        self, client_id: str, suggestion_id: FirstChatSuggestionId, is_owner: bool | None
+    ) -> None:
+        self._append(
+            FirstChatSuggestionClickedEvent(
+                timestamp=_now_iso(),
+                type=FIRST_CHAT_SUGGESTION_CLICKED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                suggestion_id=suggestion_id,
+                is_owner=is_owner,
+            )
+        )
+
+    def append_provider_step_shown(self, client_id: str, connected_account_count: int) -> None:
+        self._append(
+            ProviderStepShownEvent(
+                timestamp=_now_iso(),
+                type=PROVIDER_STEP_SHOWN_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                connected_account_count=connected_account_count,
+            )
+        )
+
+    def append_provider_step_done(self, client_id: str, connected_account_count: int) -> None:
+        """Record the provider page left: connected when any account is, skipped otherwise."""
+        self._append(
+            ProviderStepDoneEvent(
+                timestamp=_now_iso(),
+                type=PROVIDER_STEP_DONE_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                client_id=client_id,
+                outcome=ProviderStepOutcome.CONNECTED if connected_account_count > 0 else ProviderStepOutcome.SKIPPED,
+                connected_account_count=connected_account_count,
+            )
+        )
+
+    def append_provider_connected(
+        self,
+        lane: ProviderLane,
+        is_new_account: bool,
+        account_count: int,
+        account_seq: int,
+        credential_kind: ProviderCredentialKind,
+    ) -> None:
+        self._append(
+            ProviderConnectedEvent(
+                timestamp=_now_iso(),
+                type=PROVIDER_CONNECTED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                lane=lane,
+                is_new_account=is_new_account,
+                account_count=account_count,
+                account_seq=account_seq,
+                credential_kind=credential_kind,
+            )
+        )
+
+    def append_provider_disconnected(
+        self, lane: ProviderLane, account_count: int, account_seq: int, credential_kind: ProviderCredentialKind
+    ) -> None:
+        self._append(
+            ProviderDisconnectedEvent(
+                timestamp=_now_iso(),
+                type=PROVIDER_DISCONNECTED_EVENT_TYPE,
+                event_id=_new_event_id(),
+                source=CLIENT_ACTIVITY_EVENT_SOURCE,
+                lane=lane,
+                account_count=account_count,
+                account_seq=account_seq,
+                credential_kind=credential_kind,
+            )
+        )
 
     def read_events(self) -> list[dict[str, Any]]:
         """Every parseable event line of the live stream, in file (chronological) order; an archived stream is

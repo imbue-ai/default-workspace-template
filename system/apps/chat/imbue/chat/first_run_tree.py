@@ -19,9 +19,12 @@ from typing import Final
 from typing import assert_never
 
 from pydantic import Field
+from workspace_layout.errors import InvalidLayoutValueError
+from workspace_layout.primitives import FirstChatSuggestionId
 
 from imbue.chat.chat_setting_files import read_chat_setting_file
 from imbue.chat.chat_setting_files import write_chat_setting_file
+from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import MAX_SUGGESTION_COUNT
 from imbue.chat.suggestions import MAX_SUGGESTION_LABEL_LENGTH
 from imbue.chat.suggestions import Suggestion
@@ -172,3 +175,24 @@ def fixed_suggestions(step: FirstRunTreeStep, reply_text: str) -> tuple[Suggesti
             return None
         case _ as unreachable:
             assert_never(unreachable)
+
+
+@pure
+def picked_first_run_suggestion(
+    tree: FirstRunTree, offered: ChatSuggestions | None, message: str
+) -> FirstChatSuggestionId | None:
+    """The suggestion of the first conversation that ``message`` picked, by its id: the one offered under the last
+    reply whose words the message is, while the tree is still being followed. A pick reaches the chat as its words,
+    so this is how the chat knows one was made. None for any other message, once the tree is done, and for a
+    suggestion whose id is not one of the first conversation's own (``FirstChatSuggestionId``)."""
+    if tree.step is FirstRunTreeStep.DONE or offered is None:
+        return None
+    said = message.strip()
+    for suggestion in offered.suggestions:
+        if suggestion.label != said:
+            continue
+        try:
+            return FirstChatSuggestionId(suggestion.suggestion_id)
+        except InvalidLayoutValueError:
+            return None
+    return None

@@ -19,7 +19,8 @@ usage, one line in the routine's run list. It reads:
 
 - **What is wrong**, through five probes (`findings.py`). Three are problems
   acted on the night they are found: routines that are failing, overdue, broken
-  or waiting on the user (never its own), services supervisord reports as
+  or waiting on the user, or whose command runs keep succeeding while their logs
+  report failures (never its own), services supervisord reports as
   `FATAL`, `BACKOFF` or `EXITED` when their state is not one they are expected
   to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
   machine the disk quota can fill before the disk does). Two are gathered into
@@ -27,9 +28,9 @@ usage, one line in the routine's run list. It reads:
   processes the memory guard stopped. The state keeps how far the last note's
   scan read each log, and the next scan starts there (a rotated or truncated
   log is read from its start), so an error is told once even when its line
-  carries no date. The services and their logs are read
-  through `app_error_scan`, the same survey the `check-app-errors` skill
-  reports.
+  carries no date. The services, their logs and the routines that succeed
+  while logging failures are read through `app_error_scan`, the same survey
+  the `check-app-errors` skill reports.
 - **What is owed**, from `app-manifest harden-status`: the creations with no
   marker or with changes since their marker (`system/libs/app_manifest`,
   "Hardening markers").
@@ -60,12 +61,15 @@ is about to arm for itself. It stops waiting on an update that has not started
 fifteen minutes on, or that is still running after six hours, and reports
 either. A night it waited moves the end of quiet hours later by as long as it
 waited (`harden_until` in the state and the briefing), so the update does not
-cost that night's passes. While an update runs or waits on the user, no pass
-is started or resumed. What went wrong with an update is a problem like any
-other, of kind `UPDATE`: a window held back or closed without a start, a start
-that made no chat, a run that stalled, ended without updating or waits on the
-user, and, in a workspace that updates itself, a missing dispatcher cron line
-or a release channel not read for a day.
+cost that night's passes. The update pauses routines around its apply, which
+stops a check waiting on it; the check that takes over goes on with that wait
+(`update_wait` in the state, kept under the check's run id), so the time the
+update took still counts from when the night's wait began. While an update
+runs or waits on the user, no pass is started or resumed. What went wrong with
+an update is a problem like any other, of kind `UPDATE`: a window held back or
+closed without a start, a start that made no chat, a run that stalled, ended
+without updating or waits on the user, and, in a workspace that updates itself,
+a missing dispatcher cron line or a release channel not read for a day.
 
 `check.py` decides from those and the stored state:
 

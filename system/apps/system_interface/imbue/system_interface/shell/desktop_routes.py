@@ -9,6 +9,7 @@ from typing import Literal
 from typing import assert_never
 
 from app_manifest.manifest import ShortcutMode
+from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from flask import Flask
@@ -17,6 +18,7 @@ from flask import send_file
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from pydantic import Field
+from pydantic import ValidationError
 from workspace_layout.answers import ContextAnswer
 from workspace_layout.answers import DesktopOpAnswer
 from workspace_layout.answers import DesktopsListing
@@ -82,6 +84,7 @@ from workspace_layout.records import Wallpaper
 from workspace_layout.records import Window
 from workspace_layout.shell_url import DESKTOPS_ROUTE
 
+from imbue.app_sdk.errors import InvalidRequestBodyError
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -103,6 +106,7 @@ from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
 from imbue.system_interface.shell.data_types import LaunchRequest
 from imbue.system_interface.shell.data_types import PageShowRequest
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
+from imbue.system_interface.shell.data_types import WindowCloseRequest
 from imbue.system_interface.shell.data_types import WindowLocationReport
 from imbue.system_interface.shell.data_types import WindowOpenRequest
 from imbue.system_interface.shell.data_types import desktop_layout_view
@@ -336,9 +340,23 @@ def open_window(desktop_id: str) -> ResponseReturnValue:
     )
 
 
+def _parse_window_close() -> WindowCloseRequest:
+    """The close's body, read here rather than by ``parse_request_body`` because a caller that names no client (a
+    script) may post none at all; anything else is refused as the helper refuses it."""
+    if not request.get_data():
+        return WindowCloseRequest()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        raise InvalidRequestBodyError("the request body must be a JSON object")
+    try:
+        return WindowCloseRequest.model_validate(body)
+    except ValidationError as e:
+        raise InvalidRequestBodyError(describe_validation_error(e)) from e
+
+
 def close_window(desktop_id: str, window_id: str) -> ResponseReturnValue:
-    """Close a window on every client."""
-    _shell().close_window(desktop_id, WindowId(window_id))
+    """Close a window on every client, for the client the body names when it names one."""
+    _shell().close_window(desktop_id, WindowId(window_id), _parse_window_close().client_id, None)
     return "", HTTP_NO_CONTENT
 
 
@@ -351,11 +369,18 @@ def report_window_location(desktop_id: str, window_id: str) -> ResponseReturnVal
 
 def launch(desktop_id: str) -> ResponseReturnValue:
     """``POST /api/desktops/<id>/launch`` (post-launch-paths plan section 5.3): run a launch path for a client and
-    answer the window showing its page, the page's path, and whether the window was opened."""
+    answer the window showing its page, the page's path, whether the window was opened, and whether the shell could
+    record where it is."""
     body = parse_request_body(LaunchRequest)
     outcome = _shell().launch(desktop_id, body)
     return model_response(
-        LaunchResponse(window=_shell().window_view(outcome.window), path=str(outcome.path), is_new=outcome.is_new),
+        LaunchResponse(
+            window=_shell().window_view(outcome.window),
+            path=str(outcome.path),
+            is_new=outcome.is_new,
+            layout_saved=outcome.unsaved is None,
+            unsaved_kind=None if outcome.unsaved is None else outcome.unsaved.value,
+        ),
         HTTP_CREATED if outcome.is_new else 200,
     )
 
@@ -997,7 +1022,7 @@ def _op_window(
         case LayoutOp.CLOSE:
             if window.is_pinned:
                 raise LayoutOpError(f"window {window.id} is pinned and cannot be closed; minimize it instead")
-            shell.close_window(desktop.id, window.id)
+            shell.close_window(desktop.id, window.id, target.client_id, requester)
             return window.id, _PopOutNotes()
         case _:
             assert_never(op)

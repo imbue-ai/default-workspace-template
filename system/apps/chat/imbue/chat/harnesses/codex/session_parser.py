@@ -69,6 +69,7 @@ from imbue.chat.harnesses.codex.tool_labels import shell_command
 from imbue.chat.harnesses.codex.tool_labels import shell_commands
 from imbue.chat.harnesses.codex.tool_labels import tool_labels
 from imbue.chat.harnesses.codex.tool_labels import yielded_cell_id
+from imbue.chat.harnesses.error_patterns import CONTEXT_TOO_LONG_KIND
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import is_provider_fault
@@ -78,6 +79,7 @@ from imbue.chat.harnesses.event_images import served_media_type
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
 from imbue.chat.harnesses.events import SpecialEventKind
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -116,7 +118,7 @@ _CODEX_ERROR_KINDS: Final[dict[str, str]] = {
     "internal_server_error": "api_error",
     "rate_limit_exceeded": "rate_limit",
     "server_overloaded": "overloaded",
-    "context_window_exceeded": "request_too_large",
+    "context_window_exceeded": CONTEXT_TOO_LONG_KIND,
     "model_not_found": "not_found",
     "usage_limit_exceeded": USAGE_LIMIT_KIND,
 }
@@ -392,6 +394,7 @@ def _assistant_event(
         "is_api_error": False,
         "api_error_kind": None,
         "is_provider_fault": False,
+        "api_error_message": None,
     }
 
 
@@ -447,6 +450,7 @@ def _turn_error_event(
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
+        **failed_turn_text(detail, is_api_error=api_error_kind is not None).model_dump(),
     }
 
 

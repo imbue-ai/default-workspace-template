@@ -11,6 +11,11 @@ describe("bannerClass", () => {
 
   it("lifts a floating banner onto the overlay shadow, whatever its tone", () => {
     expect(bannerClass("toast", "neutral-bold", { floating: true }).split(" ")).toContain("shadow-overlay");
+    // A toast also stands off a dark surface under it, where its shadow does not show, on a hairline edge.
+    expect(bannerClass("toast", "neutral-bold", { floating: true }).split(" ")).toEqual(
+      expect.arrayContaining(["ring-1", "ring-content-inverse-subtle"]),
+    );
+    expect(bannerClass("banner", "neutral-bold").split(" ")).not.toContain("ring-1");
     expect(bannerClass("banner", "danger", { floating: true }).split(" ")).toContain("shadow-overlay");
     expect(bannerClass("banner", "danger").split(" ")).not.toContain("shadow-overlay");
   });
