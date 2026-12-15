@@ -184,7 +184,12 @@ def test_a_new_app_is_hidden_from_its_first_registration_through_every_restart_w
     forward_port.register_manifest(registry, lib_dir / "app.toml", _URL)
     assert _row(registry)["internal"] is True
 
-    assert mock_frame.up(_APP, tmp_path, frames=_RecordingFrames(), layout=_RecordingLayout()) == 0
+    assert (
+        mock_frame.up(
+            _APP, tmp_path, frames=_RecordingFrames(), layout=_RecordingLayout()
+        )
+        == 0
+    )
     forward_port.register_manifest(registry, lib_dir / "app.toml", _URL)
 
     assert _row(registry)["internal"] is True
