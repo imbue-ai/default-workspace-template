@@ -446,7 +446,9 @@ def _is_the_leads_own(
 
 
 def _lead_chat_id(worker: ListedAgent, agents: Sequence[ListedAgent]) -> str:
-    """The chat a worker's lead runs in: the lead's own chat, else the lead's id."""
+    """The chat a worker's lead runs in, which its ``lead_agent`` label names."""
+    # CLEANUP: the lookup resolves a label from before launches stamped the chat, which names the launching agent,
+    # to that agent's chat; drop it once no workspace keeps a worker from before those stamps.
     lead = next((agent for agent in agents if agent.id == worker.lead_agent), None)
     return lead.chat_id if lead is not None else worker.lead_agent
 
