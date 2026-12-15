@@ -27,6 +27,8 @@ import {
 import type { ShownMountPolicy } from "../../pages/livePages";
 import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
+import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
+import type { NoticeDialogAttrs } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
 import { stoppedPlaceholder } from "../Window";
@@ -56,8 +58,26 @@ export function closeAllPrompt(count: number): string {
   return count === 1 ? "Close 1 window?" : `Close ${count} windows?`;
 }
 
+/** The question before Close all, in the workspace's own dialog; its count follows windows that close meanwhile. */
+function closeAllConfirm(
+  dialog: m.Component<NoticeDialogAttrs>,
+  count: number,
+  onConfirm: () => void,
+  onDismiss: () => void,
+): m.Children {
+  return m(dialog, {
+    title: "Close all windows",
+    body: [closeAllPrompt(count)],
+    dismissLabel: "Cancel",
+    onDismiss,
+    actions: [{ label: "Close all", run: onConfirm }],
+  });
+}
+
 export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
   let openMenu: PhoneMenu | null = null;
+  let isConfirmingCloseAll = false;
+  const closeAllDialog = makeNoticeDialog();
   let windowQuery = "";
   let startQuery = "";
   let startHighlight: number | null = null;
@@ -169,8 +189,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           onClose: (windowId) => void store.closeWindow(windowId),
           onMenu: (windowId, target) => openMenuAt({ kind: "window", windowId }, target),
           onCloseAll: () => {
-            const count = openWindowCount(state);
-            if (count > 0 && window.confirm(closeAllPrompt(count))) void store.closeAllWindows();
+            isConfirmingCloseAll = openWindowCount(state) > 0;
           },
           onDismiss: () => store.openPhoneSheet(null),
         });
@@ -296,6 +315,19 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           }),
           sheetView(store),
           menuRows === null ? null : menu.view(menuRows),
+          isConfirmingCloseAll && openWindowCount(state) > 0
+            ? closeAllConfirm(
+                closeAllDialog,
+                openWindowCount(state),
+                () => {
+                  isConfirmingCloseAll = false;
+                  void store.closeAllWindows();
+                },
+                () => {
+                  isConfirmingCloseAll = false;
+                },
+              )
+            : null,
         ],
       );
     },

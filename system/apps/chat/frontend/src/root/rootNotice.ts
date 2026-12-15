@@ -3,9 +3,13 @@
  * than a browser alert. A fixed line saying what did not happen, the chat app's reason under it, and a button to
  * try again where trying again can help. Notices raised while one is up wait their turn behind it, and none shows
  * while held.
+ *
+ * And the root's question before a list action that cannot be taken back, in place of a browser confirm. The user
+ * just asked for it, so it is never held and comes before any notice waiting.
  */
 
 import m from "mithril";
+import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 
@@ -25,12 +29,29 @@ interface QueuedNotice {
   readonly notice: RootNotice;
 }
 
+/** A question before a list action: Cancel, Escape and the backdrop leave things as they are. */
+export interface RootConfirm {
+  readonly title: string;
+  readonly question: m.Children;
+  readonly details?: string;
+  readonly confirmLabel: string;
+  readonly onConfirm: () => void;
+}
+
 let queue: readonly QueuedNotice[] = [];
 let nextId = 1;
 let isHeld = false;
+let confirm: { readonly id: number; readonly confirm: RootConfirm } | null = null;
 
 export function raiseRootNotice(notice: RootNotice): void {
   queue = [...queue, { id: nextId, notice }];
+  nextId += 1;
+  m.redraw();
+}
+
+/** Ask ``question`` over the list, in place of one already up. */
+export function askRootConfirm(question: RootConfirm): void {
+  confirm = { id: nextId, confirm: question };
   nextId += 1;
   m.redraw();
 }
@@ -42,7 +63,7 @@ export function holdRootNotices(held: boolean): void {
 
 /** Whether a notice is up, so what lies under it leaves Escape to it. */
 export function isRootNoticeUp(): boolean {
-  return !isHeld && queue.length > 0;
+  return confirm !== null || (!isHeld && queue.length > 0);
 }
 
 function closeRootNotice(): void {
@@ -63,6 +84,27 @@ export function RootNoticeView(): m.Component {
   const dialog = makeNoticeDialog();
   return {
     view() {
+      if (confirm !== null) {
+        const { id, confirm: question } = confirm;
+        const close = (): void => {
+          confirm = null;
+        };
+        return [
+          m(DestroyConfirmDialog, {
+            key: id,
+            agentName: "",
+            title: question.title,
+            question: question.question,
+            details: question.details,
+            confirmLabel: question.confirmLabel,
+            onCancel: close,
+            onConfirm: () => {
+              close();
+              question.onConfirm();
+            },
+          }),
+        ];
+      }
       const queued = queue[0];
       if (isHeld || queued === undefined) return null;
       const { notice } = queued;

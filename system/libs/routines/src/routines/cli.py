@@ -47,6 +47,7 @@ from routines.primitives import RunId
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import Weekday
+from routines.run_results import report_failure
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
@@ -59,6 +60,8 @@ JSON_FORMAT: Final[str] = "json"
 HUMAN_FORMAT: Final[str] = "human"
 # How long a wake outside any defined routine waits for the agent's turn.
 DEFAULT_WAKE_TIMEOUT: Final[str] = "1h"
+# The chat a chat app's agent belongs to, which every agent it creates carries in its environment.
+CHAT_ID_ENV: Final[str] = "MINDS_CHAT_ID"
 # A wake inside a run stops this much before the run's own deadline, so it can interrupt the chat and write
 # its result before the runner stops the run's process group.
 WAKE_MARGIN_BEFORE_RUN_DEADLINE: Final[timedelta] = timedelta(seconds=30)
@@ -166,8 +169,12 @@ def _row_line(row: RoutineRow) -> str:
 
 
 def _run_line(run: RunRecord) -> str:
+    requester = f"  from chat {run.requesting_chat_id}" if run.requesting_chat_id else ""
     summary = f"  {run.summary}" if run.summary else ""
-    return f"{run.run_id}  {run.started_at:%Y-%m-%d %H:%M}  {run.trigger.lower():9} {run.outcome_text:14} {run.duration_text}{summary}"
+    return (
+        f"{run.run_id}  {run.started_at:%Y-%m-%d %H:%M}  {run.trigger.lower():9} {run.outcome_text:14} "
+        f"{run.duration_text}{requester}{summary}"
+    )
 
 
 def _fail(message: str) -> NoReturn:
@@ -420,19 +427,33 @@ def disable_command(routine_id: str) -> None:
     hidden=True,
     help="The run id the tick or the app minted for this run, so its receipt names what they started",
 )
-def run_command(routine_id: str, is_waited: bool, trigger: str, run_id: str | None) -> None:
-    """Run a routine now. Without --wait the run goes on in the background and its id is printed."""
+@click.option(
+    "--requesting-chat-id",
+    envvar=CHAT_ID_ENV,
+    default=None,
+    hidden=True,
+    help="The chat whose agent asked for this manual run; read from the agent's environment",
+)
+def run_command(
+    routine_id: str, is_waited: bool, trigger: str, run_id: str | None, requesting_chat_id: str | None
+) -> None:
+    """Run a routine now. Without --wait the run goes on in the background and its id is printed. Run from a
+    chat's agent, the run is recorded as that chat's."""
     service = _service()
     run_trigger = RunTrigger(trigger.upper())
+    # A scheduled run is the tick's, even when an agent's shell ran the tick; an empty id names no chat.
+    requester = (requesting_chat_id or None) if run_trigger is RunTrigger.MANUAL else None
     if not is_waited and run_trigger is RunTrigger.MANUAL and run_id is None:
         try:
-            receipt = service.start_run_detached(RoutineId(routine_id))
+            receipt = service.start_run_detached(RoutineId(routine_id), requester)
         except RoutinesError as e:
             _fail(str(e))
         click.echo(receipt.model_dump_json())
         return
     try:
-        event = service.runner.run(RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None)
+        event = service.runner.run(
+            RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None, requester
+        )
     except RunInFlightError as e:
         # The tick found the lock free a moment ago; a run that started since is the one that counts.
         if run_trigger is RunTrigger.SCHEDULED:
@@ -580,6 +601,21 @@ def wake_routine_chat(
         result = wake_run_result(outcome, wanted_id, environ.get(ROUTINE_ID_ENV, ""))
         (Path(run_dir) / RESULT_FILENAME).write_text(result.model_dump_json(), encoding="utf-8")
     return outcome
+
+
+@routines.command("report-failure")
+@click.argument("summary")
+def report_failure_command(summary: str) -> None:
+    """Record that this run's work failed although its command exits 0 or its agent answers, with one line saying
+    why: run from a routine's command, or by the agent of a routine's chat before its last message."""
+    service = _service()
+    try:
+        said = report_failure(
+            service.paths, service.states, summary, os.environ.get(RUN_DIR_ENV, ""), os.environ.get(CHAT_ID_ENV, "")
+        )
+    except RoutinesError as e:
+        _fail(str(e))
+    click.echo(said)
 
 
 @routines.command("tick")

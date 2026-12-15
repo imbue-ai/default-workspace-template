@@ -1,0 +1,1 @@
+A run's page says a run a chat's agent started (the Caretaker reproducing a repair, or a Fix chat) was "Started from a chat", with a link to that chat, instead of "Started by you". A routine whose work failed although it exited 0 or its agent answered now shows as a failed run.
