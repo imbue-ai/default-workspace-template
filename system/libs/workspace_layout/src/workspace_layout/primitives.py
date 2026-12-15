@@ -46,9 +46,8 @@ class ClientId(NonEmptyStr):
         return _string_schema(cls)
 
 
-# The ids of the suggestions the chat app offers in a workspace's first conversation: the three ways to start, the
-# two fixed replies under its later questions, the reply that asks for more ideas, and an idea by its position in
-# the list the agent gave (never its words).
+# The ids of the suggestions the chat app offers in a workspace's first conversation. An idea is named by its
+# position in the list the agent gave, never its words.
 _FIRST_CHAT_SUGGESTION_ID_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"^(start-describe|start-ideas|start-features|show-ideas|more-ideas|something-else|idea-[1-9][0-9]?)$"
 )
