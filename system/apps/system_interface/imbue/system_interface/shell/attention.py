@@ -53,7 +53,9 @@ class AttentionWindowStore(MutableModel):
         try:
             document = AttentionWindowsDocument.model_validate(raw)
         except ValidationError as e:
-            logger.warning("Ignored an unreadable attention windows file at {}: {}", self._path(), e.errors()[0]["msg"])
+            logger.warning(
+                "Ignored an unreadable attention windows file at {}: {}", self._path(), e.errors()[0]["msg"]
+            )
             return {}
         if document.version != ATTENTION_WINDOWS_FILE_VERSION:
             logger.warning("Ignored an attention windows file of version {!r} at {}", document.version, self._path())

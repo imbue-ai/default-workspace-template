@@ -237,12 +237,16 @@ def test_a_report_says_when_a_person_first_touches_the_chat_and_only_then() -> N
 def test_a_touch_after_the_last_one_went_stale_is_a_new_transition_and_a_hidden_page_is_never_touched() -> None:
     tracker, clock = _tracker()
     assert not tracker.record(_CHAT, _report("page-1", PresenceState.HIDDEN, is_input=True)).is_newly_attended
-    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)).is_newly_attended
+    assert tracker.record(
+        _CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)
+    ).is_newly_attended
 
     # The heartbeats that follow keep the page visible, but a touch long enough ago no longer counts: the next is new.
     clock.now += WATCHING_STALE_SECONDS + 1.0
     assert not tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_attended
-    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)).is_newly_attended
+    assert tracker.record(
+        _CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)
+    ).is_newly_attended
 
 
 def _changes(transition: PresenceTransition) -> tuple[bool, bool]:
