@@ -44,12 +44,16 @@ export function titleOf(view: View): string {
   return view === "overview" ? APP_TITLE : `${VIEW_TITLES[view]} · ${APP_TITLE}`;
 }
 
-/** A Stop button's question while it is up: asked, being carried out, or refused (with the reason). */
+/** A Stop button's question while it is up: asked, asked again because it is in use (with what it is doing), being
+ * carried out, or refused (with the reason). */
 export interface StopQuestion {
   target: StopTarget;
   name: string;
-  phase: "asking" | "stopping" | "failed";
-  failure: string;
+  phase: "asking" | "in use" | "stopping" | "failed";
+  /** What it is doing, in the "in use" phase; why it was refused, in the "failed" one. */
+  detail: string;
+  /** Whether the stop being carried out was confirmed while in use. */
+  isForced: boolean;
 }
 
 /** What the model needs of the page it runs in; the tests hand it their own. */
@@ -186,7 +190,7 @@ export class MonitorModel {
   }
 
   askToStop(target: StopTarget, name: string): void {
-    this.stopQuestion = { target, name, phase: "asking", failure: "" };
+    this.stopQuestion = { target, name, phase: "asking", detail: "", isForced: false };
   }
 
   dismissStop(): void {
@@ -194,16 +198,18 @@ export class MonitorModel {
     this.stopQuestion = null;
   }
 
-  /** Carry out the question's stop: the next refresh shows the row gone, or the refusal stays up until dismissed. */
+  /** Carry out the question's stop: the next refresh shows the row gone. Something in use is asked about again, and
+   * confirming that stops it anyway; a refusal stays up until dismissed. */
   async confirmStop(): Promise<void> {
     const question = this.stopQuestion;
-    if (question === null || question.phase !== "asking") return;
+    if (question === null || (question.phase !== "asking" && question.phase !== "in use")) return;
+    question.isForced = question.phase === "in use";
     question.phase = "stopping";
     this.redraw();
-    const failure = await stopTarget(question.target, STOP_WORDS[question.target.kind].verb);
-    if (failure !== "") {
-      question.phase = "failed";
-      question.failure = failure;
+    const outcome = await stopTarget(question.target, STOP_WORDS[question.target.kind].verb, question.isForced);
+    if (outcome.kind !== "stopped") {
+      question.phase = outcome.kind === "in use" ? "in use" : "failed";
+      question.detail = outcome.detail;
       this.redraw();
       return;
     }

@@ -99,7 +99,7 @@ A missing placement reads as `{frame: cascade, state: NORMAL, is_minimized: true
 "The most recently focused window of an app" in a layout means the window of that app nearest the top of the stack, minimized or not, since raising moves a placement to the top and minimizing leaves it where it is.
 Nothing writes a placement until this client's own gesture does, except the open that this client itself requested (section 4.1), which writes it at once.
 
-Saves work as today: the browser writes its own gestures with a save id and the stamp it was based on, a save over a newer stored file is refused with `409` and the window refetches, the shell writes agent ops itself, and every write is broadcast as `placements_updated` with the owning client id.
+Saves work as today: the browser writes its own gestures with a save id and the stamp it was based on, a save over a newer stored file is refused with `409` and the window refetches, the shell writes agent ops itself, and every write is broadcast as `placements_updated` with the owning client id. A layout read still out when one of the window's own saves is answered may have been taken before that save, so the window reads again instead of taking it: taken, it would put back the layout the save replaced.
 
 ### 3.5 Clients
 

@@ -1,15 +1,18 @@
 """The check's probes: what is wrong in the workspace right now, each as a finding.
 
-Three kinds are problems the Caretaker acts on the night they are found: a routine that needs
+Five kinds are problems the Caretaker acts on the night they are found: a routine that needs
 attention or keeps succeeding while its log reports failures, a service supervisord gave up on,
-keeps restarting or saw exit when it should not have, and a nearly full disk. Two are gathered
-into a weekly note instead: fresh errors in the services' logs, and processes the memory guard
-had to stop. The services and their logs are read through ``app_error_scan``, the survey the
-``check-app-errors`` skill reports from.
+keeps restarting or saw exit when it should not have, a nearly full disk, processes left running
+after what started them is gone, and finished processes their parent never collected
+(``oom_priority.leftovers``). Two are gathered into a weekly note instead: fresh errors in the
+services' logs, and processes the memory guard had to stop. The services and their logs are read
+through ``app_error_scan``, the survey the ``check-app-errors`` skill reports from.
 """
 
 import math
+from collections.abc import Mapping
 from collections.abc import Sequence
+from collections.abc import Set
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
@@ -35,6 +38,16 @@ from disk_headroom.space import read_disk_space
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
+from oom_priority.ledger import RECORD_TYPE_PROCESS_SHED
+from oom_priority.ledger import parse_timestamp
+from oom_priority.ledger import read_records
+from oom_priority.leftovers import ProcessFacts
+from oom_priority.leftovers import find_leftovers
+from oom_priority.leftovers import find_zombies
+from oom_priority.leftovers import read_process_facts
+from oom_priority.owners import OwnerUnreadableError
+from oom_priority.owners import read_agents
+from oom_priority.owners import resolve_chat_app_url
 from routines.data_types import RoutineRow
 from routines.errors import RoutinesError
 from routines.primitives import RoutineHealth
@@ -61,6 +74,8 @@ _QUOTED_ERROR_LINES: Final[int] = 5
 SUCCEEDS_WITH_FAILURES_FINGERPRINT: Final[str] = "SUCCEEDS_WITH_FAILURES"
 # A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
 _DISK_BAND_PERCENT: Final[int] = 5
+# How many processes a process finding names; the repair reads the rest with ``workspace_memory.py show``.
+_NAMED_PROCESSES: Final[int] = 10
 
 
 class Finding(FrozenModel):
@@ -183,6 +198,60 @@ def find_agent_listing_findings(listing: AgentListing, findings: Sequence[Findin
     )
 
 
+@pure
+def find_process_findings(
+    facts: Mapping[int, ProcessFacts], running_agent_ids: Set[str] | None, ended_agent_ids: Set[str]
+) -> tuple[Finding, ...]:
+    """The processes left running after what started them is gone, and the finished ones nothing collected. The
+    pids are the fingerprint: a different set is a new problem."""
+    findings: list[Finding] = []
+    leftovers = find_leftovers(facts, running_agent_ids, ended_agent_ids)
+    if leftovers:
+        named = "; ".join(f"{leftover.pid} {leftover.command}" for leftover in leftovers[:_NAMED_PROCESSES])
+        findings.append(
+            Finding(
+                key=NonEmptyStr("processes:leftover"),
+                kind=FindingKind.LEFTOVER_PROCESSES,
+                summary=NonEmptyStr(
+                    f"{len(leftovers)} processes are still running after what started them is gone: {named}"
+                ),
+                fingerprint=" ".join(str(leftover.pid) for leftover in leftovers),
+            )
+        )
+    zombies = find_zombies(facts)
+    if zombies:
+        named = "; ".join(
+            f"{zombie.pid} {zombie.comm} (parent {zombie.parent_pid}: {zombie.parent_command})"
+            for zombie in zombies[:_NAMED_PROCESSES]
+        )
+        findings.append(
+            Finding(
+                key=NonEmptyStr("processes:zombies"),
+                kind=FindingKind.ZOMBIE_PROCESSES,
+                summary=NonEmptyStr(
+                    f"{len(zombies)} finished processes were never collected by their parent: {named}"
+                ),
+                fingerprint=" ".join(f"{zombie.parent_pid}:{zombie.pid}" for zombie in zombies),
+            )
+        )
+    return tuple(findings)
+
+
+def read_process_findings(repo_root: Path) -> tuple[Finding, ...]:
+    """``find_process_findings`` over the live processes, with which agents run as the chat app says. Without the
+    chat app, a process that names an agent is not judged."""
+    try:
+        agents = read_agents(resolve_chat_app_url(repo_root))
+    except OwnerUnreadableError as e:
+        logger.warning("Could not tell which agents run, so their processes are not judged: {}", e)
+        return find_process_findings(read_process_facts(), None, frozenset())
+    return find_process_findings(
+        read_process_facts(),
+        frozenset(agent.agent_id for agent in agents if agent.may_hold_memory),
+        frozenset(agent.agent_id for agent in agents if agent.has_ended),
+    )
+
+
 def _was_written_since(path: Path, since: datetime) -> bool:
     try:
         stat = path.stat()
@@ -228,8 +297,9 @@ def find_log_findings(survey: LogSurvey, since: datetime) -> tuple[Finding, ...]
 
 
 def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, ...]:
-    """The memory guard's record of the processes it stopped, when it has grown since ``since``."""
-    if not _was_written_since(ledger_path, since):
+    """The memory guard's record of the processes it stopped, when it recorded a stop since ``since``. The same
+    ledger records the chats and workers stopped on purpose to free memory, which are not the guard's."""
+    if not _was_written_since(ledger_path, since) or not _has_shed_since(ledger_path, since):
         return ()
     return (
         Finding(
@@ -239,6 +309,22 @@ def find_memory_findings(ledger_path: Path, since: datetime) -> tuple[Finding, .
             fingerprint=str(ledger_path.stat().st_size),
         ),
     )
+
+
+def _has_shed_since(ledger_path: Path, since: datetime) -> bool:
+    """Whether the ledger holds a ``process_shed`` record, the memory guard's own, dated at or after ``since``."""
+    for record in read_records(ledger_path):
+        timestamp = record.get("timestamp")
+        if record.get("type") != RECORD_TYPE_PROCESS_SHED or not isinstance(timestamp, str):
+            continue
+        try:
+            moment = parse_timestamp(timestamp)
+        except ValueError as e:
+            logger.debug("Skipping a shed record with an unreadable timestamp {!r}: {}", timestamp, e)
+            continue
+        if moment >= since:
+            return True
+    return False
 
 
 def _read_service_findings(repo_root: Path, supervisor_socket: Path) -> tuple[Finding, ...]:
