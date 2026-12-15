@@ -235,10 +235,15 @@ describe("TourController", () => {
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteAgentWorking(false);
-    fire(scheduled);
+    const firstStretch = scheduled.splice(0);
+    tour.noteAgentWorking(true);
+    expect(scheduled.map((entry) => entry.delayMs)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+
+    // The first stretch's wait runs out while the agent is at work again.
+    fire(firstStretch);
     await settle();
     expect(actions).toEqual([]);
-    tour.noteAgentWorking(true);
+
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
