@@ -711,14 +711,14 @@ class _RestoredFrontend(NamedTuple):
     is_npm_workspace: bool
 
 
-# CLEANUP: drop the non-workspace branch below and the always-True arm of
-# ``_is_recovery_npm_ci_needed`` once every workspace has updated past the release that
-# introduced the ``system/`` npm workspace: a rollback can then only land on a tree
-# that has it.
 def _is_shell_bundle(bundle: FrontendBundle) -> bool:
     return bundle.frontend_dir.startswith(f"{SYSTEM_INTERFACE_DIR}/")
 
 
+# CLEANUP: drop the non-workspace branch below and the always-True arm of
+# ``_is_recovery_npm_ci_needed`` once every workspace has updated past the release that
+# introduced the ``system/`` npm workspace: a rollback can then only land on a tree
+# that has it.
 def _restored_frontend_layout(
     repo_root: Path, forward: FrontendLayout
 ) -> _RestoredFrontend:
