@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The chat root's unread marks: a chat that finished a turn while the root showed another chat
- * wears one until the root shows it, the shown chat never does, a turn that ends to wait on a
- * background task is not finished, a new turn, a new wait or leaving the list clears it, and the
- * marks live in storage so every root of this browser agrees.
+ * The chat root's unread marks: a chat that finished a turn the person did not touch while it was
+ * on screen wears one until they touch it, being on screen alone never takes it off, a turn that
+ * ends to wait on a background task is not finished, a new turn, a new wait or leaving the list
+ * clears it, and the marks live in storage so every root of this browser agrees.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const STORAGE_KEY = "chat-root-unread";
 
@@ -25,11 +25,17 @@ function statuses(entries: Record<string, string>): Map<string, string> {
 
 beforeEach(() => {
   window.localStorage.clear();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-14T21:00:00-08:00"));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("noteStatuses", () => {
-  it("marks a chat whose turn finished while the root showed another chat, until it is read", async () => {
-    const { noteStatuses, isUnread, markRead } = await loadChatUnread();
+  it("marks a chat whose turn finished while the root showed another chat, until the person touches it", async () => {
+    const { noteStatuses, isUnread, noteTouched } = await loadChatUnread();
 
     noteStatuses(statuses({ "agent-a": "working", "agent-b": "idle" }), "agent-b");
     expect(isUnread("agent-a")).toBe(false);
@@ -38,31 +44,71 @@ describe("noteStatuses", () => {
     expect(isUnread("agent-a")).toBe(true);
     expect(isUnread("agent-b")).toBe(false);
 
-    markRead("agent-a");
+    expect(noteTouched("agent-a")).toBe(true);
+    expect(isUnread("agent-a")).toBe(false);
+    expect(noteTouched("agent-a")).toBe(false);
+  });
+
+  it("marks a chat that finished on screen with nobody touching it, and showing it again leaves the mark", async () => {
+    // A show put the chat in front of a sleeping laptop, whose brief wakes heard the turn start and end.
+    const { noteStatuses, isUnread, noteTouched } = await loadChatUnread();
+    noteTouched("agent-a");
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+
+    noteStatuses(statuses({ "agent-a": "working" }), "agent-a");
+    vi.advanceTimersByTime(50 * 60 * 1000);
+    noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
+    expect(isUnread("agent-a")).toBe(true);
+
+    // The morning: the chat is still on screen, and only the person's click takes the mark off.
+    noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
+    expect(isUnread("agent-a")).toBe(true);
+    noteTouched("agent-a");
     expect(isUnread("agent-a")).toBe(false);
   });
 
-  it("never marks the chat the root is showing, and marks nothing without a working turn before", async () => {
+  it("leaves unmarked a turn the person started or touched on screen and was still on when it finished", async () => {
+    const { noteStatuses, isUnread, noteTouched } = await loadChatUnread();
+
+    // The send that starts the turn lands a moment before the list says the chat is working.
+    noteTouched("agent-a");
+    vi.advanceTimersByTime(5_000);
+    noteStatuses(statuses({ "agent-a": "working" }), "agent-a");
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
+    expect(isUnread("agent-a")).toBe(false);
+
+    // A touch partway through a turn counts for it too.
+    noteStatuses(statuses({ "agent-a": "working" }), "agent-a");
+    vi.advanceTimersByTime(60_000);
+    noteTouched("agent-a");
+    vi.advanceTimersByTime(60_000);
+    noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
+    expect(isUnread("agent-a")).toBe(false);
+  });
+
+  it("marks a turn whose only touch came long before it started, or that finished after the root moved on", async () => {
+    const { noteStatuses, isUnread, noteTouched, SEND_GRACE_MS } = await loadChatUnread();
+
+    noteTouched("agent-a");
+    vi.advanceTimersByTime(SEND_GRACE_MS + 1);
+    noteStatuses(statuses({ "agent-a": "working", "agent-b": "idle" }), "agent-a");
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "idle" }), "agent-a");
+    expect(isUnread("agent-a")).toBe(true);
+
+    noteTouched("agent-b");
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "working" }), "agent-b");
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "idle" }), "agent-a");
+    expect(isUnread("agent-b")).toBe(true);
+  });
+
+  it("marks nothing without a working turn before", async () => {
     const { noteStatuses, isUnread } = await loadChatUnread();
 
     noteStatuses(statuses({ "agent-a": "idle", "agent-b": "attention" }), null);
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "attention" }), "agent-a");
     expect(isUnread("agent-a")).toBe(false);
     expect(isUnread("agent-b")).toBe(false);
-
-    noteStatuses(statuses({ "agent-a": "working" }), "agent-a");
-    noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
-    expect(isUnread("agent-a")).toBe(false);
-  });
-
-  it("marks the shown chat when the root is hidden, and the mark goes when the root shows it", async () => {
-    const { noteStatuses, isUnread } = await loadChatUnread();
-
-    noteStatuses(statuses({ "agent-a": "working" }), null);
-    noteStatuses(statuses({ "agent-a": "idle" }), null);
-    expect(isUnread("agent-a")).toBe(true);
-
-    noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
-    expect(isUnread("agent-a")).toBe(false);
   });
 
   it("drops the mark when the chat works again or leaves the list", async () => {
