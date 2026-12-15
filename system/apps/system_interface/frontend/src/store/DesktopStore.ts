@@ -1146,7 +1146,7 @@ export class DesktopStore {
 
   /** Tell ``tell`` (a toast, or the surface that ran the request) that a request this window built failed, in
    *  ``noticeFor``'s words. A refusal for something gone in the meantime first reads the workspace again, so the note
-   *  offers what is still so after it: "Remove shortcut" only while the desktop still holds the shortcut (the shell
+   *  offers what is still so after it: "Remove shortcut" only while the desktop still shows the shortcut (the shell
    *  drops a gone app's shortcuts itself), and the desktop the window was moved to off a deleted one. */
   private async tellFailure(whatFailed: string, error: unknown, asked: AskedFor, tell: FailureReport): Promise<void> {
     const failure = describeRequestFailure(error);
@@ -1181,7 +1181,7 @@ export class DesktopStore {
     return this.noticeOf({ message, details, isHelpOwed: false }, tryAgain, { agent: "withheld" });
   }
 
-  /** "Remove shortcut" for the shortcut a request ran, while the active desktop still holds it; nothing otherwise. */
+  /** "Remove shortcut" for the shortcut a request ran, while the active desktop still shows it; nothing otherwise. */
   private shortcutRemoval(shortcut: ShortcutTarget | undefined): ToastAction[] {
     const desktop = activeDesktop(this.state);
     if (shortcut === undefined || desktop === null) return [];
@@ -3699,7 +3699,7 @@ export class DesktopStore {
   }
 
   /** Why a shortcut of ``(app, launch)`` cannot run, named as the shortcut was made where its app is gone, with
-   *  "Remove shortcut" when the active desktop holds one that will never run again, and an agent: the person cannot
+   *  "Remove shortcut" when the active desktop shows one that will never run again, and an agent: the person cannot
    *  open what they meant to. */
   private unavailableNotice(app: string, launch: string, reason: UnavailableReason): FailureNotice {
     const desktop = activeDesktop(this.state);
