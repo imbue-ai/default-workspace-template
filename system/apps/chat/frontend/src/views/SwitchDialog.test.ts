@@ -93,7 +93,9 @@ vi.mock("./MessageInput", () => ({
   },
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
-  prependToComposer: () => undefined,
+  prependToComposer: (_chatId: string, block: string) => {
+    if (block) state.draft = state.draft === "" ? block : `${block}\n\n${state.draft}`;
+  },
 }));
 vi.mock("../chatToasts", () => ({
   toastNewChatFailure: (error: unknown) => state.notices.push({ newChatFailure: error }),
@@ -811,6 +813,26 @@ describe("the switch dialog", () => {
       // The refused call is not recorded: only Try again's is.
       await notice.retry?.();
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+    });
+
+    it("starts the new chat a refused switch offers with the refused message, above the draft", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(
+        Object.assign(new Error("{}"), {
+          code: 400,
+          response: {
+            user_facing_message: "This chat can't be moved to that account. Start a new chat on it instead.",
+            kind: "cannot_move_to_account",
+          },
+        }),
+      );
+      state.draft = "also this";
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      const [notice] = state.notices as { action?: { label: string; onclick: () => void } }[];
+      notice.action?.onclick();
+      await flush();
+      expect(state.started).toEqual([[OTHER_CLAUDE.id, "hello\n\nalso this", null]]);
     });
 
     it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {

@@ -233,7 +233,11 @@ async function switchAndSendAgain(
         ? {
             action: {
               label: "Start a new chat",
-              onclick: () => void startNewChatWithDraft(chatId, target.id, pick?.identity ?? null),
+              // The refused messages were never in the composer, so they join the draft the new chat starts with.
+              onclick: () => {
+                prependToComposer(chatId, refused.map(wordsOf).join("\n\n"));
+                void startNewChatWithDraft(chatId, target.id, pick?.identity ?? null);
+              },
             },
           }
         : isNotAnswered
