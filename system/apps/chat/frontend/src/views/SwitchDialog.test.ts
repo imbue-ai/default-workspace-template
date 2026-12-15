@@ -226,6 +226,17 @@ function loadInFlightLanding(events: unknown[]): void {
   state.loadLands = events;
 }
 
+/** A refusal the chat app answers with a server error. */
+function serverError(): Error {
+  return Object.assign(new Error("{}"), { code: 500, response: {} });
+}
+
+/** Have the next switch request fail with ``error``; it is not recorded among the switches. */
+async function refuseNextSwitch(error: Error): Promise<void> {
+  const { switchChat } = await import("../models/Handoffs");
+  vi.mocked(switchChat).mockRejectedValueOnce(error);
+}
+
 function pressButton(label: string): void {
   const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
   if (button === undefined) throw new Error(`no button labelled ${label}`);
@@ -782,7 +793,7 @@ describe("the switch dialog", () => {
 
     it("tells on the composer a later refused message that did not go after the switch, and sends it on Try again", async () => {
       state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
-      state.sendRefusal = Object.assign(new Error("{}"), { code: 500, response: {} });
+      state.sendRefusal = serverError();
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
       await flush();
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
@@ -840,8 +851,7 @@ describe("the switch dialog", () => {
     });
 
     it("tells a refused switch on the composer, and sends the same message on Try again", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      await refuseNextSwitch(serverError());
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
       const [notice] = state.notices as { retry?: () => Promise<void> }[];
@@ -855,8 +865,7 @@ describe("the switch dialog", () => {
     });
 
     it("does not send the message again from a refused switch's Try again once another switch sent it", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      await refuseNextSwitch(serverError());
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
       const [stale] = state.notices as { retry?: () => Promise<void> }[];
@@ -868,8 +877,7 @@ describe("the switch dialog", () => {
     });
 
     it("starts the new chat a refused switch offers with the refused message, above the draft", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(
+      await refuseNextSwitch(
         Object.assign(new Error("{}"), {
           code: 400,
           response: {
@@ -890,8 +898,7 @@ describe("the switch dialog", () => {
     });
 
     it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
-      const { switchChat } = await import("../models/Handoffs");
-      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error(""), { code: 0, response: null }));
+      await refuseNextSwitch(Object.assign(new Error(""), { code: 0, response: null }));
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
       const [notice] = state.notices as { retry?: () => Promise<void> }[];
