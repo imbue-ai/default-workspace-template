@@ -3106,8 +3106,8 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     messageFromPage("win-2", { type: SHELL_INPUT });
     messageFromPage("win-1", { type: SHELL_INPUT });
     expect(pendingInputReportsForTesting()).toEqual([
-      { window_id: "win-1", app: "docs", kind: "input" },
-      { window_id: "win-2", app: "notes", kind: "input" },
+      { window_id: "win-1", app: "docs", kind: "input", input_age_seconds: 0 },
+      { window_id: "win-2", app: "notes", kind: "input", input_age_seconds: 0 },
     ]);
   });
 
@@ -3157,7 +3157,9 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     expect(activeFocusedWindowId(store.getState())).toBe("win-1");
     expect(pendingInputReportsForTesting()).toEqual([]);
     messageFromPage("win-1", { type: SHELL_INPUT });
-    expect(pendingInputReportsForTesting()).toEqual([{ window_id: "win-1", app: "docs", kind: "input" }]);
+    expect(pendingInputReportsForTesting()).toEqual([
+      { window_id: "win-1", app: "docs", kind: "input", input_age_seconds: 0 },
+    ]);
 
     // The window losing focus to anything but a page's frame (the launcher's field) is nobody's landing.
     resetPresenceForTesting();
