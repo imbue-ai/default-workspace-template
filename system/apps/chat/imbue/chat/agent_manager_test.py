@@ -3777,6 +3777,7 @@ class _RecordingSwitchAgentManager(AgentManager):
         model_pick: ModelPick | None = None,
         kind: ChatKind = ChatKind.AGENT,
         on_begun: Callable[[], None] | None = None,
+        resend_refused_by: str | None = None,
     ) -> tuple[TransitionKind, HandoffPhase, str]:
         self.switches.append((str(chat_id), account_id, message, model_pick))
         return TransitionKind.HANDOFF, HandoffPhase.SUMMARIZING, ""
@@ -10094,8 +10095,8 @@ def test_a_handoff_from_a_failure_folds_the_first_refused_message_into_its_promp
         manager.stop()
     successor = record.agents[1].agent_id
     assert record.agents[1].opening_message == "first"
-    to_successor = [text for agent, text, _message_id in sent if agent == successor]
-    assert len(to_successor) == 2 and "first" in to_successor[0] and to_successor[1] == "second"
+    prompt, follow_up = [text for agent, text, _message_id in sent if agent == successor]
+    assert "first" in prompt and follow_up == "second"
 
 
 def test_a_rebind_made_with_nothing_to_say_sends_nothing_once_the_agent_is_back(
