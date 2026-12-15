@@ -860,6 +860,19 @@ describe("the switch dialog", () => {
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
     });
 
+    it("does not send the message again from a refused switch's Try again once another switch sent it", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      const [stale] = state.notices as { retry?: () => Promise<void> }[];
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      expect(state.switches).toHaveLength(1);
+      await stale.retry?.();
+      expect(state.switches).toHaveLength(1);
+    });
+
     it("starts the new chat a refused switch offers with the refused message, above the draft", async () => {
       const { switchChat } = await import("../models/Handoffs");
       vi.mocked(switchChat).mockRejectedValueOnce(

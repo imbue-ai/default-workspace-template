@@ -150,7 +150,7 @@ function decideSwitchTo(chatId: string, target: ProviderAccount, failedTurn: Fai
     return;
   }
   if (switchKind(chat, target) === "rebind" || isAccountSignedOut(chat.active_agent.account_id)) {
-    carryOutOrArmSwitch(
+    void carryOutOrArmSwitch(
       chatId,
       target,
       getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null,
@@ -176,13 +176,24 @@ function carryOutOrArmSwitch(
   target: ProviderAccount,
   pick: PendingPick | null,
   failedTurn: FailedTurn | null,
-): void {
+): Promise<void> {
   const refused = refusedMessagesOf(chatId, failedTurn);
-  if (failedTurn !== null && refused !== null) {
-    void switchAndSendAgain(chatId, target, pick, failedTurn.event, refused);
-  } else {
-    setPendingSwitch(chatId, target.id, pick);
-  }
+  if (failedTurn !== null && refused !== null) return switchAndSendAgain(chatId, target, pick, failedTurn, refused);
+  setPendingSwitch(chatId, target.id, pick);
+  return Promise.resolve();
+}
+
+/** Try a refused switch from ``failedTurn``'s card again as the card's press would go now: its notice can outlast a
+ *  move made another way, and the messages it was refused with may have gone since. */
+function retrySwitchFromCard(
+  chatId: string,
+  target: ProviderAccount,
+  pick: PendingPick | null,
+  failedTurn: FailedTurn,
+): Promise<void> {
+  const chat = getChatById(chatId);
+  if (chat === undefined || !isSwitchTarget(chat, target)) return Promise.resolve();
+  return carryOutOrArmSwitch(chatId, target, pick, failedTurn);
 }
 
 /** The messages ``failedTurn`` refused that are still to be sent again; null for none, for no failed turn, and while
@@ -195,7 +206,7 @@ function refusedMessagesOf(chatId: string, failedTurn: FailedTurn | null): UserM
 }
 
 /**
- * Carry the switch to ``target`` out now, with the messages ``failed`` refused as what the chat says
+ * Carry the switch to ``target`` out now, with the messages ``failedTurn`` refused as what the chat says
  * next: the first as the switch's own message, the rest sent after it, which the chat app holds for
  * the agent the chat lands on. The choice is armed as well, as the composer's send arms it, so the
  * page reads the switch as underway and, should the request fail, the next send tries it again.
@@ -204,10 +215,11 @@ async function switchAndSendAgain(
   chatId: string,
   target: ProviderAccount,
   pick: PendingPick | null,
-  failed: AssistantMessageEvent,
+  failedTurn: FailedTurn,
   refused: UserMessageEvent[],
 ): Promise<void> {
   if (isSwitchSending(chatId)) return;
+  const failed = failedTurn.event;
   const [first, ...rest] = refused;
   setPendingSwitch(chatId, target.id, pick);
   setSwitchSending(chatId, true);
@@ -248,7 +260,7 @@ async function switchAndSendAgain(
           }
         : isNotAnswered
           ? {}
-          : { retry: () => switchAndSendAgain(chatId, target, pick, failed, refused) }),
+          : { retry: () => retrySwitchFromCard(chatId, target, pick, failedTurn) }),
     });
     return;
   } finally {
@@ -605,7 +617,7 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
                   : `Your next message moves this chat to ${target.label}`,
               isDisabled: current.isBusy,
               run: () => {
-                carryOutOrArmSwitch(current.chatId, target, pickOf(current), current.failedTurn);
+                void carryOutOrArmSwitch(current.chatId, target, pickOf(current), current.failedTurn);
                 closeSwitchDialog();
               },
             },
