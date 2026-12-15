@@ -1567,8 +1567,9 @@ shell `isWorking: true` while any page it holds says so and `false` once none do
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
-shell puts the onboarding checklist up (or begins its show-around tour) on the message, since the
-avatar's status is prompt only for a harness that reports its activity to mngr.
+shell begins its show-around tour on the message, and puts the onboarding checklist up once an
+agent has worked for 15 seconds without a break, since the avatar's status is prompt only for a
+harness that reports its activity to mngr.
 
 ## Telling the shell the first conversation is under way
 
@@ -1594,14 +1595,15 @@ arrived, each time either changes, and again when a shell greets it. The root se
 chat page, since the root is loaded whichever chat is on screen. The shell keeps the root's
 word until its frame loads again or goes, and acts as the conversation ends when a reply is
 already under way, else with the next reply: it runs its show-around tour when the
-conversation asked for it, and otherwise puts the onboarding checklist up. A shell brings up
-neither until a root has spoken, so one that loads while an agent works does not take a
-conversation its root has yet to speak of for one that is over; a shell that frames no chat
-root (its chat window not shown since the shell's page loaded) hears nothing, and stops waiting
-after 10 seconds. With "Describe what you want to make" or "See what Studio can do" as the first
-pick the tree is done at that message, and the checklist or the tour comes up with its reply;
-with "Get ideas for what to make" it waits until an idea is picked, or anything but "More
-ideas" is said, at the list of ideas.
+conversation asked for it, and otherwise puts the onboarding checklist up once that reply has
+run for 15 seconds without a break. A shell brings up neither until a root has spoken, so one
+that loads while an agent works does not take a conversation its root has yet to speak of for
+one that is over; a shell that frames no chat root (its chat window not shown since the shell's
+page loaded) hears nothing, and stops waiting after 10 seconds. With "Describe what you want to
+make" or "See what Studio can do" as the first pick the tree is done at that message, and the
+tour comes up with its reply, the checklist 15 seconds into it; with "Get ideas for what to
+make" it waits until an idea is picked, or anything but "More ideas" is said, at the list of
+ideas.
 
 ## Chat names
 

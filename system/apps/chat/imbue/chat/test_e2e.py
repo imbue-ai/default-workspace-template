@@ -5428,8 +5428,8 @@ def test_the_phone_keyboard_keeps_what_sat_just_above_the_composer_there(tmp_pat
         _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
 
 
-# the onboarding checklist, opened by the shell as the agent first works and as the tour ends, and asking the shell
-# and the chat for its pointers and the tour
+# the onboarding checklist, opened by the shell once the agent has worked a while and as the tour ends, and asking the
+# shell and the chat for its pointers and the tour
 
 _CHECKLIST_APP_NAME = "onboarding-checklist"
 _CHECKLIST_LABELS = [
