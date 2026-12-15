@@ -1,1 +1,1 @@
-`ensure-frontends` now reads a `workspace_voice` change as making the chat bundle stale through the chat's own build stamp, which covers that library.
+The chat bundle's build stamp now covers the `workspace_voice` dictation library, so `ensure-frontends` checks that library against the stamp rather than only by its git status and file times.
