@@ -169,7 +169,9 @@ export function beginSwitchToAccountId(chatId: string, accountId: string, start:
  * carries it out. A failed attempt raises its own notice, so a Try again that fails is told afresh.
  */
 async function switchNow(chatId: string, target: ProviderAccount, pick: PendingPick | null): Promise<void> {
-  if (isSwitchSending(chatId)) return;
+  // A Try again can come after the chat already moved to ``target`` another way.
+  const chat = getChatById(chatId);
+  if (chat === undefined || !isSwitchTarget(chat, target) || isSwitchSending(chatId)) return;
   const identity = pick?.identity ?? null;
   setPendingSwitch(chatId, target.id, pick);
   setSwitchSending(chatId, true);

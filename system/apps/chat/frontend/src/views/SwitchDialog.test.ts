@@ -783,6 +783,16 @@ describe("the switch dialog", () => {
       expect(unanswered.retry).toBeUndefined();
     });
 
+    it("asks for nothing on a Try again once the chat already runs on the account", async () => {
+      await refuseNextSwitch(500);
+      const [notice] = await switchNowNotices();
+      state.chat = chatSnapshotFixture("agent-1", {
+        active_agent: { harness: "claude", account_id: OTHER_CLAUDE.id },
+      });
+      await notice.retry?.();
+      expect(state.switches).toEqual([]);
+    });
+
     it("arms the account Try again moves to, even once the refused choice was taken back", async () => {
       await refuseNextSwitch(500);
       const [notice] = await switchNowNotices();
