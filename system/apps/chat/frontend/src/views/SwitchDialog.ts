@@ -234,34 +234,7 @@ async function switchAndSendAgain(
   } catch (error) {
     console.error(`Failed to switch chat ${chatId} to ${target.id}: ${describeRequestError(error)}`);
     dropOutgoing(chatId, outgoingId);
-    const isNotAnswered = composerFailureKindOf(error) === "not_answered";
-    if (isNotAnswered) {
-      setResendState(failed.event_id, "unconfirmed", first.event_id);
-    } else {
-      setResendState(failed.event_id, "failed");
-    }
-    raiseFailureNotice(chatId, {
-      describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
-      error,
-      // An unanswered switch may already have moved the chat with the message, so it offers no Try again.
-      ...(isRefusedForNewChat(error)
-        ? {
-            action: {
-              label: "Start a new chat",
-              // The refused messages were never in the composer, so they go above the draft the new chat starts with.
-              onclick: () =>
-                void startNewChatWithDraft(
-                  chatId,
-                  target.id,
-                  pick?.identity ?? null,
-                  refused.map(wordsOf).join("\n\n"),
-                ),
-            },
-          }
-        : isNotAnswered
-          ? {}
-          : { retry: () => retrySwitchFromCard(chatId, target, pick, failedTurn) }),
-    });
+    tellCardSwitchFailed(chatId, target, pick, failedTurn, refused, error);
     return;
   } finally {
     setSwitchSending(chatId, false);
@@ -274,6 +247,41 @@ async function switchAndSendAgain(
   } else {
     setResendState(failed.event_id, "sent");
   }
+}
+
+/** Tell on the composer that a switch carrying ``failedTurn``'s refused messages failed, and record on the failed
+ *  turn that its messages did not go. An unanswered switch may already have moved the chat with the message, so it
+ *  offers no Try again; one refused because the chat cannot move there offers a new chat there instead. */
+function tellCardSwitchFailed(
+  chatId: string,
+  target: ProviderAccount,
+  pick: PendingPick | null,
+  failedTurn: FailedTurn,
+  refused: UserMessageEvent[],
+  error: unknown,
+): void {
+  const isNotAnswered = composerFailureKindOf(error) === "not_answered";
+  if (isNotAnswered) {
+    setResendState(failedTurn.event.event_id, "unconfirmed", refused[0].event_id);
+  } else {
+    setResendState(failedTurn.event.event_id, "failed");
+  }
+  raiseFailureNotice(chatId, {
+    describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
+    error,
+    ...(isRefusedForNewChat(error)
+      ? {
+          action: {
+            label: "Start a new chat",
+            // The refused messages were never in the composer, so they go above the draft the new chat starts with.
+            onclick: () =>
+              void startNewChatWithDraft(chatId, target.id, pick?.identity ?? null, refused.map(wordsOf).join("\n\n")),
+          },
+        }
+      : isNotAnswered
+        ? {}
+        : { retry: () => retrySwitchFromCard(chatId, target, pick, failedTurn) }),
+  });
 }
 
 /** Tell on the composer that the messages after a carried-out switch's own did not all go: the failed turn shows its
