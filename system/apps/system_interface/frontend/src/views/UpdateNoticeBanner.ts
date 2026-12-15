@@ -176,13 +176,20 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       const marker = UPDATE_NOTICE_BANNER_MARKER;
       const tone = isNoticeSettled(notice) || isRollbackRunning(notice) ? "neutral" : "warning";
       return [
-        m("div", { class: `${bannerClass(marker, tone)} m-2 flex-none justify-between` }, [
-          m("span", { class: `${marker}-text min-w-0` }, [
-            text(state, notice),
-            error === null ? null : m("span", { class: `${marker}-error ml-2 text-content-danger` }, error),
-          ]),
-          m("span", { class: "flex flex-none items-center gap-1.5" }, verbs(notice)),
-        ]),
+        // On a narrow screen (a phone) the text goes above the buttons, so it is not squeezed into a column.
+        m(
+          "div",
+          {
+            class: `${bannerClass(marker, tone)} m-2 flex-none justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2`,
+          },
+          [
+            m("span", { class: `${marker}-text min-w-0` }, [
+              text(state, notice),
+              error === null ? null : m("span", { class: `${marker}-error ml-2 text-content-danger` }, error),
+            ]),
+            m("span", { class: "flex flex-none items-center gap-1.5 max-sm:justify-end" }, verbs(notice)),
+          ],
+        ),
         dialog(state, notice),
       ];
     },

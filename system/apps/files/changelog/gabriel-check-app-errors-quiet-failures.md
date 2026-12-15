@@ -1,0 +1,1 @@
+Marked `test_files_app.py::test_f2_renames_an_entry_in_place_and_refuses_a_slash` flaky. Its F2 could land before the page had loaded its keybindings, when Files matches no shortcut and the key does nothing; the keyboard tests now wait for the keybindings before pressing a shortcut.

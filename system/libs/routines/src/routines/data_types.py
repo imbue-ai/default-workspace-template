@@ -201,6 +201,9 @@ class CurrentRun(FrozenModel):
         "for the runner; empty where /proc has no answer",
     )
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        default=None, description="The chat whose agent started a manual run; None for any other run"
+    )
     started_at: datetime = Field(description="When it started")
     is_blocked: bool = Field(default=False, description="Whether a skill run's agent is waiting on the user")
     command_pgid: int = Field(
@@ -227,6 +230,9 @@ class LastRun(FrozenModel):
 
     run_id: RunId = Field(description="The run")
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        default=None, description="The chat whose agent started a manual run; None for any other run"
+    )
     kind: RunKind = Field(description="A command run or a skill run")
     outcome: RunOutcome = Field(description="How it ended")
     summary: str = Field(description="One line about it, possibly empty")
@@ -285,8 +291,9 @@ class RunResult(FrozenModel):
     chat_id: str | None = Field(default=None, description="The chat a wake inside the run used")
     outcome: RunOutcome | None = Field(
         default=None,
-        description="How the work ended when the command knows better than its exit code (a wake's TIMED_OUT); "
-        "read only for a non-zero exit, and never as a success",
+        description="How the work ended when the command knows better than its exit code: FAILED for work that "
+        "failed although the command exited 0 (``routines report-failure``), or the kind of a failed exit (a "
+        "wake's TIMED_OUT); never read as a success",
     )
     warnings: tuple[RunWarning, ...] = Field(default=(), description="What a wake inside the run had to say")
 
@@ -302,6 +309,9 @@ class RunStartedEvent(RunEvent):
     """A run began."""
 
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        default=None, description="The chat whose agent started a manual run; None for any other run"
+    )
     kind: RunKind = Field(description="A command run or a skill run")
     command: str = Field(description="The command line, or the skill's slash command")
     resumes_run_id: RunId | None = Field(
@@ -331,6 +341,9 @@ class RunRecord(FrozenModel):
     run_id: RunId = Field(description="The run")
     routine_id: RoutineId = Field(description="The routine")
     trigger: RunTrigger = Field(description="What started it")
+    requesting_chat_id: str | None = Field(
+        description="The chat whose agent started a manual run; None for any other run"
+    )
     kind: RunKind = Field(description="A command run or a skill run")
     outcome: RunOutcome | None = Field(description="How it ended; None while it is going")
     started_at: datetime = Field(description="When it started")

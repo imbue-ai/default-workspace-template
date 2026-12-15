@@ -24,7 +24,8 @@ schedule. It is the user's view of the routines library
   has no Remove, and while the user's own schedule is in place of the app's the
   page shows the app's and offers "Back to the app's schedule".
 - **`/<id>/runs/<run id>`**, a run: the finished event's fields, the links it
-  left, and the end of its log, as is.
+  left, and the end of its log, as is. A run a chat's agent started says so and
+  links that chat.
 - **`/<id>/runs/<run id>/log`**, the run's whole log, with the same
   navigation header as every other page.
 

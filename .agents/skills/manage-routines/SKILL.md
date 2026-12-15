@@ -151,7 +151,11 @@ with the earlier runs readable above it, and a conversation the user starts in
 the chat ends when the next run starts. The run ends
 when the agent's turn ends, and the first line of the agent's last message is
 the run's summary in the list, so end the skill with one plain sentence saying
-what was done. An agent that asks the user a question marks the run "Needs
+what was done. When the work could not be done (a sign-in expired, a source
+was unreachable, nothing could be fetched), the skill has the agent run
+`uv run --no-sync routines report-failure "<one line why>"` before its last
+message: the run is then recorded as failed with that line, rather than as a
+success. An agent that asks the user a question marks the run "Needs
 you" and tells the user through the Imbue Studio feed; past the timeout the
 turn is interrupted.
 
@@ -169,6 +173,13 @@ uv run --no-sync routines disable <id>              # pause: nothing runs until 
 uv run --no-sync routines enable <id>
 uv run --no-sync routines remove <id>               # delete it (refused while a run is going); its chat stays in the chat list
 ```
+
+To see a routine fail or work, run it with `routines run <id> --wait`, never
+its command directly. That run is recorded, gets the routine's environment,
+and is recorded as your chat's (its run page says so and links the chat), so
+the history tells your test runs from the user's and the schedule's. A
+command run by hand has no run of its own: in a routine's chat, a
+`routines report-failure` it makes lands on that chat's routine.
 
 `--format json` on `list`, `show` and `runs` is for scripts. A routine's
 health is one word: Working, Failing (its last runs failed; the runner retries
@@ -206,7 +217,13 @@ the run ledger is `data/.state/routines/events/runs/events.jsonl`. After
 Imbue Studio feed, and once more when the routine works again.
 
 A command may write `$ROUTINES_RUN_DIR/result.json` with a one-line
-`summary` (shown in the list) and `links` for the run page.
+`summary` (shown in the list) and `links` for the run page. A command whose
+work failed exits non-zero. One that carries on past the failure (it keeps its
+last good copy, say) still ends its run failed, not as a success that changed
+nothing: it exits non-zero once it is done, or runs
+`uv run --no-sync routines report-failure "<one line why>"` as its last step
+before it exits 0, which also gives the run that line. That command adds to
+`result.json`, so a command that writes that file writes it first.
 
 ### Write every run to be safe to run again
 

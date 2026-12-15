@@ -309,6 +309,8 @@ def test_labels_read_the_full_input() -> None:
     }
     tc = parse_lines(call, {})[0]["tool_calls"][0]
     assert tc["header_label"] == "Tool: Write"
+    assert tc["action_verb"] == "created"
+    assert tc["action_target"] == "newfile.py"
     # Payload-free wire: the input never rides the event; its size drives the expand.
     assert "input_preview" not in tc
     assert tc["input_chars"] == len(js)

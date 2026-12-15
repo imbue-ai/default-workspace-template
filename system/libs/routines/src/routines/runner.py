@@ -70,6 +70,9 @@ from routines.primitives import RunKind
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
+from routines.run_results import clear_failure_report
+from routines.run_results import read_result
+from routines.run_results import take_failure_report
 from routines.schedule import effective_routine
 from routines.schedule import is_switched_on
 from routines.schedule import next_due
@@ -140,7 +143,9 @@ def is_run_process_alive(current: CurrentRun) -> bool:
     return is_process_live(current.pid, current.pid_start)
 
 
-def spawn_run_process(paths: RoutinesPaths, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId) -> None:
+def spawn_run_process(
+    paths: RoutinesPaths, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId, requesting_chat_id: str | None
+) -> None:
     """A detached runner process for one run, its own output going to the run's log: a caller never waits on a run."""
     log_path = paths.run_log_path(routine_id, run_id)
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -155,6 +160,9 @@ def spawn_run_process(paths: RoutinesPaths, routine_id: RoutineId, trigger: RunT
         trigger.lower(),
         "--run-id",
         str(run_id),
+        # Always given, so a run nobody's chat asked for never takes the chat id from the inherited environment.
+        "--requesting-chat-id",
+        requesting_chat_id or "",
     ]
     with log_path.open("ab") as log_handle:
         process = subprocess.Popen(
@@ -186,9 +194,12 @@ class Runner(MutableModel):
     clock: ClockInterface = Field(frozen=True, description="The time")
     update_watch: UpdateWatchInterface = Field(frozen=True, description="The workspace's update, which pauses runs")
 
-    def run(self, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId | None) -> RunFinishedEvent:
-        """One run, start to finish; raises RunInFlightError when one is already going, and RoutinesPausedError
-        while the workspace's update has routines paused."""
+    def run(
+        self, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId | None, requesting_chat_id: str | None
+    ) -> RunFinishedEvent:
+        """One run, start to finish, recorded as started by ``requesting_chat_id``'s agent when one asked for it;
+        raises RunInFlightError when one is already going, and RoutinesPausedError while the workspace's update has
+        routines paused."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise DefinitionValidationError(f"{routine_id} cannot run: {loaded.error}")
@@ -202,7 +213,9 @@ class Runner(MutableModel):
             run_dir = self.paths.run_dir(routine_id, effective_run_id)
             run_dir.mkdir(parents=True, exist_ok=True)
             started_at = self.clock.now()
-            resumes = self._record_start(routine_id, effective_run_id, definition, trigger, started_at)
+            resumes = self._record_start(
+                routine_id, effective_run_id, definition, trigger, requesting_chat_id, started_at
+            )
             execution: _Execution | None = None
             try:
                 # A pause that began between the check above and the start being recorded found no run to stop;
@@ -221,6 +234,7 @@ class Runner(MutableModel):
                         effective_run_id,
                         definition,
                         trigger,
+                        requesting_chat_id,
                         started_at,
                         self.clock.now(),
                         _Execution(
@@ -237,6 +251,7 @@ class Runner(MutableModel):
                 effective_run_id,
                 definition,
                 trigger,
+                requesting_chat_id,
                 started_at,
                 finished_at,
                 execution,
@@ -248,6 +263,7 @@ class Runner(MutableModel):
         run_id: RunId,
         definition: RoutineDefinition,
         trigger: RunTrigger,
+        requesting_chat_id: str | None,
         now: datetime,
     ) -> PausedRun | None:
         """Record the run as the one in flight, taking over the run a pause stopped, which it answers."""
@@ -259,6 +275,7 @@ class Runner(MutableModel):
                 pid=os.getpid(),
                 pid_start=process_start_time(os.getpid()),
                 trigger=trigger,
+                requesting_chat_id=requesting_chat_id,
                 started_at=now,
                 resumes=state.paused_run,
             )
@@ -278,6 +295,7 @@ class Runner(MutableModel):
                 routine_id=routine_id,
                 run_id=run_id,
                 trigger=trigger,
+                requesting_chat_id=requesting_chat_id,
                 kind=definition.kind,
                 command=command,
                 resumes_run_id=resumes.run_id if resumes is not None else None,
@@ -405,7 +423,8 @@ class Runner(MutableModel):
         resumed_wake: WakeInFlight | None,
     ) -> WakeOutcome:
         """Start a new recurrence of the routine's chat with the skill, every attempt carrying the request id, and
-        wait for the turn, keeping the chat on the routine's state.
+        wait for the turn, keeping the chat on the routine's state. An agent that answers after reporting its work
+        failed (``routines report-failure``) ends the wake FAILED, with its report as the summary.
 
         Given the run this happens inside (``run_id`` of ``run_routine_id``: a skill run's own, or the run of a
         command that calls ``routines wake``, possibly for another routine's chat), an agent that stops to wait
@@ -441,7 +460,9 @@ class Runner(MutableModel):
             waited_on = WakeInFlight(routine_id=routine_id, chat_id=chat_id, opening_event_id=opening_event_id)
             self.states.update(run_routine_id, _recording_wake(run_id, waited_on))
 
-        return wake_skill(
+        # A report left by an earlier turn says nothing about this one.
+        clear_failure_report(self.paths, routine_id)
+        outcome = wake_skill(
             routine_id=routine_id,
             title=title,
             skill=skill,
@@ -454,6 +475,15 @@ class Runner(MutableModel):
             on_chat_known=on_chat_known,
             on_turn_waited_on=on_turn_waited_on,
             resumed_wake=resumed_wake if resumed_wake is not None and resumed_wake.routine_id == routine_id else None,
+        )
+        if outcome.outcome is not RunOutcome.SUCCEEDED:
+            return outcome
+        report = take_failure_report(self.paths, routine_id)
+        if report is None:
+            return outcome
+        return outcome.model_copy_update(
+            to_update(outcome.field_ref().outcome, RunOutcome.FAILED),
+            to_update(outcome.field_ref().summary, report.summary or outcome.summary),
         )
 
     def _append_to_log(self, routine_id: RoutineId, run_id: RunId, text: str) -> None:
@@ -468,6 +498,7 @@ class Runner(MutableModel):
         run_id: RunId,
         definition: RoutineDefinition,
         trigger: RunTrigger,
+        requesting_chat_id: str | None,
         started_at: datetime,
         finished_at: datetime,
         execution: _Execution,
@@ -489,6 +520,7 @@ class Runner(MutableModel):
         last_run = LastRun(
             run_id=run_id,
             trigger=trigger,
+            requesting_chat_id=requesting_chat_id,
             kind=definition.kind,
             outcome=execution.outcome,
             summary=execution.summary,
@@ -679,6 +711,7 @@ class Runner(MutableModel):
             last_run = LastRun(
                 run_id=current.run_id,
                 trigger=current.trigger,
+                requesting_chat_id=current.requesting_chat_id,
                 kind=kind,
                 outcome=RunOutcome.INTERRUPTED,
                 summary=INTERRUPTED_SUMMARY,
@@ -740,7 +773,7 @@ class Runner(MutableModel):
 
     def _spawn_run(self, routine_id: RoutineId) -> None:
         logger.info("Starting a scheduled run of {}", routine_id)
-        spawn_run_process(self.paths, routine_id, RunTrigger.SCHEDULED, RunId.generate())
+        spawn_run_process(self.paths, routine_id, RunTrigger.SCHEDULED, RunId.generate(), None)
 
     def _housekeep(self) -> None:
         now = self.clock.now()
@@ -907,10 +940,11 @@ def _mark_current_run_blocked(state: RoutineState) -> RoutineState:
 
 
 def _command_outcome(exit_code: int, result: RunResult) -> RunOutcome:
-    """Exit 0 is a success; otherwise the failure kind the result names (a wake's TIMED_OUT), else FAILED. Only the
-    runner pauses a run, so a result naming PAUSED is a failure like any other."""
+    """Exit 0 is a success unless the result reports the work FAILED; otherwise the failure kind the result
+    names (a wake's TIMED_OUT), else FAILED. Only the runner pauses a run, so a result naming PAUSED is a failure
+    like any other."""
     if exit_code == 0:
-        return RunOutcome.SUCCEEDED
+        return RunOutcome.FAILED if result.outcome is RunOutcome.FAILED else RunOutcome.SUCCEEDED
     match result.outcome:
         case RunOutcome.TIMED_OUT | RunOutcome.INTERRUPTED:
             return result.outcome
@@ -918,17 +952,6 @@ def _command_outcome(exit_code: int, result: RunResult) -> RunOutcome:
             return RunOutcome.FAILED
         case _ as unreachable:
             assert_never(unreachable)
-
-
-def read_result(path: Path) -> RunResult:
-    """What the run left in its ``result.json``; an empty result when there is none or it does not parse."""
-    if not path.is_file():
-        return RunResult()
-    try:
-        return RunResult.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        logger.warning("Ignoring the run's result file: {}", e)
-        return RunResult()
 
 
 def _stop_process_group(process: subprocess.Popen[bytes]) -> None:

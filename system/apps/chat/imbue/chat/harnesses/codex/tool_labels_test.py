@@ -1,6 +1,7 @@
 import pytest
 
 from imbue.chat.harnesses.codex.tool_labels import CODE_MODE_TOOL_NAME
+from imbue.chat.harnesses.codex.tool_labels import action_parts
 from imbue.chat.harnesses.codex.tool_labels import shell_command
 from imbue.chat.harnesses.codex.tool_labels import tool_labels
 
@@ -179,3 +180,100 @@ def test_shell_command_finds_the_command_inside_code_mode_js() -> None:
     assert shell_command(CODE_MODE_TOOL_NAME, js) == "tk start s1"
     assert shell_command("some_other_tool", js) is None
     assert shell_command(CODE_MODE_TOOL_NAME, 'tools.read_file({ path: "/x" })') is None
+
+
+@pytest.mark.parametrize(
+    "tool_name, input_preview, expected",
+    [
+        pytest.param(
+            "exec",
+            'const r = await tools.exec_command({"cmd":"uv run pytest"}); text(r.output);',
+            ("ran", "uv run pytest"),
+            id="exec_command",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.web__run({"q":"codex sdk"})',
+            ("searched the web", '"codex sdk"'),
+            id="web__run",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.view_image({"path":"/home/user/diagram.png"})',
+            ("viewed image", "diagram.png"),
+            id="view_image",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.write_stdin({"chars":"y\\n"})',
+            ("typed into terminal", ""),
+            id="write_stdin",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.image_gen__imagegen({"prompt":"a cat wearing a hat"})',
+            ("generated an image", '"a cat wearing a hat"'),
+            id="image_gen",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.read_mcp_resource({"server":"codex_apps","uri":"file:///docs/api.md"})',
+            ("read MCP resource", "file:///docs/api.md"),
+            id="read_mcp_resource",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.list_mcp_resources({"server":"codex_apps"})',
+            ("listed MCP resources", "on codex_apps"),
+            id="list_mcp_resources",
+        ),
+        pytest.param(
+            "exec",
+            "await tools.apply_patch(`*** Begin Patch\n*** Add File: hello.txt\n*** End Patch`);",
+            ("created", "hello.txt"),
+            id="apply_patch_add",
+        ),
+        pytest.param(
+            "exec",
+            "await tools.apply_patch(`*** Begin Patch\n*** Update File: a/b/plugin.py\n*** End Patch`);",
+            ("edited", "plugin.py"),
+            id="apply_patch_update",
+        ),
+        pytest.param(
+            "exec",
+            "await tools.apply_patch(`*** Begin Patch\n*** Delete File: a/b/gone.txt\n*** End Patch`);",
+            ("deleted", "gone.txt"),
+            id="apply_patch_delete",
+        ),
+        pytest.param(
+            "exec",
+            'const p = "*** Begin Patch\\n*** Update File: a/plugin.py\\n@@ -1',
+            ("edited", "plugin.py"),
+            id="apply_patch_front_loaded_body",
+        ),
+        pytest.param(
+            "exec",
+            "await tools.apply_patch(patchBody);",
+            ("edited", ""),
+            id="apply_patch_without_header",
+        ),
+        pytest.param(
+            "exec",
+            "await tools.mcp__deepwiki__ask_question({})",
+            ("called ask question", ""),
+            id="mcp_tool",
+        ),
+        pytest.param(
+            "exec",
+            'await tools.create_goal({"title":"x"})',
+            ("create_goal", ""),
+            id="unrecognised_or_banned_function_names_itself",
+        ),
+        pytest.param("exec", "const x = 1; text(x);", ("ran code", ""), id="unparseable_code_mode"),
+        pytest.param("wait", "", ("waited for code", ""), id="wait"),
+        pytest.param("request_user_input", "{}", ("request_user_input", ""), id="top_level_unrecognised"),
+        pytest.param("", "{}", ("ran a tool", ""), id="nameless"),
+    ],
+)
+def test_codex_action_parts(tool_name: str, input_preview: str, expected: tuple[str, str]) -> None:
+    assert action_parts(tool_name, input_preview) == expected

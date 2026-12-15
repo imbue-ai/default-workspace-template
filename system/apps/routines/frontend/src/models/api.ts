@@ -15,6 +15,8 @@ export interface RunRecord {
   run_id: string;
   routine_id: string;
   trigger: Trigger;
+  /** The chat whose agent started this manual run; null for a run the user or the schedule started. */
+  requesting_chat_id: string | null;
   kind: Kind;
   outcome: Outcome | null;
   started_at: string;

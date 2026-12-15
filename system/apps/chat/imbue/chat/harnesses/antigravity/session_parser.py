@@ -21,6 +21,8 @@ from typing import Any
 from typing import Final
 
 from imbue.chat.harnesses.antigravity.agy_transcript import DecodedStep
+from imbue.chat.harnesses.antigravity.tool_labels import action_note
+from imbue.chat.harnesses.antigravity.tool_labels import action_parts
 from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
@@ -120,14 +122,21 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     call = step.tool_call
     assert call is not None
     call_event_id = _event_id(step, "toolcall")
-    header_label, caption_label = tool_labels(call.name, call.args, call.tool_action)
+    header_label, caption_label = tool_labels(call.name, call.args, call.tool_action, call.tool_summary)
+    action_verb, action_target = action_parts(call.name, call.args)
     tool_call: dict[str, Any] = {
         "tool_call_id": call_event_id,
         "tool_name": call.name,
         "input_chars": len(call.args),
         "header_label": header_label,
         "caption_label": caption_label,
+        "action_verb": action_verb,
     }
+    if action_target:
+        tool_call["action_target"] = action_target
+    note = action_note(call.name, call.args, call.tool_summary)
+    if note:
+        tool_call["action_note"] = note
     # The render decision ships with the call, exactly as it does for claude/codex/pi: a PURE
     # tk lifecycle call is a hidden structural marker rather than work, and a latchkey POST
     # renders as the permission card (recognised from the INPUT, so the card appears while the

@@ -9,6 +9,7 @@ import { env, pipeline } from "@huggingface/transformers";
 import type { EngineSpec } from "./engines";
 import { maxTokensFor } from "./engines";
 import type { SpeechEngine } from "./speechEngine";
+import { configureSpeechRuntime } from "./speechRuntime";
 import { SAMPLE_RATE } from "./speechEngine";
 
 /** The host the runtime is told its models live at. It does not exist: every file the runtime asks for is
@@ -68,12 +69,7 @@ export async function loadTransformersEngine(
   env.remoteHost = PINNED_FILE_HOST;
   env.remotePathTemplate = "{model}/resolve/{revision}/";
   const wasm = env.backends.onnx.wasm;
-  if (wasm !== undefined) {
-    wasm.wasmPaths = `${options.assetBase}transformers-ort/`;
-    // Nothing isolates the page cross-origin, so there is no SharedArrayBuffer for a second thread.
-    wasm.numThreads = 1;
-    wasm.proxy = false;
-  }
+  if (wasm !== undefined) configureSpeechRuntime(wasm, options.assetBase);
   const restoreFetch = installPinnedFileServer(spec.repo, files);
   let transcriber: Awaited<ReturnType<typeof pipeline<"automatic-speech-recognition">>>;
   try {

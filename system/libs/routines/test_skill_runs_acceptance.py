@@ -193,12 +193,12 @@ def test_a_skill_routines_second_run_answers_its_own_skill_knowing_nothing_of_th
                 )
 
                 _commit_skill(workspace, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.")
-                first = runner.run(_ROUTINE_ID, RunTrigger.MANUAL, None)
+                first = runner.run(_ROUTINE_ID, RunTrigger.MANUAL, None, None)
                 _commit_skill(
                     workspace,
                     f"{MADE_UP_WORD_SECOND_ASK} Answer with the word alone, or say that you were given none.",
                 )
-                second = runner.run(_ROUTINE_ID, RunTrigger.MANUAL, None)
+                second = runner.run(_ROUTINE_ID, RunTrigger.MANUAL, None, None)
 
                 assert (first.outcome, first.summary) == (RunOutcome.SUCCEEDED, word), first
                 assert (second.outcome, second.summary) == (RunOutcome.SUCCEEDED, MADE_UP_WORD_UNKNOWN_ANSWER), second

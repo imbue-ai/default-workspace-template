@@ -270,7 +270,7 @@ def create_app(
         if is_preview:
             return error_response(PREVIEW_REFUSAL, HTTP_FORBIDDEN)
         try:
-            return model_response(service.start_run_detached(wanted))
+            return model_response(service.start_run_detached(wanted, None))
         except RoutineNotFoundError:
             return not_found(routine_id)
         except (RunInFlightError, RoutinesPausedError) as e:

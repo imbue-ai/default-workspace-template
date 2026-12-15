@@ -1,0 +1,1 @@
+- A test now fails when the latchkey version `system/scripts/setup_system.sh` installs is below the one the pinned `imbue-mngr-latchkey` accepts, which is what left `minds-v0.11.7` with no sign-in sandbox image.

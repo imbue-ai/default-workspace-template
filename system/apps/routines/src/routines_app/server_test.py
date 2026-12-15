@@ -122,7 +122,7 @@ def test_the_switch_and_the_schedule_change_answer_the_updated_row(
 def test_a_run_and_its_log_are_read_back(
     client: FlaskClient, service: RoutinesService, sync_routine: RoutineId
 ) -> None:
-    event = service.runner.run(sync_routine, RunTrigger.MANUAL, None)
+    event = service.runner.run(sync_routine, RunTrigger.MANUAL, None, None)
 
     run = client.get(f"/api/routines/{sync_routine}/runs/{event.run_id}")
     assert run.status_code == 200
@@ -372,7 +372,7 @@ def test_a_schedule_change_whose_commit_is_refused_is_a_conflict_in_the_reposito
 def test_the_fix_route_opens_a_chat_briefed_on_the_routine_and_answers_its_id(
     client: FlaskClient, service: RoutinesService, fix_chat_starter: RecordingFixChatStarter, sync_routine: RoutineId
 ) -> None:
-    service.runner.run(sync_routine, RunTrigger.MANUAL, None)
+    service.runner.run(sync_routine, RunTrigger.MANUAL, None, None)
     response = client.post(f"/api/routines/{sync_routine}/fix", json={})
     assert response.status_code == 200
     assert response.get_json() == {"chat_id": "agent-fix"}
