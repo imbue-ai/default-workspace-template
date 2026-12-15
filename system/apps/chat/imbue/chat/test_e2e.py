@@ -4508,6 +4508,7 @@ def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_p
         snapshot = _rebound_chat_snapshot(server, server.account_ids[1])
         assert snapshot.agent_ids == (FIXTURE_AGENT_ID,)
         wait_for(lambda: _sent_only_the_switch_note(messenger), timeout=15.0)
+        expect(chat.locator(".message-input-switch-strip")).to_have_count(0)
         expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
@@ -4561,34 +4562,6 @@ def _usage_limit_session_events(resets_at: datetime) -> list[dict[str, Any]]:
             },
         },
     ]
-
-
-@pytest.mark.timeout(90, func_only=False)
-def test_a_chat_whose_plan_ran_out_moves_to_another_account_from_the_card_and_carries_on(
-    tmp_path: Path, page: Page
-) -> None:
-    """Picking another account from the usage-limit card moves the chat there with nothing typed, and the agent is
-    told of the move, which has it carry on with the work the limit stopped: the switch the card begins is not left
-    waiting for the next send."""
-    messenger = RecordingMngrMessenger()
-    resets_at = datetime.now(UTC) + timedelta(hours=1)
-    with _switched_workspace(
-        tmp_path,
-        messenger=messenger,
-        additional_accounts=(("anthropic", "Anthropic"),),
-        session_events=_usage_limit_session_events(resets_at),
-    ) as server:
-        _open_fixture_chat(page, server)
-        chat = _chat(page)
-        card = chat.locator(".message-list .provider-error")
-        expect(card).to_contain_text("usage limit reached", timeout=15000)
-        card.get_by_role("button", name="Switch to another provider").click()
-        chat.locator(f'[data-e2e="pick-account-{server.account_ids[1]}"]').click()
-
-        snapshot = _rebound_chat_snapshot(server, server.account_ids[1])
-        assert snapshot.agent_ids == (FIXTURE_AGENT_ID,)
-        wait_for(lambda: _sent_only_the_switch_note(messenger), timeout=15.0)
-        expect(chat.locator(".message-input-switch-strip")).to_have_count(0)
 
 
 @pytest.mark.timeout(90, func_only=False)
