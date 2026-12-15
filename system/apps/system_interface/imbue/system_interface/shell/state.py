@@ -981,7 +981,7 @@ class ShellState(MutableModel):
             new_item_ids = [
                 item
                 for item in OnboardingItem
-                if item.value not in recorded.done_item_ids and self._is_item_newly_done(item, built_app_names)
+                if item.value not in recorded.done_item_ids and self._is_item_done(item, built_app_names)
             ]
             if not new_app_names and not new_item_ids:
                 return
@@ -1005,7 +1005,7 @@ class ShellState(MutableModel):
             except (OSError, ShellStateError) as e:
                 logger.opt(exception=e).warning("Failed to record the onboarding facts that became true")
 
-    def _is_item_newly_done(self, item: OnboardingItem, built_app_names: Sequence[AppName] | None) -> bool:
+    def _is_item_done(self, item: OnboardingItem, built_app_names: Sequence[AppName] | None) -> bool:
         """Whether the onboarding item is done; False, for the next look to settle, when that cannot be read."""
         if done_marker(item) is None and built_app_names is None:
             return False
