@@ -14,6 +14,8 @@ const state = vi.hoisted(() => {
     options: [] as unknown[],
     optionsError: null as string | Error | null,
     switches: [] as unknown[][],
+    // Every ordinary send, as the arguments it was made with.
+    sends: [] as unknown[][],
     started: [] as unknown[][],
     notices: [] as unknown[],
     draft: "",
@@ -57,6 +59,11 @@ vi.mock("../models/Response", () => ({
     return Promise.resolve(state.isTranscriptLoaded);
   },
   mintMessageId: () => "m-1",
+  sendMessage: (...args: unknown[]) => {
+    state.sends.push(args);
+    return Promise.resolve("held");
+  },
+  USAGE_LIMIT_KIND: "usage_limit",
 }));
 vi.mock("../models/Handoffs", () => ({
   switchChat: vi.fn((...args: unknown[]) => {
@@ -85,6 +92,7 @@ vi.mock("./MessageInput", () => ({
   },
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
+  prependToComposer: () => undefined,
 }));
 vi.mock("../chatToasts", () => ({
   toastNewChatFailure: (error: unknown) => state.notices.push({ newChatFailure: error }),
@@ -104,6 +112,8 @@ import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
+import type { AssistantMessageEvent } from "../models/Response";
+import { isUsageLimitFailure } from "./auth-recovery";
 import {
   SwitchDialog,
   beginSwitchTo,
@@ -138,6 +148,14 @@ const ASTRA = {
 };
 const WELCOME = { type: "user_message", event_id: "u-w", content: "/welcome", display: "hidden", timestamp: "t1" };
 const TYPED = { type: "user_message", event_id: "u-1", content: "hello", timestamp: "t2" };
+const LIMITED = {
+  type: "assistant_message",
+  event_id: "err-1",
+  timestamp: "t3",
+  is_api_error: true,
+  api_error_kind: "usage_limit",
+} as unknown as AssistantMessageEvent;
+const FROM_LIMITED_CARD = { event: LIMITED, isFailure: isUsageLimitFailure };
 
 const ROOT = () => document.getElementById("root") as HTMLElement;
 
@@ -210,6 +228,7 @@ describe("the switch dialog", () => {
     state.options = [ASTRA];
     state.optionsError = null;
     state.switches.length = 0;
+    state.sends.length = 0;
     state.started.length = 0;
     state.notices.length = 0;
     state.restored.length = 0;
@@ -698,5 +717,76 @@ describe("the switch dialog", () => {
     expect(ROOT().textContent).toContain("Codex starts on its default model");
     pressButton("Switch this chat");
     expect(getPendingPick("agent-1")).toBeNull();
+  });
+
+  describe("begun from a usage-limited turn's card", () => {
+    beforeEach(() => {
+      state.events = [WELCOME, { type: "assistant_message", event_id: "a-1", timestamp: "t1" }, TYPED, LIMITED];
+    });
+
+    it("rebinds at once with the refused message, rather than arming the switch for the next send", async () => {
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+      expect(state.sends).toEqual([]);
+      render();
+      expect(ROOT().textContent).toBe("");
+    });
+
+    it("says the handoff sends the message again, and carries it out with the model picked", async () => {
+      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_CARD);
+      await flush();
+      render();
+      expect(ROOT().textContent).toContain(
+        "Claude Code hands the conversation to OpenAI (Codex) and sends your message again.",
+      );
+      expect(state.switches).toEqual([]);
+      choose("switch-dialog-model", "gpt-6-astra");
+      choose("switch-dialog-effort", "high");
+      pressButton("Switch this chat");
+      await flush();
+      expect(state.switches).toEqual([
+        ["agent-1", CODEX.id, "hello", "m-1", { model_id: "gpt-6-astra", effort: "high", fast: false }],
+      ]);
+      render();
+      expect(ROOT().textContent).toBe("");
+    });
+
+    it("sends every refused message: the first with the switch, the rest after it", async () => {
+      const second = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
+      const limitedAgain = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
+      state.events = [...state.events, second, limitedAgain];
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, {
+        event: limitedAgain as AssistantMessageEvent,
+        isFailure: isUsageLimitFailure,
+      });
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+      expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
+    });
+
+    it("arms the switch as before once the user has moved on from the failure", () => {
+      state.events = [
+        ...state.events,
+        { type: "user_message", event_id: "u-2", content: "never mind", timestamp: "t4" },
+      ];
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      expect(state.switches).toEqual([]);
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+    });
+
+    it("tells a refused switch on the composer, and sends the same message on Try again", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      expect(notice.retry).toBeDefined();
+      // Still armed, so the composer's next send would carry the switch out too.
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+      // The refused call is not recorded: only Try again's is.
+      await notice.retry?.();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+    });
   });
 });

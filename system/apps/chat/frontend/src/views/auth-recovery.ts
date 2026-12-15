@@ -138,7 +138,7 @@ export function refusedTurns(
 
 /** The user's own words in a message. The note a dictated message carries is not among them, so the same
  *  words typed again count as its copy. */
-function wordsOf(prompt: UserMessageEvent): string {
+export function wordsOf(prompt: UserMessageEvent): string {
   return withoutDictationNotes(classifyUserMessage(prompt).body).text.trim();
 }
 

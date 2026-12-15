@@ -24,10 +24,11 @@ import {
   isLimitRetryRequestInFlight,
   limitRetryRequestError,
 } from "../models/LimitRetry";
-import { hasRepliedSince, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
+import { hasRepliedSince, isAuthFailure, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
+import type { FailedTurn } from "./SwitchDialog";
 
 const CARD_CLASS = cardClass({ extra: "provider-error max-w-[560px] px-3.5 py-3" });
 
@@ -169,8 +170,15 @@ function refusedRequestDetail(providerMessage: string | null): string {
 }
 
 /** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
- *  otherwise. The chooser lists the chat's own account but refuses it, saying why. */
-function renderSwitchButton(chatId: string, accountId: string, reason: UnpickableReason, isPrimary: boolean): m.Vnode {
+ *  otherwise. The chooser lists the chat's own account but refuses it, saying why. A switch from a failure whose
+ *  refused messages can be told (``failedTurn``) sends them again at once, rather than waiting for the next send. */
+function renderSwitchButton(
+  chatId: string,
+  accountId: string,
+  reason: UnpickableReason,
+  isPrimary: boolean,
+  failedTurn: FailedTurn | null,
+): m.Vnode {
   return m(
     Button,
     {
@@ -178,7 +186,7 @@ function renderSwitchButton(chatId: string, accountId: string, reason: Unpickabl
       extra: "provider-error-switch",
       onclick: () =>
         openProviderChooser({
-          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
+          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, failedTurn),
           ...(accountId ? { unpickable: { accountId, reason } } : {}),
         }),
     },
@@ -192,7 +200,12 @@ function renderSwitchButton(chatId: string, accountId: string, reason: Unpickabl
  * chat from before accounts, or one whose account was signed out and signed in again as a new one), there is
  * nothing to re-authenticate: the account signed in, or picked, is what this chat moves to.
  */
-function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown: boolean): m.Vnode {
+function renderSignInAgainButton(
+  chatId: string,
+  accountId: string,
+  isChatKnown: boolean,
+  failedTurn: FailedTurn,
+): m.Vnode {
   return m(
     Button,
     {
@@ -207,7 +220,7 @@ function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown:
             ? { accountId, signInTab: openReauthTab(accountId) }
             : !isChatKnown
               ? {}
-              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
+              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, failedTurn) },
         );
       },
     },
@@ -247,20 +260,24 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
   const accountId = chat?.active_agent.account_id ?? "";
   if (event.is_auth_error) {
     prepareReauthTab();
+    const failedTurn = { event, isFailure: isAuthFailure };
     return [
-      renderSignInAgainButton(chatId, accountId, chat !== undefined),
-      ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false)]),
+      renderSignInAgainButton(chatId, accountId, chat !== undefined, failedTurn),
+      ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false, failedTurn)]),
     ];
   }
   if (chat === undefined || hasRepliedSince(getEventsForChat(chatId), event)) return [];
   if (event.api_error_kind === USAGE_LIMIT_KIND) {
     const retry = renderRetryButton(event, chatId);
-    return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
+    return [
+      renderSwitchButton(chatId, accountId, "limited", true, { event, isFailure: isUsageLimitFailure }),
+      ...(retry === null ? [] : [retry]),
+    ];
   }
   // Another provider meets the same limit on how much a conversation can hold.
   if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return [];
   // The card's one way forward, so its primary.
-  return [renderSwitchButton(chatId, accountId, "current", true)];
+  return [renderSwitchButton(chatId, accountId, "current", true, null)];
 }
 
 function renderBadge(account: ProviderAccount | null): m.Vnode {
