@@ -6147,7 +6147,7 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 
 # The shell's query parameter for how long the agent works before the checklist comes up (``tourStartDelayFromSearch``).
-_CHECKLIST_WAIT_QUERY_PARAM = "tour_start_ms"
+_CHECKLIST_WAIT_QUERY_PARAM = "checklist_wait_ms"
 
 # The window whose page frame holds the shell document's focus, or null when no page's frame does.
 _WINDOW_OF_THE_ACTIVE_FRAME_JS = "() => document.activeElement?.getAttribute('data-live-page') ?? null"
