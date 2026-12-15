@@ -916,7 +916,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
           apply(target, thisArg, args: unknown[]) {
             const opening = Reflect.apply(target, thisArg, args) as Promise<MediaStream>;
             return opening.catch((error: unknown) => {
-              const isAskable = hasShell ? isMicrophoneGrantedOnRequest : true;
+              const isAskable = !hasShell || isMicrophoneGrantedOnRequest;
               if (isAskable && isMicrophoneRefusedByFrame(args[0], error, boundWindow.document)) {
                 send(REQUEST_MICROPHONE, {});
               }
