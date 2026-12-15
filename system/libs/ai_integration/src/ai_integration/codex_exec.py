@@ -256,7 +256,10 @@ def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError
         parse_codex_exec_output(finished.stdout)
     except ProviderCallError as e:
         stderr_suffix = f"; stderr: {stderr_tail}" if stderr_tail else ""
-        return provider_call_error(f"{prefix}: {e}{stderr_suffix}", e.kind)
+        return provider_call_error(
+            f"{prefix}: {e}{stderr_suffix}",
+            e.kind or classify_codex_failure(error_tag="", message=stderr_tail),
+        )
     return provider_call_error(
         f"{prefix}: {stderr_tail or 'no output'}",
         classify_codex_failure(error_tag="", message=stderr_tail),

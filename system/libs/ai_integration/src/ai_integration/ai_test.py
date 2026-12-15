@@ -1816,6 +1816,16 @@ _PI_REJECTED_KEY = _pi_failed_call(
             id="codex-rejected-sign-in",
         ),
         pytest.param(
+            "codex",
+            "",
+            "Error: unexpected status 401 Unauthorized: Incorrect API key provided",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "401 Unauthorized",
+            id="codex-rejected-sign-in-on-stderr-alone",
+        ),
+        pytest.param(
             "pi",
             _PI_CHATGPT_USAGE_LIMIT,
             "",
