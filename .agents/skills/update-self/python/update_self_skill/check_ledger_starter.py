@@ -32,7 +32,8 @@ def main() -> int:
     if shipped == VERSION_HISTORY_STARTER:
         return 0
     print(
-        f"{VERSION_HISTORY_REL} differs from update_ledger.VERSION_HISTORY_STARTER; change both together:",
+        f"{VERSION_HISTORY_REL} differs from update_ledger.VERSION_HISTORY_STARTER. The template ships only "
+        "the empty starter: drop any ledger entries, and change the starter text in both places together:",
         file=sys.stderr,
     )
     sys.stderr.writelines(
