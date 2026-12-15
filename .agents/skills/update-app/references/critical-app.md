@@ -41,7 +41,7 @@ worker, only after the user approves the shape.
 
 **Never edit a critical app's tree in the served checkout.** Do not run
 `Edit`/`Write` on files under its `system/apps/<package>/` (or under
-`system/libs/workspace_ui/`, `system/libs/workspace_layout/`, `system/libs/workspace_themes/`, or `system/libs/ai_integration/`) here, and do not rebuild or restart the live app
+`system/libs/workspace_ui/`, `system/libs/workspace_voice/`, `system/libs/workspace_layout/`, `system/libs/workspace_themes/`, or `system/libs/ai_integration/`) here, and do not rebuild or restart the live app
 from uncommitted edits. Every change is made in the worktree, built and
 previewed there, and landed on the live tree only through the apply once the
 user has approved it and the worker has hardened it. (A heal of a critical app
@@ -71,8 +71,9 @@ time", describes. Three differences:
 - **One lease per critical app the pass touches:** `editing critical app
   <name>` for every critical app whose code it changes or whose preview it
   boots, a `--with` sibling included. A change under `system/libs/workspace_ui/`
-  or to `system/package.json` / `system/package-lock.json` rebuilds every
-  frontend, so it takes `system_interface` and `chat`; a change under
+  or `system/libs/workspace_voice/`, or to `system/package.json` /
+  `system/package-lock.json`, rebuilds every frontend, so it takes
+  `system_interface` and `chat`; a change under
   `system/libs/workspace_layout/` changes what the shell, the chat, and the
   terminal read each other's layout messages with, and a change under
   `system/libs/workspace_themes/` changes how all three read and serve their
@@ -391,9 +392,9 @@ pass on another critical app may have applied since you branched, and an
 ordinary app in the pass holds no lease, so another chat may have changed it.
 
 1. **Freshness check.** The branch is mergeable only if nothing the apps you
-   hold leases on are built from (each one's package, the shared library, the
-   npm files), no other creation in the pass, and no file the branch itself
-   changes, has changed on the served branch since the worker branched (a
+   hold leases on are built from (each one's package, the libraries they
+   compile in, the npm files), no other creation in the pass, and no file the
+   branch itself changes, has changed on the served branch since the worker branched (a
    change to another critical app's sources is not staleness: the apply
    rebuilds that bundle from the merged tree). The pass's footprint names
    every creation in it, computed from the worker's checkout of the branch,
