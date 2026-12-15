@@ -188,29 +188,35 @@ def test_a_send_is_reported_to_the_shell_only_with_a_client_and_a_desktop() -> N
     assert is_client_activity_reportable(framed)
     assert not is_client_activity_reportable(SendMessageRequest(message="hello", client_id="c1"))
     assert not is_client_activity_reportable(SendMessageRequest(message="hello", desktop_id="home"))
-    assert client_activity_report(chat_id, framed).model_dump(mode="json") == {
+    assert client_activity_report(chat_id, framed, is_owner=True).model_dump(mode="json") == {
         "client_id": "c1",
         "desktop_id": "home",
         "kind": "message",
         "app": "chat",
         "key": "agent-1",
         "text": "hello",
+        "is_owner": True,
     }
+    assert client_activity_report(chat_id, framed, is_owner=False).is_owner is False
 
 
 def test_a_framed_send_is_reported_to_the_shell() -> None:
     chat_id = ChatId("agent-1")
     framed = SendMessageRequest(message="hello", client_id="c1", desktop_id="home")
     shell = FakeShell()
-    record_client_message_activity(shell, chat_id, SendMessageRequest(message="unframed"), is_secondary=False)
+    record_client_message_activity(
+        shell, chat_id, SendMessageRequest(message="unframed"), is_secondary=False, is_owner=True
+    )
     # A secondary chat's send is as framed as any, and still reaches no shell.
-    record_client_message_activity(shell, chat_id, framed, is_secondary=True)
+    record_client_message_activity(shell, chat_id, framed, is_secondary=True, is_owner=True)
     # A client or desktop the shell would refuse is not reported at all.
     unusable = SendMessageRequest(message="hello", client_id="../c1", desktop_id="home")
-    record_client_message_activity(shell, chat_id, unusable, is_secondary=False)
-    record_client_message_activity(shell, chat_id, framed, is_secondary=False)
+    record_client_message_activity(shell, chat_id, unusable, is_secondary=False, is_owner=True)
+    record_client_message_activity(shell, chat_id, framed, is_secondary=False, is_owner=False)
     wait_until_true(
-        lambda: shell.activities == [client_activity_report(chat_id, framed)], 5.0, "the client-activity report"
+        lambda: shell.activities == [client_activity_report(chat_id, framed, is_owner=False)],
+        5.0,
+        "the client-activity report",
     )
 
 

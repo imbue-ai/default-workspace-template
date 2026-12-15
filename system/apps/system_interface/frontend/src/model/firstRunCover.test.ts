@@ -30,18 +30,18 @@ describe("the first run's cover", () => {
     resetFirstRunCoverForTesting();
   });
 
-  it("frames the reporting app's own page while the step is owed, and nothing once it is not", () => {
+  it("frames the reporting app's own page while the step is owed, naming the client it is framed in, and nothing once it is not", () => {
     expect(isFirstRunProviderStepPending()).toBe(false);
-    expect(firstRunProvidersUrl()).toBeNull();
+    expect(firstRunProvidersUrl("client-1")).toBeNull();
 
     expect(setFirstRunProviderStep(true, "https://chat.example")).toBe(true);
     expect(isFirstRunProviderStepPending()).toBe(true);
-    expect(firstRunProvidersUrl()).toBe("https://chat.example/?view=first-run");
+    expect(firstRunProvidersUrl("client-1")).toBe("https://chat.example/?view=first-run&client_id=client-1");
     // Told the same thing again: nothing to redraw.
     expect(setFirstRunProviderStep(true, "https://chat.example")).toBe(false);
 
     expect(setFirstRunProviderStep(false, "https://chat.example")).toBe(true);
-    expect(firstRunProvidersUrl()).toBeNull();
+    expect(firstRunProvidersUrl("client-1")).toBeNull();
   });
 
   it("tells the chrome the page went up, and takes it down at once for a chrome that does not wash its end", () => {
@@ -123,7 +123,7 @@ describe("the first run's cover", () => {
 
     applyFirstRunProviderStep(true, "https://chat.example", chrome, () => undefined);
 
-    expect(firstRunProvidersUrl()).toBe("https://chat.example/?view=first-run");
+    expect(firstRunProvidersUrl("client-1")).toBe("https://chat.example/?view=first-run&client_id=client-1");
     expect(reports).toEqual([true]);
   });
 });

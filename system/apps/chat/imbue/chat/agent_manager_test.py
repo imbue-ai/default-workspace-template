@@ -150,6 +150,7 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
@@ -1345,6 +1346,40 @@ def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_messag
             FirstRunTreeStep.IDEAS,
             FirstRunTreeStep.DONE,
         ]
+    finally:
+        manager.stop()
+
+
+def test_advancing_a_first_run_chats_tree_answers_the_suggestion_each_message_picked_until_the_tree_is_done(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A pick reaches the chat as its words, matched against the set offered under the last reply: the welcome's
+    start suggestions, then each scripted reply's fixed set. A typed answer, and anything once the tree is done,
+    picked nothing."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+
+        def offer(step: FirstRunTreeStep, reply_text: str) -> None:
+            suggestions = fixed_suggestions(step, reply_text)
+            assert suggestions is not None
+            manager.suggestion_store.write(
+                chat_id,
+                ChatSuggestions(after_event_id="evt-1", source=SuggestionSource.FIXED, suggestions=suggestions),
+            )
+
+        picked = [manager.advance_first_run_tree(chat_id, START_IDEAS_LABEL)]
+        offer(FirstRunTreeStep.CATEGORIES, "")
+        picked.append(manager.advance_first_run_tree(chat_id, "Sales, Money"))
+        offer(FirstRunTreeStep.CONNECTORS, "")
+        picked.append(manager.advance_first_run_tree(chat_id, "Show me some ideas"))
+        offer(FirstRunTreeStep.IDEAS, "- **Sales CRM**: follow-ups\n- **Subscription tracker**: renewals")
+        picked.append(manager.advance_first_run_tree(chat_id, "More ideas"))
+        picked.append(manager.advance_first_run_tree(chat_id, "Subscription tracker"))
+        picked.append(manager.advance_first_run_tree(chat_id, "Sales CRM"))
+
+        assert picked == ["start-ideas", None, "show-ideas", "more-ideas", "idea-2", None]
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
     finally:
         manager.stop()
 

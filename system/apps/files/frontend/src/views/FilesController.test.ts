@@ -40,6 +40,7 @@ function framedConnection(): ShellConnection {
     firstRunProviderStep: vi.fn(),
     firstConversationStep: vi.fn(),
     startTour: vi.fn(),
+    reportOnboardingActivity: vi.fn(),
     sendMessage: vi.fn(),
     openLink: vi.fn(),
     reportContentHeight: vi.fn(),

@@ -64,7 +64,7 @@ def require_loopback() -> ResponseReturnValue | None:
 
 
 def is_known_client(shell: ShellState, client_id: str) -> bool:
-    return shell.clients.get_client(client_id) is not None or client_id in shell.broadcaster.connected_client_ids()
+    return shell.is_known_client(client_id)
 
 
 def _is_same_user(shell: ShellState, client_id: str, other_client_id: str) -> bool:

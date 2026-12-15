@@ -233,9 +233,23 @@ function noteFirstRunProviderStep(isPending: boolean): void {
 // the step as ended.
 const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 
-/** The owner left the first run's provider page (Skip or Next): it is never shown again. */
-export async function finishFirstRunProviderStep(): Promise<void> {
-  await m.request({ method: "POST", url: apiUrl("/api/first-run/provider-step/done") });
+/** The route for one moment of the first run's provider page, naming the client the page is framed in when the
+ *  shell said which. */
+function firstRunProviderStepUrl(moment: "shown" | "done", clientId: string): string {
+  const url = apiUrl(`/api/first-run/provider-step/${moment}`);
+  return clientId === "" ? url : `${url}?client_id=${encodeURIComponent(clientId)}`;
+}
+
+/** The first run's provider page is on the owner's screen, in client ``clientId`` ("" when unknown): the backend
+ *  has the shell note it. Nothing waits on the note. */
+export async function noteFirstRunProviderStepShown(clientId: string): Promise<void> {
+  await m.request({ method: "POST", url: firstRunProviderStepUrl("shown", clientId) });
+}
+
+/** The owner left the first run's provider page (Skip or Next), in client ``clientId`` ("" when unknown): it is
+ *  never shown again. */
+export async function finishFirstRunProviderStep(clientId: string): Promise<void> {
+  await m.request({ method: "POST", url: firstRunProviderStepUrl("done", clientId) });
   firstRunProviderStepPending = false;
   hasFirstRunProviderStepEnded = true;
   try {

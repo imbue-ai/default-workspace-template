@@ -39,12 +39,19 @@ function render(
   apps: readonly ShowcaseApp[] = APPS,
   catalog: TemplateCatalogState = CATALOG,
   reels: readonly ShowcaseReel[] = REELS,
-): { root: HTMLElement; started: string[] } {
+): { root: HTMLElement; started: string[]; actions: [string, string][] } {
   const started: string[] = [];
+  const actions: [string, string][] = [];
   const root = mountView(() =>
-    m(GettingStartedPage, { catalog, apps, reels, onStartWithText: (text) => started.push(text) }),
+    m(GettingStartedPage, {
+      catalog,
+      apps,
+      reels,
+      onStartWithText: (text) => started.push(text),
+      onAction: (actionKind, actionKey) => actions.push([actionKind, actionKey]),
+    }),
   );
-  return { root, started };
+  return { root, started, actions };
 }
 
 function sections(root: HTMLElement): (string | null)[] {
@@ -72,7 +79,9 @@ describe("the Showcase page", () => {
   });
 
   it("presents Showcase's own fourteen apps and four reels by default", () => {
-    const root = mountView(() => m(GettingStartedPage, { catalog: CATALOG, onStartWithText: () => undefined }));
+    const root = mountView(() =>
+      m(GettingStartedPage, { catalog: CATALOG, onStartWithText: () => undefined, onAction: () => undefined }),
+    );
     expect(root.querySelectorAll(".getting-started-featured-card")).toHaveLength(SHOWCASE_APPS.length);
     expect(root.querySelectorAll(".getting-started-video-dot")).toHaveLength(SHOWCASE_REELS.length);
     expect(root.querySelectorAll("[data-video-step]")).toHaveLength(2);
@@ -84,7 +93,7 @@ describe("the Showcase page", () => {
   });
 
   it("a card pops the app's details over the page, with what the catalog says it needs, and closes three ways", () => {
-    const { root, started } = render();
+    const { root, started, actions } = render();
     const open = (): void => {
       root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="zenbox"]')!.click();
       m.redraw.sync();
@@ -99,6 +108,10 @@ describe("the Showcase page", () => {
     expect(root.querySelector("h1")).not.toBeNull();
     popover.querySelector<HTMLElement>(".new-tab-template-adopt")!.click();
     expect(started).toEqual(["/use-template https://github.com/someone/zenbox"]);
+    expect(actions).toEqual([
+      ["template_opened", "zenbox"],
+      ["template_adopted", "zenbox"],
+    ]);
 
     root.querySelector<HTMLElement>(".getting-started-popover-close")!.click();
     m.redraw.sync();
@@ -118,11 +131,12 @@ describe("the Showcase page", () => {
   });
 
   it("a reel's Add to my workspace adopts its app's template, and an unpublished app's details say so", () => {
-    const { root, started } = render();
+    const { root, started, actions } = render();
     const cta = root.querySelector<HTMLElement>(".getting-started-video-cta")!;
     expect(cta.textContent).toBe("Add to my workspace");
     cta.click();
     expect(started).toEqual(["/use-template https://github.com/someone/relay"]);
+    expect(actions).toEqual([["template_adopted", "relay"]]);
     expect(root.querySelector(".modal-card")).toBeNull();
 
     root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="invoice-app"]')!.click();
