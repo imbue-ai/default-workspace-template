@@ -9,12 +9,13 @@
  * shell raises the root's window for it), ``shell:input`` (typing in a nested page is this client's
  * activity, which the shell's heartbeat reports), ``shell:open`` of a sub-agent view, ``shell:draft-text``
  * from a sub-agent view (which has no composer of its own to draft into), ``shell:message`` (for
- * whichever app registered its type), and ``shell:open-link`` (a clicked link or script popup the
+ * whichever app registered its type), ``shell:open-link`` (a clicked link or script popup the
  * app contract hands on -- a local URL, another app's address, a ``file:`` URL, an external web,
- * ``mailto:`` or ``tel:`` link -- which the shell opens where it belongs). A page's
- * ``shell:avatar-flight`` (its first-run welcome's character, to fly into the workspace's avatar) goes up
- * too, its box put in the root's own viewport, since the box is in the page's and the page is drawn
- * somewhere in the root; one whose box the root cannot place is answered no at once.
+ * ``mailto:`` or ``tel:`` link -- which the shell opens where it belongs), and a failure's
+ * ``shell:ask-agent`` ("Ask an agent to fix this"), ``shell:start-with-text`` and ``shell:report-bug``.
+ * A page's ``shell:avatar-flight`` (its first-run welcome's character, to fly into the workspace's
+ * avatar) goes up too, its box put in the root's own viewport, since the box is in the page's and the
+ * page is drawn somewhere in the root; one whose box the root cannot place is answered no at once.
  * One ``shell:open`` is the root's own business: a page asking for a sibling chat names the
  * root's path for it (``/?chat=<id>``), and the root that already frames a chat list selects
  * that chat in place, exactly as its own New chat button does, rather than asking the shell for
@@ -35,9 +36,10 @@
  * ``minds:permission-resolutions``, the verdict on a permission request a page asked the chrome
  * to open, which the page's card flips on and whose activity strip covers the wait for the agent
  * to be told) are passed down to the root's inner frames, as are the shell's
- * ``shell:keybindings-changed`` (each inner page re-fetches its resolved chords) and
- * ``shell:avatar-flight-taken`` (the answer to a page's flight, which only a page waiting on one
- * takes). Everything else the chrome sends is the root's own to handle.
+ * ``shell:keybindings-changed`` (each inner page re-fetches its resolved chords), its
+ * ``shell:ask-agent-result`` and ``shell:start-with-text-result`` (each inner page settles only a request it
+ * sent, by its id), and ``shell:avatar-flight-taken`` (the answer to a page's flight, which only a page
+ * waiting on one takes). Everything else the chrome sends is the root's own to handle.
  *
  * Trust: a message going up counts only when its source is one of the root's own inner frames,
  * and is forwarded only to ``window.parent``; a message going down counts only when its source is
@@ -46,6 +48,8 @@
 
 import {
   SHELL_AGENT_WORKING,
+  SHELL_ASK_AGENT,
+  SHELL_ASK_AGENT_RESULT,
   SHELL_AVATAR_FLIGHT,
   SHELL_AVATAR_FLIGHT_TAKEN,
   SHELL_AVATAR_HOLD,
@@ -57,6 +61,9 @@ import {
   SHELL_MESSAGE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
+  SHELL_REPORT_BUG,
+  SHELL_START_WITH_TEXT,
+  SHELL_START_WITH_TEXT_RESULT,
   boxInFramingViewport,
   pageBoxOf,
 } from "@imbue/workspace-ui/src/app_contract";
@@ -74,11 +81,16 @@ const FORWARDED_SHELL_TYPES: ReadonlySet<string> = new Set([
   SHELL_DRAFT_TEXT,
   SHELL_MESSAGE,
   SHELL_OPEN_LINK,
+  SHELL_START_WITH_TEXT,
+  SHELL_ASK_AGENT,
+  SHELL_REPORT_BUG,
 ]);
 const FORWARDED_TO_INNER_TYPES: ReadonlySet<string> = new Set([
   PROVIDER_SIGN_IN_ACK,
   PERMISSION_RESOLUTIONS,
   SHELL_KEYBINDINGS_CHANGED,
+  SHELL_ASK_AGENT_RESULT,
+  SHELL_START_WITH_TEXT_RESULT,
   SHELL_AVATAR_FLIGHT_TAKEN,
 ]);
 

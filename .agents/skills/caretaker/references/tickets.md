@@ -67,13 +67,18 @@ Read it (`tk show <id>`) and decide what it is:
 - **Already resolved**: show it concretely (the test now passes, the error is
   gone from the logs, the file it names was fixed) before you close it with
   what showed it: `tk close <id> "Resolved: <evidence>"`. A guess is not
-  evidence; leave the ticket instead.
+  evidence; leave the ticket instead. A defect in built-in code goes by its
+  own item below, even when it is resolved.
 - **A duplicate** of an older ticket about the same thing:
   `tk close <id> "Same as <older id>."`, leaving the older one as it is.
 - **A defect in built-in code** (the `assist` skill's "Classify the cause"
-  has the test). Never fix it here. First check it was not already reported:
-  the ticket's notes ("reported", "escalated", "report sent"), other tickets'
-  notes, and `uv run --no-sync caretaker report show`. If it was, close it:
+  has the test). Never fix it here. When
+  `.agents/shared/references/report-built-in-issues.md` ("Report only what
+  imbue does not already have") leaves it out of a report, close it:
+  `tk close <id> "Left out of the report: <what showed it is fixed, or where the test is marked flaky and that it passed when rerun>."`
+  Otherwise check it was not already reported: the ticket's notes
+  ("reported", "escalated", "report sent"), other tickets' notes, and
+  `uv run --no-sync caretaker report show`. If it was, close it:
   `tk close <id> "Already reported to Imbue: <where that says so>."`
   Otherwise add it to the pending report and leave the ticket untouched:
 
@@ -89,10 +94,11 @@ Read it (`tk show <id>`) and decide what it is:
 ## Leftover report files
 
 A report file is a flow's scratch, not the user's. Read it. Add each built-in
-issue in it that was not already reported, and not since resolved, to the
-pending report with `--file <path>` (and `--ticket` for a ticket it names).
-When nothing in it is waiting (it says it was sent, or every issue in it is
-reported or resolved), remove it: `rm <path>`.
+issue in it that was not already reported, and that
+`report-built-in-issues.md` does not leave out, to the pending report with
+`--file <path>` (and `--ticket` for a ticket it names). When nothing in it is
+waiting (it says it was sent, or every issue in it is reported or left out),
+remove it: `rm <path>`.
 
 ## Sending the report
 
@@ -102,10 +108,14 @@ Only when the user asks. Read the pending issues:
 uv run --no-sync caretaker report show
 ```
 
-Send them as one report, numbered, exactly as
-`.agents/shared/references/report-built-in-issues.md` says: it opens a
-pre-filled form in Imbue Studio for the user to review and submit. When the
-call answers `{"ok": true}`, record it, which prints what went:
+An update may have fixed one since it was added, so check each again against
+"Report only what imbue does not already have" in
+`.agents/shared/references/report-built-in-issues.md`, and leave out what it
+leaves out. Send the rest as one report, numbered, exactly as that file says:
+it opens a pre-filled form in Imbue Studio for the user to review and submit.
+When the call answers `{"ok": true}` (or when every issue was left out, with
+nothing sent), record it, which empties the pending report and prints what it
+held:
 
 ```bash
 uv run --no-sync caretaker report sent
@@ -113,5 +123,8 @@ uv run --no-sync caretaker report sent
 
 Then, for each issue it prints: on each of its tickets,
 `tk add-note <id> "Reported to Imbue on $(date +%F) in the Caretaker's report."`
-and `tk close <id> "Reported to Imbue."`; remove each of its files. Tell the
-user the form is open for them to review and submit, and name what it covers.
+and `tk close <id> "Reported to Imbue."`, or for one you left out:
+`tk close <id> "Left out of the report: <what showed it is fixed, or where the test is marked flaky and that it passed when rerun>."`
+Remove each of its files. When a report went, tell the user the form is open
+for them to review and submit, and name what it covers; when every issue was
+left out, tell them nothing needed sending, and why.

@@ -150,6 +150,7 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
@@ -1345,6 +1346,40 @@ def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_messag
             FirstRunTreeStep.IDEAS,
             FirstRunTreeStep.DONE,
         ]
+    finally:
+        manager.stop()
+
+
+def test_advancing_a_first_run_chats_tree_answers_the_suggestion_each_message_picked_until_the_tree_is_done(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A pick reaches the chat as its words, matched against the set offered under the last reply: the welcome's
+    start suggestions, then each scripted reply's fixed set. A typed answer, and anything once the tree is done,
+    picked nothing."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+
+        def offer(step: FirstRunTreeStep, reply_text: str) -> None:
+            suggestions = fixed_suggestions(step, reply_text)
+            assert suggestions is not None
+            manager.suggestion_store.write(
+                chat_id,
+                ChatSuggestions(after_event_id="evt-1", source=SuggestionSource.FIXED, suggestions=suggestions),
+            )
+
+        picked = [manager.advance_first_run_tree(chat_id, START_IDEAS_LABEL)]
+        offer(FirstRunTreeStep.CATEGORIES, "")
+        picked.append(manager.advance_first_run_tree(chat_id, "Sales, Money"))
+        offer(FirstRunTreeStep.CONNECTORS, "")
+        picked.append(manager.advance_first_run_tree(chat_id, "Show me some ideas"))
+        offer(FirstRunTreeStep.IDEAS, "- **Sales CRM**: follow-ups\n- **Subscription tracker**: renewals")
+        picked.append(manager.advance_first_run_tree(chat_id, "More ideas"))
+        picked.append(manager.advance_first_run_tree(chat_id, "Subscription tracker"))
+        picked.append(manager.advance_first_run_tree(chat_id, "Sales CRM"))
+
+        assert picked == ["start-ideas", None, "show-ideas", "more-ideas", "idea-2", None]
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
     finally:
         manager.stop()
 
@@ -3239,6 +3274,7 @@ def test_discard_provisional_chat_drops_a_failed_chat(
         "chat_id": "failed-1",
         "success": False,
         "error": None,
+        "held_sends": [],
     }
 
 
@@ -3254,7 +3290,33 @@ def test_discard_provisional_chat_drops_a_create_in_flight_at_once_and_leaves_an
 
     assert agent_manager.get_provisional_chats() == []
     completed = json.loads(q.get_nowait() or "")
-    assert completed == {"type": "provisional_chat_completed", "chat_id": "proto-1", "success": False, "error": None}
+    assert completed == {
+        "type": "provisional_chat_completed",
+        "chat_id": "proto-1",
+        "success": False,
+        "error": None,
+        "held_sends": [],
+    }
+
+
+def test_discarding_a_chat_being_created_tells_the_pages_the_messages_it_held(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The held messages go with the chat, so the pages that sent them put them back in the box: the discard carries
+    them, in the order they were held."""
+    _seed_creating_chat(agent_manager, ChatId("proto-1"), "Chat 9")
+    agent_manager.hold_send_for_chat_being_created(ChatId("proto-1"), "m-1", "first", HeldSendOrigin.CLIENT)
+    agent_manager.hold_send_for_chat_being_created(ChatId("proto-1"), "m-2", "second", HeldSendOrigin.CLIENT)
+    q = broadcaster.register()
+
+    assert agent_manager.discard_provisional_chat("proto-1") is True
+
+    completed = json.loads(q.get_nowait() or "")
+    assert completed["type"] == "provisional_chat_completed"
+    assert [(held["message_id"], held["text"]) for held in completed["held_sends"]] == [
+        ("m-1", "first"),
+        ("m-2", "second"),
+    ]
 
 
 def test_a_chat_deleted_while_it_is_created_has_its_agent_destroyed_as_the_create_lands(
@@ -5544,7 +5606,16 @@ def test_stop_activity_tracking_clears_caches(agent_manager: AgentManager, tmp_p
 def _plain_queued_wire(snapshot: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The wire shape of queued entries whose content gets no render decision."""
     return [
-        {**entry, "display": None, "display_label": None, "display_body": None, "author": None, "author_name": None}
+        {
+            **entry,
+            "display": None,
+            "display_label": None,
+            "display_body": None,
+            "resolution": None,
+            "display_details": None,
+            "author": None,
+            "author_name": None,
+        }
         for entry in snapshot
     ]
 
@@ -5610,6 +5681,34 @@ def test_a_queued_background_task_report_carries_its_notice_decision(
         assert queued["display"] == DisplayKind.NOTICE.value
         assert queued["display_label"] == "Background task"
         assert queued["display_body"] == "Wait for the worker (finished)"
+    finally:
+        agent_manager.stop()
+
+
+def test_a_queued_report_of_a_failed_task_carries_its_failed_mark_and_its_outcome_on_the_line(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+    report = (
+        f"<{BACKGROUND_TASK_REPORT_TAG}>\n<summary>Run the tests (exit code 1)</summary>\n"
+        f"Exit code: 1\n</{BACKGROUND_TASK_REPORT_TAG}>"
+    )
+
+    listener = broadcaster.register()
+    try:
+        agent_manager.update_queued_messages(
+            "agent-1", [{"queued_id": "q1", "content": report, "timestamp": "2026-08-07T00:00:01.000Z"}]
+        )
+
+        latest = _last_chats_updated(_drain(listener))
+        assert latest is not None
+        [queued] = latest["chats"][0]["active_agent"]["queued_messages"]
+        assert queued["display_label"] == "Background task failed"
+        assert queued["display_body"] == "Run the tests (exit code 1)"
+        assert queued["resolution"] == "failed"
+        assert queued.get("display_details") is None
     finally:
         agent_manager.stop()
 
@@ -9654,7 +9753,7 @@ def test_a_failed_handoff_lists_as_an_error_and_a_retry_creates_the_successor(
         assert snapshot.handoff is not None and snapshot.handoff.error == "mngr create exited with code 3"
         # The stand-in already carries its archival name; the snapshot still says what the chat is called.
         assert (snapshot.title, snapshot.name) == ("Chat 1", "Chat-1")
-        with pytest.raises(ChatConvergingError, match="switch to Codex can no longer be called off"):
+        with pytest.raises(ChatConvergingError, match="It's already too far along, so this chat is moving to Codex"):
             manager.cancel_handoff(chat_id)
         # The trigger already rides the stored prompt: a retried send with its id is not held again.
         assert (
@@ -10002,10 +10101,10 @@ def test_a_rebind_cannot_be_cancelled_holds_sends_and_retries_only_on_its_own_la
         snapshot = manager.get_chat_snapshot(agent_id)
         assert snapshot is not None and snapshot.status.value == "error"
 
-        with pytest.raises(ChatConvergingError, match="cannot be called off"):
+        with pytest.raises(ChatConvergingError, match="couldn't be called off"):
             manager.cancel_handoff(chat_id)
         assert manager.hold_send(chat_id, "m-2", "and this", HeldSendOrigin.CLIENT) is HandoffPhase.FAILED
-        with pytest.raises(ChatConvergingError, match="switch to Anthropic 2 \\(Claude Code\\) failed; retry"):
+        with pytest.raises(ChatConvergingError, match="did not finish moving to Anthropic 2 \\(Claude Code\\)"):
             manager.stop_chat(chat_id)
         with pytest.raises(HandoffError, match="same harness and lane"):
             manager.retry_handoff(chat_id, _openai_account())

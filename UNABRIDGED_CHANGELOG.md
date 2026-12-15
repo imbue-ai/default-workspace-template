@@ -4,6 +4,568 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-15
+
+### system
+
+The app contract gains `shell:onboarding-activity` (`reportOnboardingActivity`), by which the onboarding checklist and Getting Started tell the shell what was clicked. `docs/system/blueprint/desktop-interface/contracts.md` documents the shell's new onboarding events (the tour, the checklist, Getting Started, the first run's provider page, AI providers connected and removed with the account's seq and credential kind, an onboarding item done, an app the user built, the owner's first arrival, logged only in a workspace created on a release that logs it, a suggestion of the first conversation picked, `window_closed`, and `is_owner` on the message and window events) and the three routes that write them, and `docs/system/analytics-collection.md` says the analytics collection reads them, and takes a reading of the workspace's onboarding state, on explorer-plan workspaces.
+
+### system/apps/chat
+
+The chat app tells the shell, for its client-activity log, when an AI provider sign-in is committed (a new account or a sign-in again), when a connected account is removed, and when the first run's provider page is shown and left (the new `POST /api/first-run/provider-step/shown`, and the existing `done` route, both taking the `client_id` the shell framed the page for). Each report carries the kind of provider and how many accounts are connected, and a sign-in or removal also the account's number among its provider's accounts and whether its credential is a subscription's or an API key, never an account's id, name or credential. Every sign-in flow reports, including each re-key of the credential the Imbue Studio app hands the workspace.
+
+The chat app's report of a message to the shell says whether its sender is the workspace's owner, which the shell writes on the `message` event as `is_owner`.
+
+A message that picks one of the first conversation's suggestions (the welcome's three ways to start, or a scripted reply's) is reported to the shell by the suggestion's fixed id, with the client and whether its sender is the owner; generated next-step and new-chat suggestions are not.
+
+### system/apps/files
+
+The Files app's test stand-in for the shell connection implements the app contract's `reportOnboardingActivity` call. Nothing the user sees changes.
+
+### system/apps/getting_started
+
+The Showcase page tells the shell (`shell:onboarding-activity`) which app's pop-over was opened, when "Add to my workspace" was taken (in the pop-over or under a reel), and whether the pop-over's link to the repository was clicked, by the app's slug. The message an action starts and the repository's address are never reported.
+
+### system/apps/onboarding_checklist
+
+A click on an entry of the onboarding checklist is told to the shell (`shell:onboarding-activity`), which records which entry was clicked and whether it was already done. The app itself still stores nothing.
+
+### system/apps/system_interface
+
+The shell's client-activity log records how the onboarding surfaces are used, beside the events it already keeps:
+
+- `window_closed` for every window that closes, with the client that asked when one did (the close route now takes an optional `client_id`).
+
+- `tour_started`, `tour_card_shown`, `tour_paused` and `tour_ended` for the show-around tour: what started a run, each card shown, and whether it was finished or left.
+
+- `checklist_item_clicked` and `getting_started_action` (a tile, a template or app opened, one of its two actions, or its repository link), which a page reports through the new contract message `shell:onboarding-activity`.
+
+- `provider_step_shown`, `provider_step_done`, `provider_connected` and `provider_disconnected`, which the chat app reports; the last two carry the account's `account_seq` and its `credential_kind` (`subscription`, `api_key` or `unknown`).
+
+- `first_chat_suggestion_clicked`, which the chat app reports when a suggestion of the first conversation is picked: the client, the suggestion's fixed id and `is_owner`.
+
+- `checklist_item_done` (an onboarding item became done, with an empty `client_id` and the checklist's `app`), `user_app_built` (an app the user built was first registered as one a person can open) and `owner_arrived` (the owner's first arrival, only in a workspace whose first boot left the bootstrap's new `log_owner_arrival` mark, so a workspace updated from an earlier release never writes it), which the shell writes itself, each once per workspace. It finds them as it starts, on a change of the registry or of the onboarding markers, which it now watches, and as a client arrives, and keeps what it has written in the new `onboarding_facts.json`.
+
+`message`, `window_opened`, `window_input` and `window_closed` gain `is_owner`: whether the client the event names is the owner's (for a message, what the reporting app said of its sender), `null` when the event names no client.
+
+The reported events are written through three new routes, `POST /api/onboarding-activity` (the owner's shell page), `POST /api/provider-activity` and `POST /api/first-chat-activity` (both loopback). Each refuses anything outside fixed sets and short identifiers, so no event holds text a person typed, a path, a title, or an account's name.
+
+The first run's cover now frames the provider page with the client's id in its URL, so the page can say which client it was shown on.
+
+### system/libs/app_manifest
+
+An app the user built that has a manifest and no package of its own (a wrapped server, registered with `app-install add`) now counts as one: `app_manifest.user_apps.has_user_built_app` also reads the app records that say this workspace built an app, so the onboarding checklist checks "Build an app" for it and a new chat stops suggesting it.
+
+`app_manifest.user_apps` gains `user_built_app_names`, the apps the user built that the registry holds, which the shell reads to write `user_app_built`.
+
+### system/libs/bootstrap
+
+A workspace's first boot now also writes `data/.state/system_interface/log_owner_arrival`, which tells the system interface to log the owner's first arrival (`owner_arrived`). A workspace that already carries a first-boot signal never gets it, so a workspace updated from an earlier release never logs that arrival.
+
+### system/libs/workspace_layout
+
+`ShellLayoutInterface` gains `record_provider_activity`, which posts a `ProviderActivityReport` to the shell's new loopback route `POST /api/provider-activity`: an AI provider connected or removed, or the first run's provider page shown or left, as a `ProviderLane` and a count of connected accounts, with the account's seq and its `ProviderCredentialKind` for a sign-in or removal, never an account's id or name. It is best-effort like the other reports, and a shell that does not have the route yet is a debug log.
+
+It also gains `record_first_chat_suggestion`, which posts a `FirstChatSuggestionReport` to the new loopback route `POST /api/first-chat-activity`: a suggestion of the first conversation picked, by its `FirstChatSuggestionId`, one of a fixed set.
+
+`ClientActivityReport` gains an optional `is_owner`: whether the sender of the message is the workspace's owner, which the shell writes on the `message` event. A reporter that leaves it out is recorded as not saying.
+
+## 2026-12-14
+
+### .agents
+
+`check-app-errors` catches a homemade script's lower-case `error:` and `fatal:` lines (and `[error]`, `level=error`) as hard errors without flagging fields like `error=None`, and `permission denied` and `falling back` as soft failures. A repeated error line says when it first appeared, each flagged routine says how many of its recent runs succeeded, and a command routine that keeps succeeding while its log reports failures is a finding too, with those lines. SKILL.md has the agent count failures against successes to tell a flaky job from a broken one, and judge whether a job that succeeds does its work. The Caretaker's repair guide covers such a routine.
+
+- update-self pauses the workspace's routines around the apply, before it stops the busy chats, and lets them run again after the chats are back, so the apply no longer cuts off a routine's run.
+
+- manage-routines tells agents to write every routine run to be safe to run again, since retries, timeouts, restarts and the update's pause all rerun a run from the start. The detail is in its new `references/safe-to-run-again.md`, which also holds how a run reads what started it (`$ROUTINES_TRIGGER`).
+
+`manage-routines` says how a routine reports that its work failed: a skill has its agent run `routines report-failure "<why>"` before its last message, and a command that carries on past a failure exits non-zero once it is done or runs it before exiting 0, so the run is recorded as failed rather than as a success that changed nothing. It also says to try a routine with `routines run <id> --wait`, never by running its command directly, so the run is recorded and attributed to the chat that started it. The Caretaker reports its own run failed the same way, but only when it could not do what the briefing asked (the briefing unreadable, its records unwritable); a repair it could not make is still recorded as an outcome and told in its summary, not a failed check-up.
+
+The `assist` skill is also run by the workspace's "Ask an agent ..." buttons on a failure, and treats a description that starts "Imbue Studio showed the user this failure" (or says first which app and window it is about) as the failure the user saw, not the user's own words. Where such a description names a task instead of a fault (start an app, free up space), the skill does the task without asking for a go-ahead and diagnoses only if it fails.
+
+`update-self`'s rollback of an update that changed how the workspace starts now settles its notice on "The previous version is restored. To finish, the workspace needs to restart." The restart command (`mngr start --restart system-services`) is no longer in that sentence: the workspace's update notice shows it behind "See details" and hands it to the agent it asks to finish. A note that some apps did not restart with it is kept.
+
+A preview (`preview_app.py up`, private or not, and `check`) refuses to boot a user-built app that depends on shared code at an absolute path into the worktree it is booted from, or at a path into neither that checkout nor the live one, and names the relative path to write in its place. A worker that ran `uv add --editable` with an absolute path into its own worktree is told at its own check, before the build is joined and the worktree is removed. An app with an absolute path into the live checkout, outside any worktree inside it, boots as before. `running-python.md` says that a path source is relative to the package, and update-self's copy of `user_packages.py` follows the canonical one.
+
+`use-ai-integration` covers a Gemini account on a Gemini API key, billed per token and reported as `api_key`. `complete()` on it is a direct Gemini API call through litellm with no tools, reporting its cost and taking a Gemini API model id (default `gemini-3.8-flash`), so untrusted input may go to that account. `run_task()` on it runs `agy` on the key with `cost_usd` `None`, and takes a model slug from `agy models` run with agy's Gemini key setting and a placeholder key.
+
+`use-ai-integration` says that a Gemini API key account can sit behind a proxy, whose address both `complete()` and `run_task()` then use, and `SKILL.md` itself points out that a Gemini key has two kinds of model id.
+
+The `use-ai-integration` skill says where a call on an OpenAI API key goes: to the endpoint the account folder's `config.toml` carries as codex's own `openai_base_url`, else to OpenAI, from `complete()` through litellm and from `run_task()` through `codex exec`, so a key that is only valid at a proxy is sent there by code as well as by a chat. Its account table lists an OpenAI API key as usable through a proxy, as an Anthropic one is, and the billing reference says that a `config.toml` that cannot be read, or names no http(s) URL, makes the account unusable.
+
+Reports of built-in issues sent to Imbue now leave out two things Imbue already has: a defect an update has fixed since it was noted, and a built-in test already marked flaky that passes when rerun. The Caretaker closes such a ticket, saying why it was left out, instead of adding it to its pending report, and checks the pending report again before sending it, since an update may have fixed an issue while it waited. Neither a harden pass's lead nor an update reports a known-flaky built-in test that passed on rerun.
+
+The `free-workspace-memory` skill stops what the user approves with `workspace_memory.py stop`, which stops each kind the way the rest of the workspace expects, instead of a different command per kind. A chat or worker it stops is ended at once, and a new last step, `workspace_memory.py cleanup`, finishes those stops once memory is free. Its listing gains a third group, offered last: what is in use, which stops only with `stop --force` once the user approves interrupting it. Quitting an app a window shows now closes that window, since a window left open would start the app again on its next request. update-self never passes `--force` and never quits the Screen, which its listing now offers like any app.
+
+Dead-worker recovery does not revive a worker the ledger records as stopped to free memory. The Caretaker's repair guide covers two new findings, processes left running after what started them is gone and finished processes nothing collected: it asks the user before ending or restarting anything.
+
+### dev
+
+The chat send-failure spec (`docs/specs/chat-send-failure-system.md`) describes how send failures work now. The chat app writes the sentence for each kind of refused send, and the composer shows it as written. A send that got no answer says the message may not have been delivered and offers only Send again. A message held for a chat deleted before its agent lands comes back to the page that sent it. The workspace app model's contracts (`docs/system/blueprint/workspace-app-model/contracts.md`) say a discard's `provisional_chat_completed` carries the messages dropped with the chat and is replayed to a page that connects later. The send-failure notice spec (`docs/specs/send-failure-notice.md`) describes the notice over a chat's composer: one per chat, one sentence, See details, the case's ways forward and the shared remedies.
+
+### system
+
+The `system/libs/README.md` index says `app_error_scan` also lists the routines that succeed while their logs report failures. The routines spec says the Caretaker's check also reads the command routines that keep succeeding while their logs report failures.
+
+The routines spec describes the pause around an update's apply (section 6.6), and the routines library depends on workspace-update-control, which tells it whether the update run that took a pause is still under way.
+
+The `automation` create template's prompt tells a routine's agent to run `routines report-failure "<why>"` before its last message when the skill's work could not be done. The routines spec describes the report, the `FAILED` outcome a command's result file may carry after an exit of 0, a run's requesting chat, and when the Caretaker reports its own run failed.
+
+The shared frontend library reads every failed request one way and words it in one place, with the status and server text behind "See details" (see `system/libs/workspace_ui/changelog/gabriel-err-copy-w0-workspace-foundation.md`).
+
+- The desktop-interface contract and the post-launch-paths plan say the shell writes no sentence of its own for a failed launch: it passes on the app's `detail` for any status, and the app's own `user_facing_message` and `routine` when the app sent them, and the frontend words the rest.
+
+- The template pins mngr to a public export of the paired mngr branch, whose app SDK (`imbue.app_sdk`) gives `ErrorResponse` the optional `user_facing_message`, `routine` and `kind` fields and `error_response` the matching arguments, which `app_schema` re-exports. The workspace routes' description (`workspace_routes_api.json`) lists the three fields on every refusal.
+
+- The design system's layer scale gains `toast` between `overlay` and `popover` (`docs/system/design-system.md`).
+
+The desktop-interface contract documents `opensHelp` in the embedder's capabilities: "Report a bug" is offered only where the chrome says it opens its bug report, and the report carries the failure as `minds:open-help`'s `errorDetails` (embed contract v22). The app contract carries it to app pages: the handshake gains `canReportBug` (true only for a built-in app's page, sent again to every loaded page when it changes), and a page asks the shell for the bug report with the new `shell:report-bug {message, details}`.
+
+The desktop-interface contract and the post-launch-paths plan document `askAgentToFix`, which gives every "Ask an agent to fix this" button one task through the new `shell:ask-agent {text, requestId, delivery?}`, answered with `shell:ask-agent-result`; the message the shell writes for every ask, led by `/assist` (the workspace's assist flow) and a sentence naming the app and window it was pressed in; the `text_param` a launch path with `app_params` may now declare; and Chat's `app-chat` launch path taking that message as its `message`, which an `app_chat` intake then sends to the chat about the app, else to the main chat. `shell:start-with-text` now carries a `requestId` too and is answered with `shell:start-with-text-result`.
+
+The design guide (`docs/system/design-system.md`) has a section on buttons on failures and dark surfaces: on every failure surface the first button is primary and the rest secondary, none bare; on a dark surface they are the new `primary-inverse` and `secondary-inverse`; and every toast has a hairline edge so it stands off a dark surface. The workspace-themes plan lists the two new `data-variant` values of the button part.
+
+The shared frontend library's send-refusal kinds gain the chat app's signed-out and deleted-chat cases (see `system/libs/workspace_ui/changelog/gabriel-err-copy-w1-chat.md`), for the chat app's plainer failure messages (see `system/apps/chat/changelog/gabriel-err-copy-w1-chat.md`).
+
+The workspace shell's refusals say what failed in plain words, with a next step (see `system/apps/system_interface/changelog/gabriel-err-copy-w2-shell.md`).
+
+- The desktop-interface contract describes the `user_facing_message`, `routine` and `kind` the shell's refusals carry (a deleted desktop among them), the launch route's `layout_saved` and `unsaved_kind`, the shortcut names the desktops carry on the wire and the `shortcut_names.json` beside the desktops file they come from, the startup read that is tried again until it answers, and the one boot notice (`data-boot-notice`) a page shows while either startup read goes unanswered.
+
+The Screen spec (`docs/system/specs/screen/spec.md`) quotes the Screen's new stopped and setting-up wording: "The Screen was stopped." after Quit, "The Screen stopped unexpectedly." after a crash, a sentence saying the workspace ran low on memory after a memory shed, "The Screen couldn't start." when the stack did not come up, and "The Screen is still being set up in this workspace." or "The Screen couldn't be set up in this workspace." while it installs, and says that a refused Start is a toast rather than a line on the window.
+
+`uv.lock` records the `testing` extra of `app-manifest` (pytest and playwright, for its shell stand-in test helpers) and the test suites that now list it: chat, the shell, Getting Started and the Screen.
+
+`package-lock.json` records the Screen's frontend declaring `mithril`, which it now uses directly to draw the shared failure state and toasts.
+
+- Update `docs/design/antigravity-transcript-schema.md` for the agy 1.5.x tool surface and caption fields.
+
+`system/test_user_packages_are_standalone.py` fails a user package whose `[tool.uv.sources]` names a path that will stop resolving: an absolute path into a worker's worktree, or any path into neither the checkout nor the workspace's live one. It says what to write in its place, without sending such a package to the package migration. `uv add --editable <absolute path>` run in a worktree leaves such a source: it locks and syncs there, and the app stops starting once the worktree is removed. An absolute path into the live checkout is left alone, unless it lands in a worktree or clone inside it. `user_packages.path_source_problems()` is the check.
+
+The stop-when-no-windows spec (section 5.6) and the desktop interface contract (sections 4.5a and 5.6) describe `is_app_started_first`: a relayed message that sets it has the shell start a stopped app, and wait for it, before a `show` handler's page of it is shown.
+
+- Workspaces, and the sign-in sandbox image, now install latchkey 3.33.2 (previously 3.33.1), the release the Imbue Studio app and the doorway already use.
+
+Claude Code no longer re-runs the status line script every 2 seconds in every Claude session: `.claude/settings.json` drops `refreshInterval`. Claude Code still runs it at session start, right after `/model`, `/effort` and `/fast`, and after each assistant message, so the chat model bar keeps up with every change while an idle chat costs about 0.04 cores less (measured under gVisor: 0.045 cores per idle session with the timer, 0.006 without).
+
+`claude_status_line.sh` now records a new chat's model at session start even when mngr's SessionStart hook has not yet written `claude_session_id`: until it has, the script matches the session id mngr launched Claude with (`MAIN_CLAUDE_SESSION_ID`). Without the timer, that first run was the only one before the chat's first turn, so a new chat's model bar would otherwise stay empty until then. The live-model-state plan describes the event-driven behaviour.
+
+The desktop plan's section on layout saves says what a window does with a layout read that one of its own saves was answered during: it reads again.
+
+Dictation no longer asks to load the speech model again in each chat the user switches to after another chat has loaded it, as reported on an iPhone. A chat page found out the model was loaded only when its own check found every model file kept on the device; where the browser had not kept them, every newly opened chat showed the mic's "load" state, and a press reloaded. A chat page that does not find the files now asks the workspace's other chat pages whether the speech engine holds the model (`system/libs/workspace_voice/src/speechModel.ts`, on the channel the pages already share), and connects to it when one says so. A page whose own load is under way answers too, so a chat opened mid-load follows that load to the end.
+
+Dictation on an iPhone no longer fails with "Out of memory" after a reload or two. The speech model and the voice detector each started their own copy of ONNX Runtime's WebAssembly, and each copy reserved 4 GB of address space up front, which iOS frees late. The voice detector's model now runs in the workspace's speech engine worker on the speech model's own runtime (`system/libs/workspace_voice/src/sileroModel.ts`), so a workspace starts one runtime for dictation, and that runtime's shared memory is capped at 1 GB (`wasmMemory.ts`). The detector's separate runtime is no longer shipped under `assets/voice/vad-ort/`.
+
+The System Monitor spec names the worker, tests-and-checks and browser Stop buttons, Quit for built-in apps and the Screen, the second question before stopping something in use, the shell's quit route for apps, a chat or worker ended at once with its owner's stop left to `workspace_memory.py cleanup`, and `oom_priority.stopping` as the one stop path. The System Monitor no longer depends on `httpx`.
+
+The shared delete confirmation dialog (`DestroyConfirmDialog`) now closes on Escape and puts the focus on Cancel when it opens, so Enter does not land on the destructive button.
+
+The shared hover tooltip (`hoverTooltipAttrs`) takes `tone: "danger"`: its own shape and padding in the danger banner's colours, for a tooltip that explains a failure or why something cannot be used. The design-system guide lists it.
+
+### system/apps/chat
+
+Chat failures without a reason of their own use the workspace's shared sentences instead of "request failed (HTTP 503)", "could not reach the workspace", "unknown error", "The chat list could not open a new chat (503)" or "The chat app answered HTTP 500.".
+
+- A transcript or side conversation that does not load shows its reason, or "The workspace didn't answer. Try again in a moment.", without an "Error:" prefix; the model list in the switch dialog says "Couldn't load the list of models." (or that the workspace didn't answer) with the reason behind "See details".
+
+- A send that failed for a reason the composer has no sentence of its own for says your message wasn't delivered. The composer's failure notice keeps the chat app's reason behind "See details" for every kind, including the ones it words itself.
+
+- A declined `/compact`, and a send refused because the chat's account was signed out, carry their reason as a sentence written for people, so the composer shows it as written rather than only saying the message wasn't delivered. The signed-out notice has "See details" too, holding the status.
+
+- Creating a chat, the empty chat list's new chat, renaming a chat in the list, reading or applying a message sent from the launcher, and the secret card's submit and decline now read failures through the shared reader.
+
+The chat list passes a chat page's "Report a bug" (`shell:report-bug`) up to the desktop, and hands the page the desktop's word on whether a bug report can open, so a chat's failures can offer it.
+
+An ask from an app's page ("Ask an agent to fix this") is sent to the chat about that app.
+
+- The `app-chat` launch path takes an optional `message` (its `text_param`), and an `app_chat` intake with one is an ask; without one it is still "Chat about this app". The ask, which the shell wrote whole (the workspace's assist command, the app and window it is about, then the task), is sent as it arrived as a message to the chat about the app (the `app_chat` label, else the "<App> Chat" title), held for that chat's page while its create is running (sent if the agent is up when the page takes it, else left in the composer), and creates it with the ask as its first message when there is none and an account is signed in. The main chat takes it instead when that chat is a room, is awaiting its first send or failed to create, nothing is signed in, or the create is refused.
+
+- The chat list passes a chat page's `shell:ask-agent` and `shell:start-with-text` up to the desktop, and hands the page the desktop's answers to both.
+
+- An ask, like any command, reaches the agent without a visitor's `[from: <name>]` prefix; who pressed it is recorded in the message's annotation.
+
+Chat's failures read as sentences for people, with the server's text, command output and ids behind a collapsed "See details", and each is told in one of three places instead of a native alert or a dialog. Something that failed in a chat is told in that chat, in a notice over its composer that stays with the chat while another is shown and closes on a send that lands or its dismiss control. A failed action from the chat list, a chat page's failure-page buttons failing again, a refused "Start a new chat" and a provider account that couldn't be removed raise a lasting toast that names the chat. Something that could not be drawn shows the shared in-page failure state in its place. A failure that owes the person help offers "Ask an agent to fix this", which sends the sentence and its details to an agent through the workspace's shell (a refused ask is the shell's to tell); "Report a bug" stands in its place, wherever the shell says Imbue Studio can open one, where the ask would go through what failed: a send refused because the chat app can't read its agent list, a message from outside a chat that the chat would not take or could not pick up, and the provider list while nothing is signed in. Each of the chat app's refusals says what it is where it is raised: its sentence owes help unless its answer says `routine: true`, which the chat app sets for ordinary operation the sentence fully explains (a workspace or chat still starting, an agent waiting on an answer in its terminal, a signed-out or unavailable account, a chat, side conversation or secret request that is gone or already answered, a chat in the middle of a switch, a declined /compact, a name or a note to change). An exception no route expected answers 500 with no sentence of its own, so each page names what failed.
+
+- Sending: a refused send shows the chat app's sentence for its case (each of mngr's kinds, an agent whose start failed, a chat still waking up, a signed-out account with Choose a provider, a chat that was deleted with Start a new chat); one it has no sentence for says "Your message wasn't delivered. Your text is back in the box, so nothing was lost." (with "Try again." when no reason came back). A send nothing answered says the message may not have been delivered and offers Send again only, which the chat app answers once for the same message; a repeat still under way counts as unconfirmed, whose notice asks the person to check the agent's terminal first. An agent whose start failed for the send is a kind of its own (`agent_start_failed`). Try again is offered only where it can help, Restart for a blocked input or an unreachable agent, and "Turn on Source view" for a blocked input or an unconfirmed send. A send to a chat that never became an agent offers neither (a message held for a new chat deleted before it landed comes back into the box with that notice: the discard names the messages dropped with the chat, and is replayed to a page whose socket was down), and a first send whose launch failed gets Try again, which launches it again. A message whose arrival never comes is captioned "This message may not have been delivered.", with "Check in Source view" beside it. A message sent to a chat from outside it (the launcher, a desktop draft) that the chat refuses goes back in its box and is told over that chat's composer.
+
+- Stop, switch, cancel, the model menu and the queued-messages tap are told in the chat's composer notice, each with its own sentence and Try again (the composer's Stop, which interrupts the agent's turn, says "Couldn't interrupt the agent"; the menu's Stop agent says the agent is still running); a switch that can't move the chat to that account offers Start a new chat; a tap whose messages went through but whose nudge failed offers Nudge the agent, whose message is written as Imbue Studio about the user's queued messages. A slash command chat does not take and `/login` get the same notice in a neutral tone. The chat list's Stop, Restart, Rename, Delete and Make main raise toasts naming the chat, with Try again (a rename's opens the field again); a name another chat has stays under the name field; a delete nothing answered keeps the chat off the list until the list updates, and a half-done delete says so.
+
+- Pages, drawn with the shared failure state: a transcript or side conversation that won't load (Try again; a stale side conversation offers Back to the chat), a chat the app no longer has ("This chat is no longer here.", Start a new chat), a stopped chat with nothing to show (Start this chat), a failed create ("This chat's agent couldn't be started. If it fails again, start a new chat on a different provider." with its output behind See details, and Remove this chat; Delete now drops a chat that never became an agent), the provider list, the switch dialog's models, and Source view's own start of a stopped agent. An address chat no longer serves, and the page shown when the chat's frontend is missing ("Chat isn't available in this workspace right now.", with Report a bug and no agent, since starting one would open this same page), draw the same state, centred in the window, with the page kit, which the chat app now serves beside the shell's app contract.
+
+- Transcript: the failed-turn card names more kinds. A conversation too long for the model is its own kind ("This conversation is too long", "Start a new chat, or send /compact to shorten it." on a harness that can compact and just "Start a new chat." on one that can't, with no switch, since another provider meets the same limit), as are a message too large, a request the account isn't allowed to make and a model the provider couldn't find; a request the provider refused for a reason of its own says the provider's message for it ("The provider said: ..."). The chat app reads that message once as it parses the turn (`api_error_message` on the event, Grok's included). An ordinary 400 from the provider is no longer read as a dead account; a failed or killed background task gets a warning mark and "Background task failed", its exit code or signal still on the line; a permission request that ended in an error says the agent didn't get permission, with Ask the agent to try again.
+
+- Sign-in and providers: sign-in failures say what happened instead of "[object Object]" or "null", under "That didn't work"; a provider tool's own failure line goes behind See details; the chip with no provider reads "Add a provider".
+
+- Smaller copy: account lookups, create refusals, the failed-switch banner (titled "Couldn't start <provider>", with a line only when the agent runs on another model than the one picked), retry refusals, Restart's failed restart, a model pick the chat app refused, the stopped terminal face, the declined /compact, and the secret card's refusals (under the card's fields, with a 2000-character limit on the decline note).
+
+- A sentence shown beside a Try again button, or inside a dialog or card whose own button is the retry, no longer tells the person to try again: the page's own sentences for what failed (the composer's notices, the chat list's toasts, a transcript, side conversation, provider list or model list that couldn't load, a failed switch's retry) end at what failed, and the chat app's sentences for a refused send, create, switch, sign-in, restart, shoulder tap or secret save say only what happened (a send's agent "isn't ready for messages yet", "This workspace is still starting up.", "Imbue Studio couldn't start the sign-in."), and a sign-in a provider refused says "If it fails again, use a different provider." The chat's sentences use full stops where some had a dash ("This chat is no longer here. It was deleted.", "Couldn't refresh this conversation. What you see may be out of date."), and an attachment that didn't upload says it "couldn't be uploaded, so the message wasn't sent". Text sent to a chat from outside a chat page that the chat refuses reads "Chat couldn't take this." or "Chat is still starting in this workspace.", and the refusal's `retry_advice` (`now` or `soon`) says when sending it again can help, for a caller with no Try again of its own to say so.
+
+- The buttons on chat's failures follow the shared rule: the first is primary and the rest secondary, none drawn as bare text. The composer's notice leads with its first way forward (its ask leads only when it has none of its own); the failed-turn card's switch is primary where it is the card's one way forward, and a signed-in-again or limit-reset turn's resend is a primary button rather than a link in its line; the provider dialog's failure leads with Try again; the failed-create page's "Remove this chat" sits in the failure state's own row after Try again; and the permission card's "Ask the agent to try again", the secret card's "Ask the agent again" and the stale transcript's Try again are primary.
+
+The test suite declares `app-manifest[testing]`, the pytest and playwright that `app_manifest.testing` now imports, in its dev dependencies.
+
+- Map current Antigravity (agy 1.5.x) tools (`read_file`, `write_file`, `edit_file`, `call_mcp_tool`, `update_steps`, `run_workflow`, `swarm`, `list_resources`, `read_resource`) alongside legacy 1.1.x aliases, emit past-tense `action_verb`/`action_target` and `run_command` `toolSummary` as `action_note`, and fall back to tool name and recognizable target arguments instead of `"Running tool…"`.
+
+- Render Codex tool chips in past tense with normalized icons instead of generic wrench icons and present-tense captions: emit `action_verb` and `action_target` for Codex tool calls, and resolve tool chip icons in the chat frontend from the normalized `header_label` noun rather than the raw harness `tool_name`.
+
+Gemini can be signed in to with a Gemini API key ("Use an API key", beside "Continue with Google" and "Use a Google Cloud project"). Its chats run on the Antigravity CLI, billed per token to the key. A pasted key is checked with Google when it is pasted: a key Google refuses fails the sign-in and leaves the account as it was. Signing in with Google later replaces the key, and pasting a key replaces a Google sign-in. "Sign in again" on a key account asks for a key again, and a changed key reaches the account's running chats when they restart, which signing in again does.
+
+The key field's placeholder shows what the provider's keys look like (`AIza... or AQ...` for Gemini, `sk-ant-...` for Anthropic, `sk-...` for OpenAI), from a new `key_hint` on each sign-in method in `GET /api/lanes`.
+
+The Gemini "Use an API key" field also takes a key behind a proxy, as the lines `GEMINI_API_KEY=...` and `GOOGLE_GEMINI_BASE_URL=...` (the host root the proxy serves the Gemini API from). The account's chats then send that key to the proxy in place of Google's API, and the key is checked with the proxy rather than with Google; a proxy that does not serve the model listing leaves the key unchecked. Pasting a bare key over such an account, or signing in with Google, removes the endpoint.
+
+The chat's own one-shot calls on an OpenAI account (chat titles, reply suggestions) go to the endpoint the account folder's codex config names as `openai_base_url`, as its agents' calls do, so a key that is only valid at a proxy works for them too. They read it with the `ai_integration` library's reader and pass it to `codex exec`, which runs with that config ignored. A config that cannot be read or names no http(s) URL is logged, and the call goes without an endpoint.
+
+The status line conformance tests cover the session-start run of `claude_status_line.sh` before mngr's SessionStart hook has recorded the session id: the script writes `model_state.json` for the session mngr launched Claude with (`MAIN_CLAUDE_SESSION_ID`), skips any other session, and prefers the recorded id once there is one.
+
+The browser test of the tour's last card is no longer marked flaky. The ring around the model picker it waited for went missing when the shell minimized the chat's window again right after the tour restored it, which is fixed in the shell; the same fault failed the checklist's tour tests in CI at the same wait.
+
+Dictation asks for the microphone once per visit instead of once per chat in Safari, on an iPhone above all. Each chat is its own page, and Safari reuses a microphone grant only for the frame that received it, so every newly opened chat asked again. A chat page the chat root frames now has the root open the microphone for it (`ChatRootEmbedApi.openMicrophone`), and the root stays loaded while the user switches chats. A page visited directly still opens its own. The root also creates the voice detector that listens on that microphone (`ChatRootEmbedApi.createSpeechDetector`), and releases a chat's detector when that chat's page goes; the detector's model runs in the workspace's speech engine worker, so no chat starts a WebAssembly runtime of its own.
+
+The chat no longer uses the browser's own pop-ups. Deleting a chat or room, and restarting a chat that is in the middle of something, now ask in the workspace's own confirmation dialog, which follows the theme. A failed stop, start, restart or "make main chat" from the chat list, and a message from another window that could not be read or taken, are told in the chat list's notice, with a "Try again" where that can help. A failed "Stop agent" from a chat's settings menu, and a new chat that could not be started from the switch dialog or a failed switch, are told in that chat's own notice, the one a failed send uses.
+
+Tool chips, the chip detail panel and the provider chooser's account buttons show the shared hover tooltip instead of the browser's: a tool chip gives its full phrase, with the tool's own name on a second line only for a connected service's tool, whose phrase does not say which service it came from, and the icon-only remove-account button gains a tooltip.
+
+### system/apps/files
+
+Marked `test_files_app.py::test_f2_renames_an_entry_in_place_and_refuses_a_slash` flaky. Its F2 could land before the page had loaded its keybindings, when Files matches no shortcut and the key does nothing; the keyboard tests now wait for the keybindings before pressing a shortcut.
+
+A note that says the same as one already on screen (the same failure twice, say from a second drag) replaces it rather than stacking a copy beside it.
+
+Files tells a failed request the way the rest of the workspace does: a sentence of ours, and what was tried, the status and the server's own text behind "See details".
+
+- A refused create, move, rename, delete or save names what failed, then why, in the server's words ("Something with that name is already there.", "This part of the workspace is read-only.") or, where the words depend on what you were doing, in Files' own: "Couldn't move "notes.txt" into "reports". You can't add things to that folder.", "Couldn't create "untitled folder". You don't have permission to change things in this folder.", "Couldn't save "notes.txt". You don't have permission to change things in the folder it's in." Only a read-only file system is called read-only. Before, a drag into a read-only folder read "You don't have permission to change or read .../notes.txt.", naming the dragged file. One with no explanation names what failed and says to try again ("Couldn't move "b.txt" into "zeta". Try again."); one refused because the item is in use says to wait ("... It's in use right now. Try again in a moment.").
+
+- Every failed action that leaves you unable to do what you meant, whether or not its cause is known (a folder that can't be written, a move onto a name already taken, no permission, a computer that shares read-only), stays until dismissed with "See details" and "Ask an agent to fix this" inside the workspace's desktop. The ask goes to the chat about Files, opened beside the window (the main chat where there is none to take it), and tells the agent what you were doing and where, with the full paths. For a refusal with a known cause the agent is told to do it if it can, or else say why it can't be done and what you can do instead; for a failure nothing explained it is told to find and fix the fault. "Report a bug" takes the agent's place only where none can be asked. A failure whose whole remedy is to try again (nothing answered, something in use, a name too long, a computer that isn't answering) is a note that goes on its own, its details behind "See details", which keeps it up once opened.
+
+- A full disk stays with "Ask an agent to free up space", which asks in the main chat with freeing up space as the agent's task. The button reads "Asking an agent…" until the shell answers, and the toast goes once the ask is delivered; the shell tells an ask it could not send.
+
+- An item that is already gone is no longer told as a refusal. Deleting it is not a failure: the folder is read again and it disappears. Moving, renaming, saving or downloading it says ""todo.md" isn't there anymore. It may have been moved or deleted.", and the folder it was in is read again. This holds for files shared from your computer too.
+
+- A rename the server refuses in the folder window closes the name field and says why in a toast, like any other failed action, in place of the red bubble under the file. A name already taken stays at its field with no remedies: the rename field, the Rename dialog of a file's page, and the name dialog of New Folder and New File on a computer's share, which now checks the name before it closes.
+
+- What cannot be loaded says so in its place with the workspace's shared failure state: its sentence ("Couldn't open this folder.", which leaves trying again to its button), the details behind "See details", Try again, and "Ask an agent to fix this" when the failure owes help (the agent is told which folder or file). A folder that cannot be listed and a file whose text cannot be loaded, formatted markdown included, fill the page with it ("This file is no longer there. It may have been moved or deleted." for one that is gone, with no Try again); a column of the column view and the sidebar's list of what your computers share show it inline, each now with Try again.
+
+- A request nothing answered says the workspace didn't answer, and for a change that it may not have gone through, rather than the server's or a proxy's text.
+
+- A failed upload's row says why: interrupted, no permission, a read-only folder, shared to read only, out of disk space, or failed, with the whole sentence, what was uploaded into which folder, and the server's text behind its "See details". Once nothing is moving, the uploads panel offers one "Ask an agent to fix this" (a primary button) for every failed upload that owes help, telling the agent each file, its folder and why it failed ("Ask an agent to free up space", in the main chat, for a full disk).
+
+- A download that did not start, which before was always a note that went after five seconds, stays with its remedies when the failure owes help: the page asks the server again for the refusal in full.
+
+- A window opened on a folder or file the server refuses shows the shared failure state on the workspace's page kit, with Try again and the remedies, instead of bare text.
+
+- A file whose location is too long to open in a window of its own says to download it, instead of the desktop refusing the window.
+
+- The Files server answers a refusal as JSON: a `user_facing_message` naming only the cause, `detail`, a `kind` for the cases the page tells apart (gone, no permission, a read-only file system, a full disk, which side of a move refused, a computer that shares read-only, in use), and `routine: true` where the refusal is ordinary operation its sentence fully explains (in use, a name too long, a computer that isn't answering). A disk error is classified by its errno: a read-only file system, a full disk (507), something gone, already there, a name too long, in use and the like each get their own sentence; a move refused for want of write access says which folder refused. Each sentence is defined once on the server. A change your computer refuses says it only shares that to read, that it's no longer there, or that your computer couldn't do it, with the computer's status and text behind "See details"; a read or a listing of a path your computer says is gone is answered as gone rather than as the computer not answering. A refusal to a download stays plain text, which is all the download's frame can read, unless the request accepts JSON.
+
+Icon-view tiles and upload rows show the shared hover tooltip instead of the browser's; an upload row gives the file name with any error on the detail line. A failed upload's tooltip is in the error colours.
+
+### system/apps/getting_started
+
+The test suite declares `app-manifest[testing]`, the pytest and playwright that `app_manifest.testing` now imports, in its dev dependencies.
+
+### system/apps/onboarding_checklist
+
+The README says the shell starts the checklist's program before it shows the checklist by itself, so that window never opens on the loading page of a stopped app. The app itself is unchanged.
+
+### system/apps/routines
+
+Run now is refused, with the reason, while routines are paused for the workspace's update, and a run the pause stopped shows as "Paused for an update".
+
+A run's page says a run a chat's agent started (the Caretaker reproducing a repair, or a Fix chat) was "Started from a chat", with a link to that chat, instead of "Started by you". A routine whose work failed although it exited 0 or its agent answered now shows as a failed run.
+
+A run's log that could not be read is told the way every other failed request in the workspace is, through the shared reader in `workspace_ui`, so a request nothing answered says so. A note that says the same as one already on screen replaces it rather than stacking a copy beside it.
+
+### system/apps/screen
+
+The integration test for the browser launch path starts a fresh service life with no saved browsers, so a browser an earlier test in the module left behind (stopped, remembering its tabs) no longer lands its tab in this test's checkpoint when CI runs the tests in a different order.
+
+The live integration tests are marked flaky (MIND-957): whichever runs first in a CI sandbox starts the stack, and neko can fail to bind its fixed media port 59000 when another process in the sandbox holds it.
+
+The Screen says what happened in plain words when it cannot run, with the service's own text behind "See details", instead of showing internal reasons like "screen-neko exited unexpectedly" on the window. Each failure is the workspace's shared in-page failure state, drawn on the Screen's dark cover.
+
+- While the Screen is first installed it says "The Screen is still being set up in this workspace." and starts on its own once ready. If the install failed in this boot, it says "The Screen couldn't be set up in this workspace. Setup runs again the next time the workspace starts." with "Ask an agent to fix this", carrying the install step's exit code and error output; before, it said "Installing the screen" forever.
+
+- A stopped Screen says why: "The Screen was stopped." (with Start) after Quit; "The Screen stopped unexpectedly." (with Start and "Ask an agent to fix this") after a crash; that the workspace ran low on memory, so the Screen was stopped, (with Start and an agent) when the memory guard ended it (waiting a moment for the guard's record, which can land after the stop is noticed); and "The Screen couldn't start." (with Try again and an agent) when its start failed.
+
+- A Start or Try again the service refuses, or that nothing answers, raises a toast that stays until dismissed, with the reason behind "See details" and "Ask an agent to fix this" when the refusal owes help; before, it went only to the console. The window keeps what it showed.
+
+- A viewer that could not load the Screen's state says so on the window (before, the failure went only to the console): "The Screen couldn't load. The workspace didn't answer." when nothing answered, "The Screen couldn't load." (with an agent) when the service failed for no reason it gave, and a Try again that loads it again. Until a state arrives, the viewer no longer shows the agent's "Take control" dim or the strip's Take control and Give control back buttons.
+
+- Opening Browser or a link while the browser is still being set up, after its setup failed, with too many browsers open, or when the Screen's window could not be shown, now shows a sentence of ours on the desktop, with the reason behind "See details". The desktop offers "Ask an agent to fix this" for the ones where something is wrong (the setup failed, a page or link couldn't be opened, the window couldn't be shown) and none for the ones that explain an ordinary state (still being set up, not ready yet, too many browsers open, a start page that isn't a web address).
+
+- "Ask an agent to fix this" appears only inside the workspace's desktop and sends what failed and the details to the chat about the Screen, opened beside the window; it reads "Asking an agent…" until the chat opens, and the desktop tells an ask that could not be sent. Where no agent can be asked but Imbue Studio can open its bug report, "Report a bug" stands in its place.
+
+- The test suite declares `app-manifest[testing]` (pytest and playwright for the shared shell stand-in helpers) in its dev dependencies.
+
+While the Screen is running, keeping its window title current no longer starts `xdotool` and `wmctrl` every second: the service reads the frontmost window from the display itself, over a connection it keeps. Those two processes were most of what a running, idle Screen cost under gVisor: 0.02 to 0.08 of a core, more the busier the machine.
+
+### system/apps/style_guide
+
+The Banners & toasts section shows a lasting toast beside the plain one, with its details behind "See details" and a Try again button, and the notice dialog in the Dialogs section shows its details. The toasts there are drawn with close buttons, which a plain toast shows only when the page asks for them.
+
+Its demo toasts mount before its dialogs, as the shell's do, and a browser test checks that a lasting toast raised over an open dialog takes a press on its See details while the dialog stays open.
+
+A redraw of the page no longer searches the whole document once per token caption for the theme's stylesheets (it reads the document's list of stylesheets instead), which had made every redraw take about a quarter of a second in tests and a pressed demo slow under load.
+
+The Page patterns section shows the shared in-page failure state (`FailureState`): page-sized under the empty state, with its sentence, See details, Try again and "Ask an agent to fix this", inline in a section, where no agent is asked, with "Report a bug" and its bug icon, and on a dark cover (`onInverse`).
+
+The page kit sample draws the same failure state with the app contract's `mountFailureState`, page-sized and in a narrow sidebar (the app now serves `/_static/app_contract.js` beside the kit), a narrow-sidebar demo joins the page patterns, and browser tests check that See details stays put and reads left-aligned when opened, that the page kit's See details draws the library's chevron, that the inline form fits a 208px sidebar, and that a page that is only the failure state centres it in the window.
+
+The Style Guide shows the failure-button rule and the toast edge for review.
+
+- Buttons: the dark surface's row shows `primary-inverse` and `secondary-inverse` beside `ghost-inverse`.
+
+- Banners & toasts: a lasting toast with its buttons (Try again leading, "Ask an agent to fix this" after it) in place on the page and over a dark cover, and the section says how a toast's buttons are weighed and why it has an edge.
+
+- Page patterns: the failure states draw their first button primary and the rest secondary, and a new inline failure state on a dark cover with no way out of its own shows its remedy leading.
+
+- The page kit sample's toast carries the dark pair and a close, a second toast sits over a dark cover, and a third failure state is drawn by `mountFailureState` on a dark cover.
+
+- The page's own toast stack is marked `page-toasts`, so its tests and the layers browser test find it apart from the demo toasts.
+
+The Hover tooltips section shows the new danger tone: the tooltip in the danger banner's colours.
+
+### system/apps/system_interface
+
+Failure toasts on the workspace desktop say what failed in plain words, keep the details behind "See details", and stay up when nothing on screen would retry them.
+
+- Each failure says whether its toast stays: a failure whose retry is the control just pressed (closing a window, moving or removing a shortcut, a link) leaves a plain note that goes after five seconds, with its status and the server's own text behind "See details" (opening them keeps the note up); a launch, a failed startup read, a quit and a page's own move leave a toast that stays until dismissed, with a close control and a collapsed "See details" holding the status and the server's own text. A failed startup read's toast also goes once a later read of the desktops succeeds. A failure that owes the person help always stays, wherever it happened. The same toast twice replaces the first, and at most three lasting toasts stay on screen.
+
+- A failed launch names the app by its display name: an app's refusal reads "Docs couldn't open that.", and an app that could not answer reads "Docs couldn't open that. Try again.", with the app's reason behind "See details"; an app's own sentence for people is shown as written, however long. The shell now passes the app's reason on for any status and writes no sentence of its own. A text sent from the launcher's field that no app took before its time ran out is told the same way, once. A window that could not open, and an app that could not quit, name the app by its display name too.
+
+- Failures no longer read "Could not close the window: <the shell's reason>": the reason goes behind "See details", and a request that got no answer says so on its own.
+
+- A preview shell's refusal ("This is a preview of a proposed change; it cannot change the live workspace.") is sent as a sentence for people and marked routine (ordinary operation the sentence fully explains), so a screen that words failures shows it as written and offers no help with it.
+
+A failure toast on the workspace desktop that owes the person help (anything but a request nothing answered, a refusal with only a reason, or one the app called routine) offers "Report a bug", with the bug icon, where the desktop app opens its bug report.
+
+- "Report a bug" is decided as the toast draws, so a toast shown before the desktop app said it opens one (a failed startup read) gains the button once it does, and the report it opens carries the toast's sentence and details. Pressing it leaves the toast up.
+
+- App pages can offer "Report a bug" too: the shell tells each page in its handshake whether the desktop app opens its bug report, tells pages already open again when the desktop app says so after they loaded, and opens the bug report when a page asks with `shell:report-bug`, attaching the failure the page sent (or nothing, for a payload that holds none).
+
+- Only built-in apps (`system = true` in their `app.toml`) offer it: a user's own app's faults are not Imbue's bugs, so its pages are told they cannot report one, a `shell:report-bug` they send is ignored, and a toast about a launch the app refused or could not answer offers none (it still stays up).
+
+A page's "Ask an agent to fix this" (`shell:ask-agent`) is sent to the chat about the app it was pressed in, which opens beside the window as "Chat about this app" does.
+
+- The shell writes the message the agent reads, for every ask: `/assist`, then the app and window the ask was pressed in ("This is about the Files app (`files`, window `<id>`)."), then the page's task, so the agent runs the workspace's assist flow and knows where the failure was shown. It runs the first launch path that declares `app_params` and a `text_param` (Chat's `app-chat`, the path "Chat about this app" runs) with the window's app and its display name, and that message in the `text_param`. From an internal app's window, where no app declares such a path, or for a page that asks for the main chat (`delivery: "main-chat"`), it runs the launcher's primary text action with it. `delivery: "draft"` leaves it unsent in a chat's message box, which a refused ask offers.
+
+- The shell answers the page with `shell:ask-agent-result` once the chat's window opened, or with the failure (the fallback sentence if the launch threw), and toasts a refused ask itself, the one place it is told: one that owes help stays, with "Draft it in a chat" (the same ask left unsent in a chat's message box) and "Report a bug", and keeps what the agent was asked under its details, so the bug report files the page's failure with the ask's.
+
+- Every handshake carries a `shellId` made once per load of the shell, so a page tells a restarted shell from a re-sent greeting.
+
+- A page's `shell:start-with-text` is answered the same way, with `shell:start-with-text-result`, and its failure is toasted.
+
+The theme gallery draws the two new dark-surface button variants, `primary-inverse` and `secondary-inverse`, on a dark swatch beside `ghost-inverse`, so a theme's look for them can be checked.
+
+The workspace desktop says what failed in its own words, names apps as people know them, and offers the next step.
+
+- A failed action (a launch, a close, a shortcut move, a dialog's Save or a wallpaper pick, a change to the keyboard shortcuts, a press on the update notice) is a toast naming what failed ("Docs couldn't be opened.", "The wallpaper couldn't be saved."), the shell's reason behind "See details". A failure with no reason of its own offers Try again where pressing again could help, and says "Try again." in its sentence only where nothing on screen does (the launcher, whose Enter sends again); a toast raised while its dialog is still open offers none, the dialog's own Save (or, in the wallpaper chooser, its tiles) being there, and a refused ask says nothing of trying again. Nothing is drawn in the dialog. The resource gauge's out-of-range level stays under its field. Apps are named by their display name everywhere.
+
+- A failed render shows the shared in-page failure state in its place: a window whose app couldn't be found (with Close window), the keyboard shortcuts, avatar designs, wallpapers or themes that couldn't be read (in their dialogs, where a failed wallpaper read showed only the default and a failed theme read stayed on "Loading themes…"), and the theme gallery page (each with Try again).
+
+- An agent by default: every failure that owes the person help (one the server did not explain, or wrote a sentence about without calling it routine), and every refusal that leaves the person stuck, offers "Ask an agent to fix this". It goes to the chat about the app when the failure is the app's, else to the main chat, worded as Imbue Studio telling the agent what the user was shown. No help is owed for a stale view the desktop fixes itself, for the last desktop's delete, or for a request nothing answered. "Report a bug" stands in for the agent only where none can be asked (the ask would go through Chat itself, or no app takes one), and never for a launch a user's own app refused or could not answer.
+
+- Every ask the shell sends ("finish it", "free up space", "fix this") is one task: what the person was shown, the details, and what to do. A full disk's "Ask an agent to free up space" goes to the main chat.
+
+- The shell's refusals carry a sentence for people (`user_facing_message`, with `routine` where the refusal owes no help) and a `kind` where the desktop words them. An app the workspace has no record of "couldn't be found in this workspace, so nothing was opened.", with "Remove shortcut" when a shortcut ran it. A request on a desktop another window deleted moves the window off it and says so ("... You're now on “Home”."). A change that could not be saved names what was not saved ("The wallpaper couldn't be saved."), a full disk saying it is out of space and offering an agent to free up space: the shell still answers a full disk with the workspace's disk-full status and line, and carries its own sentence and `kind` beside them.
+
+- Shortcuts keep what their app and launch path were called (`shortcut_names.json`), so one whose app is gone is named rather than shown by its internal name.
+
+- Once an app has taken a launch, a failed write of where its window is does not fail it: the window shows the page and a note says its position couldn't be saved. When no window could be opened for it, the toast says "Couldn't open “Build log”.", or, for a message or text that reached the app, "Your message was sent to Chat, but its window couldn't be opened.", with an agent and no Try again.
+
+- An app's refused launch may say when to ask again (`retry_advice`: `now`, or `soon` while it starts), which the shell's launch route passes on beside the app's sentence: the desktop offers Try again where it can (the phone's start sheet) and adds "Try again." or "Try again in a few seconds." where nothing on screen asks again (the launcher, whose Enter sends again).
+
+- The launcher keeps a typed message until the app has taken it (asking again for up to a minute while no app has), and lets it go once taken, its window opened or not; a failure is toasted, Enter in the field being its Try again, with "Open Chat" where Chat itself refused it. The phone's start sheet keeps an unsent message for its next opening.
+
+- Until the startup reads answer, the page shows a spinner; while one goes unanswered and is tried again (on a timer of 2 to 15 seconds, and on every reconnect), "The workspace is not responding right now. Trying again…" under it, with Report a bug after about a minute.
+
+- Pressed, each "Ask an agent to ..." button reads "Asking an agent…" until the chat is up, and a toast whose ask reached the chat goes; a refused ask leaves its toast up and is toasted with "Draft it in a chat" beside "Report a bug".
+
+- Delete is withheld from the only desktop, saying why. A replaced desktop's notice names it in the title alone. The update notice says how long ago the update was, names what a rollback restarts, and, after a rollback that left the restart to an agent, offers an agent to finish it (primary, ahead of Close) with the command behind "See details".
+
+The test suite declares `app-manifest[testing]`, the pytest and playwright that `app_manifest.testing` now imports, in its dev dependencies.
+
+The onboarding checklist no longer comes up on a "Starting Onboarding checklist..." page when the shell shows it by itself, as the agent first works and as the tour ends. The checklist's program is stopped while no window shows it, so that window used to open on the loading page of a stopped app and reload into the checklist a couple of seconds later. The shell's page now asks, in the message it relays, for the app to be started first (`is_app_started_first` on `POST /api/embedder-messages`), and the shell starts it and waits for it to answer before it opens the window; an app that does not come up in time is shown all the same. A window opened by hand (the launcher, a shortcut, a link) opens as it did before.
+
+A window just restored, raised, moved or resized no longer snaps back to how it was a moment before. The shell reads its layout whenever a page reports where it is, and a read that reached the shell just before the save of a gesture, and was answered just after that save was, carried the older layout under an older stamp; the window took it for a newer layout of the shell's and put it back over the gesture it had just saved. The window now reads the layout again when one of its own saves was answered while a read was out. This is what left the tour's card about the model picker with nothing to point at now and then: the tour restored the agent's chat window, the chat's page reported its path as it loaded, and the window was minimized again.
+
+On a phone, "Close all" in the windows sheet asks in the workspace's own dialog instead of the browser's confirm pop-up.
+
+The theme chooser's unavailable tiles, the window-size zone buttons and the theme gallery's swatches show the shared hover tooltip instead of the browser's. The keyboard settings' "Everywhere" button is readonly rather than disabled without a Studio connection, so its tooltip can say why. An unavailable theme tile's tooltip is in the error colours.
+
+On a phone, the update notice now puts its message above its Roll back and Everything seems good buttons instead of squeezing the message into a narrow column beside them.
+
+### system/apps/system_monitor
+
+Every Stop button goes through `oom_priority.stopping`, the path and the rule `workspace_memory.py stop` takes too, in place of the app's own `actions.py`.
+
+A chat's or a worker's Stop ends its processes at once, which frees their memory without spending any; the stop its owner records (a worker archived, so its lead does not take it for a crash and restart it) follows in `workspace_memory.py cleanup`, which the Caretaker's nightly check also runs. A worker (a background agent a chat launched) used to be stopped like a chat, which its lead took for a crash. A chat's tests and checks, and each browser on the Screen, get a Stop as well. Quitting an app now closes its windows: it used to stop the program and leave them open, and an open window started the app again on its next request. A built-in app the workspace may stop, such as Files, and the Screen get a Quit too, by the same rule `workspace_memory.py` lists apps by; only the apps you built had one.
+
+Stopping something in use (a chat mid-turn or waiting on a background task, a test run, the Screen or its browser while an agent drives it) asks a second time, saying what it would interrupt, before it stops it; the main chat cannot be stopped from here, since the chat app starts it again. The app no longer depends on `httpx`.
+
+### system/apps/terminal
+
+The real ttyd client's strip-key test waits for the strip's first two keys to reach the client before it switches the cursor mode, so a key that arrives late is no longer encoded in the other mode. The test is also marked flaky, so offload retries it.
+
+### system/libs/ai_integration
+
+`agy_exec` names what running `agy` on a Gemini API key takes, for the chat app and the agent launch wrapper to share: the key file an account folder holds (`gemini_api_key`), the `GEMINI_API_KEY` variable and the `modelProvider` setting, and `read_agy_gemini_api_key()`, which reads the key of an account that holds no Google sign-in.
+
+The Google Gemini key hint names both prefixes Google issues keys with (`AIza... or AQ...`).
+
+A Gemini account can hold a Gemini API key instead of a Google sign-in, and `list_accounts()` and `list_providers()` list it as `api_key`. `complete()` on it calls the Gemini API directly through litellm, with no tools, as on an Anthropic or OpenAI key: it takes a Gemini API model id, defaults to `gemini-3.8-flash` (`DEFAULT_GEMINI_API_MODEL`), and reports litellm's `cost_usd`. `run_task()` on it runs `agy` on the key (exported as `GEMINI_API_KEY`, with agy's `modelProvider` setting `gemini`) under an empty temporary home, takes an agy model slug, and reports `cost_usd` `None`, since agy reports no cost. When an account folder holds both a sign-in and a key, the sign-in is used.
+
+An `agy` call that exits 3 raises `ProviderTimeoutError` only when agy's print timeout expired; a turn that agy ends on a model or API failure, which also exits 3, raises `ProviderCallError` with agy's error.
+
+A Gemini API key account can name the endpoint its key goes to in place of Google's API (`gemini_base_url` in the account folder, the host root a proxy serves the Gemini API from). `complete()` on such an account sends its litellm call there, and `run_task()` exports it to `agy` as `GOOGLE_GEMINI_BASE_URL`.
+
+A call on an OpenAI API-key account goes to the endpoint the account names. When the account folder's `config.toml` carries codex's own `openai_base_url`, `complete()` passes it to litellm as the API base and `run_task()` passes it to `codex exec` as `-c openai_base_url=...`, so a key that is only valid at a proxy is sent there by code as well as by a chat. An account that names no endpoint is called at OpenAI; one whose `config.toml` cannot be read, or names something that is not an http(s) URL, is unusable, with a `NoUsableAccountError` saying so. A ChatGPT sign-in is called as before. `ai_integration.codex_exec` holds the one reader of that endpoint, `read_codex_base_url()`, and `run_codex_exec()` takes it as `base_url`.
+
+### system/libs/app_error_scan
+
+`ERROR_PATTERN` also matches lower-case `error`, `fatal` and `critical` where they name a level or lead a message (`error:`, `[error]`, `level=error`), and `Error:` and `FATAL` anywhere; `SOFT_FAILURE_PATTERN` adds `permission denied` and `falling back`. Each `ErrorLineGroup` carries `first_written_at`. `survey_routines` also returns a command routine still scheduled whose latest run succeeded while its log has matching lines, as most of its recent successes' logs did (`RoutineProblem.latest_success_failures`, and `read_repeated_success_failures` for one routine), and every `RoutineProblem` carries a `RunTally` of its recent runs.
+
+The test helper that runs a routine passes the routines runner's new requesting-chat argument (none); no change to the scan.
+
+### system/libs/app_install
+
+The linking tests have a 60-second time limit instead of the suite's 10 seconds. Most of them run git clones and subtree splits, which run several times slower in a workspace than on a laptop, so a full test run in a busy workspace could time them out.
+
+### system/libs/app_manifest
+
+A launch path with `app_params` may also name a `text_param` (`app_params = {name = "app", display_name = "app_display_name"}` with `text_param = "message"`): the param the desktop fills with the text of a page's ask about an app. It must be one of the path's params and neither of the app params, and it does not make the path a launcher row. Every other pairing of `text_param`, `draft_param`, `mention_param` and `app_params` is still refused.
+
+Test helpers for an app page framed by the workspace shell: `shell_stand_in_page` frames a page and greets it with a handshake as the shell does (saying whether a bug report can open), keeping what the page posts, which `shell_messages` reads back by type, answering its `shell:ask-agent` as the shell does when a test calls `answer_ask_agent`, and greeting it again (as the same shell, or as one that started again, by `shellId`) when a test calls `resend_shell_handshake`; `built_app_contract_source` serves the shell's built app contract to the page; `SHELL_HANDSHAKE_COUNTER_SCRIPT` tells a test when a page has had its handshake.
+
+The pytest and playwright those helpers import are declared as the `testing` extra (`app-manifest[testing]`), which each test suite that uses them lists in its dev dependencies, as `app-schema[testing]` is.
+
+### system/libs/auth_sandbox
+
+The sign-in sandbox installs mngr's `imbue-common` and `imbue-mngr-latchkey` from the same mngr commit as the rest of the template: a public export of the paired mngr branch, until that branch merges and the pin moves to the mirror of mngr `main`. Nothing in the sandbox changes otherwise.
+
+- A test now fails when the latchkey version `system/scripts/setup_system.sh` installs is below the one the pinned `imbue-mngr-latchkey` accepts, which is what left `minds-v0.11.7` with no sign-in sandbox image.
+
+### system/libs/bootstrap
+
+Changed: The boot that finds the creator's initial data runs `caretaker handed-over` before the routines tick is laid down, so a pool host's Caretaker, whose first check ran at the bake, starts its clock again at handover and does not introduce itself in the user's first minutes.
+
+### system/libs/github_sync
+
+The test that compares a cut split with git subtree's own split of the whole history has a 60-second time limit, like the other subtree-heavy tests here, so a full test run in a busy workspace no longer times it out.
+
+### system/libs/pytest_workspace_env
+
+The type-check ratchet is marked flaky, so offload retries it: its `ty` subprocess has stalled past the 10 s test timeout in CI sandboxes (MIND-684), while the check itself passes.
+
+### system/libs/routines
+
+Routines pause while the workspace's update applies, so the apply's restart of the services no longer cuts off a run in flight. `routines pause-for-update` stops every run in flight and records it as paused, which counts as no failure and sends no notification. No run starts, and a run by hand is refused, until `routines resume-after-update` lifts the pause or the update run that took it is no longer under way. The paused run then goes first. A command learns which run it replaces from `ROUTINES_RESUMES_RUN_ID`, and a skill run waits on the chat turn the paused run left rather than starting another, keeping a failure that turn's agent reported with `routines report-failure`.
+
+A run can report that its work failed although its command exited 0 or its agent answered: `routines report-failure "<why>"`. In a command run it merges `"outcome": "FAILED"` and the line into `$ROUTINES_RUN_DIR/result.json`, which the runner now honors after an exit of 0 (no other outcome is). From a routine's chat it finds the routine by `MINDS_CHAT_ID` and leaves `failure-report.json` in its state directory; the wake clears any older report before the turn and ends `FAILED` with the report as its summary, for a skill run and for `routines wake` inside a command run alike. `read_result` moves to the new `run_results` module.
+
+A manual run started by a chat's agent (`routines run` with `MINDS_CHAT_ID` in its environment, waited or detached) records that chat as its `requesting_chat_id` on `run_started`, the run record, and the state's current and last run. `routines runs` prints it, the fix brief lists such runs as "from chat <id>", and the Routines app's run page says "Started from a chat" with a link to it instead of "Started by you". A scheduled run never records one.
+
+### system/libs/workspace_layout
+
+A desktop's shortcuts on the wire (`DesktopView.shortcuts`, now `ShortcutView`) carry `app_display_name` and `launch_label`: what the shortcut's app and launch path were called while the app was registered, null where the shell recorded nothing. The stored `DesktopShortcut` is unchanged.
+
+### system/libs/workspace_ui
+
+A failed request inside a workspace is now told the same way everywhere: a sentence of ours on screen, and the status and the server's own text behind a collapsed "See details".
+
+- One reader for every failed request, REST helper or chat request alike: a route's `user_facing_message` (a sentence written for people, shown as written), else its `detail` (a reason, kept behind "See details"), else no answer (nothing answered, or a gateway status with no reason of the server's), else nothing at all.
+
+- One function words it, from what the screen says failed: a request nothing answered says "The workspace didn't answer. Try again in a moment." for a read and "The workspace didn't answer. This may not have gone through." for a change, never prefixed with what failed; a refusal with a reason says what failed ("This window couldn't be closed."); anything else says what failed, then "Try again.". A sentence says to try again only where the person retries by doing it again: a caller whose Try again button (or open dialog's own button) sits beside it, or where nothing can retry it, passes `retry: "button"` or `retry: "none"` and gets the sentence without it. These replace "HTTP 500", "request failed (HTTP 503)", "could not reach the workspace", "unknown error" and the gateway sentence that claimed "nothing was changed", which the workspace cannot know: Imbue Studio's forward proxy can send a gateway status after the request arrived.
+
+- A failure the server did not explain, and one it wrote a sentence about, owes the person help beyond its own words, so its note stays on screen. A request nothing answered and a refusal with only a reason do not, nor does a sentence whose answer says `routine: true` (ordinary operation the sentence fully explains, such as an app still starting, so nothing is broken). A `detail` that only repeats the sentence stays out of "See details", which then holds the status alone.
+
+- A screen not yet worded this way keeps showing the server's own reason: a failed request's error message, and `describeRequestError`, are still the route's `detail`, with our sentence only where the route gave none.
+
+- A new piece for the screens that adopt it: `SeeDetails`, a disclosure (a quiet caption trigger with its chevron, which follows its container's alignment and stays put when opened, and the text left-aligned in literal type on the sunken surface, or in the inverse colours on a toast with `onInverse`), also drawn by `NoticeDialog` from its new `details`.
+
+- The toast stack (`components/toasts.ts`) draws lasting toasts on the floating `neutral-bold` banner every toast is: a toast that stays until dismissed, with a close control, a collapsed "See details", and its buttons ("Try again", ...), which the queue (`models/toasts.ts`) holds at most three of. A button dismisses its toast once pressed. `ToastQueue.show` answers the toast's id, so a caller can take its note down once the failure is over. The queue replaces a toast that says the same as one already up (message and details) rather than stacking it. A plain toast takes no press unless the page sets `closesPlainToasts`, which gives it a close button, or it carries details: it then shows "See details" and a close button, and stays once the details are opened (`ToastQueue.hold`, through `Toasts`' `onHold`).
+
+- `requestJson`, `getJson` and `postJson` throw the same `HttpError` for a refusal and for a request nothing answered, a GET read as a read and any other method as a change.
+
+- A download that fails reads like the rest of the error copy: `Couldn't download "notes.txt".`, followed by the server's own words when it answered in plain text (the chat's image lightbox, the avatar chooser and Files share it).
+
+- Toasts sit on a layer of their own, `z-toast` (`--layer-toast`), above an open dialog and its backdrop and below menus and tooltips, so a toast a dialog's failed Save raises can be read and pressed without dismissing the dialog, whatever order a page mounts them in.
+
+A failure that owes the person help can offer "Report a bug", which opens Imbue Studio's bug report with the failure attached. Every "Report a bug" draws Lucide's bug before its words, as Imbue Studio's own does.
+
+- "Report a bug" is offered only where the embedder said `opensHelp` in its capabilities, so it stays hidden in a shared visit, the hosted web client and an older desktop app. The report carries the failure it is about: the sentence on screen and what its "See details" holds, attached as the bug report's details (`minds:open-help`'s `errorDetails`, cut to the embed contract's 16384 characters).
+
+- App pages learn it from the shell: the handshake now says `canReportBug` (false for a page of a user's own app), and the connection gains `canReportBug()` and `reportBug({message, details})` (which sends the new `shell:report-bug` with that failure).
+
+- New pieces for the screens that adopt them: the `bug` icon, a toast button's optional `icon` (`ToastAction.icon`), the `ReportBugButton` component, which renders nothing where it could not work and takes the failure it reports, and `report-bug.ts`, which the shell opens the bug report with.
+
+- A lasting toast whose failure owes help says so (`isHelpOwed`), and the toast stack draws "Report a bug" on it whenever the page passes `onReportBug`, decided as it draws, so a toast that went up before the page knew it could open a bug report gains the button once it does. A caller withholds it from a failure a user's own app caused (`isBugReportWithheld`). "Report a bug" leaves its toast up once pressed, so the toast's other buttons still apply.
+
+A failure can offer "Ask an agent to fix this", which sends the failure to an agent as its task, and a render that failed has one shared in-page failure state.
+
+- `askAgentToFix(connection, {whatFailed, details, instruction?})` in the app contract sends an agent a message, written as Imbue Studio about the user ("Imbue Studio showed the user this failure: ..."), that says what the person was shown, quotes the details as they are, and says what to do: find and fix the fault and tell the user what changed, or the `instruction` the request names (a request about a notice that reports no failure says `shown: "notice"`, and its lead says "this notice"). It goes through the new `shell:ask-agent` (the connection's `askAgent(text, delivery?)`; `askAgentToFix(connection, request, delivery?)`), to the chat about the app the page belongs to, which opens beside the page's window, or to the main chat when the app is internal, no app takes an ask, or the delivery is `main-chat`; the `draft` delivery leaves it unsent in a chat's message box. Plain-HTML pages use it from `/_static/app_contract.js`.
+
+- It answers a promise of `StartOutcome` that settles on the shell's `shell:ask-agent-result` (the window opened, or the failure), or as not answered when a handshake from a shell that started again comes first (the handshake now carries the shell's `shellId`, the same across its re-sent greetings) or the page disconnects. The shell toasts a refused ask, with "Draft it in a chat" and "Report a bug" where it owes help; no page draws it.
+
+- `AskAgentToFixButton` renders nothing without a shell. It reads "Asking an agent…", disabled, until the ask settles.
+
+- The connection's `startWithText(text)` (`shell:start-with-text`, the main chat) now answers the same way, through `shell:start-with-text-result`, so its button can show it pending too.
+
+- A toast button marked `keepsToast` (one that hands the failure on, such as "Ask an agent to ...") leaves its toast up once pressed, after which the toast's other buttons still apply, until it is delivered: its `run` may answer a promise of how the hand-off went (`"delivered"` or `"not-delivered"`), and the toast goes once it was delivered, as the toast's own "Ask an agent to fix this" does once the ask's chat opened (`onAskAgent` answers the ask's `StartOutcome`). An action may say it is `pending`: while its `isPending()` holds, its button is drawn disabled under its pending label ("Asking an agent…").
+
+- Every ask runs the workspace's assist flow (`/assist`, which also reports a fault in built-in code to Imbue). `assistRequest(text, origin?)` writes the message an agent reads: the command first, then the app and the window the ask was pressed in. The shell calls it for every ask that passes through it, so a page never does.
+
+- A failure that owes help offers an agent by default, and "Report a bug" only where no agent can be asked or the ask was refused. `FailureRemedies` draws "Ask an agent to fix this" for such a failure, "Report a bug" in its place under `isAgentWithheld` (the ask would go through what failed) where Imbue Studio opens a bug report, nothing on a page no shell frames, and nothing for a failure that owes none. `Toasts` draws "Ask an agent to fix this" on a lasting toast that owes help while the page passes `onAskAgent` (`askAgentFromToasts(connection)` for a framed page), reading "Asking an agent…" until the ask settles (the ask is the toast's `agentRequest`: its message and details, or what the caller named in their place, such as an instruction), and "Report a bug" in its place while it passes only `onReportBug` or the toast was shown with `isAgentWithheld`.
+
+- `FailureState` is the in-page failure state every app shows for a render that failed: one sentence, its "See details", the surface's own way out (`action`: "Try again", "Start", "Reload") and `FailureRemedies`. Page-sized it is the sibling of `emptyState`, centred in the space it fills; `inline: true` is the same inside a section, a sidebar or a dialog, left-aligned at caption size, its buttons stacking full width with their words wrapping in a container under 280px wide; `fillsWindow: true` makes it the whole page, as tall as the window and centred in it; `onInverse: true` draws it on a dark cover, in the inverse colours with `ghost-inverse` remedies. A page without Mithril draws the same with the app contract's `mountFailureState(root, connection, {failure, request?, askLabel?, action?, inline?, fillsWindow?, isAgentWithheld?, onInverse?})`, which the page kit styles (its new `.failure-state`, `.failure-state--window`, `.failure-state--inverse` and `.see-details` rules; its See details draws the library's chevron, not the browser's marker).
+
+- The README states where a failure is told: a failed action toasts, a failed render shows the failure state, validation stays under its field, and apps build no error components of their own.
+
+- The buttons' words (`ASK_AGENT_TO_FIX_LABEL`, `ASKING_AN_AGENT_LABEL`, `DRAFT_ASK_LABEL`, `REPORT_A_BUG_LABEL`) live in the app contract, which now bundles the icon set, so its plain-DOM "Report a bug" draws the bug icon too.
+
+Failure surfaces weigh their buttons one way: the first is primary and the rest secondary, and none is bare text. Toasts gain a hairline edge so they read over a dark surface.
+
+- Two new `Button` variants for a dark surface, where the workspace colour may not read: `primary-inverse` (a light fill in the inverse surface's text colour) and `secondary-inverse` (an edge in its subtle text colour), each with its focus ring in the inverse text colour. The page kit draws them as `data-variant="primary-inverse"` and `"secondary-inverse"`.
+
+- `FailureState` and the app contract's `mountFailureState` make their first button primary and the rest secondary: the surface's own way out ("Try again", "Start") leads where there is one, else the remedy ("Ask an agent to fix this", "Report a bug") does. With `onInverse` they take the dark pair, `primary-inverse` and `secondary-inverse`, instead of the secondary way out and `ghost-inverse` remedies.
+
+- `FailureState` and `mountFailureState` take `moreActions`, further ways out of the surface's own ("Switch provider", "Remove this chat"), drawn after `action` and before the remedies in the same row, so a surface with several needs no second row of its own.
+
+- A lasting toast's first button is `primary-inverse` and the rest `secondary-inverse`, in place of `ghost-inverse` buttons; its close stays the bare `ghost-inverse` icon.
+
+- The app contract exports `failureButtonVariant(isFirst, isOnInverse)`, the rule these surfaces share, for a surface that draws its own failure buttons.
+
+- Every toast, a floating `neutral-bold` banner from `bannerClass` (`Toasts`' and the chat's drop label) and the page kit's `.toast`, has a 1px edge in `content-inverse-subtle` beside its shadow, so it stands off a dark surface under it (the Screen's cover), where the shadow does not show.
+
+`describeRequestErrorKind` recognises the chat app's `account_signed_out` and `chat_gone` send refusals, so the composer can withhold Retry and Restart for a signed-out account or a deleted chat.
+
+### system/services/caretaker
+
+Fixed: A workspace leased from the imbue-cloud pool no longer opens the "Nightly check-up" chat with the Caretaker's introduction minutes after it is created. The pool host's bake had already run the check's first run, which only starts the clock, so the routine's catch-up at handover introduced the Caretaker. The new `caretaker handed-over`, which the boot runs once when the workspace is handed to its creator, starts the clock again for a Caretaker that has not introduced itself, so the introduction comes with the next nightly check.
+
+The nightly check also files a routine finding (fingerprint `SUCCEEDS_WITH_FAILURES`) for a routine whose command runs keep succeeding while their logs report failures, read through `app_error_scan`'s `read_repeated_success_failures`, and repairs it like a failing routine. The weekly note's hard errors now include `Error` (not as a count or field such as `Errors: 0`) and `FATAL` anywhere in a line, and lower-case `error:`, `fatal:`, `[error]` and `level=error` lines.
+
+A nightly check that the update's pause stops is taken over after the update by a check that goes on with the same wait for the update. The time the update took still counts from when the night's wait began, so it does not cut short that night's harden passes.
+
+Once the user has let the Caretaker look after the workspace, its nightly check finishes the chat and worker stops made to free memory that nothing finished, and stops each chat or worker whose process ended by itself, so its terminal and the processes waiting on it go too. Its run summary says how many it cleaned up.
+
+The check also finds processes still running after what started them is gone, and finished processes their parent never collected. Each is a new problem that wakes the Caretaker, which says what they are and asks before ending or restarting anything.
+
+### system/services/oom_priority
+
+The agent launch wrapper starts an agy agent whose account holds a Gemini API key and no Google sign-in on that key: it execs agy with `GEMINI_API_KEY` set and `"modelProvider":"gemini"` in its `--settings`, merged into the last `--settings` mngr passes when there is one, since agy uses only that one. The account is read at every launch, so a key added to the account, or a sign-in that replaces it, takes effect when the agent restarts.
+
+The agent launch wrapper starts an agy agent whose Gemini API key account names an endpoint (`gemini_base_url` in the account folder) with `GOOGLE_GEMINI_BASE_URL` set to it, so the agent's calls go to that endpoint in place of Google's API.
+
+`workspace_memory.py stop <KIND> <NAME>` stops one row the listing offers, and refuses any other with the reason the listing gives. `stop --force` stops one that is in use (a busy chat or worker, a test run, the Screen or its browser while an agent drives it); the main chat, the services agent and a room's reader are refused even then. `list --stoppable` gains a third group, what is in use, offered last, and the full listing marks those rows `with --force`.
+
+`oom_priority.stopping` now also stops each kind, asking the owner's facts again when it runs, for `workspace_memory.py stop` and the System Monitor's Stop buttons alike. A chat or worker is stopped by killing its process tree at once, which frees its memory without spending any, and a `memory_stop` line in the shed ledger records it. The stop its owner records costs about 200 MiB of its own (the chat app's `mngr stop`, a worker's `create_worker.py` archive), enough to push a workspace short of memory past the memory guard's line, so the new `workspace_memory.py cleanup` runs it later: the chat app's stop for a chat, the archive for a worker (so its lead does not restart it), skipping one a message has started again. `cleanup` also stops each chat or worker whose process ended by itself and that nothing stopped since. A chat's code helpers or test runs stop by signal, an app by quitting every app on its program through the shell (which closes their windows; a window left open would start the app again), and a browser through the Screen, keeping its tabs.
+
+The Screen is offered like any app: its row holds the stack its Quit ends, and it is in use while an agent drives it. `app_registry.is_stoppable_app` no longer leaves it out, and `app_registry.stoppable_programs` lists the programs it allows.
+
+New `oom_priority.leftovers` finds the processes left running after what started them is gone (a process under pid 1 that is neither the container's own nor a running agent's) and the zombies their parent never collected.
+
 ## 2026-12-14
 
 ### .agents

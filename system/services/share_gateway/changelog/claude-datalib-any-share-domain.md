@@ -1,0 +1,1 @@
+No change in behaviour. A new test runs the gateway's whole rendered Caddyfile in caddy and checks that the share's `frame-ancestors` policy reaches the browser beside an app's own, since the Datalib app now leaves who may frame it to the gateway.

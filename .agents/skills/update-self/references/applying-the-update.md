@@ -58,7 +58,7 @@ without running `npm run build` for every affected frontend.
 ## Steps
 
 1. Check that the branch still fast-forwards
-2. Pause the other chats
+2. Pause the other chats and the routines
 3. Save what the chats left uncommitted
 4. Take the critical-app leases
 5. Run the apply
@@ -98,11 +98,11 @@ python3 system/scripts/message_chat.py "$WORKER_ID" -m "$MESSAGE"
 Re-arm the poll (`launching-the-worker.md`, section 5) and end your turn.
 Audit the `done` it sends back (Step 5a) before you return to step 1.
 
-## 2. Pause the other chats
+## 2. Pause the other chats and the routines
 
-Once the branch fast-forwards, pause every chat and background agent that is
-busy (mid-turn, or waiting on a background command), other than this chat,
-the update's own worker and anything under it:
+Once the branch fast-forwards, pause the workspace's routines and every chat
+and background agent that is busy (mid-turn, or waiting on a background
+command), other than this chat, the update's own worker and anything under it:
 
 ```bash
 python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
@@ -115,10 +115,16 @@ A busy main chat is stopped too, but the chat app starts it again at once,
 idle, so it is interrupted rather than held, and the resume only sends it the
 note.
 
+The routines are paused first: none starts until step 6, and a routine's run
+in flight is stopped and runs again after it, so no run is cut off by the
+apply's restart of the services. A workspace from before routines could pause
+says its routines were left running, which is not a problem to act on.
+
 A non-zero exit names what it could not pause and why. A listing that failed
-paused nothing, so run it once more. An agent that would not stop keeps
+paused no chat, so run it once more. An agent that would not stop keeps
 running, which only means its edits may land beside the apply, as they always
-could. Neither holds the apply back.
+could, and a routine's run that would not pause may be cut off by it. None of
+these holds the apply back.
 
 ## 3. Save what the chats left uncommitted
 
@@ -256,7 +262,8 @@ saved. After exit 1 the chats stay paused or come back by what refused the
 apply (`apply-outcomes.md`, "Exit 1").
 
 Each chat is started again and told what changed while it was paused, in a
-notice the user sees labelled "Workspace updated". A background agent is
+notice the user sees labelled "Workspace updated". The routines run again
+last, each one the pause stopped first. A background agent is
 named to its lead chat, since it does not pick its work back up by itself.
 A chat or background agent that was idle when you paused it for memory is
 left stopped and told nothing: starting it would take the memory back, and

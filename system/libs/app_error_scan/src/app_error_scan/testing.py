@@ -86,7 +86,7 @@ def add_command_routine(
 
 def run_routine(service: RoutinesService, routine_id: str) -> None:
     """One scheduled run of the routine through the real runner, which runs its command."""
-    service.runner.run(RoutineId(routine_id), RunTrigger.SCHEDULED, None)
+    service.runner.run(RoutineId(routine_id), RunTrigger.SCHEDULED, None, None)
 
 
 def start_run_in_flight(
@@ -125,14 +125,16 @@ def write_workspace_program_files(repo_root: Path) -> Path:
     return repo_root
 
 
-def build_routines_service(paths: RoutinesPaths) -> RoutinesService:
+def build_routines_service(
+    paths: RoutinesPaths, chat_app: ScriptedChatApp
+) -> RoutinesService:
     """The service over the workspace's real definition, state and ledger files, which runs routines' commands
-    for real, at a fixed time."""
+    for real and their skills through ``chat_app``, at a fixed time."""
     return build_test_service(
         paths,
         RecordingRepository(repo_root=paths.repo_root),
         FileStateStore(paths=paths),
         FakeClock(current=TEST_NOW, zone=TEST_ZONE),
-        ScriptedChatApp(),
+        chat_app,
         RecordingNotifier(),
     )

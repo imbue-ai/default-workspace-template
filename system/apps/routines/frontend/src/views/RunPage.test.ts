@@ -68,4 +68,17 @@ describe("RunPage", () => {
     expect(root.querySelector("[data-log]")?.textContent).toBe("Nothing was printed.");
     expect(root.textContent).not.toContain("exit code");
   });
+
+  it("says a run a chat's agent started came from that chat, not from the user, and links that chat", () => {
+    const root = mountView(() =>
+      m(RunPage, {
+        detail: runDetailOf({ run: runOf({ trigger: "MANUAL", requesting_chat_id: "caretaker-chat" }) }),
+        routineTitle: "News sync",
+      }),
+    );
+    expect(root.textContent).toContain("Started from a chat");
+    expect(root.textContent).not.toContain("Started by you");
+    const links = [...root.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")]);
+    expect(links.find(([text]) => text === "Open the chat that started it")?.[1]).toContain("?chat=caretaker-chat");
+  });
 });
