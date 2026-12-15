@@ -33,7 +33,7 @@ LOG_OWNER_ARRIVAL_FILENAME: Final[str] = "log_owner_arrival"
 class OwnerArrival(LowerCaseStrEnum):
     """Where the workspace's ``owner_arrived`` stands (a value of ``onboarding_facts.json``)."""
 
-    # The owner has not arrived since the shell began logging arrivals.
+    # No arrival of the owner's has settled it yet.
     UNDECIDED = auto()
     WRITTEN = auto()
     # The workspace began on a build from before ``owner_arrived``, so none is ever written.
