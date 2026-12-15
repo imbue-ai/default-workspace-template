@@ -1433,9 +1433,8 @@ def workers_on_account(
 ) -> tuple[str, ...]:
     """The sorted names of the workers whose ``lead_agent`` is one of ``lead_ids`` and that run on ``account_id``.
 
-    A label names its lead's chat by any of the chat's agents: the chat id since launches stamped it, the
-    launching agent's own id before. A worker stopped on purpose, or an archived member of its own chat (each
-    carries ``archived_at``), is left out: neither is expected to run again.
+    A worker stopped on purpose, or an archived member of its own chat (each carries ``archived_at``), is left
+    out: neither is expected to run again.
     """
     if not account_id:
         return ()
@@ -4566,6 +4565,8 @@ class AgentManager:
         """The names of the workers the chat's agents launched that still run on ``account_id`` (``workers_on_account``)."""
         with self._lock:
             chat = self._resolve_chat_locked(chat_id)
+            # CLEANUP: the ids of the chat's agents match labels from before launches stamped the chat, which name
+            # the launching agent; drop them once no workspace keeps a worker from before those stamps.
             lead_ids = {str(chat_id), *(chat.member_agent_ids if chat is not None else ())}
             agents = tuple(self._agents.values())
         return workers_on_account(agents, lead_ids, account_id)
