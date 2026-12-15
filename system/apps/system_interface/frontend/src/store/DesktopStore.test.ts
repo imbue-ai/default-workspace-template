@@ -473,6 +473,27 @@ describe("saving", () => {
     expect(isLayoutDirty(store.getState())).toBe(false);
   });
 
+  it("reads the layout again when a read taken before its own save is answered after that save", async () => {
+    const store = await startedStore();
+    store.minimizeWindow("win-1");
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    // The shell announces a write of its own (a page's reported path), and this window's read of it reaches the
+    // shell before the save of the gesture below, and is answered after that save is.
+    const answerRead = api.holdLayoutAnswers();
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-0000000000000000" });
+    store.restoreWindow("win-1");
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(api.layoutOf("home", CLIENT).placements[0].is_minimized).toBe(false);
+    api.layoutAnswerGate = null;
+    answerRead();
+    await settle();
+    expect(placementOf(store.getState().layout, "win-1").is_minimized).toBe(false);
+    expect(store.getState().layout.updated_at).toBe(api.layoutOf("home", CLIENT).updated_at);
+    expect(isLayoutDirty(store.getState())).toBe(false);
+  });
+
   it("ignores the broadcast of its own save and refetches for anyone else's", async () => {
     const store = await startedStore();
     store.minimizeWindow("win-1");

@@ -131,6 +131,18 @@ export class FakeDesktopApi implements DesktopApi {
     });
     return answer;
   }
+  /** While set, a layout read is taken at once and answered only once this settles: a test answers a read after
+   *  something the shell did beside it. */
+  layoutAnswerGate: Promise<void> | null = null;
+
+  /** Hold the answers of the layout reads, each taken as it arrives, until the answered function is called. */
+  holdLayoutAnswers(): () => void {
+    let answer: () => void = () => undefined;
+    this.layoutAnswerGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    return answer;
+  }
   /** While set, a placements save is recorded at once but answers only once this settles: a test holds a save
    *  open to see what happens before it lands. */
   writeGate: Promise<void> | null = null;
@@ -567,7 +579,9 @@ export class FakeDesktopApi implements DesktopApi {
     this.refuse();
     if (this.readGate !== null) await this.readGate;
     if (this.layoutReadGate !== null) await this.layoutReadGate;
-    return this.layoutOf(desktopId, clientId);
+    const layout = this.layoutOf(desktopId, clientId);
+    if (this.layoutAnswerGate !== null) await this.layoutAnswerGate;
+    return layout;
   }
 
   /** The client whose layout the owner view answers (``?of=owner``); a client with none stored answers defaults. */
