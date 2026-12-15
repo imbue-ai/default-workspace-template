@@ -10,6 +10,10 @@
 # server's Retry-After. A download that still fails names its URL, which curl's
 # own error line does not, and returns curl's exit status.
 
+# Strict mode. setup_system.sh already sets it, so this is a no-op there and
+# keeps the library safe to source from anywhere.
+set -euo pipefail
+
 download() {
     local url="$1" dest="$2" status=0
     curl -fsSL --retry 10 --retry-all-errors --retry-max-time 120 -o "$dest" "$url" || status=$?

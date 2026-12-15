@@ -235,13 +235,12 @@ def fake_mngr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 class _FlakyArtifactHandler(BaseHTTPRequestHandler):
-    server: _FlakyArtifactServer
-
     def log_message(self, format: str, *args: Any) -> None:
         pass
 
     def do_GET(self) -> None:
         server = self.server
+        assert isinstance(server, _FlakyArtifactServer)
         now = time.monotonic()
         server.request_count += 1
         if server.first_request_at is None:
