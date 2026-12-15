@@ -121,7 +121,8 @@ class CaretakerState(FrozenModel):
     handed_over_at: datetime | None = Field(
         default=None,
         description="When the workspace was handed to whoever created it: the boot that found their document "
-        "started the clock again then, since a pool host's checks ran while it was baked",
+        "started the clock again then if the Caretaker had not introduced itself, since a pool host's checks ran "
+        "while it was baked",
     )
     introduced_at: datetime | None = Field(default=None, description="When the Caretaker introduced itself")
     asked_at: datetime | None = Field(default=None, description="When the user was last asked for their answer")
