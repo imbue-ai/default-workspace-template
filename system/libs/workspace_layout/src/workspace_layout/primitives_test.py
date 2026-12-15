@@ -4,6 +4,7 @@ from imbue.app_sdk.errors import InvalidIdentityValueError
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WallpaperName
 from workspace_layout.primitives import WindowId
@@ -84,3 +85,13 @@ def test_participant_keys_take_each_form(value: str) -> None:
 def test_participant_keys_refuse_what_a_file_name_or_a_path_segment_cannot_carry(value: str) -> None:
     with pytest.raises(InvalidIdentityValueError):
         ParticipantKey(value)
+
+
+def test_a_first_chat_suggestion_id_is_one_of_the_first_conversations_own_and_never_words() -> None:
+    for value in ("start-describe", "start-ideas", "start-features", "show-ideas", "more-ideas", "something-else"):
+        assert FirstChatSuggestionId(value) == value
+    assert FirstChatSuggestionId("idea-1") == "idea-1"
+    assert FirstChatSuggestionId("idea-12") == "idea-12"
+    for other in ("Show me some ideas", "generated-1", "build_app", "idea-0", "idea-100", "", "start-ideas "):
+        with pytest.raises(InvalidLayoutValueError):
+            FirstChatSuggestionId(other)

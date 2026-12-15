@@ -48,6 +48,7 @@ from ai_integration.account_index import number_accounts
 from ai_integration.account_index import parse_account_index
 from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.create_defaults import CreateDefaults
 from imbue.chat.create_defaults import create_defaults_path
@@ -63,6 +64,9 @@ logger = _loguru_logger
 # When the account last finished a sign-in, kept in the account's folder rather than the index so
 # the index's shape (and an older build's reading of it) is unchanged.
 SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
+# The kind of credential the account's last sign-in stored, kept beside it for the same reason; read when the
+# account is removed, for the shell's activity log.
+CREDENTIAL_KIND_FILENAME: Final = ".credential_kind"
 
 _INDEX_THREAD_LOCK = threading.Lock()
 _LOCK_FILENAME: Final = "index.lock"
@@ -92,13 +96,30 @@ def _index_lock(home: Path | None = None) -> Generator[None, None, None]:
 class AccountError(RuntimeError):
     """An account could not be created, resolved, or removed."""
 
+    # The sentence a page shows for this refusal, beside the developer's reason; None where the case has none.
+    user_facing_message: str | None = None
+    # Whether the refusal is ordinary operation the sentence fully explains, so it owes the person no more help.
+    is_routine: bool = False
+
 
 class NoAccountsError(AccountError):
     """No provider account is signed in, so there is nothing to bind an agent to."""
 
+    user_facing_message = "No providers are signed in yet. Sign in to start this chat."
+    is_routine = True
 
-class UnknownAccountError(AccountError):
-    """An id names no account in the index: it was signed out (deleted), or never existed."""
+
+class AccountSignedOutError(AccountError):
+    """The named account is no longer signed in: its row or its folder is gone."""
+
+    user_facing_message = "That account is signed out. Sign in to it again, or pick another one."
+    is_routine = True
+
+
+class AccountIndexUnreadableError(AccountError):
+    """The account index could not be read, so nothing can be said about any account."""
+
+    user_facing_message = "Imbue Studio couldn't read this workspace's accounts."
 
 
 def accounts_root(home: Path | None = None) -> Path:
@@ -131,6 +152,35 @@ def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
     atomic_write(account_dir(account_id, home) / SIGNED_IN_AT_FILENAME, datetime.now(timezone.utc).isoformat())
 
 
+def stamp_credential_kind(account_id: str, kind: ProviderCredentialKind, home: Path | None = None) -> None:
+    """Record the kind of credential the account's sign-in just stored."""
+    atomic_write(account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME, kind.value)
+
+
+def read_credential_kind(account_id: str, home: Path | None = None) -> ProviderCredentialKind:
+    """The kind of credential the account's last sign-in stored; unknown for an id the index does not hold, an
+    account signed in before the kind was recorded, and a record that cannot be read."""
+    try:
+        index = read_index(home)
+    except AccountError as e:
+        logger.warning("Could not read the account index for an account's credential kind: {}", e)
+        return ProviderCredentialKind.UNKNOWN
+    if not any(account.id == account_id for account in index.accounts):
+        return ProviderCredentialKind.UNKNOWN
+    try:
+        recorded = (account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ProviderCredentialKind.UNKNOWN
+    except OSError as e:
+        logger.warning("Could not read the credential kind of account {}: {}", account_id, e)
+        return ProviderCredentialKind.UNKNOWN
+    try:
+        return ProviderCredentialKind(recorded)
+    except ValueError:
+        logger.warning("Account {} records an unknown credential kind {!r}", account_id, recorded)
+        return ProviderCredentialKind.UNKNOWN
+
+
 def index_path(home: Path | None = None) -> Path:
     return accounts_root(home) / INDEX_FILENAME
 
@@ -144,7 +194,7 @@ def read_index(home: Path | None = None) -> AccountIndex:
     try:
         return read_account_index(accounts_root(home))
     except UnreadableAccountIndexError as e:
-        raise AccountError(str(e)) from e
+        raise AccountIndexUnreadableError(str(e)) from e
 
 
 def parse_index(text: str, path: Path) -> AccountIndex:
@@ -152,7 +202,7 @@ def parse_index(text: str, path: Path) -> AccountIndex:
     try:
         return parse_account_index(text, path)
     except UnreadableAccountIndexError as e:
-        raise AccountError(str(e)) from e
+        raise AccountIndexUnreadableError(str(e)) from e
 
 
 def _write_index(index: AccountIndex, home: Path | None = None) -> None:
@@ -400,8 +450,9 @@ def discard_account_dir(account_id: str, home: Path | None = None) -> None:
         root.rmdir()
 
 
-def delete_account(account_id: str, home: Path | None = None) -> None:
-    """Drop the row, remove the folder, and clear the mru and the default if they pointed here.
+def delete_account(account_id: str, home: Path | None = None) -> Account:
+    """Drop the row, remove the folder, and clear the mru and the default if they pointed here; answers the row
+    that was dropped.
 
     This takes the credential off DISK. It does not reach into a process that already read it:
     a running agent holds what it loaded at startup, so a chat bound to this account could keep
@@ -416,9 +467,10 @@ def delete_account(account_id: str, home: Path | None = None) -> None:
     """
     with _index_lock(home):
         index = read_index(home)
-        remaining = tuple(a for a in index.accounts if a.id != account_id)
-        if len(remaining) == len(index.accounts):
+        removed = next((a for a in index.accounts if a.id == account_id), None)
+        if removed is None:
             raise AccountError(f"no such account: {account_id}")
+        remaining = tuple(a for a in index.accounts if a.id != account_id)
         mru = None if index.mru == account_id else index.mru
         default_account = None if index.default_account == account_id else index.default_account
         _write_index(
@@ -431,6 +483,7 @@ def delete_account(account_id: str, home: Path | None = None) -> None:
         )
     discard_account_dir(account_id, home)
     logger.info("Deleted account {}", account_id)
+    return removed
 
 
 def rename_account(account_id: str, name: str, home: Path | None = None) -> Account:
@@ -460,7 +513,7 @@ def account_label_for(account_id: str, home: Path | None = None) -> str:
     for numbered in number_accounts(read_index(home).accounts):
         if numbered.account.id == account_id:
             return numbered.label
-    raise AccountError(f"no such account: {account_id}")
+    raise AccountSignedOutError(f"no such account: {account_id}")
 
 
 def set_mru(account_id: str, home: Path | None = None) -> None:
@@ -517,9 +570,9 @@ def resolve_account(account_id: str, home: Path | None = None) -> Account:
             # there, and the harness fails every call rather than reporting signed-out.
             # Refusing here is what turns that into something the user can act on.
             if not account_dir(account.id, home).is_dir():
-                raise AccountError(f"account {account_id} has no folder on disk; sign in to it again")
+                raise AccountSignedOutError(f"account {account_id} has no folder on disk; sign in to it again")
             return account
-    raise UnknownAccountError(f"no such account: {account_id}")
+    raise AccountSignedOutError(f"no such account: {account_id}")
 
 
 def reconcile(home: Path | None = None) -> tuple[tuple[str, ...], tuple[str, ...]]:

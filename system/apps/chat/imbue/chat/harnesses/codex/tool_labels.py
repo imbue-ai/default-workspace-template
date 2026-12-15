@@ -75,6 +75,7 @@ import re
 from imbue.chat.harnesses.tool_labels import GENERIC_CAPTION
 from imbue.chat.harnesses.tool_labels import basename
 from imbue.chat.harnesses.tool_labels import mcp_caption
+from imbue.chat.harnesses.tool_labels import past_tense
 from imbue.chat.harnesses.tool_labels import quoted
 from imbue.chat.harnesses.tool_labels import shorten
 from imbue.imbue_common.pure import pure
@@ -200,13 +201,53 @@ def _target_for_function(function_name: str, js: str) -> str | None:
 
 
 @pure
-def _apply_patch_labels(js: str) -> tuple[str, str] | None:
-    """Labels for an ``apply_patch`` body, or None when it carries no file header."""
+def _apply_patch_operation(js: str) -> tuple[str, str, str] | None:
+    """``(noun, verb, target_basename)`` for an ``apply_patch`` body, or None without a file header."""
     match = _APPLY_PATCH_HEADER_RE.search(js)
     if match is None:
         return None
     noun, verb = _APPLY_PATCH_LABELS[match.group(1).lower()]
-    return f"Tool: {noun}", f"{verb} {basename(match.group(2).strip())}"
+    return noun, verb, basename(match.group(2).strip())
+
+
+@pure
+def _apply_patch_labels(js: str) -> tuple[str, str] | None:
+    """Labels for an ``apply_patch`` body, or None when it carries no file header."""
+    op = _apply_patch_operation(js)
+    if op is None:
+        return None
+    noun, verb, target = op
+    return f"Tool: {noun}", f"{verb} {target}"
+
+
+@pure
+def _code_mode_action_parts(js: str) -> tuple[str, str]:
+    """Past-tense ``(verb, target)`` for a code-mode ``exec`` call."""
+    call_match = _CODE_MODE_CALL_RE.search(js)
+    if call_match is None:
+        op = _apply_patch_operation(js)
+        if op is not None:
+            _noun, verb, target = op
+            return past_tense(verb), target
+        return past_tense(_UNPARSEABLE_CODE_CAPTION), ""
+    function_name = call_match.group(1)
+
+    if function_name == APPLY_PATCH_FUNCTION_NAME:
+        op = _apply_patch_operation(js)
+        if op is not None:
+            _noun, verb, target = op
+            return past_tense(verb), target
+        return past_tense("Editing"), ""
+
+    mcp = mcp_caption(function_name)
+    if mcp is not None:
+        return f"called {mcp.removeprefix('Running ')}", ""
+
+    labels = _LABELS_BY_FUNCTION.get(function_name)
+    if labels is None:
+        return function_name, ""
+    _noun, verb = labels
+    return past_tense(verb), _target_for_function(function_name, js) or ""
 
 
 @pure
@@ -310,6 +351,22 @@ def shell_commands(tool_name: str, raw_input: str) -> tuple[str, ...]:
         if command is not None:
             commands.append(command)
     return tuple(commands)
+
+
+@pure
+def action_parts(tool_name: str, input_preview: str) -> tuple[str, str]:
+    """``(verb, target)`` for a tool chip -- what this codex call did, in past tense.
+
+    Unlabelled or banned functions fall back to their own name (matching Claude's
+    fallback) so the chip names the function rather than reading ``Running tool…``.
+    """
+    if not tool_name:
+        return "ran a tool", ""
+    if tool_name == CODE_MODE_TOOL_NAME:
+        return _code_mode_action_parts(input_preview)
+    if tool_name == WAIT_TOOL_NAME:
+        return past_tense("Waiting for code"), ""
+    return tool_name, ""
 
 
 @pure

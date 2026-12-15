@@ -32,10 +32,13 @@ from typing import Any
 from typing import Final
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import CONTEXT_TOO_LONG_KIND
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
+from imbue.chat.harnesses.error_patterns import is_anthropic_context_too_long_text
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.pi_coding.tool_labels import shell_command
 from imbue.chat.harnesses.pi_coding.tool_labels import tool_labels
@@ -156,11 +159,14 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
     error_text = str(message.get("errorMessage") or "") if failed else ""
     text = _text_from_content(message.get("content")) or error_text
     is_auth_error = is_auth_error_text(error_text)
-    api_error_kind = (
-        USAGE_LIMIT_KIND
-        if not is_auth_error and _CHATGPT_USAGE_LIMIT_RE.search(error_text)
-        else classify_api_error(error_text)
-    )
+    if is_auth_error:
+        api_error_kind = None
+    elif _CHATGPT_USAGE_LIMIT_RE.search(error_text):
+        api_error_kind = USAGE_LIMIT_KIND
+    elif is_anthropic_context_too_long_text(error_text):
+        api_error_kind = CONTEXT_TOO_LONG_KIND
+    else:
+        api_error_kind = classify_api_error(error_text)
     event: dict[str, Any] = {
         "timestamp": timestamp,
         "type": "assistant_message",
@@ -181,12 +187,15 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
         "is_auth_error": is_auth_error,
         # pi passes the provider's own body through, so the shared classifier reads it the same
         # way it reads claude's -- the status and the structured type are the parts that do not
-        # change when a provider rewords its prose. The exception is a spent ChatGPT plan, whose
-        # message pi writes itself and `_CHATGPT_USAGE_LIMIT_RE` reads. Both readings yield to
-        # the auth vocabulary, so these three are all off whenever `is_auth_error` is on.
+        # change when a provider rewords its prose. Two exceptions are read from their wording: a
+        # spent ChatGPT plan, whose message pi writes itself and `_CHATGPT_USAGE_LIMIT_RE` reads,
+        # and Anthropic's refusal of a conversation too long for the model, an ordinary 400 by its
+        # status. Every reading yields to the auth vocabulary, so these three are all off whenever
+        # `is_auth_error` is on.
         "is_api_error": api_error_kind is not None,
         "api_error_kind": api_error_kind,
         "is_provider_fault": is_provider_fault(api_error_kind),
+        **failed_turn_text(error_text, is_api_error=api_error_kind is not None).model_dump(),
     }
     if _thinking_text(message.get("content")):
         event["has_thinking"] = True

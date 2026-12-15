@@ -4,9 +4,12 @@
  * shell's show-around tour. The chat app draws the pointer at its New chat button, asked through the shell by a
  * message whose type the chat app registers; the Imbue Studio chrome draws the one in its share panel; the shell
  * draws the card popping out of the agent's avatar, and takes the request to the main chat. The page names no app.
+ * The click itself is told to the shell first, which keeps it in its activity log: which entry, and whether it was
+ * done.
  */
 
 import type { ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { ChecklistItem } from "./ChecklistItems";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 
@@ -26,6 +29,8 @@ export interface PointerChannels {
   readonly startWithText: (text: string) => void;
   /** The shell's show-around tour, from its first card (``shell:start-tour``). */
   readonly startTour: () => void;
+  /** The click on an entry, for the shell's activity log (``shell:onboarding-activity``). */
+  readonly reportClick: (itemId: string, isDone: boolean) => void;
 }
 
 /** Whether a click on the item's entry can do its thing here: one of them needs a chrome that draws coach marks,
@@ -42,6 +47,11 @@ export function isPointerAvailable(itemId: string, showsCoachMarks: boolean): bo
     default:
       return false;
   }
+}
+
+export function pickItem(item: ChecklistItem, channels: PointerChannels): void {
+  channels.reportClick(item.id, item.isDone);
+  showPointer(item.id, channels);
 }
 
 /** Show the item's pointer, or for connecting data send the agent the request, or for the tour's item start the

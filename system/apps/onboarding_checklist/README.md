@@ -32,7 +32,10 @@ edge kept.
 
 The items, their order, their words and the rule for done come from the
 `onboarding_activity` library (`system/libs/onboarding_activity`), which the
-chat's new-chat suggestions read too. The app stores nothing.
+chat's new-chat suggestions read too. The app stores nothing. A click on an
+entry is told to the shell (`shell:onboarding-activity`, with the entry's id
+and whether it was done), which keeps it in its client-activity log as a
+`checklist_item_clicked` (desktop contracts.md section 6).
 
 | Entry | Its words | A click | How the page asks for it |
 |---|---|---|---|
@@ -75,7 +78,9 @@ It runs as the `onboarding-checklist` supervisord program
 the port through `forward_port.py` before the server starts, at boot, so the
 launcher lists the app and the desktop can open it on a workspace nobody has
 opened it in. The shell stops the program a minute after its last window
-closes and starts it again on the next request (`stop_when_no_windows`). The
+closes and starts it again on the next request (`stop_when_no_windows`), or
+before the shell shows the checklist by itself, so that window never opens on
+the loading page of a stopped app. The
 entry point never registers, so a preview (`[preview]` in `app.toml`) boots it
 on a free port beside the live one with `ONBOARDING_CHECKLIST_PORT` and
 `ONBOARDING_CHECKLIST_HOST`.

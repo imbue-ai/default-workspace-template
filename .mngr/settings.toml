@@ -1844,7 +1844,7 @@ setting__extend = [
 [create_templates.automation]
 transfer = "none"
 env__extend = ["MNGR_AGENT_ROLE=automation"]
-append_system_prompt__extend = ["You are an automation agent for this workspace. You are woken on a schedule and sent a slash-command naming the skill to run; follow that skill's instructions in .agents/skills/<name>/SKILL.md exactly. Speak to the user in plain, non-technical, user-experience terms (.agents/shared/references/user-facing-language.md): never name the skill you are running or use version-control words. Do your work via tool calls rather than narrating it."]
+append_system_prompt__extend = ["You are an automation agent for this workspace. You are woken on a schedule and sent a slash-command naming the skill to run; follow that skill's instructions in .agents/skills/<name>/SKILL.md exactly. Speak to the user in plain, non-technical, user-experience terms (.agents/shared/references/user-facing-language.md): never name the skill you are running or use version-control words. Do your work via tool calls rather than narrating it. When the skill's work could not be done (a sign-in expired, a source was unreachable), run `uv run --no-sync routines report-failure \"<one plain line why>\"` before your last message, so the run is recorded as failed rather than as a success."]
 
 # Worker: general purpose sub-agent for doing tasks reliably (and ensuring they
 # are verified), landing in its own git worktree so its work is isolated from

@@ -12,7 +12,7 @@ const state = vi.hoisted(() => {
     events: [] as unknown[],
     accounts: [] as { id: string; harness: string; lane: string; label: string }[],
     options: [] as unknown[],
-    optionsError: null as string | null,
+    optionsError: null as string | Error | null,
     switches: [] as unknown[][],
     started: [] as unknown[][],
     notices: [] as unknown[],
@@ -67,7 +67,7 @@ vi.mock("../models/Handoffs", () => ({
 vi.mock("../shell", () => ({
   startChatOnAccount: (...args: unknown[]) => {
     state.started.push(args);
-    return Promise.resolve(state.isStartAccepted);
+    return state.isStartAccepted ? Promise.resolve() : Promise.reject(new Error("Chat creation refused"));
   },
 }));
 vi.mock("./MessageInput", () => ({
@@ -86,14 +86,21 @@ vi.mock("./MessageInput", () => ({
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
 }));
+vi.mock("../chatToasts", () => ({
+  toastNewChatFailure: (error: unknown) => state.notices.push({ newChatFailure: error }),
+}));
 vi.mock("../models/AccountModelOptions", () => ({
   fetchAccountModelOptions: () =>
-    state.optionsError === null ? Promise.resolve(state.options) : Promise.reject(new Error(state.optionsError)),
+    state.optionsError === null
+      ? Promise.resolve(state.options)
+      : Promise.reject(typeof state.optionsError === "string" ? new Error(state.optionsError) : state.optionsError),
 }));
 
 import m from "mithril";
 import { DROPDOWN_OPTION_ATTR, DROPDOWN_PART_ATTR } from "@imbue/workspace-ui/src/components/dropdown";
 import type { ChatSnapshot } from "../models/Chats";
+import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
+import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
@@ -227,7 +234,8 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    expect(state.notices).toEqual([{ title: "Couldn't make a room", detail: "no room for you" }]);
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
   it("switches a chat with no user turn at once, with no dialog and nothing to say", async () => {
@@ -320,10 +328,20 @@ describe("the switch dialog", () => {
   it("reports a refused immediate switch through the composer's notice", async () => {
     state.events = [WELCOME];
     const { switchChat } = await import("../models/Handoffs");
-    vi.mocked(switchChat).mockRejectedValueOnce(new Error("no such account"));
+    const sentence = "That account is signed out. Sign in to it again, or pick another one.";
+    vi.mocked(switchChat).mockRejectedValueOnce(
+      Object.assign(new Error("{}"), {
+        code: 400,
+        response: { detail: "no such account: acct-openai", user_facing_message: sentence },
+      }),
+    );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    expect(state.notices).toEqual([{ title: "Couldn't switch to OpenAI (Codex)", detail: "no such account" }]);
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "button").body).toEqual([
+      "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
+      sentence,
+    ]);
   });
 
   it("asks a chat with context, and arms the switch with the model picked", async () => {
@@ -456,6 +474,27 @@ describe("the switch dialog", () => {
         attachments: [{ localId: "a1", fileName: "plan.pdf" }],
       },
     ]);
+    expect(state.notices).toEqual([{ newChatFailure: new Error("Chat creation refused") }]);
+  });
+
+  it("offers a new chat on the target, not another try, for a fresh chat that can't be moved there", async () => {
+    state.events = [WELCOME];
+    const { switchChat } = await import("../models/Handoffs");
+    vi.mocked(switchChat).mockRejectedValueOnce(
+      Object.assign(new Error("{}"), {
+        code: 400,
+        response: {
+          detail: "Chat 'agent-1' cannot change to account acct-openai in place; it is on another harness or lane",
+          user_facing_message: "This chat can't be moved to that account. Start a new chat on it instead.",
+          kind: "cannot_move_to_account",
+        },
+      }),
+    );
+    beginSwitchTo("agent-1", CODEX as ProviderAccount);
+    await flush();
+    const [notice] = state.notices as { retry?: unknown; action?: { label: string } }[];
+    expect(notice.retry).toBeUndefined();
+    expect(notice.action?.label).toBe("Start a new chat");
   });
 
   it("says the models could not be loaded rather than that the harness has none", async () => {
@@ -465,10 +504,25 @@ describe("the switch dialog", () => {
     await flush();
     render();
     const text = ROOT().textContent ?? "";
-    expect(text).toContain("Could not load Codex's models");
-    expect(text).toContain("the daemon is not answering");
+    expect(text).toContain(
+      "Couldn't load the list of models. Codex will start on its " +
+        "default model, and you can change it once it's running.",
+    );
+    expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("the daemon is not answering");
     // The switch itself needs no model, so the dialog stays usable.
     expect(text).toContain("Switch this chat");
+  });
+
+  it("says only that the workspace didn't answer when nothing answered the model list", async () => {
+    state.optionsError = Object.assign(new Error("Backend timed out"), { code: 504, response: null });
+    beginSwitchTo("agent-1", CODEX as ProviderAccount);
+    render();
+    await flush();
+    render();
+    expect(ROOT().querySelector(".switch-dialog-models-failed p")?.textContent).toBe(
+      "The workspace didn't answer. Codex will start on its default model, and you can change " +
+        "it once it's running.",
+    );
   });
 
   it("arms a rebind at once, with no dialog and no pick, for an account on the chat's own harness and lane", () => {

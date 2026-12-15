@@ -14,10 +14,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.accounts import AccountError
+from imbue.chat.accounts import CREDENTIAL_KIND_FILENAME
+from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import choose_default_account
 from imbue.chat.accounts import harness_for
+from imbue.chat.accounts import read_credential_kind
 from imbue.chat.accounts import read_index
 from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
 from imbue.chat.harnesses.antigravity.account_binding import gemini_api_key_path
@@ -29,7 +33,9 @@ from imbue.chat.harnesses.auth_flows import FlowShape
 from imbue.chat.harnesses.auth_flows import FlowState
 from imbue.chat.harnesses.auth_flows import flow_shape
 from imbue.chat.harnesses.harness_type import HarnessType
+from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.lanes import get_method
+from imbue.chat.harnesses.lanes import method_credential_kind
 from imbue.chat.harnesses.sign_in_relay import RelayCallbackError
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.testing import FakePexpectProcess
@@ -276,6 +282,22 @@ def test_re_authenticating_reuses_the_folder_so_bound_chats_recover(service: Aut
 
     path = tmp_path / ".minds" / "accounts" / account.id / "auth.json"
     assert json.loads(path.read_text())["opencode-go"]["key"] == "new-key"
+
+
+def test_signing_in_again_through_another_provider_says_to_pick_the_account_from_the_list(
+    service: AuthFlowService, tmp_path: Path
+) -> None:
+    started = service.start("opencode-go", "api_key")
+    service.submit_key(started.flow_id, "a-key", "opencode-go")
+    (account,) = read_index(tmp_path).accounts
+
+    with pytest.raises(FlowError) as refused:
+        service.start("api-key", "api_key", account_id=account.id)
+
+    assert refused.value.user_facing_message == (
+        "That account signs in a different way -- pick it from the provider list instead."
+    )
+    assert "opencode-go" in str(refused.value)
 
 
 def test_re_authenticating_an_unknown_account_is_refused(service: AuthFlowService) -> None:
@@ -637,6 +659,138 @@ def test_every_sign_in_that_lands_is_announced_and_a_failed_one_is_not(tmp_path:
     failed = service.start("opencode-go", "api_key", account_id=account.id)
     assert service.submit_key(failed.flow_id, "bad", "opencode-go").state is FlowState.FAILED
     assert signed_in == [account.id, account.id]
+
+
+def test_every_committed_account_is_announced_with_whether_the_sign_in_added_it(tmp_path: Path) -> None:
+    """A first sign-in adds an account, a sign-in again to it does not, and one that fails commits nothing. Each
+    says the kind of credential it stored, which the account's folder keeps for its removal."""
+    verdicts = [SignedIn.YES, SignedIn.YES, SignedIn.NO]
+    committed: list[tuple[str, str, bool, ProviderCredentialKind]] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: verdicts.pop(0),
+        on_account_committed=lambda account, is_new_account, credential_kind: committed.append(
+            (account.id, account.lane, is_new_account, credential_kind)
+        ),
+    )
+    started = service.start("opencode-go", "api_key")
+    service.submit_key(started.flow_id, "first-key", "opencode-go")
+    (account,) = read_index(tmp_path).accounts
+    api_key = ProviderCredentialKind.API_KEY
+    assert committed == [(account.id, "opencode-go", True, api_key)]
+    assert read_credential_kind(account.id, tmp_path) is api_key
+
+    again = service.start("opencode-go", "api_key", account_id=account.id)
+    service.submit_key(again.flow_id, "second-key", "opencode-go")
+    assert committed == [(account.id, "opencode-go", True, api_key), (account.id, "opencode-go", False, api_key)]
+
+    failed = service.start("opencode-go", "api_key", account_id=account.id)
+    assert service.submit_key(failed.flow_id, "bad", "opencode-go").state is FlowState.FAILED
+    assert len(committed) == 2
+
+
+def test_a_credential_kind_that_cannot_be_recorded_still_lets_the_sign_in_land_and_be_announced(
+    tmp_path: Path,
+) -> None:
+    committed: list[ProviderCredentialKind] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda _account, _is_new_account, credential_kind: committed.append(credential_kind),
+    )
+    started = service.start("opencode-go", "api_key")
+    service.submit_key(started.flow_id, "first-key", "opencode-go")
+    (account,) = read_index(tmp_path).accounts
+    record = account_dir(account.id, tmp_path) / CREDENTIAL_KIND_FILENAME
+    record.unlink()
+    record.mkdir()
+
+    again = service.start("opencode-go", "api_key", account_id=account.id)
+
+    assert service.submit_key(again.flow_id, "second-key", "opencode-go").state is FlowState.OK
+    assert committed == [ProviderCredentialKind.API_KEY, ProviderCredentialKind.API_KEY]
+
+
+def test_an_adopted_credential_is_announced_as_a_new_account_once_and_each_re_key_of_it_as_a_sign_in_again(
+    tmp_path: Path,
+) -> None:
+    """The re-key lands in the account the first adoption made, so it adds none; the kind follows what was
+    pasted."""
+    committed: list[tuple[str, int, bool, ProviderCredentialKind]] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda account, is_new_account, credential_kind: committed.append(
+            (account.lane, account.seq, is_new_account, credential_kind)
+        ),
+    )
+
+    service.adopt_claude_credentials("sk-ant-api03-" + "A" * 40)
+    service.adopt_claude_credentials("sk-ant-oat01-" + "B" * 80)
+
+    assert committed == [
+        ("anthropic", 1, True, ProviderCredentialKind.API_KEY),
+        ("anthropic", 1, False, ProviderCredentialKind.SUBSCRIPTION),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pasted", "expected"),
+    [
+        pytest.param("sk-ant-api03-" + "A" * 40, ProviderCredentialKind.API_KEY, id="an API key"),
+        pytest.param("sk-ant-oat01-" + "A" * 80, ProviderCredentialKind.SUBSCRIPTION, id="a subscription token"),
+        pytest.param(
+            "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-" + "A" * 80,
+            ProviderCredentialKind.SUBSCRIPTION,
+            id="a subscription token as an env line",
+        ),
+        pytest.param(
+            "ANTHROPIC_API_KEY=sk-ant-api03-" + "A" * 40 + "\nANTHROPIC_BASE_URL=https://proxy.example.com",
+            ProviderCredentialKind.API_KEY,
+            id="a proxied key",
+        ),
+    ],
+)
+def test_a_pasted_claude_credential_is_a_subscription_or_an_api_key_by_what_was_pasted(
+    tmp_path: Path, pasted: str, expected: ProviderCredentialKind
+) -> None:
+    committed: list[ProviderCredentialKind] = []
+    service = AuthFlowService.create(
+        home=tmp_path,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda _account, _is_new_account, credential_kind: committed.append(credential_kind),
+    )
+    started = service.start("anthropic", "api_key")
+
+    service.submit_key(started.flow_id, pasted)
+
+    assert committed == [expected]
+
+
+def test_each_sign_in_method_says_what_kind_of_credential_it_leaves() -> None:
+    kinds = {(lane.id, method.id): method_credential_kind(method) for lane in LANES for method in lane.methods}
+
+    subscription, api_key = ProviderCredentialKind.SUBSCRIPTION, ProviderCredentialKind.API_KEY
+    assert kinds == {
+        ("anthropic", "subscription"): subscription,
+        ("anthropic", "api_key"): api_key,
+        ("anthropic", "setup_token"): subscription,
+        ("anthropic", "console"): api_key,
+        ("openai", "chatgpt"): subscription,
+        ("openai", "device"): subscription,
+        ("openai", "api_key"): api_key,
+        ("google", "oauth"): subscription,
+        ("google", "gcloud"): ProviderCredentialKind.UNKNOWN,
+        ("google", "api_key"): api_key,
+        ("grok", "cursor"): subscription,
+        ("opencode-go", "api_key"): api_key,
+        ("openrouter", "api_key"): api_key,
+        ("api-key", "api_key"): api_key,
+    }
 
 
 def test_a_failed_re_auth_restarts_nothing(tmp_path: Path) -> None:
@@ -1171,6 +1325,27 @@ def test_a_callback_carrying_a_denial_is_answered_with_why_the_sign_in_failed(tm
 
     assert status.state is FlowState.FAILED
     assert status.detail == "Access wasn't approved on Claude's page."
+
+
+def test_a_failure_line_the_lane_only_echoes_names_the_provider_with_its_words_behind_the_details(
+    tmp_path: Path,
+) -> None:
+    process = _claude_process()
+
+    def refuse() -> None:
+        process.print_output("Login failed: the callback did not match\r\n")
+        process.exit(1)
+
+    service = _claude_flow_service(tmp_path, process, _CLAUDE_RELAY_URL, [], on_callback=refuse)
+    started = service.start("anthropic", "subscription")
+
+    status = service.relay_callback(started.flow_id, "/callback?code=the-code&state=relay-state")
+
+    assert status.state is FlowState.FAILED
+    assert status.detail == "Anthropic didn't accept that sign-in. If it fails again, use a different provider."
+    assert status.details == "the callback did not match"
+    # A later poll of the settled flow says the same.
+    assert service.poll(started.flow_id).details == "the callback did not match"
 
 
 def test_a_callback_the_cli_does_not_take_is_answered_with_how_the_flow_stands(tmp_path: Path) -> None:

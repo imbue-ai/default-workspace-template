@@ -14,13 +14,18 @@ from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
+from workspace_layout.testing import FakeShell
 
+from imbue.app_sdk.identity import IDENTITY_HEADER
+from imbue.app_sdk.identity import RequestIdentity
 from imbue.chat.accounts import account_dir
 from imbue.chat.accounts import commit_account
+from imbue.chat.accounts import index_path
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
+from imbue.chat.client_activity import report_provider_connected
 from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.codex.model import codex_model_options_path
@@ -31,6 +36,7 @@ from imbue.chat.server import create_application
 from imbue.chat.state import ChatAppState
 from imbue.chat.testing import FakePexpectProcess
 from imbue.chat.testing import build_test_state
+from imbue.chat.testing import wait_until_true
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.mngr_codex.app_server_client import CodexModel
 from imbue.mngr_codex.app_server_client import ReasoningEffortOption
@@ -328,6 +334,143 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
     assert listed["mru"] == second
 
 
+def _reporting_service(tmp_path: Path, shell: FakeShell) -> AuthFlowService:
+    """A signed-in service wired to report each committed account to ``shell``, as the production state wires it."""
+    return AuthFlowService.create(
+        home=None,
+        work_dir=tmp_path / "work",
+        probe=lambda *_a: SignedIn.YES,
+        on_account_committed=lambda account, is_new_account, credential_kind: report_provider_connected(
+            shell, account.lane, is_new_account, account.seq, credential_kind
+        ),
+    )
+
+
+def _provider_reports(shell: FakeShell, count: int) -> list[dict[str, object]]:
+    """The provider reports the shell was sent, once ``count`` have arrived (each goes out on its own thread)."""
+    wait_until_true(lambda: len(shell.provider_activities) >= count, 5.0, f"{count} provider reports")
+    return [report.model_dump(mode="json", exclude_defaults=True) for report in shell.provider_activities]
+
+
+def test_a_sign_in_a_sign_in_again_and_a_removal_are_each_reported_to_the_shell_by_lane_and_count(
+    tmp_path: Path,
+) -> None:
+    shell = FakeShell()
+    with _client_for(build_test_state(auth_flows=_reporting_service(tmp_path, shell), shell=shell)) as client:
+        first = _paste_key(client, "opencode-go", "sk-first")
+        assert _provider_reports(shell, 1) == [
+            {
+                "kind": "provider_connected",
+                "lane": "opencode-go",
+                "is_new_account": True,
+                "account_count": 1,
+                "account_seq": 1,
+                "credential_kind": "api_key",
+            }
+        ]
+        _paste_key(client, "anthropic", "sk-ant-second")
+        again = client.post(
+            "/api/accounts", json={"lane_id": "opencode-go", "method_id": "api_key", "account_id": first}
+        )
+        client.post(f"/api/accounts/flow/{again.get_json()['flow_id']}", json={"api_key": "sk-first-again"})
+        assert _provider_reports(shell, 3)[1:] == [
+            {
+                "kind": "provider_connected",
+                "lane": "anthropic",
+                "is_new_account": True,
+                "account_count": 2,
+                "account_seq": 1,
+                "credential_kind": "api_key",
+            },
+            {
+                "kind": "provider_connected",
+                "lane": "opencode-go",
+                "account_count": 2,
+                "account_seq": 1,
+                "credential_kind": "api_key",
+            },
+        ]
+
+        assert client.delete(f"/api/accounts/{first}").status_code == 200
+        assert client.delete(f"/api/accounts/{first}").status_code == 404
+
+    reports = _provider_reports(shell, 4)
+    assert reports[3] == {
+        "kind": "provider_disconnected",
+        "lane": "opencode-go",
+        "account_count": 1,
+        "account_seq": 1,
+        "credential_kind": "api_key",
+    }
+    assert len(reports) == 4
+    # Nothing of the account itself is in any report: not its id, and not the name its row shows.
+    assert all(
+        set(report) <= {"kind", "lane", "is_new_account", "account_count", "account_seq", "credential_kind"}
+        for report in reports
+    )
+
+
+def test_the_first_runs_provider_page_is_reported_shown_and_left_with_the_accounts_connected_then(
+    tmp_path: Path,
+) -> None:
+    shell = FakeShell()
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
+    with _client_for(state) as client:
+        # Not owed yet: a page nobody is shown reports nothing.
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+        _paste_key(client, "anthropic", "sk-ant-xyz")
+        assert client.post("/api/first-run/provider-step/done?client_id=client-1").status_code == 200
+        # A second press, and a page loaded after the step ended, report nothing more.
+        assert client.post("/api/first-run/provider-step/done?client_id=client-1").status_code == 200
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+
+    assert _provider_reports(shell, 2) == [
+        {"kind": "provider_step_shown", "client_id": "client-1", "account_count": 0},
+        {"kind": "provider_step_done", "client_id": "client-1", "account_count": 1},
+    ]
+
+
+def test_the_provider_page_left_with_no_client_named_is_reported_with_none_and_a_visitor_reports_nothing(
+    tmp_path: Path,
+) -> None:
+    shell = FakeShell()
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
+    bob = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
+    visitor = {IDENTITY_HEADER: bob.model_dump_json(exclude_none=True)}
+    with _client_for(state) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        assert client.post("/api/first-run/provider-step/shown", headers=visitor).status_code == 403
+        assert client.post("/api/first-run/provider-step/done", headers=visitor).status_code == 403
+        # An id the shell would refuse is dropped, never passed on.
+        assert client.post("/api/first-run/provider-step/done?client_id=not%20an%20id").status_code == 200
+
+    assert _provider_reports(shell, 1) == [{"kind": "provider_step_done", "account_count": 0}]
+
+
+def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_read_for_the_report(
+    tmp_path: Path,
+) -> None:
+    shell = FakeShell()
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
+    with _client_for(state) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        index_path().parent.mkdir(parents=True, exist_ok=True)
+        index_path().write_text("not an index", encoding="utf-8")
+
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+
+    assert shell.provider_activities == []
+
+
 def test_aborting_a_flow_leaves_no_account_behind(tmp_path: Path) -> None:
     with _client(_signed_in_service(tmp_path)) as client:
         flow_id = client.post("/api/accounts", json={"lane_id": "opencode-go", "method_id": "api_key"}).get_json()[
@@ -519,6 +662,7 @@ def test_a_relayed_callback_answers_with_how_the_sign_in_ended(tmp_path: Path) -
     assert response.get_json() == {
         "state": "failed",
         "detail": "Access wasn't approved on Claude's page.",
+        "details": None,
         "account_id": None,
         "provider_name": "Anthropic",
     }
