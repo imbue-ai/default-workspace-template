@@ -44,7 +44,9 @@ answer shapes live in one place the shell and its callers share.
   `OpBody`, their union, keyed on `op`. The client-scoped arguments extend
   `OpTarget` (`client`, `desktop`; None leaves the choice to the shell: the
   requester's client, else the one connected client, and the client's active
-  desktop). A body refuses an argument its op does not take and any rule its
+  desktop). The shortcut arguments extend `PersonTarget` (`client` alone):
+  shortcuts are a person's, so those ops act on the target client's user and
+  name no desktop. A body refuses an argument its op does not take and any rule its
   arguments break (`place` takes a `state` of `PLACEABLE_STATES` or a `frame`;
   an `open` names a path or a launch path; a `window` or `beside` spells a
   window, and a `desktop` is not empty); `context`, `desktops`, and `list`
@@ -56,8 +58,11 @@ answer shapes live in one place the shell and its callers share.
   `ClientActivityReport`.
 - `workspace_layout.answers`: every answer the shell gives, which the shell
   builds from these models and a caller parses with them: `DesktopOpAnswer`,
-  `OpenAnswer`, `ShowAnswer`, `TransientOpAnswer`, `ContextAnswer`,
-  `InventoryDocument` (and `InventoryOpAnswer`), `DesktopsListing`,
+  `OpenAnswer`, `ShowAnswer`, `ShortcutsOpAnswer` (a person's shortcuts, which
+  the shell's own-shortcut routes answer as `PersonShortcuts`),
+  `TransientOpAnswer`, `ContextAnswer`,
+  `InventoryDocument` (and `InventoryOpAnswer`; its `shortcuts` holds every
+  person's list by person key), `DesktopsListing`,
   `ClientsListing` (its entries the inventory's `InventoryClient` objects, with
   the windows each client shows), and the `layout_op` WebSocket message
   (`LayoutOpMessage`).
@@ -175,7 +180,7 @@ to the shell's op route under the calling agent's own chat as the requester
 read `GET /api/inventory`; `list` gives each app the `link` to write for it, its
 `share_url` once the workspace has been shared, else its port-less `http://<label>.localhost/`.
 Descriptions go to stderr; stdout carries only a window id (`open`, `show`), the
-JSON of the read commands, and a desktop's shortcuts after a `shortcut` write.
+JSON of the read commands, and a person's shortcuts after a `shortcut` write.
 Exit codes are `0` (done), `1` (refused or unreachable), `3` (the shell or an
 app cannot act right now: retry), and `4` (the window is popped out into its own
 window: pass `--force`, or leave it to the user). Every mutating subcommand
