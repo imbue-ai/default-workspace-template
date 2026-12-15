@@ -78,7 +78,13 @@ or a release channel not read for a day.
 
 The check's very first run only starts the clock. A routine that never ran is
 due at once, which is the minute a workspace is created or an update brings
-the routine, so the introduction waits for the nightly check after it.
+the routine, so the introduction waits for the nightly check after it. A pool
+host boots while it is baked, before it has an owner, so its routine has run
+by the time it is handed over and is overdue then. The boot that finds the
+creator's initial data therefore runs `caretaker handed-over`, which, once per
+workspace and only before the introduction, starts the clock again: the run the
+routine catches up on at handover is a first run, and the introduction waits
+for the nightly check after it as in any other workspace.
 
 A wake that never reaches the chat (no provider is signed in, the chat app is
 down) puts the state back as it was, so the next check decides the same again.
@@ -145,7 +151,8 @@ The agent never edits the state file. It runs:
 
 Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed,
-whether the markers of earlier passes were written, the last weekly note and
+whether the markers of earlier passes were written, when the workspace was
+handed over, the last weekly note and
 how far its log scan read, the stale tickets and report files last shown, the
 pending report, and tonight's `harden_until`), written in one step under a
 file lock, and `briefing.json`, the brief of the latest wake.
