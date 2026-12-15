@@ -1144,7 +1144,8 @@ chat's transcript. It runs on a mid-sized model (the one-shot call's `medium` ti
 alias for Claude, the newest "terra" model of the account's list for Codex, each falling back to
 the account's default model; for Grok, Antigravity and Pi, the model ai_integration defaults to for
 the account) with an allowance of 20,000 tokens for thinking (for Codex, a `medium` reasoning effort
-where the model offers one; Grok, Antigravity and Pi run at their model's own effort), and each
+where the model offers one; Grok and Antigravity run at their model's own effort, and Pi with
+thinking off), and each
 model it is asked on has 120 seconds to answer. The system prompt asks for a draft,
 a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
@@ -1557,8 +1558,9 @@ call to the new model instead of breaking it:
 - Grok, Antigravity and Pi: ai_integration's `complete()` on the account the
   chat's folder holds (`harnesses/account_default_one_shot.py`), on the model it
   defaults to for that account: `grok -p` with no tools for one turn on the
-  account's default model; `agy` with strict tool permissions on a Google
-  sign-in's default model, or the Gemini API on a Gemini key's small default;
+  account's default model; `agy` on a Google sign-in's default model, an agent
+  turn that keeps the tools needing no approval, such as fetching web pages, or
+  the Gemini API on a Gemini key's small default;
   `pi` with no tools on its default model for the key's provider. The
   `use-ai-integration` skill's `providers.md` has each in full.
 

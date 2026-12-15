@@ -97,25 +97,29 @@ without `auth.json` is signed out. Every call runs `grok -p --output-format json
 with `GROK_HOME` set to a new temporary folder holding a copy of that
 `config.toml`, and `GROK_AUTH_PATH` naming the account's `auth.json`, which grok
 reads and refreshes in place. grok runs with the isolation pins mngr sets on
-every grok it runs (no Claude, Cursor or Codex config, changelog offline), and
-without the calling process's `XAI_API_KEY`, `GROK_*`, `CURSOR_*` and
+every grok it runs (no Claude, Cursor or Codex config, changelog offline), with
+`GROK_SIGN_IN_CHOOSER=false` (a pasted key saved with the sign-in does not sign
+in), and without the calling process's `XAI_API_KEY`, `GROK_*`, `CURSOR_*` and
 `MNGR_AGENT_STATE_DIR`. The folder is deleted when the call ends, however it
 ends, with the session, logs and agent-host state grok saved under it. The
 prompt goes on standard input.
 
 - `complete()`: one turn with no tools (`--tools` and `--disallowed-tools` leave
   none, web search off, `--max-turns 1`), `system` as the system prompt
-  (`--system-prompt-override`), the prompt sent as given (`--verbatim`), from an
-  empty directory. grok drops the system prompt on Cursor-managed inference,
-  with a warning on stderr, so `system` also leads the prompt.
+  (`--system-prompt-file`, a file beside the empty directory grok runs in), the
+  prompt sent as given (`--verbatim`). grok 2.0.15 ignored a replaced system
+  prompt on grok-4.7 over Cursor-managed inference, with a warning on stderr,
+  so `system` also leads the prompt.
 - `run_task()`: grok's default tools, web search included, each approved
-  (`--always-approve`), in `cwd`, with `instructions` leading the prompt.
+  (`--always-approve`), in `cwd`, with `instructions` leading the prompt. grok
+  has not trusted `cwd`, so it loads none of its `AGENTS.md`, project skills,
+  MCP servers or hooks: put what the task needs in `instructions`.
 - Only a turn that ended on `end_turn` answers: a refusal, a cut-off at the
   token limit or the turn limit raises `ProviderCallError`.
 - Default model: the account's own; `result.model` is the model grok reports.
   To choose one, pass an id from
-  `GROK_HOME=/home/user/.minds/accounts/<id> grok models` on a signed-in
-  account.
+  `GROK_HOME=$(mktemp -d) GROK_AUTH_PATH=/home/user/.minds/accounts/<id>/auth.json grok models`
+  on a signed-in account.
 - Billing: the plan's usage limits, reported as `subscription`, with token
   counts and no cost.
 

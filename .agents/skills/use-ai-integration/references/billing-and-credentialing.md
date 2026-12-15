@@ -145,9 +145,10 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
 - **Grok.** The account folder holds grok's `auth.json`; without it the
   account is signed out. `grok -p` runs with `GROK_AUTH_PATH` naming that file,
   which grok reads and refreshes in place, `GROK_HOME` set to a temporary folder
-  holding a copy of the account's `config.toml`, and without the calling
-  process's `XAI_API_KEY` or any `GROK_*` or `CURSOR_*` variable, any of which
-  would give grok another key, sign-in, endpoint or setting.
+  holding a copy of the account's `config.toml`, `GROK_SIGN_IN_CHOOSER=false`
+  so a pasted key saved with the sign-in does not sign in, and without the
+  calling process's `XAI_API_KEY` or any `GROK_*` or `CURSOR_*` variable, any of
+  which would give grok another key, sign-in, endpoint or setting.
 - **Opencode Go, OpenRouter and the API key option.** The account folder is
   pi's config directory, and its `auth.json` holds one key under pi's provider
   id. `pi` runs with `PI_CODING_AGENT_DIR` set to the folder, `--provider` and
