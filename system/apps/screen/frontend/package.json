@@ -15,10 +15,12 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@imbue/workspace-ui": "0.1.0"
+    "@imbue/workspace-ui": "0.1.0",
+    "mithril": "^2.2.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@types/mithril": "^2.2.7",
     "@types/node": "^25.4.0",
     "jsdom": "^30.0.1",
     "tailwindcss": "^4.1.0",

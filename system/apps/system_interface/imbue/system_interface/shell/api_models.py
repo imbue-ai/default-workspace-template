@@ -10,12 +10,26 @@ from workspace_layout.records import DesktopView
 from workspace_layout.records import Viewport
 from workspace_layout.records import WindowView
 
+from imbue.app_sdk.api_schema import ErrorResponse
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.system_interface.shell.errors import RetryAdvice
 from imbue.system_interface.shell.update_notice import UpdateNotice
 
 
 class LayoutOpRequest(RootModel[OpBody]):
     """The body of the op route: one op's body, chosen by its ``op`` (desktop contracts.md section 8)."""
+
+
+class LaunchRefusalResponse(ErrorResponse):
+    """A launch the app refused or could not take, with the app's word on when asking again can help."""
+
+    retry_advice: RetryAdvice | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="When asking again can go through (now, or soon once the app has started), as the app said; its "
+        "user_facing_message leaves that out, for a frontend with no Try again of its own to add; absent when the app "
+        "said nothing of it",
+    )
 
 
 class AppRunningState(FrozenModel):
@@ -47,6 +61,13 @@ class LaunchResponse(FrozenModel):
     window: WindowView = Field(description="The window showing the launched page")
     path: str = Field(description="The page's path under the app's origin")
     is_new: bool = Field(description="Whether the window was opened by this request (201) or found (200)")
+    layout_saved: bool = Field(
+        default=True,
+        description="False when the app took the launch but the shell could not record where its window is",
+    )
+    unsaved_kind: str | None = Field(
+        default=None, description="Why it could not (out_of_space or not_saved); null when layout_saved"
+    )
 
 
 class PlacementsSavedResponse(FrozenModel):

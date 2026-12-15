@@ -23,6 +23,7 @@ from routines.testing import TEST_ZONE
 from routines.testing import build_test_service
 from routines.testing import init_git_workspace
 from routines.testing import make_workspace_paths
+from routines.testing import update_watch_of
 
 
 @pytest.fixture
@@ -132,6 +133,7 @@ def runner(
         chat_app=chat_app,
         notifier=notifier,
         clock=clock,
+        update_watch=update_watch_of(paths),
     )
 
 

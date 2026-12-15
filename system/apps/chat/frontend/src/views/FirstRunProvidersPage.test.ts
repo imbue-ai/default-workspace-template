@@ -10,7 +10,8 @@ const mocks = vi.hoisted(() => ({
   deleteAccount: vi.fn((_accountId: string) => Promise.resolve()),
   isChooserOpen: false,
   isPending: true,
-  finish: vi.fn(() => Promise.resolve()),
+  finish: vi.fn((_clientId: string) => Promise.resolve()),
+  noteShown: vi.fn((_clientId: string) => Promise.resolve()),
   open: vi.fn(),
   reportOnScreen: vi.fn(),
   // The tab a tile's click opens for its lane's sign-in page, or null where the click opens none.
@@ -23,6 +24,7 @@ vi.mock("../models/Providers", () => ({
   closeProviderChooser: vi.fn(),
   deleteAccount: mocks.deleteAccount,
   finishFirstRunProviderStep: mocks.finish,
+  noteFirstRunProviderStepShown: mocks.noteShown,
   getAccounts: () => mocks.accounts,
   getLanes: () => [
     { id: "anthropic", provider_name: "Anthropic", subtitle: "long", methods: [] },
@@ -159,8 +161,8 @@ async function removeAndConfirm(view: () => unknown, accountId: string): Promise
 
 function render(shell = { firstRunProviderStep: vi.fn() }) {
   const page = FirstRunProvidersPage();
-  const view = () => page.view!({ attrs: { shell } } as never);
-  return { view, shell };
+  const view = () => page.view!({ attrs: { shell, clientId: "client-1" } } as never);
+  return { view, shell, page };
 }
 
 describe("FirstRunProvidersPage", () => {
@@ -176,6 +178,8 @@ describe("FirstRunProvidersPage", () => {
     mocks.isChooserOpen = false;
     mocks.isPending = true;
     mocks.finish.mockClear();
+    mocks.noteShown.mockReset();
+    mocks.noteShown.mockImplementation(() => Promise.resolve());
     mocks.open.mockClear();
     mocks.signInTab = null;
     vi.restoreAllMocks();
@@ -350,7 +354,27 @@ describe("FirstRunProvidersPage", () => {
     await Promise.resolve();
 
     expect(mocks.finish).toHaveBeenCalledTimes(1);
+    expect(mocks.finish).toHaveBeenCalledWith("client-1");
     expect(shell.firstRunProviderStep).toHaveBeenCalledWith(false);
+  });
+
+  it("notes itself shown once as it is created, for the client the shell framed it in, and shrugs off a failure", async () => {
+    vi.spyOn(m, "redraw").mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mocks.noteShown.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+    const { view, page } = render();
+
+    page.oninit!({ attrs: { shell: { firstRunProviderStep: vi.fn() }, clientId: "client-1" } } as never);
+    view();
+    view();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(mocks.noteShown).toHaveBeenCalledTimes(1);
+    expect(mocks.noteShown).toHaveBeenCalledWith("client-1");
+    expect(warn).toHaveBeenCalledWith("Could not note the first run's provider page shown", expect.any(Error));
+    expect(isTileShown(view())).toBe(true);
+    warn.mockRestore();
   });
 
   it("ends every connected row in a Remove named for its account, beside the make-default button, not inside it", () => {

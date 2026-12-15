@@ -16,7 +16,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 
 from imbue.chat.accounts import Account
-from imbue.chat.accounts import UnknownAccountError
+from imbue.chat.accounts import AccountSignedOutError
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.background_tasks import BackgroundTask
@@ -1403,7 +1403,7 @@ class _SwitchJournal(MutableModel):
     def resolve_account(self, account_id: str) -> Account:
         self.note(f"resolved account {account_id}")
         if self.is_account_gone:
-            raise UnknownAccountError(f"no such account: {account_id}")
+            raise AccountSignedOutError(f"no such account: {account_id}")
         return _OPENAI_ACCOUNT
 
     def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:

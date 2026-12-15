@@ -46,6 +46,7 @@ function reply(timestamp: string, overrides: Partial<AssistantMessageEvent> = {}
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
     ...overrides,
   };
 }
@@ -153,6 +154,27 @@ describe("the last-message line under the latest message", () => {
     try {
       expect(root.querySelector(".last-message-mark")?.textContent).toBe("Last message 3 days ago");
       expect(root.querySelector(".last-message-mark__age")?.getAttribute("title")).toMatch(/^Last message .*2026/);
+    } finally {
+      m.mount(root, null);
+      root.remove();
+    }
+  });
+
+  it("leads with a clock glyph set like a tool chip's", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const events = [userMessage("2026-10-24T09:00:00Z"), reply("2026-10-24T10:00:00Z")];
+    m.mount(root, { view: () => m(LastMessageMark, { chatId: CHAT_ID, events }) });
+    try {
+      const mark = root.querySelector(".last-message-mark");
+      const glyph = mark?.firstElementChild;
+      expect(glyph?.tagName.toLowerCase()).toBe("svg");
+      expect(glyph?.classList.contains("last-message-mark__icon")).toBe(true);
+      expect(glyph?.getAttribute("width")).toBe("16");
+      expect(glyph?.getAttribute("stroke-width")).toBe("1.75");
+      expect(glyph?.innerHTML).toContain('<circle cx="12" cy="12" r="10"');
+      expect(mark?.classList.contains("type-caption")).toBe(true);
+      expect(mark?.classList.contains("type-literal")).toBe(false);
     } finally {
       m.mount(root, null);
       root.remove();
