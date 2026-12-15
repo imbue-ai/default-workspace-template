@@ -10,11 +10,10 @@ import tomllib
 from pathlib import Path
 from typing import Collection, NamedTuple, Sequence
 
+from update_self_skill.update_frontend_layout import FrontendLayout
 from update_self_skill.update_layout import (
     APPS_DIR,
-    FRONTEND_SOURCE_DIRS,
     FRONTEND_TOOLING_PATHS,
-    NPM_MANIFEST_PATHS,
     PLUGIN_MANIFEST_PATH,
     PROVISIONER_SCRIPT,
     PYPROJECT_PATH,
@@ -336,7 +335,8 @@ class ApplyPlan(NamedTuple):
     ``uv.lock`` that follows the pin, so it reinstalls the tool and re-syncs the venv;
     ``app_pyproject`` is a built-in app's ``pyproject.toml``, the shell's included,
     which only the venv installs (a user app's is its own project's); ``resyncs_venv`` is either. ``provisioner`` is
-    the pinned-toolchain re-run, keyed on the files the provisioner reads.
+    the pinned-toolchain re-run, keyed on the files the provisioner reads. ``frontend_layout`` is the
+    tree's own frontend build: which bundles a frontend apply builds, installs, snapshots and verifies.
     """
 
     frontend_src: bool
@@ -345,6 +345,7 @@ class ApplyPlan(NamedTuple):
     backend_manifest: bool
     app_pyproject: bool
     provisioner: bool
+    frontend_layout: FrontendLayout
 
     @property
     def frontend(self) -> bool:
@@ -363,12 +364,13 @@ def plan_apply(
     paths: Sequence[str],
     provisioner_inputs: Collection[str],
     user_package_directories: Collection[str],
+    frontend_layout: FrontendLayout,
 ) -> ApplyPlan:
     """Classify the merged diff's ``paths`` into an :class:`ApplyPlan`.
 
-    ``provisioner_inputs`` is :func:`read_provisioner_inputs` and
-    ``user_package_directories`` is ``user_packages.user_packages``, both for the tree
-    being applied. The frontend build
+    ``provisioner_inputs`` is :func:`read_provisioner_inputs`, ``user_package_directories``
+    is ``user_packages.user_packages`` and ``frontend_layout`` is
+    ``update_frontend_layout.read_frontend_layout``, all for the tree being applied. The frontend build
     output (``static/``) and ``node_modules`` are gitignored and never appear
     in a diff; they are covered by snapshots, not the plan.
     """
@@ -378,6 +380,8 @@ def plan_apply(
     backend_manifest = False
     app_pyproject = False
     provisioner = False
+    manifest_paths = frontend_layout.manifest_paths
+    source_dirs = frontend_layout.source_dirs
     for path in paths:
         if path in provisioner_inputs:
             provisioner = True
@@ -386,10 +390,10 @@ def plan_apply(
             # fetched from, and every bundle compiles its embed contract and service
             # icons in, so a pin move re-emits them like a frontend source change.
             frontend_src = True
-        if path in NPM_MANIFEST_PATHS:
+        if path in manifest_paths:
             frontend_manifest = True
         elif path in FRONTEND_TOOLING_PATHS or any(
-            path.startswith(f"{directory}/") for directory in FRONTEND_SOURCE_DIRS
+            path.startswith(f"{directory}/") for directory in source_dirs
         ):
             # Everything under a frontend counts, not just src/: the entry
             # document, the vite and TypeScript configs and the public assets
@@ -413,6 +417,7 @@ def plan_apply(
         backend_manifest=backend_manifest,
         app_pyproject=app_pyproject,
         provisioner=provisioner,
+        frontend_layout=frontend_layout,
     )
 
 

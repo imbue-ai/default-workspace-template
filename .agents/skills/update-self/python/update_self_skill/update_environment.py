@@ -24,7 +24,6 @@ from update_self_skill.update_apply_contract import (
 from update_self_skill.update_banding import ExpendWrapper
 from update_self_skill.update_classification import ApplyPlan
 from update_self_skill.update_layout import (
-    FRONTEND_BUNDLES,
     MNGR_ASSETS_SCRIPT,
     MNGR_EXECUTABLE,
     MNGR_PLUGIN_KEY,
@@ -107,8 +106,8 @@ def snapshot_targets(
 ) -> list[tuple[str, Path]]:
     """The state the apply's destructive steps can destroy, by plan.
 
-    Every entry is a directory restored by a plain copy: the built bundles
-    (the shell's and the chat's) and the npm workspace's ``node_modules`` (the
+    Every entry is a directory restored by a plain copy: every bundle the merged
+    tree builds (``plan.frontend_layout``) and the npm workspace's ``node_modules`` (the
     build and ``npm ci`` both delete before they produce) and the mngr tool
     environment (``uv tool install --reinstall`` rebuilds it from scratch). The
     venv every app runs from is never copied: the apply syncs the merged tree into
@@ -120,7 +119,7 @@ def snapshot_targets(
     """
     targets: list[tuple[str, Path]] = []
     if plan.frontend:
-        for bundle in FRONTEND_BUNDLES:
+        for bundle in plan.frontend_layout.bundles:
             targets.append((bundle.snapshot_name, repo_root / bundle.static_dir))
     if plan.frontend_manifest:
         targets.append(("node_modules", repo_root / NPM_ROOT_DIR / "node_modules"))

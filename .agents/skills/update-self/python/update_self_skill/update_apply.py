@@ -98,23 +98,25 @@ from update_self_skill.update_environment import (
     take_snapshots,
     undo_venv_swap,
 )
+from update_self_skill.update_frontend_layout import (
+    FrontendBundle,
+    FrontendLayout,
+    read_frontend_layout,
+)
 from update_self_skill.update_layout import (
     APPS_DIR,
     BUNDLE_STAMP_FILENAME,
     DEFAULT_WORKSPACE_URL,
     ENV_WORKSPACE_URL,
-    FRONTEND_BUNDLES,
-    FRONTEND_DIR,
     MANIFEST_FILENAME,
     MNGR_ASSETS_DIR,
     MNGR_ASSETS_SCRIPT,
     MNGR_ASSETS_STAGING_DIR,
     NPM_ROOT_DIR,
     PROVISIONER_SCRIPT,
-    STAMPING_POSTBUILD_PATTERN,
     SUPERVISORD_CONF,
     SUPERVISORD_DROPIN_DIR,
-    FrontendBundle,
+    SYSTEM_INTERFACE_DIR,
 )
 from update_self_skill.update_ledger import (
     LedgerCommitError,
@@ -525,43 +527,16 @@ def _refuse_a_merge_that_leaves_an_update_rolled_back(
     )
 
 
-def stamped_paths(postbuild: str) -> tuple[str, ...] | None:
-    """The paths, relative to the frontend directory, whose trees a stamping ``postbuild``
-    writes into its bundle; ``None`` for a ``postbuild`` that writes no stamp."""
-    match = STAMPING_POSTBUILD_PATTERN.search(postbuild)
-    if match is None:
-        return None
-    return tuple(ref.removeprefix("HEAD:") for ref in match.group("refs").split())
-
-
-def _read_postbuild(frontend_dir: Path) -> str | None:
-    try:
-        scripts = json.loads((frontend_dir / "package.json").read_text()).get("scripts")
-    except (OSError, json.JSONDecodeError, AttributeError):
-        return None
-    postbuild = scripts.get("postbuild") if isinstance(scripts, dict) else None
-    return postbuild if isinstance(postbuild, str) else None
-
-
-def merged_stamped_paths(
-    repo_root: Path, bundle: FrontendBundle
-) -> tuple[str, ...] | None:
-    """The paths the merged tree's build of one bundle stamps, relative to its frontend directory;
-    ``None`` when its ``postbuild`` writes no stamp this apply can read."""
-    postbuild = _read_postbuild(repo_root / bundle.frontend_dir)
-    return None if postbuild is None else stamped_paths(postbuild)
-
-
 def expected_frontend_tree_hash(
-    repo_root: Path, runner: Runner, bundle: FrontendBundle, paths: Sequence[str]
+    repo_root: Path, runner: Runner, bundle: FrontendBundle
 ) -> str | None:
     """The stamp the merged tree's own build of one bundle writes: the hashes of the trees its
-    ``postbuild`` names (``paths``), resolved as that ``postbuild`` resolves them. ``None`` when
-    git cannot answer (verification then degrades to the index-only check with a warning rather
-    than blocking an apply over a read failure)."""
+    ``postbuild`` names, resolved as that ``postbuild`` resolves them. ``None`` when git cannot
+    answer (verification then degrades to the page-only check with a warning rather than
+    blocking an apply over a read failure)."""
     frontend_dir = repo_root / bundle.frontend_dir
     result = runner.run(
-        ["git", "rev-parse", *(f"HEAD:{path}" for path in paths)],
+        ["git", "rev-parse", *(f"HEAD:{path}" for path in bundle.stamped_paths)],
         cwd=str(frontend_dir),
         capture_output=True,
         text=True,
@@ -572,6 +547,12 @@ def expected_frontend_tree_hash(
     return (getattr(result, "stdout", "") or "").strip() or None
 
 
+def _holds_a_page(bundle_dir: Path) -> bool:
+    """Whether a build wrote a bundle into ``bundle_dir`` at all: vite empties it first, and
+    every bundle carries at least one HTML document."""
+    return bundle_dir.is_dir() and any(bundle_dir.glob("*.html"))
+
+
 def _read_bundle_stamp(bundle_dir: Path) -> str | None:
     try:
         return (bundle_dir / BUNDLE_STAMP_FILENAME).read_text().strip() or None
@@ -579,9 +560,7 @@ def _read_bundle_stamp(bundle_dir: Path) -> str | None:
         return None
 
 
-def _worker_bundle_reject_reason(
-    source: Path, is_stamped: bool, expected_hash: str | None, bundle: FrontendBundle
-) -> str | None:
+def _worker_bundle_reject_reason(source: Path, expected_hash: str | None) -> str | None:
     """Why the worker tree's bundle for one app (``source``) cannot be installed as-is, or
     ``None``.
 
@@ -592,17 +571,11 @@ def _worker_bundle_reject_reason(
     correct bundle is still produced (only the "what the worker validated is
     what ships" guarantee is lost, which the caller's note says).
     """
-    index_name = Path(bundle.index_path).name
-    if not (source / index_name).exists():
-        return f"holds no built bundle ({index_name} missing)"
-    if not is_stamped:
-        return (
-            "cannot be verified against the merged source, whose build of it writes no stamp "
-            "this apply can read"
-        )
+    if not _holds_a_page(source):
+        return "holds no built bundle (no HTML document)"
     if expected_hash is None:
         # Cannot verify (git could not resolve the merged frontend tree); the
-        # index-only acceptance is all there is.
+        # page-only acceptance is all there is.
         return None
     stamp = _read_bundle_stamp(source)
     if stamp is None:
@@ -623,13 +596,13 @@ def _assert_bundles_built(
     expected_hashes: Mapping[str, str | None] | None,
     *,
     live_service_restarted: bool,
-    bundles: Sequence[FrontendBundle] = FRONTEND_BUNDLES,
+    bundles: Sequence[FrontendBundle],
 ) -> None:
-    """Raise unless the build actually left every servable bundle (``bundles``: every
-    one by default) of the merged source behind.
+    """Raise unless the build actually left every servable bundle (``bundles``) of the
+    merged source behind.
 
     A build tool that empties its output directory and then exits 0 without
-    writing passes an exit-code check while leaving nothing to serve; the index
+    writing passes an exit-code check while leaving nothing to serve; the page
     check catches that. The stamp comparison is the consistency check on top:
     whatever is installed (a copied worker bundle, or a live build whose
     postbuild stamped it) must have been built from the merged tree's frontend
@@ -639,11 +612,11 @@ def _assert_bundles_built(
     without a git repo writes none).
     """
     for bundle in bundles:
-        index = repo_root / bundle.index_path
-        if not index.exists():
+        static = repo_root / bundle.static_dir
+        if not _holds_a_page(static):
             raise ApplyFailed(
                 f"the frontend build reported success but wrote no {bundle.app} bundle "
-                f"({index} is missing)",
+                f"({static} holds no HTML document)",
                 live_service_restarted=live_service_restarted,
             )
         expected_hash = (
@@ -673,6 +646,7 @@ def _one_line(stamp: str) -> str:
 
 def _install_or_build_bundles(
     worker_tree: Path | None,
+    bundles: Sequence[FrontendBundle],
     repo_root: Path,
     runner: Runner,
     expend: ExpendWrapper,
@@ -681,12 +655,12 @@ def _install_or_build_bundles(
     """Put the merged source's bundles in place: the worker's, or a live build.
 
     ``worker_tree`` is the worker's checkout once the caller has verified each of its
-    bundles against the merged source (:func:`_worker_bundle_reject_reason`); each is
+    ``bundles`` against the merged source (:func:`_worker_bundle_reject_reason`); each is
     copied over the app's served directory as-is, so what the worker validated is
     exactly what ships. Otherwise one ``npm run build`` at the npm root emits them all.
     """
     if worker_tree is not None:
-        for bundle in FRONTEND_BUNDLES:
+        for bundle in bundles:
             source = worker_tree / bundle.static_dir
             destination = repo_root / bundle.static_dir
             try:
@@ -728,10 +702,12 @@ _NOT_RECOVERED = RecoveryOutcome(is_recovered=False, is_frontend_confirmed=False
 
 
 class _RestoredFrontend(NamedTuple):
-    """What a restored tree's frontend looks like: where npm runs and which bundles it serves."""
+    """What a restored tree's frontend looks like: where npm runs, which bundles it serves, and
+    whether it builds one this apply cannot locate."""
 
     npm_root: Path
     bundles: tuple[FrontendBundle, ...]
+    has_unlocated: bool
     is_npm_workspace: bool
 
 
@@ -739,15 +715,24 @@ class _RestoredFrontend(NamedTuple):
 # ``_is_recovery_npm_ci_needed`` once every workspace has updated past the release that
 # introduced the ``system/`` npm workspace: a rollback can then only land on a tree
 # that has it.
-def _restored_frontend_layout(repo_root: Path) -> _RestoredFrontend:
-    """The frontend layout of the tree the rollback restored.
+def _is_shell_bundle(bundle: FrontendBundle) -> bool:
+    return bundle.frontend_dir.startswith(f"{SYSTEM_INTERFACE_DIR}/")
+
+
+def _restored_frontend_layout(
+    repo_root: Path, forward: FrontendLayout
+) -> _RestoredFrontend:
+    """The frontend layout of the tree the rollback restored, out of ``forward``, the layout
+    of the tree it rolled back from.
 
     A tree with no npm workspace at ``system/`` and no chat frontend builds its one
     bundle from the shell's own frontend directory, with the node_modules there. The
     forward apply never asks this (the merged tree always has the workspace), but a
     rollback lands on whatever tree the workspace ran before -- which, workspace or not,
     serves only the bundles whose frontends it carries: one from before an app's
-    frontend existed (getting_started's, say) cannot build that app's bundle.
+    frontend existed (getting_started's, say) cannot build that app's bundle. Where each
+    bundle goes is read from the forward tree, whose ``postbuild``s stamp every bundle; a
+    tree from before the stamps does not say.
 
     A frontend is told by its tracked manifest, not its directory: the rollback removes the
     tracked files, but the forward build leaves ignored files under a frontend's
@@ -758,17 +743,25 @@ def _restored_frontend_layout(repo_root: Path) -> _RestoredFrontend:
     # every other bundle depends on the restored tree carrying its app's frontend.
     served = tuple(
         bundle
-        for bundle in FRONTEND_BUNDLES
-        if bundle.frontend_dir == FRONTEND_DIR
+        for bundle in forward.bundles
+        if _is_shell_bundle(bundle)
         or (repo_root / bundle.frontend_dir / "package.json").is_file()
     )
+    has_unlocated = any(
+        (repo_root / package_dir / "package.json").is_file()
+        for package_dir in forward.unlocated
+    )
     if (repo_root / NPM_ROOT_DIR / "package.json").is_file():
-        return _RestoredFrontend(repo_root / NPM_ROOT_DIR, served, True)
-    return _RestoredFrontend(repo_root / FRONTEND_DIR, served, False)
+        return _RestoredFrontend(repo_root / NPM_ROOT_DIR, served, has_unlocated, True)
+    shell_frontend = next(
+        (bundle.frontend_dir for bundle in served if _is_shell_bundle(bundle)),
+        f"{SYSTEM_INTERFACE_DIR}/frontend",
+    )
+    return _RestoredFrontend(repo_root / shell_frontend, served, has_unlocated, False)
 
 
 def _remove_outputs_the_restored_tree_does_not_produce(
-    repo_root: Path, frontend: _RestoredFrontend
+    repo_root: Path, forward: FrontendLayout, frontend: _RestoredFrontend
 ) -> None:
     """Remove what the forward apply generated that the restored tree has no producer for.
 
@@ -779,7 +772,7 @@ def _remove_outputs_the_restored_tree_does_not_produce(
     tree neither tracks nor ignores them -- left standing they keep the tree dirty and
     every later apply refused. Every rollback path lands on such a tree the same way.
     """
-    for bundle in FRONTEND_BUNDLES:
+    for bundle in forward.bundles:
         unserved_static = repo_root / bundle.static_dir
         if bundle not in frontend.bundles and unserved_static.exists():
             shutil.rmtree(unserved_static)
@@ -920,6 +913,13 @@ def _recover_running_state(
     try:
         failed = set(restore_snapshots(snapshots))
         restored = {record.name for record in snapshots} - failed
+        # By where each copy came from, not its name: a marker an older apply wrote
+        # names its copies its own way.
+        restored_sources = {
+            Path(record.source).resolve()
+            for record in snapshots
+            if record.name not in failed
+        }
         is_venv_restored = venv_swap is None or undo_venv_swap(repo_root, venv_swap)
         if provisioner_ran:
             provisioner_failure = run_provisioner(runner, repo_root)
@@ -933,10 +933,16 @@ def _recover_running_state(
         # Only the bundles the restored tree serves count, at the npm root that tree
         # has: a rollback into a tree without the npm workspace has neither a chat
         # bundle to restore nor a workspace to build it from.
-        frontend = _restored_frontend_layout(repo_root)
-        _remove_outputs_the_restored_tree_does_not_produce(repo_root, frontend)
-        if plan.frontend and any(
-            bundle.snapshot_name not in restored for bundle in frontend.bundles
+        frontend = _restored_frontend_layout(repo_root, plan.frontend_layout)
+        _remove_outputs_the_restored_tree_does_not_produce(
+            repo_root, plan.frontend_layout, frontend
+        )
+        if plan.frontend and (
+            frontend.has_unlocated
+            or any(
+                (repo_root / bundle.static_dir).resolve() not in restored_sources
+                for bundle in frontend.bundles
+            )
         ):
             # No copy to put back: compile from source. node_modules likewise
             # has to match the restored lockfile when its own copy is gone, and
@@ -1139,7 +1145,7 @@ def _report_emergency(
     # out of exactly the failure that gets here. Only pointed at when the apply
     # touched the frontend -- after a backend-only apply the bundle copy is
     # byte-identical to what is already being served.
-    for bundle in FRONTEND_BUNDLES:
+    for bundle in plan.frontend_layout.bundles:
         bundle_copy = snapshots_root(repo_root) / bundle.snapshot_name
         if plan.frontend and bundle_copy.exists():
             sys.stderr.write(
@@ -1400,6 +1406,7 @@ def apply_update(
         [path for _, path in name_status],
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
+        read_frontend_layout(repo_root),
     )
 
     unresolved_frontend_failure: str | None = None
@@ -1427,30 +1434,26 @@ def apply_update(
     # runs for it.
     expected_bundle_hashes: dict[str, str | None] | None = None
     usable_worker_tree: Path | None = None
+    bundles = plan.frontend_layout.bundles
     if plan.frontend:
-        stamped: dict[str, tuple[str, ...] | None] = {}
         expected_bundle_hashes = {}
-        for bundle in FRONTEND_BUNDLES:
-            paths = merged_stamped_paths(repo_root, bundle)
-            stamped[bundle.app] = paths
-            expected_bundle_hashes[bundle.app] = (
-                None
-                if paths is None
-                else expected_frontend_tree_hash(repo_root, runner, bundle, paths)
+        for bundle in bundles:
+            expected_bundle_hashes[bundle.app] = expected_frontend_tree_hash(
+                repo_root, runner, bundle
             )
-            if paths is None:
-                sys.stderr.write(
-                    f"note: the merged {bundle.frontend_dir}/package.json's postbuild writes "
-                    f"no stamp this apply can read, so the {bundle.app} bundle cannot be "
-                    "verified against the merged source.\n"
-                )
-            elif expected_bundle_hashes[bundle.app] is None:
+            if expected_bundle_hashes[bundle.app] is None:
                 sys.stderr.write(
                     f"note: could not resolve the merged tree's {bundle.frontend_dir} hash, so "
                     f"the {bundle.app} bundle cannot be verified against the merged source; "
-                    "accepting it on its index alone.\n"
+                    "accepting it on its HTML documents alone.\n"
                 )
-        if marker.worker_tree is not None:
+        for package_dir in plan.frontend_layout.unlocated:
+            sys.stderr.write(
+                f"note: the merged {package_dir}/package.json builds a bundle, but its postbuild "
+                "writes no stamp this apply can read, so the bundle cannot be found, verified "
+                "or installed from the worker's tree; building live instead.\n"
+            )
+        if marker.worker_tree is not None and not plan.frontend_layout.unlocated:
             # All or nothing: the bundles are built together from one tree, and a
             # live build emits them all, so one that cannot be installed means a
             # live build for all of them.
@@ -1458,11 +1461,9 @@ def apply_update(
             rejections = {
                 bundle: _worker_bundle_reject_reason(
                     worker_tree / bundle.static_dir,
-                    stamped[bundle.app] is not None,
                     expected_bundle_hashes[bundle.app],
-                    bundle,
                 )
-                for bundle in FRONTEND_BUNDLES
+                for bundle in bundles
             }
             if all(reason is None for reason in rejections.values()):
                 usable_worker_tree = worker_tree
@@ -1601,13 +1602,17 @@ def apply_update(
         if plan.frontend:
             _install_or_build_bundles(
                 usable_worker_tree,
+                bundles,
                 repo_root,
                 runner,
                 expend,
                 _FRONTEND_BUILD_TIMEOUT_SECONDS,
             )
             _assert_bundles_built(
-                repo_root, expected_bundle_hashes, live_service_restarted=False
+                repo_root,
+                expected_bundle_hashes,
+                live_service_restarted=False,
+                bundles=bundles,
             )
             _advance(PHASE_BUILT)
 
@@ -1990,8 +1995,10 @@ def _touched_critical_apps(
     apps_dir = repo_root / APPS_DIR
     if not apps_dir.is_dir():
         return []
-    rebuilt_bundle_owners = (
-        {bundle.app for bundle in FRONTEND_BUNDLES} if plan.frontend else set()
+    rebuilt_frontend_dirs = (
+        [bundle.frontend_dir for bundle in plan.frontend_layout.bundles]
+        if plan.frontend
+        else []
     )
     touched: list[tuple[str, str | None]] = []
     for directory in sorted(apps_dir.iterdir()):
@@ -2012,7 +2019,10 @@ def _touched_critical_apps(
         app_directory = f"{APPS_DIR}/{directory.name}"
         is_touched = (
             any(path.startswith(f"{app_directory}/") for path in paths)
-            or name in rebuilt_bundle_owners
+            or any(
+                frontend_dir.startswith(f"{app_directory}/")
+                for frontend_dir in rebuilt_frontend_dirs
+            )
             or plan.resyncs_venv
             or (name == SHELL_PROGRAM and plan.backend)
         )
@@ -2307,6 +2317,8 @@ def _run_rollback(
 ) -> int:
     """Revert the merge forward, restore the copies, restart the touched programs, and
     confirm health. Every ``return`` here has already settled the record."""
+    # Read before the revert, while the tree that built the update's bundles is on disk.
+    forward_layout = read_frontend_layout(repo_root)
     reverted = runner.run(
         ["git", "revert", "-m", "1", "--no-commit", record.merge_sha],
         cwd=str(repo_root),
@@ -2344,7 +2356,9 @@ def _run_rollback(
     failed = restore_snapshots(record.snapshots)
     try:
         _remove_outputs_the_restored_tree_does_not_produce(
-            repo_root, _restored_frontend_layout(repo_root)
+            repo_root,
+            forward_layout,
+            _restored_frontend_layout(repo_root, forward_layout),
         )
     except OSError as exc:
         failed.append(
@@ -2359,6 +2373,7 @@ def _run_rollback(
         changed,
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
+        forward_layout,
     ).resyncs_venv
     if resyncs_venv:
         try:
@@ -2611,10 +2626,13 @@ def recover(
     marker.pid = os.getpid()
     write_marker(marker, repo_root, now)
     name_status = diff_name_status(repo_root, marker.rollback_to, runner)
+    # Read before the tree restore, like the rest of the plan: the bundles to remove are
+    # the ones the interrupted apply's tree builds.
     plan = plan_apply(
         [path for _, path in name_status],
         read_provisioner_inputs(repo_root),
         user_packages.user_packages(repo_root),
+        read_frontend_layout(repo_root),
     )
     try:
         # Before anything commits: an apply killed inside its merge left the
@@ -2642,7 +2660,9 @@ def recover(
         if marker.venv_swap is not None:
             undo_venv_swap(repo_root, marker.venv_swap)
         _remove_outputs_the_restored_tree_does_not_produce(
-            repo_root, _restored_frontend_layout(repo_root)
+            repo_root,
+            plan.frontend_layout,
+            _restored_frontend_layout(repo_root, plan.frontend_layout),
         )
         if marker.provisioner_ran:
             provisioner_failure = run_provisioner(runner, repo_root)
