@@ -239,6 +239,14 @@
   background-color: #4752c4;
 }
 
+.tour-card [data-tour-link="slack"] {
+  background-color: #4a154b;
+}
+
+.tour-card [data-tour-link="slack"]:hover {
+  background-color: #3a0f3b;
+}
+
 /* A code to scan (views/TourQr.ts) is dark on light whatever the workspace wears: it is what a phone's camera reads. */
 .tour-qr {
   background-color: white;

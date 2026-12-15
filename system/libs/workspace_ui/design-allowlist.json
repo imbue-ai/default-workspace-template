@@ -117,6 +117,16 @@
       "reason": "Discord's own colour for its buttons on hover, on the tour card's link to Discord."
     },
     {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #4a154b;",
+      "reason": "The tour card's link to Slack wears Slack's own colour, as Slack's own buttons do."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #3a0f3b;",
+      "reason": "A darker shade of Slack's own colour, on the tour card's link to Slack while the pointer is over it."
+    },
+    {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
       "match": "zIndex: String(index + 1)",
       "reason": "Bubbles stack by their order, a local number computed at runtime."

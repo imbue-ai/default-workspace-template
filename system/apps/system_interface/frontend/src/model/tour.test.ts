@@ -90,6 +90,7 @@ describe("the tour's state machine", () => {
     expect(idsWhere((card) => card.links.length > 0)).toEqual(["feedback"]);
     expect(TOUR_CARDS.find((card) => card.id === "feedback")?.links).toEqual([
       { label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", brand: "discord", hasQr: true },
+      { label: "Join Slack", url: "https://tryimbue.link/studioslack", brand: "slack", hasQr: true },
     ]);
     expect(idsWhere((card) => card.image !== null || card.bullets !== null)).toEqual([]);
     // The icons a card's words name are ones the card can draw.

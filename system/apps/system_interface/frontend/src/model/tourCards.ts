@@ -49,7 +49,7 @@ export interface TourImage {
 }
 
 /** The places a card's link can go to; the stylesheet gives each one's button that place's own colour. */
-export type TourLinkBrand = "discord";
+export type TourLinkBrand = "discord" | "slack";
 
 export interface TourLink {
   readonly label: string;
@@ -171,7 +171,10 @@ export const TOUR_CARDS: readonly TourCard[] = [
       "Come hang out with the team and other Studio users:",
     chromeAnchor: "help",
     width: 330,
-    links: [{ label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", brand: "discord", hasQr: true }],
+    links: [
+      { label: "Join Discord", url: "https://discord.com/invite/GvK8MsCVgk", brand: "discord", hasQr: true },
+      { label: "Join Slack", url: "https://tryimbue.link/studioslack", brand: "slack", hasQr: true },
+    ],
   }),
   card({
     id: "done",
