@@ -270,6 +270,18 @@ def summary_section(path: Path, text: str) -> str:
 
 
 @pure
+def message_section(trigger_text: str) -> str:
+    """The prompt's closing passage: the message the chat switched with, or, for a switch made with none (a worker
+    ``switch-account`` moved), what to do without one."""
+    if trigger_text:
+        return f"The user's message, which you are answering now:\n\n{trigger_text}"
+    return (
+        "No message came with this switch. If your predecessor's work was unfinished, carry on with it now; "
+        "otherwise reply in one short line that you are ready to continue, and end your turn."
+    )
+
+
+@pure
 def background_tasks_section(tasks: tuple[BackgroundTask, ...]) -> str:
     """The prompt's table of the tasks the chat waited on as it moved, or '' when there were none.
 
@@ -1157,7 +1169,7 @@ class HandoffRunner:
                 workers_left_behind=workers_left_behind_section(
                     source_account, self._deps.workers_left_behind(record.chat_id, retiring.account_id)
                 ),
-                message=trigger_text,
+                message=message_section(trigger_text),
             )
         except (KeyError, ValueError) as e:
             # An edited reference document with an unknown placeholder or a stray ``$``.

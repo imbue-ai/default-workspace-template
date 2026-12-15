@@ -11,6 +11,4 @@ Open steps from the previous agent carry over: run `tk steps`, continue the ones
 
 This chat moved from the ${source_lane} lane (${source_account}) to the ${target_lane} lane (account ${target_account}).
 
-${workers_left_behind}The user's message, which you are answering now:
-
-${message}
+${workers_left_behind}${message}

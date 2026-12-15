@@ -1712,3 +1712,34 @@ def test_the_prompt_names_the_account_left_and_the_workers_still_running_on_it(t
     assert "still run on Anthropic: update-self." in prompt
     assert "create_worker.py switch-account --name <name>" in prompt
     assert "${" not in prompt
+
+
+def test_a_switch_with_no_message_tells_the_successor_to_carry_on_rather_than_answer_nothing(tmp_path: Path) -> None:
+    """``switch-account`` moves a worker with no message; on another lane its successor's prompt is all it gets, so
+    the prompt has to say what to do without a message instead of handing it an empty one to answer."""
+    workspace, _, successor = _workspace(tmp_path, phase=HandoffPhase.SUMMARIZING)
+    workspace.update_record(
+        workspace.chat_id,
+        "h-1",
+        lambda current: current.model_copy_update(
+            to_update(
+                current.field_ref().handoff,
+                current.handoff.model_copy_update(
+                    to_update(current.handoff.field_ref().trigger_text, ""),
+                    to_update(current.handoff.field_ref().held_sends, ()),
+                )
+                if current.handoff is not None
+                else None,
+            )
+        ),
+    )
+
+    _runner(workspace).run(workspace.chat_id, "h-1")
+
+    prompt = workspace.delivered_prompt()
+    assert prompt.rstrip().endswith(
+        "No message came with this switch. If your predecessor's work was unfinished, carry on with it now; "
+        "otherwise reply in one short line that you are ready to continue, and end your turn."
+    )
+    assert "The user's message" not in prompt
+    assert [target for target, _, _ in workspace.delivered[1:]] == [successor]
