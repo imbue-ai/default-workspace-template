@@ -78,7 +78,9 @@ It runs as the `onboarding-checklist` supervisord program
 the port through `forward_port.py` before the server starts, at boot, so the
 launcher lists the app and the desktop can open it on a workspace nobody has
 opened it in. The shell stops the program a minute after its last window
-closes and starts it again on the next request (`stop_when_no_windows`). The
+closes and starts it again on the next request (`stop_when_no_windows`), or
+before the shell shows the checklist by itself, so that window never opens on
+the loading page of a stopped app. The
 entry point never registers, so a preview (`[preview]` in `app.toml`) boots it
 on a free port beside the live one with `ONBOARDING_CHECKLIST_PORT` and
 `ONBOARDING_CHECKLIST_HOST`.

@@ -242,7 +242,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   layout, not a pulled-out window). As the last card shows, and when
   Exit is pressed on a card before it, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
-  the checklist reads its tour item done. The page places nothing itself: the
+  the checklist reads its tour item done. The relay asks the shell to start
+  the checklist's app first when it is stopped, and to wait for it, so a
+  window nobody clicked for never comes up on a stopped app's loading page
+  (`ShellState.bring_up_stopped_app`). The page places nothing itself: the
   shell puts the window the relay shows on screen as it does any it opens or
   raises for this client, a new one in front where the checklist's manifest
   says its windows first open (the desktop's bottom-left corner), and one
