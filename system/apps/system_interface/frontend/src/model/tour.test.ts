@@ -136,7 +136,7 @@ function seenRecord(resumeCardId: string | null, isFinished: boolean, isChecklis
   return { isSeen: true, resumeCardId, isFinished, isChecklistOffered };
 }
 
-/** The record of a fresh workspace whose checklist the agent's first work put on screen. */
+/** The record of a fresh workspace whose checklist the agent's work put on screen by itself. */
 const CHECKLIST_OFFERED: TourRecord = { ...UNSEEN_TOUR, isChecklistOffered: true };
 
 /** Let every record write the controller started settle, and what it does once one has. */
