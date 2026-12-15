@@ -1,0 +1,1 @@
+Tool chips, the chip detail panel and the provider chooser's account buttons show the shared hover tooltip instead of the browser's: a tool chip gives its full phrase, with the tool's own name on a second line only for a connected service's tool, whose phrase does not say which service it came from, and the icon-only remove-account button gains a tooltip.
