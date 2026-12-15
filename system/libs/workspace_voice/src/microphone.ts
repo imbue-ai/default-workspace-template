@@ -21,14 +21,20 @@ const BLOCKED_NAMES = new Set(["NotAllowedError", "PermissionDeniedError", "Secu
 const MISSING_NAMES = new Set(["NotFoundError", "DevicesNotFoundError", "OverconstrainedError"]);
 const BUSY_NAMES = new Set(["NotReadableError", "TrackStartError", "AbortError"]);
 
+// Read by shape rather than ``instanceof``: an error from another frame's realm is no ``Error`` of this one.
+function stringProperty(error: unknown, key: "name" | "message"): string {
+  if (typeof error !== "object" || error === null) return "";
+  const value: unknown = (error as Partial<Record<typeof key, unknown>>)[key];
+  return typeof value === "string" ? value : "";
+}
+
 function errorName(error: unknown): string {
-  return typeof error === "object" && error !== null && "name" in error && typeof error.name === "string"
-    ? error.name
-    : "";
+  return stringProperty(error, "name");
 }
 
 function errorMessage(error: unknown): string {
-  if (error instanceof Error && error.message !== "") return error.message;
+  const message = stringProperty(error, "message");
+  if (message !== "") return message;
   if (typeof error === "string" && error !== "") return error;
   return "unknown error";
 }
