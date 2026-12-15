@@ -228,7 +228,7 @@ dev = [
     # What runner_test.py asserts the API document with.
     "app-schema[testing]",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
     # The harden pass's browser tests: the repo-root venv and conftest do not reach this suite,
     # so its own venv carries Playwright (which drives Fortress by path) and the plugin behind
     # each browser test's pytest.mark.timeout marker.
