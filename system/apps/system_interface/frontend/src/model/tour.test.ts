@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  CHECKLIST_WAIT_AFTER_WORKING_MS,
   FIRST_CONVERSATION_WORD_WAIT_MS,
   IDLE_TOUR,
-  CHECKLIST_WAIT_AFTER_WORKING_MS,
   TourController,
   cardShown,
+  checklistWaitFromSearch,
   chromeAnchorShown,
   dismissBadge,
   dismissCoach,
@@ -17,7 +18,6 @@ import {
   previousCard,
   showCoach,
   startTour,
-  checklistWaitFromSearch,
   UNSEEN_TOUR,
 } from "./tour";
 import type { TourRecord } from "./tour";
