@@ -6122,9 +6122,9 @@ def _put_an_agent_to_work(server: RunningWorkspace) -> None:
 def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left_and_no_tour(
     tmp_path: Path, page: Page
 ) -> None:
-    """In a new workspace, the first time an agent goes to work the checklist's window opens at the desktop's
-    bottom-left, fitted to its list and in front, and no tour card shows. The workspace's record says the checklist
-    was offered and no tour seen."""
+    """In a new workspace whose shell has no checklist wait, the first time an agent goes to work the checklist's
+    window opens at the desktop's bottom-left, fitted to its list and in front, and no tour card shows. The
+    workspace's record says the checklist was offered and no tour seen."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is False
