@@ -1,0 +1,1 @@
+The shared hover tooltip (`hoverTooltipAttrs`) takes `tone: "danger"`: its own shape and padding in the danger banner's colours, for a tooltip that explains a failure or why something cannot be used. The design-system guide lists it.
