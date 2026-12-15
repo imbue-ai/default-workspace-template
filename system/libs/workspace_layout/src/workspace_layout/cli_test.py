@@ -37,7 +37,7 @@ from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import ParticipantKey
 from workspace_layout.primitives import WindowId
-from workspace_layout.records import DesktopShortcut
+from workspace_layout.records import ShortcutView
 from workspace_layout.records import WindowView
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
@@ -506,11 +506,13 @@ def test_desktops_and_list_read_the_inventory_document(
         launch_paths=[new_viewer],
         default_shortcuts=[DefaultShortcut(launch=LaunchPathId("new"), mode=ShortcutMode.FOCUS)],
     )
-    shortcut = DesktopShortcut.model_validate(
+    shortcut = ShortcutView.model_validate(
         {
             "target": {"kind": "launch", "app": "files", "launch": "new"},
             "mode": "focus",
             "cell": {"column": 0, "row": 0},
+            "app_display_name": "Files",
+            "launch_label": "New File Viewer",
         }
     )
     home = fake_desktop("home", [_FILES_WINDOW])
@@ -659,11 +661,13 @@ def test_shortcut_verbs_post_for_the_person_behind_the_client_and_print_their_sh
         "target": {"kind": "launch", "app": "docs", "launch": "open"},
         "mode": "new",
         "cell": {"column": 1, "row": 0},
+        "app_display_name": "Docs",
+        "launch_label": "Docs",
     }
     loopback_shell.op_answer = ShortcutsOpAnswer(
         client_id=ClientId("c2"),
         person=ParticipantKey("user:u-2"),
-        shortcuts=(DesktopShortcut.model_validate(row),),
+        shortcuts=(ShortcutView.model_validate(row),),
     ).model_dump(mode="json")
     assert run_layout_cli(["shortcuts", "--client", "c2", "--json"], layout_context) == 0
     assert json.loads(capsys.readouterr().out) == {"person": "user:u-2", "shortcuts": [row]}

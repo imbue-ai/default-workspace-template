@@ -91,6 +91,10 @@ export interface DesktopShortcut {
   readonly target: ShortcutTarget;
   readonly mode: ShortcutMode;
   readonly cell: GridCell;
+  /** What the app and the launch path were called when the shortcut was made, so a shortcut whose app is gone can
+   *  still be named; absent on one made before the shell kept them. Never sent back: the shell records them. */
+  readonly app_display_name?: string | null;
+  readonly launch_label?: string | null;
 }
 
 /** Every person's shortcuts, by person key (the per-person desktop icons plan): ``owner`` for the workspace owner,
@@ -195,7 +199,8 @@ export interface LaunchPath {
   readonly params: readonly string[];
   /** The fixed name-value pairs the shell sends with every launch of the path. */
   readonly presets: Readonly<Record<string, string>>;
-  /** The param the launcher fills with typed text, which makes this a free-text row; null for none. */
+  /** The param the launcher fills with typed text, which makes this a free-text row, or, on a path with
+   *  ``app_params``, the one an ask about the app fills with its text; null for none. */
   readonly text_param: string | null;
   /** The param the shell fills with text to be drafted rather than sent (a free-text row too, and what the avatar
    *  dialog's draft goes through); null for none. */
@@ -204,7 +209,8 @@ export interface LaunchPath {
    *  section 7.5); never a launcher row; null for none. */
   readonly mention_param: string | null;
   /** The params the shell fills with the name and display name of the app whose window's "Chat about this app"
-   *  button was pressed (the multiplayer spec, section 9.2); never a launcher row; null for none. */
+   *  button was pressed (the multiplayer spec, section 9.2), or that a page asked an agent about; never a launcher
+   *  row; null for none. */
   readonly app_params: AppParams | null;
 }
 
@@ -533,6 +539,8 @@ function parseShortcut(raw: unknown): DesktopShortcut {
     },
     mode: asOneOf(record.mode, ["focus", "new"], "shortcut.mode"),
     cell: parseGridCell(record.cell),
+    app_display_name: asOptionalString(record.app_display_name, "shortcut.app_display_name"),
+    launch_label: asOptionalString(record.launch_label, "shortcut.launch_label"),
   };
 }
 

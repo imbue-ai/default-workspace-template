@@ -238,6 +238,8 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           sizeMenuTrigger: attrs.sizeMenuTrigger(window.id),
                           isShielded: attrs.isOverlayOpen || (state.modes.isTouch && window.id !== focusedWindowId),
                           isStopped: isAppShownStopped(state, app),
+                          failureConnection: store.failureConnection,
+                          gone: app === undefined && state.isAppsLoaded ? store.goneAppFailure(window.app) : null,
                           immersive: store.getCanImmerse()
                             ? {
                                 isOn: immersive !== null,
@@ -249,6 +251,7 @@ export function Backdrop(): m.Component<BackdropAttrs> {
                           onRaise: () => store.raiseWindow(window.id),
                           onControl: (control, event) => attrs.onWindowControl(window.id, control, event),
                           onToggleMaximize: () => store.toggleMaximized(window.id),
+                          onClose: () => void store.closeOrMinimizeWindow(window.id),
                           chrome: store.shownChrome(),
                         }),
                       ];

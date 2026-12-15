@@ -6,6 +6,7 @@ import pytest
 from app_manifest.manifest import Pin
 from app_manifest.manifest import ShortcutMode
 from app_manifest.primitives import AppName
+from app_manifest.primitives import LaunchPathId
 from app_manifest.primitives import LaunchPathValue
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
@@ -18,16 +19,19 @@ from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowTitle
 from workspace_layout.records import ClientRecord
 from workspace_layout.records import Desktop
+from workspace_layout.records import ShortcutTarget
 from workspace_layout.records import Wallpaper
 from workspace_themes.primitives import ThemeId
 
 from imbue.app_sdk.identity import RequestIdentity
 from imbue.imbue_common.model_update import to_update
 from imbue.system_interface.shell.data_types import AppPin
+from imbue.system_interface.shell.data_types import ShortcutNames
 from imbue.system_interface.shell.data_types import ThemeChoices
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
 from imbue.system_interface.shell.desktops import DesktopStore
 from imbue.system_interface.shell.desktops import FALLBACK_USER_DESKTOP_NAME
+from imbue.system_interface.shell.desktops import SHORTCUT_NAMES_FILENAME
 from imbue.system_interface.shell.desktops import default_desktop
 from imbue.system_interface.shell.desktops import desktop_kept_by_returning_client
 from imbue.system_interface.shell.desktops import desktop_name_for_user
@@ -73,6 +77,35 @@ def test_the_default_desktop_is_created_once_on_the_first_read_that_may_seed(tmp
     # A desktop holds no shortcuts, so making one seeds none and records none as offered (shortcuts.py does).
     assert sorted(path.name for path in tmp_path.iterdir()) == ["desktops.json"]
     assert shortcuts_kept_in_desktops_file(tmp_path) == {"home": ()}
+
+
+def test_shortcut_names_are_kept_while_a_desktop_holds_the_shortcut_and_follow_the_app_while_it_is_registered(
+    tmp_path: Path,
+) -> None:
+    store = DesktopStore(state_directory=tmp_path)
+    docs_target = ShortcutTarget(app=AppName("docs"), launch=LaunchPathId("new"))
+    files_target = ShortcutTarget(app=AppName("files"), launch=LaunchPathId("open"))
+    docs = ShortcutNames(app=AppName("docs"), launch=LaunchPathId("new"), app_display_name="Docs", launch_label="New")
+    files = ShortcutNames(
+        app=AppName("files"), launch=LaunchPathId("open"), app_display_name="Files", launch_label="Files"
+    )
+    assert store.read_shortcut_names() == {}
+
+    store.record_shortcut_names([docs, files], {docs_target, files_target})
+    assert store.read_shortcut_names() == {docs_target: docs, files_target: files}
+
+    # Docs left the app list while a desktop still holds its shortcut: its names stay. Files' shortcut is on no
+    # desktop any more: its names go.
+    store.record_shortcut_names([], {docs_target})
+    assert store.read_shortcut_names() == {docs_target: docs}
+
+    renamed = docs.model_copy_update(to_update(docs.field_ref().app_display_name, "Documents"))
+    store.record_shortcut_names([renamed], {docs_target})
+    assert store.read_shortcut_names() == {docs_target: renamed}
+    names_file = tmp_path / SHORTCUT_NAMES_FILENAME
+    stamp = names_file.stat().st_mtime_ns
+    store.record_shortcut_names([renamed], {docs_target})
+    assert names_file.stat().st_mtime_ns == stamp
 
 
 # The list each desktop carried before shortcuts were a person's (the per-person desktop icons plan)

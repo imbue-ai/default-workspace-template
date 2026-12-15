@@ -24,6 +24,7 @@ from pydantic import Field
 from caretaker.errors import UpdateNotWantedError
 from caretaker.findings import Finding
 from caretaker.state import FindingKind
+from caretaker.state import UpdateWait
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
@@ -357,19 +358,34 @@ def is_still_worth_waiting(reading: UpdateReading, waited: timedelta, due_for: t
     return False
 
 
+@pure
+def update_wait_to_go_on_with(recorded: UpdateWait | None, resumes_run_id: str) -> UpdateWait | None:
+    """The wait a check goes on with: the one the check it takes over recorded, when it takes one over (the routine
+    names that run in ``ROUTINES_RESUMES_RUN_ID``, empty otherwise); None for a check that waits afresh."""
+    if recorded is None or not resumes_run_id or recorded.run_id != resumes_run_id:
+        return None
+    return recorded
+
+
 def wait_out_update(
-    read: Callable[[], UpdateReading], clock: ClockInterface, quiet_hours_close: datetime | None
+    read: Callable[[], UpdateReading],
+    clock: ClockInterface,
+    quiet_hours_close: datetime | None,
+    # When the night's wait began: now, or for a check that takes over one the update's pause stopped, when that
+    # check began waiting, so the wait goes on rather than starting over.
+    started_at: datetime,
+    # Whether this check takes over one the update's pause stopped: the update ran in its wait, so it counts as waited.
+    is_continued: bool,
 ) -> UpdateNight:
     """Read the update, and while it is running or about to start, wait and read again.
 
     ``quiet_hours_close`` is when the night's quiet hours close, or None when the check began outside them: a check
     that waited moves that close later by as long as it waited, so the update does not take the night's passes.
     """
-    started_at = clock.now()
     due_since: datetime | None = None
     reading = read()
     standing: UpdateStanding | None = None
-    is_waited = False
+    is_waited = is_continued
     while reading.standing in _WAITED_OUT:
         now = clock.now()
         due_since = (due_since or now) if reading.standing is UpdateStanding.DUE else None

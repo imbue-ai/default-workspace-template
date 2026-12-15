@@ -40,6 +40,7 @@ function assistantText(ts: string, text: string, stopReason: string | null = nul
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -66,6 +67,7 @@ function tkMsg(ts: string, command: string, callId: string): AssistantMessageEve
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -101,6 +103,7 @@ function toolMsg(ts: string, callId: string, note: string): AssistantMessageEven
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -120,6 +123,7 @@ function agentMsg(ts: string, callId: string, description: string): AssistantMes
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 

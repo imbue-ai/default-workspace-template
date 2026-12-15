@@ -1,7 +1,11 @@
 """Tests for the shell's HTTP routes (desktop contracts.md sections 5, 6, and 8) over a test state and the two-app registry."""
 
+import errno
 import json
+import os
 import queue
+import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +14,9 @@ import simple_websocket
 from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
+from app_manifest.registry import RegistryRow
+from disk_headroom.full import DISK_FULL_HTTP_STATUS
+from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
 from flask.testing import FlaskClient
 from onboarding_activity.markers import Marker
@@ -24,13 +31,17 @@ from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
 from workspace_layout.primitives import WindowPath
 from workspace_layout.primitives import WindowTitle
+from workspace_layout.records import Desktop
+from workspace_layout.records import DesktopShortcut
 from workspace_layout.records import StoredWindowPath
+from workspace_layout.records import Window
 from workspace_themes.contract import BUILTIN_THEMES_DIRECTORY
 from workspace_themes.testing import write_standard_theme
 from workspace_themes.testing import write_test_theme
 
 from imbue.app_sdk.identity import ANONYMOUS_OWNER
 from imbue.app_sdk.identity import RequestIdentity
+from imbue.imbue_common.model_update import to_update
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import state_of
 from imbue.system_interface.shell.app_lifecycle import WAKE_BUDGET_COUNT
@@ -40,7 +51,14 @@ from imbue.system_interface.shell.desktop_document import BackdropSize
 from imbue.system_interface.shell.desktop_document import open_frame
 from imbue.system_interface.shell.desktops import DESKTOPS_FILENAME
 from imbue.system_interface.shell.desktops import DESKTOP_GLYPH_COLORS
+from imbue.system_interface.shell.desktops import DesktopStore
+from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
+from imbue.system_interface.shell.errors import DESKTOP_GONE_SENTENCE
+from imbue.system_interface.shell.errors import LAST_DESKTOP_SENTENCE
 from imbue.system_interface.shell.errors import LaunchUnavailableError
+from imbue.system_interface.shell.errors import OUT_OF_SPACE_SENTENCE
+from imbue.system_interface.shell.errors import RefusalKind
+from imbue.system_interface.shell.errors import WINDOW_GONE_SENTENCE
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
@@ -49,6 +67,7 @@ from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
 from imbue.system_interface.shell.state import ShellState
+from imbue.system_interface.shell.state_files import state_write_error
 from imbue.system_interface.shell.testing import FakeLivenessProber
 from imbue.system_interface.shell.testing import TEST_NOW
 from imbue.system_interface.shell.testing import build_inventory
@@ -65,6 +84,7 @@ from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.wallpapers import BUNDLED_WALLPAPERS_DIRNAME
+from imbue.system_interface.shell.window_paths import WINDOW_PATHS_DIRNAME
 from imbue.system_interface.testing import FakeSupervisorServer
 from imbue.system_interface.testing import close_ws
 from imbue.system_interface.testing import open_ws
@@ -386,6 +406,7 @@ def test_a_preview_shell_refuses_only_the_verbs_that_reach_the_live_workspace(
         ]
     assert [refusal.status_code for refusal in refusals] == [403, 403, 403, 403]
     assert all("preview" in refusal.get_json()["detail"] for refusal in refusals)
+    assert all(refusal.get_json()["routine"] is True for refusal in refusals)
     assert fake_supervisor.statename_by_program.get("plain") is None
     assert received == []
     _register_client(application, "c1", "home")
@@ -1914,6 +1935,40 @@ def test_an_op_targets_the_named_desktop_and_load_switches_the_client(client: Fl
     assert loaded.status_code == 200 and loaded.get_json()["desktop_id"] == "home"
     assert _op(client, "load", {"desktop": "Nowhere"}, requester).status_code == 404
     assert _op(client, "load", {}, requester).status_code == 400
+
+
+def test_a_shortcut_is_answered_with_what_its_app_and_launch_path_are_called_kept_beside_the_desktops(
+    client: FlaskClient, tmp_path: Path
+) -> None:
+    """A window still showing a shortcut whose app has since left the app list names it by these; they live in a
+    file of their own, since a shell from before them still reads the desktops file and refuses a key it does not
+    know."""
+    # The seeded shortcuts carry their names from the first read.
+    (home,) = client.get("/api/desktops").get_json()["desktops"]
+    assert [(shortcut["app_display_name"], shortcut["launch_label"]) for shortcut in home["shortcuts"]] == [
+        ("Terminal", "New terminal"),
+        ("Files", "Files"),
+    ]
+    answer = client.post(
+        "/api/desktops/home/shortcuts",
+        json={
+            "target": {"kind": "launch", "app": "terminal", "launch": "new"},
+            "mode": "new",
+            "cell": {"column": 3, "row": 0},
+        },
+    )
+    assert answer.status_code == 200
+    (terminal,) = [shortcut for shortcut in answer.get_json()["shortcuts"] if shortcut["target"]["app"] == "terminal"]
+    assert (terminal["app_display_name"], terminal["launch_label"], terminal["cell"]) == (
+        "Terminal",
+        "New terminal",
+        {"column": 3, "row": 0},
+    )
+
+    (desktops_file,) = tmp_path.rglob("desktops.json")
+    for desktop in json.loads(desktops_file.read_text())["desktops"]:
+        for shortcut in desktop["shortcuts"]:
+            assert set(shortcut) == {"target", "mode", "cell"}
 
 
 def test_the_wallpaper_op_edits_the_target_desktop(client: FlaskClient, app: Flask) -> None:
@@ -3611,6 +3666,7 @@ def test_a_preview_shell_reads_the_notice_but_refuses_to_close_or_roll_it_back(
     for verb in ("confirm", "rollback"):
         refusal = client.post(f"/api/updates/pending/{verb}")
         assert refusal.status_code == 403 and "preview" in refusal.get_json()["detail"]
+        assert refusal.get_json()["user_facing_message"] == refusal.get_json()["detail"]
     assert read_stub_update_self_calls(_repo_root(application)) == []
     assert client.get("/api/updates/pending").get_json()["notice"] is not None
 
@@ -3644,6 +3700,7 @@ def _launching_shell(
         registry_row_toml(
             "buddy",
             "http://localhost:7002",
+            display_name="Buddy",
             pin=("/", "plain", "independent", "bar"),
             launch_paths=(("root", "Buddy", "/"), ("new", "New buddy", "/api/intake")),
             launch_params={"new": ["message", "account_id"]},
@@ -3978,14 +4035,81 @@ def test_a_show_launch_leaves_a_window_that_cannot_maximize_at_its_own_frame_and
     ]
 
 
+def test_a_refused_post_launch_passes_on_the_apps_word_on_when_to_ask_again(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The chat's intake answers a refused send with a sentence that leaves the retry advice out and ``retry_advice``
+    saying when to ask again; the shell passes it on beside the sentence, and drops a value it does not know."""
+    poster = _RecordingLaunchPoster(
+        [
+            LaunchPostOutcome(
+                status_code=503,
+                body={
+                    "detail": "agent list not read",
+                    "user_facing_message": "Chat is still starting in this workspace.",
+                    "routine": True,
+                    "kind": "chat_starting",
+                    "retry_advice": "soon",
+                },
+            ),
+            LaunchPostOutcome(
+                status_code=409,
+                body={
+                    "detail": "the agent did not take the message",
+                    "user_facing_message": "Chat couldn't take this.",
+                    "kind": "not_submitted",
+                    "retry_advice": "now",
+                },
+            ),
+            LaunchPostOutcome(
+                status_code=500,
+                body={"detail": "boom", "user_facing_message": "Chat couldn't take this.", "retry_advice": "later"},
+            ),
+        ]
+    )
+    app = _launching_shell(tmp_path, broadcaster, poster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    body = {"app": "buddy", "launch": "new", "params": {"message": "hi"}, "target": {"kind": "new"}}
+
+    starting = _launch(client, body)
+    assert starting.status_code == 502
+    assert starting.get_json() == {
+        "detail": "buddy answered the launch with 503: agent list not read",
+        "user_facing_message": "Chat is still starting in this workspace.",
+        "routine": True,
+        "retry_advice": "soon",
+    }
+    not_taken = _launch(client, body)
+    assert not_taken.status_code == 400
+    assert not_taken.get_json() == {
+        "detail": "buddy refused the launch: the agent did not take the message",
+        "user_facing_message": "Chat couldn't take this.",
+        "retry_advice": "now",
+    }
+    unknown = _launch(client, body)
+    assert unknown.get_json() == {
+        "detail": "buddy answered the launch with 500: boom",
+        "user_facing_message": "Chat couldn't take this.",
+    }
+
+
 def test_a_post_launch_the_app_refuses_or_cannot_answer_is_passed_on_and_opens_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
+    starting = "Buddy is still starting. Try again in a few seconds."
+    # Longer than the cap on a quoted detail: a sentence for people is passed on whole.
+    deleted = "That chat was deleted. " + "Open the chat list to start a new one. " * 12
     poster = _RecordingLaunchPoster(
         [
             LaunchPostOutcome(status_code=400, body={"detail": "no account is signed in"}),
             LaunchPostOutcome(status_code=404, body=None),
             LaunchPostOutcome(status_code=500, body={"detail": "boom"}),
+            LaunchPostOutcome(
+                status_code=503,
+                body={"detail": "agent list not read", "user_facing_message": starting, "routine": True},
+            ),
+            LaunchPostOutcome(status_code=409, body={"detail": "chat is gone", "user_facing_message": deleted}),
             LaunchPostOutcome(status_code=200, body={"nope": True}),
             LaunchPostOutcome(status_code=200, body={"path": "//evil"}),
             LaunchUnavailableError("buddy could not be reached for the launch: refused"),
@@ -3996,20 +4120,136 @@ def test_a_post_launch_the_app_refuses_or_cannot_answer_is_passed_on_and_opens_n
     _register_client(app, "c1", "home")
     body = {"app": "buddy", "launch": "new", "params": {"message": "hi"}, "target": {"kind": "new"}}
 
+    # The shell writes no sentence for people: the frontends word a failed launch, the app's reason behind it.
     refused = _launch(client, body)
     assert refused.status_code == 400
-    assert refused.get_json()["detail"] == "buddy refused the launch: no account is signed in"
+    assert refused.get_json() == {"detail": "buddy refused the launch: no account is signed in"}
     # A 4xx with no detail is not a refusal the app wrote (a missing route answers 404 as HTML): the app could
     # not be asked.
     unrouted = _launch(client, body)
-    assert unrouted.status_code == 502 and "no refusal detail" in unrouted.get_json()["detail"]
-    assert _launch(client, body).status_code == 502
-    assert _launch(client, body).status_code == 502
-    assert _launch(client, body).status_code == 502
-    unreachable = _launch(client, body)
-    assert unreachable.status_code == 502 and "could not be reached" in unreachable.get_json()["detail"]
+    assert unrouted.status_code == 502
+    assert unrouted.get_json() == {"detail": "buddy answered the launch with 404 and no reason"}
+    failed = _launch(client, body)
+    assert failed.status_code == 502
+    assert failed.get_json() == {"detail": "buddy answered the launch with 500: boom"}
+    # A sentence the app wrote for people, and its word that the refusal is routine, are passed on as written.
+    waiting = _launch(client, body)
+    assert waiting.status_code == 502
+    assert waiting.get_json() == {
+        "detail": "buddy answered the launch with 503: agent list not read",
+        "user_facing_message": starting,
+        "routine": True,
+    }
+    gone = _launch(client, body)
+    assert gone.status_code == 400
+    assert gone.get_json() == {
+        "detail": "buddy refused the launch: chat is gone",
+        "user_facing_message": deleted.strip(),
+    }
+    for expected in (
+        "buddy answered the launch with no page path",
+        "buddy answered the launch with a path that is not a window path",
+        "buddy could not be reached for the launch: refused",
+    ):
+        no_page = _launch(client, body)
+        assert no_page.status_code == 502
+        assert set(no_page.get_json()) == {"detail"} and no_page.get_json()["detail"].startswith(expected)
     # Only the pinned window stands: nothing opened for any of them.
     assert len(_desktop_windows(client)) == 1
+
+
+def test_a_send_the_app_took_is_not_failed_by_a_window_path_write_that_fails_after_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The app acts on a POST launch (a chat may already be started), so a shell write that then fails does not
+    answer the launch as failed, which would invite a second one: a send into the pinned window whose path for this
+    client cannot be written (a file where its directory should be, which stops root too) is answered with the
+    window at its new page and ``layout_saved`` false, and posted once."""
+    poster = _RecordingLaunchPoster([LaunchPostOutcome(status_code=200, body={"path": "/?chat=agent-1"})])
+    app = _launching_shell(tmp_path, broadcaster, poster)
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    (pinned,) = _desktop_windows(client)
+    window_paths = tmp_path / "state" / WINDOW_PATHS_DIRNAME
+    shutil.rmtree(window_paths, ignore_errors=True)
+    window_paths.write_text("a file where this client's window paths directory should be")
+
+    sent = _launch(
+        client,
+        {
+            "app": "buddy",
+            "launch": "new",
+            "params": {"message": "free up space"},
+            "target": {"kind": "window", "window_id": pinned["id"]},
+        },
+    )
+
+    assert sent.status_code == 200, sent.get_json()
+    assert sent.get_json()["layout_saved"] is False and sent.get_json()["unsaved_kind"] == "not_saved"
+    assert (sent.get_json()["window"]["id"], sent.get_json()["window"]["path"]) == (pinned["id"], "/?chat=agent-1")
+    assert len(poster.posts) == 1
+
+
+def test_a_refusal_for_something_this_window_held_says_it_is_gone_and_that_nothing_was_changed(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The desktop builds its requests from the apps and desktops it last heard of; what went in the meantime is
+    refused before anything is written, in a sentence for people and a kind for the frontend to word with the name
+    and label only it still holds. The developer's reason stays in ``detail``, which agents and the CLI read."""
+    app = _launching_shell(tmp_path, broadcaster, _RecordingLaunchPoster([]))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    (pinned,) = _desktop_windows(client)
+    gone_app = {"user_facing_message": APP_UNAVAILABLE_SENTENCE, "kind": "app_unavailable"}
+
+    assert _open_window(client, "gone", "/").get_json() == {"detail": "No registered app named 'gone'", **gone_app}
+    assert _launch(client, {"app": "gone", "launch": "new", "target": {"kind": "new"}}).get_json() == {
+        "detail": "No registered app named 'gone'",
+        **gone_app,
+    }
+    shortcut = {
+        "target": {"kind": "launch", "app": "gone", "launch": "open"},
+        "mode": "focus",
+        "cell": {"column": 0, "row": 0},
+    }
+    assert client.post("/api/desktops/home/shortcuts", json=shortcut).get_json()["kind"] == "app_unavailable"
+    quit_answer = client.post("/api/apps/gone/quit")
+    assert quit_answer.status_code == 404 and quit_answer.get_json()["kind"] == "app_unavailable"
+
+    gone_launch = _launch(client, {"app": "buddy", "launch": "old", "target": {"kind": "new"}})
+    assert gone_launch.status_code == 400
+    assert gone_launch.get_json() == {
+        "detail": "App 'buddy' declares no launch path 'old'",
+        "user_facing_message": "Buddy no longer offers that, so nothing was changed.",
+        "kind": "launch_path_gone",
+    }
+
+    # A launch into a window that has gone, or that now shows another app.
+    terminal = _open_window(client, "terminal", "/").get_json()["window"]
+    for window_id in ("win-00000000000000ff", terminal["id"]):
+        into_gone = _launch(
+            client, {"app": "buddy", "launch": "new", "target": {"kind": "window", "window_id": window_id}}
+        )
+        assert into_gone.get_json()["user_facing_message"] == WINDOW_GONE_SENTENCE
+        assert into_gone.get_json()["kind"] == "window_gone"
+        # A stale view the window recovers from by reading again: a routine refusal, which owes no help.
+        assert into_gone.get_json()["routine"] is True
+
+    terminal_shortcut = {**shortcut, "target": {"kind": "launch", "app": "terminal", "launch": "new"}}
+    deleted = client.post("/api/desktops/research/shortcuts", json=terminal_shortcut)
+    assert deleted.status_code == 404
+    assert deleted.get_json() == {
+        "detail": "Desktop 'research' not found",
+        "user_facing_message": DESKTOP_GONE_SENTENCE,
+        "routine": True,
+        "kind": "desktop_gone",
+    }
+
+    only = client.post("/api/desktops/home/delete")
+    assert only.status_code == 409 and only.get_json()["user_facing_message"] == LAST_DESKTOP_SENTENCE
+    assert only.get_json()["routine"] is True
+    # Nothing was opened, launched, or posted for any of them.
+    assert [window["id"] for window in _desktop_windows(client)] == [pinned["id"], terminal["id"]]
 
 
 def test_an_open_op_at_a_post_launch_path_posts_for_its_page_with_and_without_a_client(
@@ -4270,3 +4510,41 @@ def test_the_resource_gauge_settings_round_trip_and_are_the_owners_alone(client:
     refused = client.post("/api/resource-gauge/settings", json={"visibility": "when_warning"}, headers=visitor)
     assert refused.status_code == 403
     assert client.get("/api/resource-gauge", headers=visitor).get_json()["settings"] == chosen
+
+
+class _DesktopStoreOnAFullDisk(DesktopStore):
+    """Reads the desktops as the real store does; writing a new desktop finds the disk full, raised as a state file
+    write raises it (the store's error, from the OS error)."""
+
+    def create_desktop(
+        self,
+        name: str,
+        color: str,
+        glyph: int,
+        shortcuts: Sequence[DesktopShortcut],
+        windows: Sequence[Window],
+        owner: ParticipantKey | None,
+        rows: Sequence[RegistryRow],
+    ) -> Desktop:
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        raise state_write_error(self.state_directory / DESKTOPS_FILENAME, full) from full
+
+
+def test_a_change_a_full_disk_refused_answers_the_disk_full_status_with_the_shells_out_of_space_wording(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Every caller still reads a full disk as the disk-full status and line; the shell's own frontend also gets the
+    sentence and kind it words a full disk by, and offers to free up space with."""
+    shell = _shell(app)
+    state_of(app).shell = shell.model_copy_update(
+        to_update(shell.field_ref().desktops, _DesktopStoreOnAFullDisk(state_directory=shell.desktops.state_directory))
+    )
+
+    answered = client.post("/api/desktops", json={"name": "Work", "color": "#123456", "glyph": 1})
+
+    assert answered.status_code == DISK_FULL_HTTP_STATUS
+    assert answered.get_json() == {
+        "detail": DISK_FULL_MESSAGE,
+        "user_facing_message": OUT_OF_SPACE_SENTENCE,
+        "kind": RefusalKind.OUT_OF_SPACE.value,
+    }

@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -71,6 +72,7 @@ from imbue.system_interface.shell.testing import write_rollback_point
 from imbue.system_interface.shell.testing import write_stub_update_self_script
 from imbue.system_interface.shell.tour import OFFER_TOUR_FILENAME
 from imbue.system_interface.shell.wallpapers import DEFAULT_WALLPAPER_FILES_DIRECTORY
+from imbue.system_interface.shell.window_paths import WINDOW_PATHS_DIRNAME
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import is_e2e_browser_installed
 from imbue.system_interface.testing import is_server_answering
@@ -272,7 +274,8 @@ def _running_e2e_server(
                         display_name=_PINNED_APP_DISPLAY_NAME,
                         pin=(_PINNED_HOME_PATH, *pin),
                         # The pin's home path is a plain page, as the chat's root is; the other four are POST launch
-                        # paths as the chat's, two taking typed text, one a draft, and one about an app.
+                        # paths as the chat's, two taking typed text, one a draft, and one about an app, which takes an
+                        # ask's text too.
                         launch_paths=(
                             ("root", _PINNED_APP_DISPLAY_NAME, _PINNED_HOME_PATH),
                             (_PINNED_NEW_LAUNCH_ID, f"New {_PINNED_APP_DISPLAY_NAME}", "/new"),
@@ -284,11 +287,16 @@ def _running_e2e_server(
                             _PINNED_NEW_LAUNCH_ID: [_PINNED_TEXT_PARAM],
                             _PINNED_SEND_LAUNCH_ID: [_PINNED_TEXT_PARAM],
                             _PINNED_DRAFT_LAUNCH_ID: [_PINNED_TEXT_PARAM],
-                            _PINNED_APP_CHAT_LAUNCH_ID: [_PINNED_APP_PARAM, _PINNED_APP_DISPLAY_NAME_PARAM],
+                            _PINNED_APP_CHAT_LAUNCH_ID: [
+                                _PINNED_APP_PARAM,
+                                _PINNED_APP_DISPLAY_NAME_PARAM,
+                                _PINNED_TEXT_PARAM,
+                            ],
                         },
                         launch_text_params={
                             _PINNED_NEW_LAUNCH_ID: _PINNED_TEXT_PARAM,
                             _PINNED_SEND_LAUNCH_ID: _PINNED_TEXT_PARAM,
+                            _PINNED_APP_CHAT_LAUNCH_ID: _PINNED_TEXT_PARAM,
                         },
                         launch_draft_params={_PINNED_DRAFT_LAUNCH_ID: _PINNED_TEXT_PARAM},
                         launch_app_params={
@@ -371,7 +379,8 @@ def themed_e2e_server(tmp_path: Path, request: pytest.FixtureRequest) -> Generat
 # A page for a stub window's frame, served by the stub app itself on its loopback origin (a page a Playwright route
 # fulfils has no network origin, and Chromium's local-network policy then refuses it the shell's contract module).
 # It imports the shell's served contract module and connects: it reports its location (path and a title derived
-# from it) once greeted, and exposes the verbs the tests drive (navigate in place, ask for an open). A navigable
+# from it) once greeted, and exposes the verbs the tests drive (navigate in place, ask for an open, ask an agent
+# about its app). A navigable
 # page declares the capability and shows a pushed path in place; a plain one declares nothing, so the shell reloads
 # its frame to move it. Its ``#held`` input is state no reload survives, it records each shown and hidden it is
 # told, and each press and wheel it receives, and its body is taller than the frame so a wheel scrolls it. It
@@ -434,6 +443,7 @@ window.__navigateTo = (path) => {
   connection.location(path, titleOf(path));
 };
 window.__openPath = (path, ifPresent) => connection.openPath(path, ifPresent);
+window.__askAgent = (text) => connection.askAgent(text);
 let fittedContent = null;
 window.__fitContentTo = (height) => {
   if (fittedContent === null) {
@@ -1241,6 +1251,40 @@ def test_launcher_free_text_rows_point_the_pinned_window_at_the_text(tmp_path: P
         menu = _open_launcher(page)
         menu.locator(f'[data-launch="{_PINNED_APP_NAME}:root"]').click()
         expect(_window(page, pinned["id"])).to_be_visible(timeout=10000)
+        assert [window["id"] for window in _windows(server.base_url)] == [pinned["id"]]
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_a_send_the_app_took_shows_its_page_once_though_the_window_s_place_could_not_be_saved(
+    tmp_path: Path, page: Page
+) -> None:
+    """With this client's window paths unwritable (a file where their directory should be, which stops root too),
+    text sent into the pinned window still goes to the app once, the window shows the page the app answered, the
+    launcher lets go of the text, and a note says the place wasn't saved (the send is not offered again, which
+    would ask the app a second time)."""
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        window_paths = server.state_dir / WINDOW_PATHS_DIRNAME
+        shutil.rmtree(window_paths, ignore_errors=True)
+        window_paths.write_text("a file where the window paths directory should be")
+
+        _open_launcher(page)
+        field = page.locator("[data-launcher-field] textarea")
+        field.fill("free up some space")
+        page.keyboard.press("Enter")
+
+        new_page_path = _launched_page_path(_PINNED_NEW_LAUNCH_ID, {_PINNED_TEXT_PARAM: "free up some space"})
+        frame = _page_frame(page, pinned["id"])
+        expect(frame.locator("#where")).to_have_text(new_page_path, timeout=15000)
+        expect(page.locator("[data-toast]")).to_contain_text(
+            "Your message was sent to Buddy, but its window's position couldn't be saved, so it may move back after a "
+            "reload.",
+            timeout=10000,
+        )
+        expect(field).to_have_value("")
+        page.wait_for_timeout(_NEGATIVE_SETTLE_MS)
+        assert len(_posted_launches(server.pinned_url)) == 1
         assert [window["id"] for window in _windows(server.base_url)] == [pinned["id"]]
 
 
@@ -3032,6 +3076,47 @@ def test_the_title_bars_balloon_opens_the_chat_about_the_app_beside_its_window(t
         expect(chat.locator('[data-window-control="app-chat"]')).to_be_visible()
 
 
+@pytest.mark.timeout(90, func_only=False)
+def test_a_pages_ask_reaches_the_launch_path_about_its_app_and_opens_the_answer_beside_its_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """A page's ``shell:ask-agent`` (a failure's "Ask an agent to fix this"): the shell runs the pinned app's launch
+    path about an app, the one the balloon runs, with the asking window's app and, in its text param, the message it
+    wrote from the text (the assist command, the app and the window, then the text); the page is told the ask went
+    through, this client's pinned window is pointed at the page the launch answers, and the two windows are snapped
+    side by side, the pinned one on the right and on top."""
+    with _running_e2e_server(tmp_path, pin=("plain", "independent", "bar")) as server:
+        _land(page, server)
+        pinned = _pinned_window(server.base_url)
+        client_id = _client_id(page)
+        window_id = _open_via_shortcut(page, server)
+        window = _window(page, window_id)
+
+        outcome = _page_frame(page, window_id).evaluate("() => window.__askAgent('The preview is blank. Fix it.')")
+
+        assert outcome == {"isOpened": True}
+        asked = {
+            _PINNED_APP_PARAM: _STUB_APP_NAME,
+            _PINNED_APP_DISPLAY_NAME_PARAM: _STUB_APP_DISPLAY_NAME,
+            _PINNED_TEXT_PARAM: (
+                f"/assist This is about the {_STUB_APP_DISPLAY_NAME} app (`{_STUB_APP_NAME}`, window `{window_id}`)."
+                "\n\nThe preview is blank. Fix it."
+            ),
+        }
+        (posted,) = _posted_launches(server.pinned_url)
+        assert posted["path"] == f"/{_PINNED_APP_CHAT_LAUNCH_ID}"
+        assert posted["body"] == {**asked, "client_id": client_id, "desktop_id": _HOME_DESKTOP_ID}
+        _wait_for_own_window_path(
+            server.base_url, client_id, pinned["id"], _launched_page_path(_PINNED_APP_CHAT_LAUNCH_ID, asked)
+        )
+        chat = _window(page, pinned["id"])
+        expect(chat).to_be_visible(timeout=15000)
+        expect(chat).to_have_attribute("data-window-state", "SNAPPED_RIGHT")
+        expect(chat).to_have_attribute("data-focused", "true")
+        expect(window).to_have_attribute("data-window-state", "SNAPPED_LEFT")
+        expect(page.locator("[data-toast]")).to_have_count(0)
+
+
 def _pinned_window(base_url: str, desktop_id: str = _HOME_DESKTOP_ID) -> dict[str, Any]:
     """The pinned stub's window on the desktop, off the API; the desktop holds exactly one."""
     (pinned,) = [window for window in _windows(base_url, desktop_id) if window["app"] == _PINNED_APP_NAME]
@@ -4310,7 +4395,7 @@ def test_a_kept_rollback_point_raises_one_banner_naming_its_apps_and_everything_
     frame = _page_frame(page, window_id)
     expect(page.locator(".update-notice-banner")).to_have_count(0)
 
-    write_rollback_point(e2e_server.repo_root, apps=[_STUB_APP_NAME, "system_interface"])
+    write_rollback_point(e2e_server.repo_root, apps=[_STUB_APP_NAME, "system_interface"], applied_at=time.time())
 
     banner = page.locator(".update-notice-banner")
     expect(banner).to_be_visible(timeout=15000)

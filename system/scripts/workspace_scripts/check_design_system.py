@@ -114,7 +114,7 @@ _GEOMETRY_PREFIXES: Final[frozenset[str]] = frozenset(
 )
 _OFF_SCALE_PATTERNS: Final[tuple[tuple[re.Pattern[str], str], ...]] = (
     (re.compile(r"(?<![\w-])opacity-(?!0\b|100\b|disabled\b|dimmed\b)\d+\b"), "an opacity off the system's two"),
-    (re.compile(r"(?<![\w-])-?z-(?![0-3]\b)\d+\b"), "a raw layer; use z-floating/overlay/popover/tooltip"),
+    (re.compile(r"(?<![\w-])-?z-(?![0-3]\b)\d+\b"), "a raw layer; use z-floating/overlay/toast/popover/tooltip"),
     (re.compile(r"(?<![\w-])(?:duration|delay)-\d+\b"), "a raw duration; use duration-fast/base/slow/gesture"),
     (
         re.compile(r"(?<![\w-])-?(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-\d+\.(?:25|75)\b"),
