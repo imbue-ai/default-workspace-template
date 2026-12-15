@@ -1,1 +1,0 @@
-Marked `test_screen_integration.py::test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_change` flaky: in CI, `wmctrl -l` sometimes cannot read the window manager's client list while the test waits for the browser's window, so offload now retries it.

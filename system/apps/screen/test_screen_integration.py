@@ -483,7 +483,6 @@ def test_the_browser_launch_path_puts_fortress_on_the_screen_and_checkpoints_its
 
 @pytest.mark.flaky
 @pytest.mark.browser
-@pytest.mark.flaky
 def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_change(running: _LiveService) -> None:
     """The window manager holds Fortress's main window maximized once the launch has settled, and a window restored
     by hand since is maximized again, at the new size, by the next applied size change (spec section 7.2)."""
