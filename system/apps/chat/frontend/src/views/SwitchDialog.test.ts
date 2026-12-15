@@ -754,16 +754,20 @@ describe("the switch dialog", () => {
       expect(ROOT().textContent).toBe("");
     });
 
-    it("sends every refused message: the first with the switch, the rest after it", async () => {
+    it("says a handoff sends every refused message, and sends the first with the switch and the rest after it", async () => {
       const second = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
       const limitedAgain = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
       state.events = [...state.events, second, limitedAgain];
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, {
+      beginSwitchToAccountId("agent-1", CODEX.id, {
         event: limitedAgain as AssistantMessageEvent,
         isFailure: isUsageLimitFailure,
       });
       await flush();
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+      render();
+      expect(ROOT().textContent).toContain("hands the conversation to OpenAI (Codex) and sends your messages again.");
+      pressButton("Switch this chat");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", CODEX.id, "hello", "m-1", null]]);
       expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
     });
 

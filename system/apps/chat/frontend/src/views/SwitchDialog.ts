@@ -524,10 +524,11 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
       const target = current.target;
       const isRebind = current.kind === "rebind";
       const refused = refusedMessagesOf(current.chatId, current.failedTurn);
+      const resent = refused !== null && refused.length > 1 ? "your messages" : "your message";
       const handoffBody = isAccountSignedOut(chat?.active_agent.account_id)
         ? `This conversation moves to ${target.label}, starting with your next message.`
         : refused !== null
-          ? `${from} hands the conversation to ${target.label} and sends your message again.`
+          ? `${from} hands the conversation to ${target.label} and sends ${resent} again.`
           : chat?.status === "working"
             ? `${from} wraps up what it is doing and hands the conversation to ${target.label}, ` +
               "starting with your next message."
@@ -556,7 +557,7 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
               label: "Switch this chat",
               tooltip:
                 refused !== null
-                  ? `Moves this chat to ${target.label} now and sends your message again`
+                  ? `Moves this chat to ${target.label} now and sends ${resent} again`
                   : `Your next message moves this chat to ${target.label}`,
               isDisabled: current.isBusy,
               run: () => {
