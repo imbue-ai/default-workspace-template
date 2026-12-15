@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { shortcutRecord, windowRecord } from "../testing/records";
 import {
   LaunchNotTakenError,
+  closeWindow,
   launch,
   moveOwnShortcut,
   relayEmbedderMessage,
   removeOwnShortcut,
+  reportOnboardingActivity,
   setOwnShortcut,
 } from "./api";
 import type { LaunchRequest } from "./api";
@@ -135,6 +137,36 @@ describe("the requester's own shortcuts", () => {
     const failure = await removeOwnShortcut("docs", "new").catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(HttpError);
     expect((failure as Error).message).toBe("No shortcut for docs new");
+  });
+});
+
+/** Answer every request with no content, as the routes that only record something do. */
+function answerNoContent(): ReturnType<typeof vi.fn> {
+  const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+describe("the client-activity log's reports", () => {
+  it("closes a window naming the client that asked", async () => {
+    const fetchMock = answerNoContent();
+    await closeWindow("home", "win-9", "client-1");
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/desktops/home/windows/win-9/close");
+    expect(JSON.parse(init.body as string)).toEqual({ client_id: "client-1" });
+  });
+
+  it("posts an onboarding report to its route under the reporting client", async () => {
+    const fetchMock = answerNoContent();
+    await reportOnboardingActivity("client-1", { kind: "tour_started", trigger: "launcher", cardId: "agent" });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/onboarding-activity");
+    expect(JSON.parse(init.body as string)).toEqual({
+      kind: "tour_started",
+      client_id: "client-1",
+      trigger: "launcher",
+      card_id: "agent",
+    });
   });
 });
 

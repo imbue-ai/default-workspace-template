@@ -5,13 +5,15 @@
  * switch between them (a screenshot that fails to load is left out). On the right, the title, its category tags,
  * the longer description as the lead, the bullet list of what it does, an inline "View the repository" link, the
  * services it connects to, what it needs (when the template catalog lists it), and at the very bottom the main
- * action, "Add to my workspace". An app not published yet says so instead. It sits on the shared modal shell, so
+ * action, "Add to my workspace". Taking it, and a click on the repository link, are told to ``onAction`` with the
+ * app's slug. An app not published yet says so instead. It sits on the shared modal shell, so
  * the backdrop, Escape and the close button all dismiss it.
  *
  * "Create a new workspace" is deliberately not offered: making one costs the person one of their two workspaces.
  */
 
 import m from "mithril";
+import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contract";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp } from "./showcaseApps";
@@ -59,6 +61,8 @@ export interface TemplatePopoverAttrs {
   onClose: () => void;
   /** Start a chat whose first message is ``text``. */
   onStartWithText: (text: string) => void;
+  /** Told that the main action was taken or the repository link clicked, on which app (its slug). */
+  onAction: (actionKind: GettingStartedActionKind, actionKey: string) => void;
 }
 
 export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
@@ -137,7 +141,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
     ];
   }
 
-  function actions(app: ShowcaseApp, onStartWithText: (text: string) => void): m.Children {
+  function actions(app: ShowcaseApp, attrs: TemplatePopoverAttrs): m.Children {
     if (!isPublished(app)) {
       return m(
         "p",
@@ -153,14 +157,17 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
           "new-tab-template-adopt getting-started-popover-primary w-full cursor-pointer rounded-md " +
           "bg-surface-primary-bold px-8 py-4 text-content-on-primary transition-colors duration-base " +
           "hover:bg-primary-hover focus-ring-gap",
-        onclick: () => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
+        onclick: () => {
+          attrs.onAction("template_adopted", app.slug);
+          attrs.onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl));
+        },
       },
       ADD_TO_WORKSPACE_LABEL,
     );
   }
 
   /** The inline link to the app's repository. */
-  function repositoryLink(app: ShowcaseApp): m.Vnode | null {
+  function repositoryLink(app: ShowcaseApp, attrs: TemplatePopoverAttrs): m.Vnode | null {
     if (!isPublished(app)) return null;
     return m(
       "a",
@@ -171,6 +178,8 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
         href: app.repositoryUrl,
         target: "_blank",
         rel: "noopener noreferrer",
+        "data-repository-link": "",
+        onclick: () => attrs.onAction("template_repository_opened", app.slug),
       },
       [m.trust(icon("external-link", { size: LINK_GLYPH_SIZE })), m("span", "View the repository")],
     );
@@ -178,7 +187,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
 
   return {
     view(vnode) {
-      const { app, requirements, onClose, onStartWithText } = vnode.attrs;
+      const { app, requirements, onClose } = vnode.attrs;
       const slides = popoverSlides(app).filter((slide) => !missingStills.has(slide.still));
       const current = slides.find((slide) => slide.still === shownStill) ?? slides[0];
       const lead = app.description === "" ? app.summary : app.description;
@@ -233,7 +242,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                       { class: "getting-started-bullets m-0 mt-4 list-disc pl-5 text-content" },
                       app.bullets.map((bullet) => m("li", { key: bullet, class: "mt-1.5" }, bullet)),
                     ),
-                REPOSITORY_LINK_PLACEMENT === "above-connects" ? m("div", repositoryLink(app)) : null,
+                REPOSITORY_LINK_PLACEMENT === "above-connects" ? m("div", repositoryLink(app, vnode.attrs)) : null,
                 app.connectsTo.length === 0
                   ? null
                   : m("section", { class: "getting-started-connects mt-6" }, [
@@ -246,7 +255,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                         ),
                       ),
                     ]),
-                REPOSITORY_LINK_PLACEMENT === "below-connects" ? m("div", repositoryLink(app)) : null,
+                REPOSITORY_LINK_PLACEMENT === "below-connects" ? m("div", repositoryLink(app, vnode.attrs)) : null,
                 requirements.length === 0
                   ? null
                   : m("section", { class: "mt-6" }, [
@@ -267,7 +276,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                       ),
                     ]),
               ]),
-              m("div", { class: "mt-6 shrink-0" }, actions(app, onStartWithText)),
+              m("div", { class: "mt-6 shrink-0" }, actions(app, vnode.attrs)),
             ]),
           ],
         ),

@@ -18,7 +18,9 @@ from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
 from workspace_layout.ops import ClientActivityReport
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import OpRequester
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import parse_op_body
 from workspace_layout.primitives import ClientActivityKind
 from workspace_layout.primitives import ClientId
@@ -28,9 +30,11 @@ from workspace_layout.shell_url import BUBBLES_ROUTE
 from workspace_layout.shell_url import CHATS_ACTIVITY_ROUTE
 from workspace_layout.shell_url import CLIENTS_ROUTE
 from workspace_layout.shell_url import CLIENT_ACTIVITY_ROUTE
+from workspace_layout.shell_url import FIRST_CHAT_ACTIVITY_ROUTE
 from workspace_layout.shell_url import INVENTORY_ROUTE
 from workspace_layout.shell_url import LAYOUT_OP_ROUTE
 from workspace_layout.shell_url import POPPED_OUT_REFUSAL_STATUS
+from workspace_layout.shell_url import PROVIDER_ACTIVITY_ROUTE
 
 from imbue.app_sdk.errors import InvalidIdentityValueError
 from imbue.app_sdk.identity import is_owner_participant
@@ -47,6 +51,8 @@ from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.clients import client_view
 from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.data_types import ClientShownRequest
+from imbue.system_interface.shell.data_types import ONBOARDING_ACTIVITY_ROUTE
+from imbue.system_interface.shell.data_types import OnboardingActivityReport
 from imbue.system_interface.shell.data_types import stoppable_program_of
 from imbue.system_interface.shell.desktop_routes import dispatch_desktop_op
 from imbue.system_interface.shell.desktop_routes import inventory_clients
@@ -220,6 +226,36 @@ def client_activity_route() -> ResponseReturnValue:
             shell.activity.append_message(report)
         case _ as unreachable:
             assert_never(unreachable)
+    return "", HTTP_NO_CONTENT
+
+
+def provider_activity_route() -> ResponseReturnValue:
+    """Record what the chat app reports of the workspace's AI provider accounts (one connected or removed, the first
+    run's provider page shown or left), for the shell's activity log; loopback only."""
+    refusal = require_loopback()
+    if refusal is not None:
+        return refusal
+    _shell().record_provider_activity(parse_request_body(ProviderActivityReport))
+    return "", HTTP_NO_CONTENT
+
+
+def first_chat_activity_route() -> ResponseReturnValue:
+    """Record what the chat app reports of a suggestion picked in the workspace's first conversation, for the
+    shell's activity log; loopback only."""
+    refusal = require_loopback()
+    if refusal is not None:
+        return refusal
+    _shell().record_first_chat_suggestion(parse_request_body(FirstChatSuggestionReport))
+    return "", HTTP_NO_CONTENT
+
+
+def onboarding_activity_route() -> ResponseReturnValue:
+    """Record what the owner's shell page reports of the onboarding surfaces (the tour's cards, a click on the
+    onboarding checklist, a tile of Getting Started), for the shell's activity log. The log's onboarding events are
+    the owner's, so a visitor's report is refused."""
+    if not request_identity().owner:
+        return detail_response("only the workspace's owner reports onboarding activity", HTTP_FORBIDDEN)
+    _shell().record_onboarding_activity(parse_request_body(OnboardingActivityReport).root)
     return "", HTTP_NO_CONTENT
 
 
@@ -532,6 +568,24 @@ def register_shell_routes(application: Flask) -> None:
         view_func=client_activity_route,
         methods=["POST"],
         endpoint="client_activity_route",
+    )
+    application.add_url_rule(
+        PROVIDER_ACTIVITY_ROUTE,
+        view_func=provider_activity_route,
+        methods=["POST"],
+        endpoint="provider_activity_route",
+    )
+    application.add_url_rule(
+        FIRST_CHAT_ACTIVITY_ROUTE,
+        view_func=first_chat_activity_route,
+        methods=["POST"],
+        endpoint="first_chat_activity_route",
+    )
+    application.add_url_rule(
+        ONBOARDING_ACTIVITY_ROUTE,
+        view_func=onboarding_activity_route,
+        methods=["POST"],
+        endpoint="onboarding_activity_route",
     )
     application.add_url_rule(BUBBLES_ROUTE, view_func=bubbles_route, methods=["POST"], endpoint="bubbles_route")
     application.add_url_rule(

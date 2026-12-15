@@ -1,1 +1,0 @@
-The test that compares a cut split with git subtree's own split of the whole history has a 60-second time limit, like the other subtree-heavy tests here, so a full test run in a busy workspace no longer times it out.

@@ -6,11 +6,14 @@
  * onboarding media bucket and shows a placeholder until it is uploaded. The page is its own
  * scroller, since the shared base styles pin the body to the viewport. A card pops the app's details
  * over the page. Every action starts a chat with a seeded text through the one callback the page is
- * given (``shell:start-with-text``); the page names no app. The template catalog is read only for
- * what a template needs, which the pop-over lists.
+ * given (``shell:start-with-text``); the page names no app. A pop-over opened, an "Add to my workspace" taken (in
+ * the pop-over or under a reel) and a click on the pop-over's repository link are each told to ``onAction`` with
+ * the app's slug, never the text the action starts. The template catalog is read only for what a template needs,
+ * which the pop-over lists.
  */
 
 import m from "mithril";
+import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contract";
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
 import { SHOWCASE_APPS, SHOWCASE_REELS } from "./showcaseApps";
@@ -33,6 +36,8 @@ export interface GettingStartedPageAttrs {
   readonly catalog: TemplateCatalogState;
   /** Start a chat whose first message is ``text``. */
   readonly onStartWithText: (text: string) => void;
+  /** Told which part of the page was used, and on which app (its slug). */
+  readonly onAction: (actionKind: GettingStartedActionKind, actionKey: string) => void;
   /** The apps to present; Showcase's own list unless a test passes another. */
   readonly apps?: readonly ShowcaseApp[];
   /** The reels to show; Showcase's own list unless a test passes another. */
@@ -50,7 +55,8 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
     ]);
   }
 
-  function pick(app: ShowcaseApp): void {
+  function pick(app: ShowcaseApp, attrs: GettingStartedPageAttrs): void {
+    attrs.onAction("template_opened", app.slug);
     popoverApp = app;
   }
 
@@ -58,7 +64,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
   function videos(
     reels: readonly ShowcaseReel[],
     apps: readonly ShowcaseApp[],
-    onStartWithText: (text: string) => void,
+    attrs: GettingStartedPageAttrs,
   ): m.Vnode | null {
     if (reels.length === 0) return null;
     return m(
@@ -68,7 +74,10 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         m(VideoShowcase, {
           reels,
           apps,
-          onAdd: (app) => onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl)),
+          onAdd: (app) => {
+            attrs.onAction("template_adopted", app.slug);
+            attrs.onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl));
+          },
         }),
       ],
     );
@@ -89,12 +98,12 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
         [
           m("div", { class: "@container mx-auto w-full max-w-6xl" }, [
             hero(),
-            videos(reels, apps, attrs.onStartWithText),
+            videos(reels, apps, attrs),
             m(ShowcaseSection, {
               sectionKey: "featured",
               label: APPS_LABEL,
               apps,
-              onPick: pick,
+              onPick: (app: ShowcaseApp) => pick(app, attrs),
               seeMore: { label: SEE_MORE_LABEL, url: INSPIRATIONS_URL },
             }),
           ]),
@@ -107,6 +116,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
                   popoverApp = null;
                 },
                 onStartWithText: attrs.onStartWithText,
+                onAction: attrs.onAction,
               }),
         ],
       );

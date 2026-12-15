@@ -140,6 +140,7 @@ from imbue.chat.chat_transcript import TranscriptSegment
 from imbue.chat.chat_transcript import recurrence_membership_of_labels
 from imbue.chat.client_activity import is_client_activity_reportable
 from imbue.chat.client_activity import record_client_message_activity
+from imbue.chat.client_activity import report_first_chat_suggestion
 from imbue.chat.cloud_connections_bridge import ChatSendRefusedError
 from imbue.chat.cloud_connections_bridge import CloudConnectionsChatBridge
 from imbue.chat.compaction_status import compact_command_instructions
@@ -1094,6 +1095,7 @@ class _ServerSecretRequestBridge(SecretRequestChatBridge):
             # account it runs on.
             is_refused_on_signed_out_account=False,
             delivered_text=text,
+            is_sent_by_owner=None,
         )
         if isinstance(accepted, _SendRefused):
             raise NoticeDeliveryError(accepted.answer.detail)
@@ -1123,6 +1125,7 @@ class _ServerCloudConnectionsBridge(CloudConnectionsChatBridge):
             # What is sent answers the agent's own permission request, or was already queued for it.
             is_refused_on_signed_out_account=False,
             delivered_text=text,
+            is_sent_by_owner=None,
         )
         if isinstance(accepted, _SendRefused):
             raise ChatSendRefusedError(accepted.answer.detail)
@@ -1176,11 +1179,17 @@ def _consider_naming_chat(state: ChatAppState, chat_id: ChatId, message: str) ->
         state.chat_namer.consider_message(chat_id, without_dictation_notes(message))
 
 
-def _advance_first_run_tree(state: ChatAppState, chat_id: ChatId, message: str) -> None:
+def _advance_first_run_tree(
+    state: ChatAppState, chat_id: ChatId, message: str, client_id: str, is_owner: bool
+) -> None:
     """Move a first-run chat's first conversation on by a message its user sent that the chat took, delivered or
     held for its agent (``first_run_tree.py``): the words alone, as the namer reads them. A send the chat refused
-    moves nothing, since the user sends it again."""
-    state.agent_manager.advance_first_run_tree(chat_id, without_dictation_notes(message))
+    moves nothing, since the user sends it again. A message that picked one of the conversation's suggestions is
+    reported to the shell, by the suggestion's id, with the client it came from and whether its sender is the
+    owner; a secondary chat (a preview) reports nothing."""
+    picked = state.agent_manager.advance_first_run_tree(chat_id, without_dictation_notes(message))
+    if picked is not None and not state.is_secondary:
+        report_first_chat_suggestion(state.shell, picked, client_id, is_owner)
 
 
 # The send-failure kind a chat whose account was signed out answers with. The composer already
@@ -1251,6 +1260,8 @@ def _send_to_chat(
     # What the agent is handed: the request's words, prefixed with the author for a sender other than the owner
     # (``_attributed_delivery``). The stamp, the activity report, and the naming read the words alone.
     delivered_text: str,
+    # Whether the sender is the workspace's owner, for the activity report; None for a send no person's page made.
+    is_sent_by_owner: bool | None,
 ) -> _SendAccepted | _SendRefused:
     """The ordinary send path, shared by the message route, the intake, and the secret-request notice: hold the send
     while the chat converges, else deliver it to the active agent; either way record the client's activity and the
@@ -1336,7 +1347,7 @@ def _send_to_chat(
         )
         is_resent = outcome is SendOutcome.RESENT
         _report_unreported_runner_ends(state, chat_id)
-    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
+    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary, is_sent_by_owner)
     # Recorded after the delivery, once the revived process (if any) is up and its pid can be
     # found.
     agent_manager.record_message_sent(chat_id)
@@ -1375,6 +1386,7 @@ def _deliver_unreported_runner_ends_notice(
             # The commands were the agent's own, so it hears of them whatever account it runs on.
             is_refused_on_signed_out_account=False,
             delivered_text=notice,
+            is_sent_by_owner=None,
         )
     if isinstance(accepted, _SendRefused):
         logger.warning(
@@ -1404,8 +1416,12 @@ def _hold_send_for_chat_being_created(
     if not is_held:
         return False
     _consider_naming_chat(state, chat_id, send_message_request.message)
-    record_client_message_activity(state.shell, chat_id, send_message_request, state.is_secondary)
-    _advance_first_run_tree(state, chat_id, send_message_request.message)
+    record_client_message_activity(
+        state.shell, chat_id, send_message_request, state.is_secondary, is_owner_participant(identity)
+    )
+    _advance_first_run_tree(
+        state, chat_id, send_message_request.message, send_message_request.client_id, is_owner_participant(identity)
+    )
     _act_on_accepted_send(state, chat_id, message_id, send_message_request.message, identity)
     return True
 
@@ -1675,11 +1691,18 @@ def _send_message(
         message_id,
         is_refused_on_signed_out_account=True,
         delivered_text=delivered_text,
+        is_sent_by_owner=is_owner_participant(request_identity()),
     )
     if isinstance(accepted, _SendRefused):
         return model_response(accepted.answer, accepted.status)
     if not accepted.is_withdrawn:
-        _advance_first_run_tree(state, ChatId(chat_id), send_message_request.message)
+        _advance_first_run_tree(
+            state,
+            ChatId(chat_id),
+            send_message_request.message,
+            send_message_request.client_id,
+            is_owner_participant(request_identity()),
+        )
     _act_on_accepted_send(state, ChatId(chat_id), message_id, send_message_request.message, request_identity())
     # A 202 tells the page to keep its "Sending" placeholder and the script that nothing needs
     # backing off.
@@ -2601,7 +2624,9 @@ def _switch_chat_endpoint(chat_id: str) -> Response:
         return _converging_refusal(e)
     except HandoffError as e:
         return _handoff_refusal(e)
-    record_client_message_activity(state.shell, ChatId(chat_id), switch_request, state.is_secondary)
+    record_client_message_activity(
+        state.shell, ChatId(chat_id), switch_request, state.is_secondary, is_owner_participant(request_identity())
+    )
     agent_manager.record_message_sent(ChatId(chat_id))
     response = SwitchChatResponse(status="converging", kind=kind, phase=phase, returned_block=returned_block)
     return model_response(response, 202)
@@ -2857,7 +2882,13 @@ def _run_create_chat() -> CreatedChat | Response:
     if create_request.kind is not ChatKind.ROOM:
         _consider_naming_chat(state, created.chat_id, create_request.message)
         if create_request.message:
-            _advance_first_run_tree(state, created.chat_id, create_request.message)
+            _advance_first_run_tree(
+                state,
+                created.chat_id,
+                create_request.message,
+                create_request.client_id,
+                is_owner_participant(identity),
+            )
         _bubble_new_chats_first_message(state, created, create_request.message, identity, first_message_id)
     if not create_request.should_wait:
         return created
@@ -3189,11 +3220,12 @@ def _deliver_intake_send(
         message_id,
         is_refused_on_signed_out_account=True,
         delivered_text=delivered_text,
+        is_sent_by_owner=is_owner_participant(identity),
     )
     if isinstance(accepted, _SendRefused):
         return accepted
     if not accepted.is_withdrawn:
-        _advance_first_run_tree(state, chat_id, intake.message)
+        _advance_first_run_tree(state, chat_id, intake.message, intake.client_id, is_owner_participant(identity))
     _act_on_accepted_send(state, chat_id, message_id, intake.message, identity)
     return None
 
@@ -4322,6 +4354,7 @@ def _send_room_mention(chat_id: ChatId, delivered: str, message_id: str) -> str 
         message_id,
         is_refused_on_signed_out_account=True,
         delivered_text=delivered,
+        is_sent_by_owner=None,
     )
     return accepted.answer.detail if isinstance(accepted, _SendRefused) else None
 

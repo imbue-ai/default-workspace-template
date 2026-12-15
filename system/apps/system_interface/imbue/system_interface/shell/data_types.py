@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from collections.abc import Sequence
+from typing import Annotated
 from typing import Final
 from typing import Literal
 
@@ -11,9 +12,11 @@ from app_manifest.primitives import LaunchPathId
 from app_manifest.primitives import LaunchPathValue
 from app_manifest.registry import RegistryLaunchPath
 from app_manifest.registry import RegistryRow
+from onboarding_activity.items import OnboardingItem
 from pydantic import AwareDatetime
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import RootModel
 from pydantic import model_validator
 from workspace_layout.answers import InventoryApp
 from workspace_layout.primitives import ClientId
@@ -47,10 +50,14 @@ from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.app_theming import theming_of
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import RefusalKind
+from imbue.system_interface.shell.primitives import GettingStartedActionKind
 from imbue.system_interface.shell.primitives import LaunchTargetKind
+from imbue.system_interface.shell.primitives import OnboardingActivityKind
 from imbue.system_interface.shell.primitives import PageId
 from imbue.system_interface.shell.primitives import ReportId
 from imbue.system_interface.shell.primitives import SaveId
+from imbue.system_interface.shell.primitives import TourOutcome
+from imbue.system_interface.shell.primitives import TourTrigger
 from imbue.system_interface.shell.primitives import WindowInputKind
 
 
@@ -338,6 +345,101 @@ class WindowInputReport(FrozenModel):
         default=WindowInputKind.INPUT,
         description="The page's own report, or focus landing in a page that reports none",
     )
+
+
+class WindowCloseRequest(FrozenModel):
+    """The body of ``POST /api/desktops/<id>/windows/<window_id>/close`` (desktop contracts.md section 5.3)."""
+
+    client_id: ClientId | None = Field(
+        default=None, description="The client that asked for the close; None from a caller that names none"
+    )
+
+
+ONBOARDING_ACTIVITY_ROUTE: Final[str] = "/api/onboarding-activity"
+# What an onboarding report may name beside a member of a fixed set: a tour card's id, a Getting Started tile's key,
+# or the template catalog's own id of an entry. Short and lowercase, so no sentence fits through it.
+ONBOARDING_IDENTIFIER_PATTERN: Final[str] = r"^[a-z0-9][a-z0-9_-]{0,63}$"
+OnboardingIdentifier = Annotated[str, Field(pattern=ONBOARDING_IDENTIFIER_PATTERN)]
+MAX_TOUR_CARD_COUNT: Final[int] = 100
+TourCardIndex = Annotated[int, Field(ge=0, lt=MAX_TOUR_CARD_COUNT)]
+TourCardCount = Annotated[int, Field(ge=1, le=MAX_TOUR_CARD_COUNT)]
+
+
+class TourStartedReport(FrozenModel):
+    """The first card of a run of the show-around tour was shown."""
+
+    kind: Literal[OnboardingActivityKind.TOUR_STARTED] = Field(description="What is reported")
+    client_id: ClientId = Field(description="The reporting client")
+    trigger: TourTrigger = Field(description="What began the run")
+    card_id: OnboardingIdentifier = Field(description="The card the run began at")
+
+
+class TourCardShownReport(FrozenModel):
+    """A card of the show-around tour was shown."""
+
+    kind: Literal[OnboardingActivityKind.TOUR_CARD_SHOWN] = Field(description="What is reported")
+    client_id: ClientId = Field(description="The reporting client")
+    card_id: OnboardingIdentifier = Field(description="The card shown")
+    card_index: TourCardIndex = Field(description="The card's position among the tour's cards, from 0")
+    card_count: TourCardCount = Field(description="How many cards the tour has")
+
+
+class TourPausedReport(FrozenModel):
+    """The show-around tour's pause notice was acknowledged."""
+
+    kind: Literal[OnboardingActivityKind.TOUR_PAUSED] = Field(description="What is reported")
+    client_id: ClientId = Field(description="The reporting client")
+    card_id: OnboardingIdentifier = Field(description="The card that was up when the tour paused")
+    resume_card_id: OnboardingIdentifier = Field(description="The card the tour resumes at")
+
+
+class TourEndedReport(FrozenModel):
+    """A run of the show-around tour ended on a person's press."""
+
+    kind: Literal[OnboardingActivityKind.TOUR_ENDED] = Field(description="What is reported")
+    client_id: ClientId = Field(description="The reporting client")
+    outcome: TourOutcome = Field(description="Done on the last card, or Exit walkthrough")
+    card_id: OnboardingIdentifier = Field(description="The last card shown")
+    card_index: TourCardIndex = Field(description="That card's position among the tour's cards, from 0")
+    card_count: TourCardCount = Field(description="How many cards the tour has")
+
+
+class ChecklistItemClickedReport(FrozenModel):
+    """A page said an entry of the onboarding checklist was clicked (``shell:onboarding-activity``)."""
+
+    kind: Literal[OnboardingActivityKind.CHECKLIST_ITEM_CLICKED] = Field(description="What is reported")
+    client_id: ClientId = Field(description="The reporting client")
+    app: AppName = Field(description="The app of the window whose page said so")
+    item_id: OnboardingItem = Field(description="The entry clicked")
+    is_done: bool = Field(description="Whether the entry was done when it was clicked")
+
+
+class GettingStartedActionReport(FrozenModel):
+    """A page said a tile or a catalog entry of Getting Started was used (``shell:onboarding-activity``)."""
+
+    kind: Literal[OnboardingActivityKind.GETTING_STARTED_ACTION] = Field(description="What is reported")
+    client_id: ClientId = Field(description="The reporting client")
+    app: AppName = Field(description="The app of the window whose page said so")
+    action_kind: GettingStartedActionKind = Field(description="Which part of the page was used")
+    action_key: OnboardingIdentifier = Field(
+        description="The tile's key, or the catalog's own id of the template or app"
+    )
+
+
+OnboardingActivity = (
+    TourStartedReport
+    | TourCardShownReport
+    | TourPausedReport
+    | TourEndedReport
+    | ChecklistItemClickedReport
+    | GettingStartedActionReport
+)
+
+
+class OnboardingActivityReport(RootModel[Annotated[OnboardingActivity, Field(discriminator="kind")]]):
+    """The body of ``POST /api/onboarding-activity`` (desktop contracts.md section 5.1): one thing a shell page
+    reports of the onboarding surfaces, chosen by its ``kind``. Every string in it is a member of a fixed set or an
+    identifier, so nothing a person typed can be written through it."""
 
 
 class WindowOpenRequest(FrozenModel):

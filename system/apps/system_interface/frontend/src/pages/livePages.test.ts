@@ -38,6 +38,7 @@ import {
   SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CONTENT_HEIGHT,
+  SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
@@ -2080,6 +2081,29 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_START_TOUR });
 
     expect(tourStarts).toBe(1);
+  });
+
+  it("reports a page's shell:onboarding-activity under the app of the page's window, and drops what is no report", () => {
+    messageFromPage("win-1", {
+      type: SHELL_ONBOARDING_ACTIVITY,
+      kind: "checklist_item_clicked",
+      itemId: "connect_data",
+      isDone: false,
+      app: "somebody-else",
+    });
+    messageFromPage("win-1", {
+      type: SHELL_ONBOARDING_ACTIVITY,
+      kind: "getting_started_action",
+      actionKind: "app_added",
+      actionKey: "weather-desk",
+    });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "page_scrolled" });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "tour" });
+
+    expect(api.onboardingActivities).toEqual([
+      { kind: "checklist_item_clicked", app: "docs", itemId: "connect_data", isDone: false },
+      { kind: "getting_started_action", app: "docs", actionKind: "app_added", actionKey: "weather-desk" },
+    ]);
   });
 
   it("asks a page where a control the tour points at is, and passes on what the page says", () => {

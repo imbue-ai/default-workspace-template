@@ -16,6 +16,7 @@ import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
   closeProviderChooser,
   finishFirstRunProviderStep,
+  noteFirstRunProviderStepShown,
   getAccounts,
   getFlow,
   isProviderChooserOpen,
@@ -384,6 +385,28 @@ describe("the provider chooser's hooks", () => {
   });
 });
 
+describe("the first run's provider step, told to the backend", () => {
+  beforeEach(() => {
+    mockRequest.mockReset();
+    mockRequest.mockResolvedValue({});
+    localStorage.clear();
+  });
+
+  it("names the client the shell framed the page in, shown and left, and no client when the page was told none", async () => {
+    await noteFirstRunProviderStepShown("client 1");
+    await finishFirstRunProviderStep("client 1");
+    await noteFirstRunProviderStepShown("");
+    await finishFirstRunProviderStep("");
+
+    expect(mockRequest.mock.calls.map(([options]) => options)).toEqual([
+      { method: "POST", url: "/api/first-run/provider-step/shown?client_id=client%201" },
+      { method: "POST", url: "/api/first-run/provider-step/done?client_id=client%201" },
+      { method: "POST", url: "/api/first-run/provider-step/shown" },
+      { method: "POST", url: "/api/first-run/provider-step/done" },
+    ]);
+  });
+});
+
 describe("the first run's provider step, across frames", () => {
   beforeEach(() => {
     mockRequest.mockReset();
@@ -397,7 +420,7 @@ describe("the first run's provider step, across frames", () => {
     expect(onDone).not.toHaveBeenCalled();
 
     mockRequest.mockResolvedValueOnce({});
-    await finishFirstRunProviderStep();
+    await finishFirstRunProviderStep("");
     const written = localStorage.getItem("first-run-provider-step-done");
     expect(written).not.toBeNull();
 
@@ -527,7 +550,7 @@ describe("whether the first run's provider page still covers a page under it", (
   it("takes the owner's leaving the page as final in the frame they left it in", async () => {
     await readAccounts(true);
     mockRequest.mockResolvedValueOnce({});
-    await providers.finishFirstRunProviderStep();
+    await providers.finishFirstRunProviderStep("");
 
     await readAccounts(true);
     expect(providers.isFirstRunProviderStepPending()).toBe(false);

@@ -29,6 +29,7 @@ from oom_priority.bands import set_oom_score_adj
 from oom_priority.registry import live_pids_by_agent_id
 from pydantic import Field
 from workspace_layout.client import DisconnectedShell
+from workspace_layout.primitives import FirstChatSuggestionId
 from workspace_layout.primitives import ParticipantKey
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
@@ -195,6 +196,7 @@ from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import picked_first_run_suggestion
 from imbue.chat.first_run_tree import read_first_run_tree
 from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.account_binding import AccountLaneUnavailableError
@@ -7571,25 +7573,28 @@ class AgentManager:
             tree = self._first_run_tree_locked(chat_id)
         return None if tree is None else tree.step
 
-    def advance_first_run_tree(self, chat_id: ChatId, message: str) -> None:
+    def advance_first_run_tree(self, chat_id: ChatId, message: str) -> FirstChatSuggestionId | None:
         """Move a first-run chat's tree on by a message the chat took from its user, given as the user's own
         words; any other chat has no tree to move. A slash command is a word to the harness rather than a turn of
         the conversation, and moves nothing. A message that ends the tree is pushed to every page at once, with
-        the chat list (``get_first_conversation_state``)."""
+        the chat list (``get_first_conversation_state``). Answers the suggestion of the first conversation the
+        message picked (``picked_first_run_suggestion``), or None."""
         if is_slash_command(message):
-            return
+            return None
         with self._lock:
             tree = self._first_run_tree_locked(chat_id)
             if tree is None:
-                return
+                return None
+            picked = picked_first_run_suggestion(tree, self._suggestions.read(chat_id), message)
             next_tree = next_first_run_tree(tree, message)
             if next_tree.step is tree.step:
-                return
+                return picked
             write_first_run_tree(
                 self._chat_files_root / chat_id, next_tree.step, is_tour_asked=next_tree.is_tour_asked
             )
         if next_tree.step is FirstRunTreeStep.DONE:
             self._broadcast_chats_updated()
+        return picked
 
     def get_first_conversation_state(self) -> FirstConversationState:
         """Whether the workspace's first conversation is still following its tree, and whether it ended on the pick

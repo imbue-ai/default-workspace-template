@@ -13,6 +13,8 @@ DESKTOPS_ROUTE: Final[str] = "/api/desktops"
 # The requester's own shortcuts (the per-person desktop icons plan).
 OWN_SHORTCUTS_ROUTE: Final[str] = "/api/shortcuts/me"
 CLIENT_ACTIVITY_ROUTE: Final[str] = "/api/client-activity"
+PROVIDER_ACTIVITY_ROUTE: Final[str] = "/api/provider-activity"
+FIRST_CHAT_ACTIVITY_ROUTE: Final[str] = "/api/first-chat-activity"
 ROSTER_ROUTE: Final[str] = "/api/roster"
 BUBBLES_ROUTE: Final[str] = "/api/bubbles"
 CHATS_ACTIVITY_ROUTE: Final[str] = "/api/chats-activity"

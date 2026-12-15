@@ -45,6 +45,8 @@ import type {
   WallpaperListing,
   WindowRecord,
 } from "./records";
+import { onboardingActivityBody } from "./onboardingActivity";
+import type { OnboardingActivity } from "./onboardingActivity";
 import { parseThemeCatalog, type ThemeCatalog } from "./themes";
 
 const HTTP_CONFLICT = 409;
@@ -345,8 +347,17 @@ export async function launch(desktopId: string, request: LaunchRequest): Promise
   return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true, unsavedKind };
 }
 
-export async function closeWindow(desktopId: string, windowId: string): Promise<void> {
-  await postJson<void>(desktopUrl(desktopId, `/windows/${encodeURIComponent(windowId)}/close`), {});
+/** Close a window for everyone, as ``clientId``'s doing: the shell's activity log names the client. */
+export async function closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void> {
+  await postJson<void>(desktopUrl(desktopId, `/windows/${encodeURIComponent(windowId)}/close`), {
+    client_id: clientId,
+  });
+}
+
+/** Report something this client's person did with an onboarding surface, for the shell's activity log
+ *  (contracts.md section 5.1); the shell refuses a report holding anything outside its fixed sets. */
+export async function reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void> {
+  await postJson<void>(apiUrl("/api/onboarding-activity"), onboardingActivityBody(clientId, activity));
 }
 
 /** Report where a page is; the answer is the window as this client sees it (an independent window at the

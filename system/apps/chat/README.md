@@ -262,7 +262,16 @@ leaves its links to the browser, which opens a web, mail, or phone link in a new
 tab, hands a custom-scheme link to the app it belongs to, and does nothing for
 a file link: a browser does not follow a `file:` link from a web page.
 Sends are reported to the shell's client-activity route so agents can
-attribute a request to a client, and the app asks the shell for windows,
+attribute a request to a client, each saying whether its sender is the
+workspace's owner, a provider sign-in or removal and the first
+run's provider page shown or left to its provider-activity route (the kind of
+provider and how many accounts are connected, and for a sign-in or removal the
+account's number among its lane's and whether its credential is a
+subscription's or an API key, never an account's id or name;
+`client_activity.py`, desktop contracts.md section 5.1), a message that picks a
+suggestion of the first conversation to its first-chat-activity route (the
+suggestion's fixed id, never its words), and the app asks the
+shell for windows,
 through one client of the `workspace_layout` library that asks as the chat app
 (`shell_client.py`), which the send routes, the auto-open reactor, and the
 focus-chat route share. A chat's status (`ChatStatus` in
@@ -1062,7 +1071,11 @@ account out; with the last one removed the page shows the tiles and Skip again a
 dialogs the page opens, that one and the provider chooser a tile or Add another opens, are white
 cards in the standard look's regular ink over the
 page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
-the chooser opened from anywhere else wears the workspace's look. Leaving
+the chooser opened from anywhere else wears the workspace's look. The page tells the backend
+when it loads (`POST /api/first-run/provider-step/shown`) and when Skip or Next ends it (`POST
+/api/first-run/provider-step/done`), each with the `client_id` its URL carries (the shell's cover
+names the client it frames the page in, since the cover gets no handshake); the backend passes both
+on to the shell's activity log with how many accounts are connected at that moment. Leaving
 the provider page with a provider connected starts the chat's agent at once, on the default account and with no
 message, as any sign-in's launch does: the agent says nothing until the user picks a suggestion or
 types, and that first send carries the welcome (a seed's `first_message` is the one thing this
@@ -1445,7 +1458,8 @@ proved it is gone (a deleted chat, a phone put away). The chat app sets two of t
 The shell sets `tour_finished` and `phone_layout_used`, and the build-app skill's scaffolder sets
 `app_build_started` on every run. An app the user built is what `app_manifest.has_user_built_app`
 says it is: a registry row that is neither `system` nor `internal`, registered by a package the
-root `pyproject.toml` does not list as its own, which leaves out the template's apps, a new
+root `pyproject.toml` does not list as its own or by a directory an app record says this workspace
+built (a wrapped server, which has no package), which leaves out the template's apps, a new
 app's mock frame, and a preview.
 
 `GET /api/suggestions/new-chat?chat_id=<chat-id>` answers `{"suggestions": [...]}`: every
