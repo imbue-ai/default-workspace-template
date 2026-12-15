@@ -54,9 +54,9 @@ class TourProgress(FrozenModel):
     )
     is_checklist_offered: bool = Field(
         default=True,
-        description="Whether the shell has put the onboarding checklist on screen by itself, which it does once, as "
-        "the agent first works or as the tour ends. A record that leaves it out was written before the shell did, "
-        "and reads as offered",
+        description="Whether the shell has put the onboarding checklist on screen by itself, which it does once, after "
+        "a stretch of the agent's work or as the tour ends. A record that leaves it out was written before the shell "
+        "did, and reads as offered",
     )
 
 
