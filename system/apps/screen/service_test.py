@@ -302,6 +302,46 @@ def test_title_follows_the_active_window_and_reads_browser_for_chromium(
     assert client.get("/api/state").get_json()["title"] == "Screen"
 
 
+def test_a_failed_read_of_the_active_window_leaves_the_title_as_it_was(
+    client: FlaskClient, service: ScreenService
+) -> None:
+    start_service_stack(service)
+    tools = service.window_tools
+    assert isinstance(tools, FakeWindowTools)
+    tools.windows = [
+        XWindow(
+            id=XWindowId("0x0000001"),
+            desktop=0,
+            pid=1,
+            x=0,
+            y=0,
+            width=10,
+            height=10,
+            window_class="xeyes.XEyes",
+            title="xeyes",
+        )
+    ]
+    tools.active_window_id = "0x0000001"
+    service.poll_title()
+    tools.failing_calls = {"active_window"}
+    tools.active_window_id = None
+    service.poll_title()
+    assert client.get("/api/state").get_json()["title"] == "xeyes"
+    tools.failing_calls = set()
+    service.poll_title()
+    assert client.get("/api/state").get_json()["title"] == "Screen"
+
+
+def test_the_stack_ending_lets_go_of_the_display_connection(service: ScreenService) -> None:
+    tools = service.window_tools
+    assert isinstance(tools, FakeWindowTools)
+    start_service_stack(service)
+    service.poll_title()
+    assert tools.connection_drop_count == 0
+    service.stack.stop("the test ended it")
+    assert tools.connection_drop_count == 1
+
+
 def test_watcher_notification_stops_the_lifecycle_and_frees_the_lease(
     client: FlaskClient, service: ScreenService, fake_supervisor: FakeSupervisor
 ) -> None:

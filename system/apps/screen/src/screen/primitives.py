@@ -115,6 +115,8 @@ _LOCAL_HOSTNAME_SUFFIX: Final[str] = ".localhost"
 
 # An X window id as wmctrl and xdotool print it: a hex literal.
 _WINDOW_ID_PATTERN: Final[re.Pattern[str]] = re.compile(r"^0x[0-9a-fA-F]{1,8}$")
+# An X window property as the display holds it: bytes for text, numbers for window ids and atoms.
+XPropertyValue = bytes | tuple[int, ...]
 
 # The Screen's desktop and download folders, under the workspace's ``data/`` where the Files app shows them (spec
 # section 4.3), relative to the workspace root every program runs from: where a dropped file lands, and where

@@ -3,6 +3,7 @@ from typing import Final
 from pydantic import Field
 
 from imbue.imbue_common.model_update import to_update
+from screen.data_types import ActiveWindow
 from screen.data_types import XWindow
 from screen.data_types import XWindowHints
 from screen.errors import WindowToolError
@@ -20,6 +21,7 @@ class FakeWindowTools(WindowToolsInterface):
 
     windows: list[XWindow] = Field(default_factory=list, description="What the list answers")
     active_window_id: str | None = Field(default=None, description="The id of the window the title poll finds active")
+    connection_drop_count: int = Field(default=0, description="How often the kept connection was let go of")
     activated: list[str] = Field(default_factory=list, description="Every window id raised, in order")
     hints: dict[str, XWindowHints] = Field(
         default_factory=dict, description="Each window's hints by id; a window with none here is a plain one"
@@ -39,9 +41,19 @@ class FakeWindowTools(WindowToolsInterface):
         self._check("list_windows")
         return list(self.windows)
 
-    def active_window(self) -> XWindow | None:
+    def active_window(self) -> ActiveWindow | None:
         self._check("active_window")
-        return next((window for window in self.windows if window.id == self.active_window_id), None)
+        return next(
+            (
+                ActiveWindow(id=window.id, window_class=window.window_class, title=window.title)
+                for window in self.windows
+                if window.id == self.active_window_id
+            ),
+            None,
+        )
+
+    def drop_connection(self) -> None:
+        self.connection_drop_count = self.connection_drop_count + 1
 
     def activate_window(self, window_id: XWindowId) -> None:
         self._check("activate_window")

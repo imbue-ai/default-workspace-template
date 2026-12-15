@@ -264,6 +264,14 @@ class XWindow(FrozenModel):
     title: str = Field(description="The window's title")
 
 
+class ActiveWindow(FrozenModel):
+    """The frontmost X window, as far as the Screen's title needs it."""
+
+    id: XWindowId = Field(description="The window id")
+    window_class: str = Field(description="The WM_CLASS, ``instance.class``, empty when the window sets none")
+    title: str = Field(description="The window's title, empty when it sets none")
+
+
 class XWindowHints(FrozenModel):
     """What a window tells the window manager about itself, and the state the window manager keeps for it."""
 

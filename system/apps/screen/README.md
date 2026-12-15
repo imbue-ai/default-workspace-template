@@ -47,7 +47,12 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
   or `stopped` with the `stop_reason`. `title` follows the frontmost X window ("Browser"
   for a Chromium window, the window's title otherwise, "Screen" for an empty desktop);
   `video_id` is the profile every viewer selects (below); `chromium` is the browser's
-  `{"state", "name", "pending_url"}` (see "The browser").
+  `{"state", "name", "pending_url"}` (see "The browser"). While the stack runs the service
+  reads the frontmost window every second from the display itself, with python-xlib
+  (`windows.py`: the root window's `_NET_ACTIVE_WINDOW`, then that window's `WM_CLASS` and
+  its `_NET_WM_NAME`, or `WM_NAME` when it sets only that), so keeping the title current
+  starts no process. The connection is kept between reads, dropped when the stack stops or
+  a read fails, and opened again by the next read; a failed read leaves the title as it was.
 - `GET /api/ws`: the service's own events to viewers: `state` (the document above, on
   connect and on every change), `profile` when the chosen video id changes, `stopped`
   with a reason, `handoff_request` when an agent hands the Screen to the human.
