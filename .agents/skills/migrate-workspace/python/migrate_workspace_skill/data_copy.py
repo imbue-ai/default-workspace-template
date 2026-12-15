@@ -116,10 +116,11 @@ _RSYNC_EXIT_VANISHED = 24
 def run_data_rsync(
     target: SshTarget, arguments: Sequence[str], files_from: Sequence[str] = ()
 ) -> str:
-    """Run one rsync of the data copy and return its stdout.
+    """Run one rsync from the source and return its stdout.
 
-    ``files_from`` narrows it to those paths, relative to the source's data root;
-    one the source has removed since they were listed is skipped.
+    ``files_from`` narrows it to those paths, relative to the source directory
+    ``arguments`` names; one the source has removed since they were listed is
+    skipped.
     """
     result = subprocess.run(
         [
