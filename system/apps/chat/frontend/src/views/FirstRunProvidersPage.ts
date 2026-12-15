@@ -265,7 +265,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
             "div",
             {
               "data-first-run-card": "",
-              class: `mx-auto mt-8 flex w-full flex-col py-4 ${hasAccount ? CONNECTED_CARD_CLASS : ""}`,
+              class: `mx-auto mt-6 flex w-full flex-col pb-4 ${hasAccount ? CONNECTED_CARD_CLASS : ""}`,
             },
             [
               hasAccount
