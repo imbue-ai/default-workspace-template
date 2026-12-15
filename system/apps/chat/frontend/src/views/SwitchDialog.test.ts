@@ -740,5 +740,16 @@ describe("the switch dialog", () => {
       // The refused call is not recorded: only Try again's is.
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
     });
+
+    it("arms the account Try again moves to, even once the refused choice was taken back", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      takeBackSwitch("agent-1");
+      await notice.retry?.();
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+    });
   });
 });

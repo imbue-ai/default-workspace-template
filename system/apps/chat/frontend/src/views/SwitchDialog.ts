@@ -171,6 +171,7 @@ async function switchNow(chatId: string, target: ProviderAccount, pick: PendingP
   if (isSwitchSending(chatId)) return;
   const identity = pick?.identity ?? null;
   const send = async (): Promise<void> => {
+    setPendingSwitch(chatId, target.id, pick);
     setSwitchSending(chatId, true);
     m.redraw();
     try {
@@ -180,7 +181,6 @@ async function switchNow(chatId: string, target: ProviderAccount, pick: PendingP
       m.redraw();
     }
   };
-  setPendingSwitch(chatId, target.id, pick);
   try {
     await send();
   } catch (error) {
