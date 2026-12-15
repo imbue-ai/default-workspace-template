@@ -79,7 +79,7 @@ def test_the_default_desktop_is_created_once_on_the_first_read_that_may_seed(tmp
     assert shortcuts_kept_in_desktops_file(tmp_path) == {"home": ()}
 
 
-def test_shortcut_names_are_kept_while_a_desktop_holds_the_shortcut_and_follow_the_app_while_it_is_registered(
+def test_shortcut_names_are_kept_while_a_list_holds_the_shortcut_and_follow_the_app_while_it_is_registered(
     tmp_path: Path,
 ) -> None:
     store = DesktopStore(state_directory=tmp_path)
@@ -94,8 +94,8 @@ def test_shortcut_names_are_kept_while_a_desktop_holds_the_shortcut_and_follow_t
     store.record_shortcut_names([docs, files], {docs_target, files_target})
     assert store.read_shortcut_names() == {docs_target: docs, files_target: files}
 
-    # Docs left the app list while a desktop still holds its shortcut: its names stay. Files' shortcut is on no
-    # desktop any more: its names go.
+    # Docs left the app list while somebody's list still holds its shortcut: its names stay. Files' shortcut is in
+    # nobody's list any more: its names go.
     store.record_shortcut_names([], {docs_target})
     assert store.read_shortcut_names() == {docs_target: docs}
 
