@@ -4917,12 +4917,12 @@ def test_a_live_build_whose_bundle_does_not_match_the_merged_source_rolls_back(
     assert _installed_stamp(apply_repo) is None
 
 
-def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
+def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_its_page_alone(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
     # When git cannot resolve the merged frontend tree there is nothing to
     # compare a stamp against, and an apply must not be blocked on a read
-    # failure: the pre-stamp acceptance (index.html present) is what is left.
+    # failure: the pre-stamp acceptance (an HTML document present) is what is left.
     worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     runner.respond(
