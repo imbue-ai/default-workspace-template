@@ -584,6 +584,9 @@ export class DesktopStore {
   private desktopRevisionHeard = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saveInFlight: Promise<void> | null = null;
+  // Bumped as the shell takes each of this window's layout saves: a layout read issued before the save's answer
+  // may have been taken before the save, and must not put back the layout the save replaced.
+  private layoutSavesAnswered = 0;
   private layoutFetchSequence = 0;
   private pageDriver: PageDriver | null = null;
   private hasSocketConnected = false;
@@ -3701,6 +3704,7 @@ export class DesktopStore {
     const inFlight = this.deps.api
       .savePlacements(desktopId, request)
       .then((updatedAt) => {
+        this.layoutSavesAnswered += 1;
         this.dispatch({ type: "layout_saved", desktopId, version, updatedAt });
       })
       .catch((error: unknown) => {
@@ -3727,6 +3731,7 @@ export class DesktopStore {
     const desktopId = this.state.activeDesktopId;
     if (desktopId === null) return;
     const sequence = ++this.layoutFetchSequence;
+    const savesAnswered = this.layoutSavesAnswered;
     let layout: Layout;
     let viewport: PixelSize | null = null;
     try {
@@ -3742,6 +3747,10 @@ export class DesktopStore {
       return;
     }
     if (sequence !== this.layoutFetchSequence || desktopId !== this.state.activeDesktopId) return;
+    // One of this window's own saves was answered while the read was out, so the read may have been taken before
+    // that save: its stamp differs from the one the save gave this window, and taking it as the shell's newer
+    // layout would undo the gesture just saved (a window just restored would be minimized again). Read again.
+    if (savesAnswered !== this.layoutSavesAnswered) return this.refetchLayout();
     // The size the owner arranged the desktop in comes with every read of their layout, so it follows their
     // window as the layout does; every branch below redraws, which lays the letterbox out at the new size.
     this.viewedViewport = viewport;
