@@ -21,6 +21,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "app-manifest[testing]",
     "imbue-app-sdk[testing]",
     "pytest>=9.0",
     "pytest-cov>=7.0.0",

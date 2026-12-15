@@ -1,0 +1,1 @@
+The agent launch wrapper starts an agy agent whose Gemini API key account names an endpoint (`gemini_base_url` in the account folder) with `GOOGLE_GEMINI_BASE_URL` set to it, so the agent's calls go to that endpoint in place of Google's API.

@@ -36,6 +36,8 @@ export interface LaneMethod {
   description: string;
   /** Empty unless the provider has to be signed up for before a key exists. */
   signup_url: string;
+  /** What a key looks like, for a paste method's field on a lane without key providers; empty otherwise. */
+  key_hint: string;
   /** Markdown shown while the sign-in waits on the browser; empty when it needs no account setting. */
   note: string;
   shape: FlowShape;
@@ -94,6 +96,8 @@ interface FlowStart {
 interface FlowStatus {
   state: FlowState;
   detail: string | null;
+  /** What goes behind "See details" under a failed flow's ``detail``. */
+  details?: string | null;
   account_id: string | null;
 }
 

@@ -19,7 +19,11 @@ vi.hoisted(() => {
 });
 
 const agentState: { agent: ChatSnapshot | null } = { agent: null };
-vi.mock("../models/Chats", () => ({ getChatById: () => agentState.agent, getMainChatId: () => null }));
+vi.mock("../models/Chats", () => ({
+  getChatById: () => agentState.agent,
+  getMainChatId: () => null,
+  addHeldSendFailedListener: () => undefined,
+}));
 
 const catalogState: { catalog: unknown } = { catalog: null };
 vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
@@ -33,6 +37,7 @@ vi.mock("../models/ModelSettings", () => ({
   effectiveChoice: () => settingsState.choice,
   changedAxes: () => ["model"],
   setModelChoice: () => undefined,
+  addModelChoiceFailureListener: () => undefined,
 }));
 
 const providerState: { accounts: unknown[] } = { accounts: [] };
@@ -61,6 +66,7 @@ vi.mock("../models/Providers", () => ({
 }));
 
 vi.mock("../shell", () => ({ startChatOnAccount: () => undefined, openSubagentView: vi.fn() }));
+vi.mock("./MessageInput", () => ({ raiseFailureNotice: vi.fn() }));
 const begun: string[] = [];
 const begunByAccountId: [string, string][] = [];
 vi.mock("./SwitchDialog", () => ({

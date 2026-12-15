@@ -46,13 +46,15 @@ import { chromeRingAfterTravel } from "./model/chromeRing";
 import { TOUR_API, TourController, tourStartDelayFromSearch } from "./model/tour";
 import { initEmbedderRelay, setChildFrameMessageHandler, setEmbedderAppMessageHandler } from "./relay";
 import { reloadInterface } from "./reload";
-import { DesktopStore } from "./store/DesktopStore";
+import { BOOT_NOT_RESPONDING_SENTENCE, DesktopStore } from "./store/DesktopStore";
+import { openBugReport } from "@imbue/workspace-ui/src/report-bug";
 import { runTourAction } from "./store/tourActions";
 import { ShellSocket } from "./store/socket";
 import { wearTheme, wearWorkspaceColor } from "@imbue/workspace-ui/src/themes/themeClient";
 import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport } from "./theme/metrics";
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
+import { bootNotice } from "./views/BootNotice";
 import { tourTravelMs } from "./views/TourCard";
 import { followShownTheme } from "./views/shownTheme";
 import { setIconTheme } from "./views/themeIcons";
@@ -133,6 +135,7 @@ function bootstrap(own: OwnClient): void {
           reloadInterface,
           popOut: popOutBridge,
           outsideLinks,
+          reportBug: openBugReport,
           immersive: immersiveBridge,
           soloWindowId: solo?.windowId ?? null,
           isSoloReopened: solo?.isReopened ?? false,
@@ -273,7 +276,7 @@ function bootstrap(own: OwnClient): void {
 }
 
 /** Nothing of the page is mounted until the shell says which client it is, so an ask it left unanswered is said in
- *  the page's place; mounting the app replaces it. */
+ *  the page's place, as the store's startup read says one; mounting the app replaces it. */
 function showShellUnanswered(): void {
   const rootElement = document.getElementById("app");
   if (rootElement === null) return;
@@ -281,11 +284,8 @@ function showShellUnanswered(): void {
     rootElement,
     m(
       "div",
-      {
-        "data-boot-notice": "",
-        class: "flex h-svh items-center justify-center type-body text-content-subtlest",
-      },
-      "The workspace is not responding right now. Trying again…",
+      { class: "flex h-svh items-center justify-center" },
+      bootNotice({ message: BOOT_NOT_RESPONDING_SENTENCE, details: null, isHelpOwed: false }, null),
     ),
   );
 }

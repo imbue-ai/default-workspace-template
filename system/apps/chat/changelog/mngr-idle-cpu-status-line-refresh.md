@@ -1,0 +1,1 @@
+The status line conformance tests cover the session-start run of `claude_status_line.sh` before mngr's SessionStart hook has recorded the session id: the script writes `model_state.json` for the session mngr launched Claude with (`MAIN_CLAUDE_SESSION_ID`), skips any other session, and prefers the recorded id once there is one.

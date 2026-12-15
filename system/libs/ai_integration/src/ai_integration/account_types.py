@@ -97,7 +97,7 @@ _PI_KEY_PROVIDERS: Final = tuple(
                 provider_id="google",
                 display="Google Gemini",
                 env_var="GEMINI_API_KEY",
-                hint="AIza...",
+                hint="AIza... or AQ...",
             ),
             KeyProvider(
                 provider_id="groq",

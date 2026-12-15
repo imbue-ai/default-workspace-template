@@ -193,13 +193,28 @@ def test_run_build_stops_at_the_first_failing_step_and_never_snapshots() -> None
     assert sandbox.snapshot_count == 0
 
 
+def _sign_in_packages_check_exit_code(latchkey_version: str) -> int:
+    """The exit code of the image build's sign-in packages check for a pinned latchkey version."""
+    return subprocess.run(
+        [sys.executable, "-c", SIGN_IN_PACKAGES_CHECK, latchkey_version], check=False
+    ).returncode
+
+
 def test_the_sign_in_packages_check_refuses_a_latchkey_below_the_floor_the_venv_enforces() -> (
     None
 ):
-    def check(version: str) -> int:
-        return subprocess.run(
-            [sys.executable, "-c", SIGN_IN_PACKAGES_CHECK, version], check=False
-        ).returncode
+    assert _sign_in_packages_check_exit_code(LATCHKEY_MIN_VERSION) == 0
+    assert _sign_in_packages_check_exit_code("0.0.1") == 1
 
-    assert check(LATCHKEY_MIN_VERSION) == 0
-    assert check("0.0.1") == 1
+
+def test_the_setup_scripts_latchkey_pin_passes_the_check_the_image_build_runs_on_it() -> (
+    None
+):
+    pinned_version = pinned_latchkey_version(
+        (_REPO_ROOT / "system" / "scripts" / "setup_system.sh").read_text()
+    )
+    assert _sign_in_packages_check_exit_code(pinned_version) == 0, (
+        f"system/scripts/setup_system.sh pins latchkey {pinned_version}, below the {LATCHKEY_MIN_VERSION} "
+        "the pinned imbue-mngr-latchkey accepts: no sign-in sandbox image can be built from this tree. "
+        "Move LATCHKEY_VERSION in setup_system.sh up to it."
+    )

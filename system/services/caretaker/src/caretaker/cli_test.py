@@ -34,6 +34,7 @@ from caretaker.cli import is_harden_time
 from caretaker.cli import perform_check
 from caretaker.cli import read_hardening
 from caretaker.cli import read_stale_state
+from caretaker.cli import wait_for_tonights_update
 from caretaker.findings import Finding
 from caretaker.findings import GatheredFindings
 from caretaker.quiet_hours import read_quiet_hours
@@ -42,6 +43,7 @@ from caretaker.state import CaretakerStateStore
 from caretaker.state import FindingKind
 from caretaker.state import FindingStatus
 from caretaker.state import PassStatus
+from caretaker.state import UpdateWait
 from caretaker.testing import TEST_NOW
 from caretaker.testing import make_finding
 from caretaker.testing import mngr_agent
@@ -59,6 +61,9 @@ from oom_priority.testing import chat_app_agent
 from routines.data_types import RoutineRow
 from routines.mock_http_server_test import FakeHttpServer
 from routines.paths import RoutinesPaths
+from routines.primitives import RunId
+from routines.runner import RESUMES_RUN_ID_ENV
+from routines.runner import RUN_ID_ENV
 from routines.service import RoutinesService
 from routines.service import build_service
 from workspace_update_control.settings import take_update_settings
@@ -150,6 +155,18 @@ def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(care
     working = _briefing(caretaker_workspace)
     assert working.reasons == (WakeReason.PROBLEM, WakeReason.HARDEN)
     assert [creation.creation for creation in working.passes_to_harden[0].creations] == ["app:news"]
+
+
+def test_a_check_from_a_pool_hosts_bake_does_not_bring_the_introduction_at_handover(caretaker_workspace: Path) -> None:
+    # The bake's boot ran the routine days before anyone was handed the workspace.
+    _start(caretaker_workspace)
+
+    assert _run_cli("handed-over").exit_code == 0
+
+    # The run the routine catches up on at handover only starts the clock again; the introduction is the night after.
+    assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=3))
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=4))
+    assert _briefing(caretaker_workspace).reasons == (WakeReason.INTRODUCTION,)
 
 
 def test_the_check_marks_passes_from_before_markers_once_whatever_the_answer(caretaker_workspace: Path) -> None:
@@ -588,3 +605,27 @@ def test_a_night_whose_update_ran_past_quiet_hours_still_hands_out_its_passes(ca
     assert store.read().harden_until == night.harden_until
     assert is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + after_quiet_hours)
     assert not is_harden_time(read_quiet_hours(), store.read().harden_until, TEST_NOW + timedelta(hours=6))
+
+
+def test_a_check_that_takes_over_one_the_update_paused_goes_on_with_its_wait(caretaker_workspace: Path) -> None:
+    store = CaretakerStateStore(repo_root=caretaker_workspace)
+    service = _service(caretaker_workspace)
+    paused_id, taking_over_id = str(RunId.generate()), str(RunId.generate())
+    began = service.clock.now() - timedelta(hours=2)
+    close = began + timedelta(hours=3)
+    paused_wait = UpdateWait(run_id=NonEmptyStr(paused_id), started_at=began, quiet_hours_close=close)
+    store.update(lambda state: state.model_copy_update(to_update(state.field_ref().update_wait, paused_wait)))
+
+    night = wait_for_tonights_update(
+        caretaker_workspace, service, store, {RUN_ID_ENV: taking_over_id, RESUMES_RUN_ID_ENV: paused_id}
+    )
+
+    assert store.read().update_wait == UpdateWait(
+        run_id=NonEmptyStr(taking_over_id), started_at=began, quiet_hours_close=close
+    )
+    assert night.harden_until is not None and night.harden_until >= close + timedelta(hours=2)
+    # A check that takes over none waits afresh, under its own run.
+    fresh_id = str(RunId.generate())
+    wait_for_tonights_update(caretaker_workspace, service, store, {RUN_ID_ENV: fresh_id})
+    fresh = store.read().update_wait
+    assert fresh is not None and fresh.run_id == fresh_id and fresh.started_at > began

@@ -16,6 +16,7 @@ from typing import Final
 
 from ai_integration.account_index import NumberedAccount
 from ai_integration.account_index import numbered_provider
+from ai_integration.agy_exec import read_agy_gemini_api_key
 from flask import Flask
 from flask import Response
 from loguru import logger as _loguru_logger
@@ -47,6 +48,7 @@ from imbue.chat.harnesses.registry import list_account_options
 from imbue.chat.identity import forbid_unless_owner
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import OkResponse
+from imbue.chat.request_helpers import refusal_response
 from imbue.chat.state import get_state
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -64,6 +66,9 @@ class SignInMethodRow(FrozenModel):
     label: str = Field(description="The method's name on its button")
     description: str = Field(description="What the method asks of the user, in a line")
     signup_url: str = Field(description="Where to get a key for a paste method; '' for the others")
+    key_hint: str = Field(
+        description="What a key looks like, for a paste method's field on a lane without key providers; '' for the others"
+    )
     note: str = Field(description="A note shown beside an app-server method; '' for the others")
     shape: FlowShape = Field(
         description="What the dialog renders for the flow: a link and a code, a link to approve, a code, or a paste"
@@ -193,6 +198,7 @@ def list_lanes() -> Response:
                     label=method.label,
                     description=method.description,
                     signup_url=method.signup_url if isinstance(method, PasteMethod) else "",
+                    key_hint=method.key_hint if isinstance(method, PasteMethod) else "",
                     note=method.note if isinstance(method, AppServerMethod) else "",
                     shape=flow_shape(method),
                     is_primary=index == 0,
@@ -289,6 +295,8 @@ def _reauth_method_id(account: accounts.Account, harness: HarnessType) -> str:
             )
         case HarnessType.CODEX:
             is_key = _codex_auth_mode(folder) == "apikey"
+        case HarnessType.ANTIGRAVITY:
+            is_key = read_agy_gemini_api_key(folder) is not None
         case _:
             is_key = False
     if is_key:
@@ -352,7 +360,8 @@ def start_flow() -> Response:
     except accounts.AccountError as e:
         return _error_response(str(e), status_code=404)
     except FlowError as e:
-        return _error_response(str(e))
+        logger.warning("A sign-in could not be started: {}", e)
+        return refusal_response(str(e), 400, user_facing_message=e.user_facing_message, is_routine=e.is_routine)
     return model_response(started)
 
 

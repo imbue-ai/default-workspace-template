@@ -33,10 +33,14 @@ observe`, its own supervised service) writes, and serves:
   A chat leaves the list the moment its delete is confirmed and comes back if
   the delete is refused, and with no chats left the one awaiting its first send
   is only asked for once no delete is on its way. A name another chat has keeps
-  the rename field open with a line under it. Any other refused delete or rename
-  says why in a notice over the list (the chat app's reason, or that the
-  workspace didn't answer, so whether it happened isn't known), with Try again
-  or Rename again; the list's notices wait while a chat's name is being typed.
+  the rename field open with a line under it. Any other failed stop, restart,
+  rename, delete or make-main says why in a lasting toast that names the chat
+  (`frontend/src/chatToasts.ts`; the chat app's reason behind See details, or that
+  the workspace didn't answer, so whether it happened isn't known), with Try
+  again where it can help (a rename's opens the field again on the name typed)
+  and "Ask an agent to fix this" for a failure that owes help. A chat page has
+  its own toasts, for its failure page's buttons failing again and for a "Start
+  a new chat" that was refused.
   With nothing signed in, a chat awaiting its first send shows "Connect an AI
   provider to start chatting." and a "Choose a provider" button above its
   composer, which stays in view (holding any draft) but disabled. The root opens
@@ -63,12 +67,12 @@ observe`, its own supervised service) writes, and serves:
   anything is signed in is decided from a fresh read of the account list; the
   New chat button then names no account, so the chat app picks it as the create
   runs and an account signed out since the page read the list is never the one
-  a new chat starts on. A create the chat app refuses for any other reason shows
-  its reason in a notice rather than opening a chat. Every page is told when the
+  a new chat starts on. A create the chat app refuses for any other reason says
+  why in a toast rather than opening a chat. Every page is told when the
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
   account index) and reads it again, so a chat whose account was removed
   elsewhere shows the signed-out notice at once; a send refused for it anyway
-  offers "Choose a provider" in place of Retry. Each account carries when it
+  offers "Choose a provider" in place of Try again. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
   that failed on the chat's sign-in before then reads "Signed in again." in
   every open chat (a turn of the chat's current agent only: an earlier agent's
@@ -172,11 +176,13 @@ observe`, its own supervised service) writes, and serves:
   `is_first_conversation_pending`, see "Telling the shell the first
   conversation is under way")
   the provisional-chat events (`provisional_chat_created`,
-  `provisional_chat_completed`), `accounts_updated` whenever the account
-  index changes, whichever process wrote it, `settings_updated` whenever a
-  settings route writes the workspace's chat settings, and `suggestions_updated`
-  (`{"chat_id"}`) whenever a chat's stored next-step suggestions are replaced or
-  removed.
+  `provisional_chat_completed`; a discard's carries the messages the chat held,
+  dropped with it, and is replayed for 15 minutes to a page that connects later,
+  so the page that sent them puts them back in the box), `accounts_updated`
+  whenever the account index changes, whichever process wrote it,
+  `settings_updated` whenever a settings route writes the workspace's chat
+  settings, and `suggestions_updated` (`{"chat_id"}`) whenever a chat's stored
+  next-step suggestions are replaced or removed.
 - `/api/recurring-chats/<key>`: the recurring chats (below). `POST
   .../recurrences` starts the key's next recurrence, `GET` names the key's chat
   and its current recurrence, and `DELETE` removes the key. Only the
@@ -205,6 +211,13 @@ observe`, its own supervised service) writes, and serves:
   after the restart. `agent_events` (`{"is_stream_healthy", "detail"}`) says
   whether lifecycle events are actually reaching this instance; `status` stays
   `ok` either way.
+- `GET /_static/app_contract.js` and `GET /_static/workspace_theme.css`: the shell's
+  built app contract module and the page kit's stylesheet, for the pages this app
+  writes whole: the page `/` and the chat pages answer when this app's frontend is
+  not built, and the page an address the chat no longer serves gets. Each is the
+  shared in-page failure state (`mountFailureState`); the not-built page offers
+  "Report a bug" through the shell, shown only when the shell's handshake says
+  Imbue Studio can open one. `404` when the shell's frontend is not built either.
 - `GET /api/schema`: the OpenAPI document of these routes, built from the app's url map
   (the app SDK, `imbue.app_sdk`), with the request and response models of the routes that
   validate with pydantic published as schemas; the manifest's `api_schema_path`, which the
@@ -574,11 +587,35 @@ an agent the verdict on a permission request that way.
 A send naming its send-time id (`message_id`) goes through `send_ledger.py`: a
 page whose request got no answer sends it again under the same id, marked
 `is_repeat`, and the repeat gets the first send's answer, a refusal included
-(waiting for it while it is still under way), rather than a second delivery. A
-Retry under the same id gets a taken send's answer, but is sent afresh after a
+(waiting for it while it is still under way, and answered 503
+`submission_unconfirmed` if it still is), rather than a second delivery. A
+Try again under the same id gets a taken send's answer, but is sent afresh after a
 refusal. A page whose request still gets no answer cannot know whether the chat
-app took it, and the chat app is out of its reach, so nothing sends it again: it
-gets the "Couldn't confirm your message arrived" notice.
+app took it, and the chat app is out of its reach, so nothing sends it again: its
+notice says the message may not have been delivered, and its Send again repeats
+the id.
+
+What fails on a chat is told in that chat, in a notice over its composer
+(`views/ComposerNotice.ts`), never in a dialog or a page-wide toast, since the
+person may be looking at another chat by the time it lands: a refused or
+unanswered send in each of its forms, a switch or its cancel, Stop and the model
+menu's Stop agent, a refused model pick, a queued message's Send now, nudge or
+restart, an attachment that did not upload, pasted text that could not be put
+back. One sentence, its "See details", the case's ways forward (Try again, Send
+again, Restart, Turn on Source view, Start a new chat, Choose a provider) and,
+for a failure that owes help, "Ask an agent to fix this" (or "Report a bug"
+where the ask would meet what failed). The composer keeps one per chat: it stays
+with its chat while the page shows another, a newer one replaces it, and a send
+that lands in the chat or its dismiss control closes it. A message the composer
+holds back on purpose (a slash command chat does not take, `/login`) gets the
+same notice in a neutral tone. What could not be drawn shows the shared in-page failure
+state (`FailureState`) in its place, with its own way out: a chat whose create
+failed (Try again, or Choose a provider, beside Remove this chat), a transcript
+or side conversation that could not load (Try again), a chat that is gone or has
+nothing to show yet, the provider list, the switch dialog's models, and Source
+view's own start of a stopped agent (a press of its Start agent that fails is
+told over the composer). A transcript already on screen that could not be
+refreshed keeps a banner above it instead.
 
 A send mngr reports `agent_not_found` (the agent moved) or `not_submitted`
 (Claude never took it, and mngr cleared it from the input box) is sent again
@@ -622,14 +659,30 @@ registered name, else the one titled "<app_display_name> Chat" by the rule a
 create refuses a taken name by (`naming.py`'s `is_name_conflict`: canonical
 forms compared case-insensitively, so "docs chat" is found rather than refused),
 made with that title and label on the default account when there is none (a
-window's "Chat about this app"; the intake is held with a `hint` the root puts
-on the composer); or `chat` with a `chat_id`),
+window's "Chat about this app", which sends no text; the intake is held with a
+`hint` the root puts on the composer); with a text, `app_chat` is an ask from a
+page of an app (a failure's "Ask an agent to fix this"), whose text the shell
+wrote whole (`workspace_ui`'s
+`assistRequest`: the assist command first, since a chat runs a command only at
+the start of its message, then the app and window the ask was pressed in), so
+the chat takes it as it arrived and the agent runs the workspace's assist flow,
+which also reports a fault in built-in code to Imbue (like any command, it
+reaches the agent without a visitor's `[from: <name>]` prefix, its sender
+recorded in the annotation alone): that same chat about the `app` takes the text as a message
+when it is an agent chat, has it held for its page while its create is still
+running (the root sends it when the agent is up by the time it applies the
+intake, else leaves it in the chat's composer, unsent), and is
+created with it as its first message on the default account when there is none
+(under the app chat's title and label, never auto-named), and the `main_chat`
+rules apply instead when it is a room, is awaiting its first send or was left by
+a failed create, nothing is signed in, the text is a draft and there is no such
+chat, or the create is refused; or `chat` with a `chat_id`),
 and whether the text is sent or drafted (`is_draft`), plus the sender's
 `client_id` and `desktop_id` for the shell's activity log. The chat's manifest
 declares the desktop's `main`, `new`, `send`, `draft`, `lounge`, and `app-chat`
-launch paths as POSTs onto it with those fields preset, so the launcher's rows, the
-Getting Started tiles, the avatar dialog's "Design your own...", a click on a
-person in the tray, and `workspace-layout open chat --launch new --param
+launch paths as POSTs onto it with those fields preset, so the launcher's
+rows, the Getting Started tiles, the avatar dialog's "Design your own...", a click on
+a person in the tray, a page's ask, and `workspace-layout open chat --launch new --param
 message=...` all arrive here through the shell. The route
 answers the pure path the shell opens or navigates a window at: `/?chat=<id>` for
 a send or a create it finished on the server (a send is delivered in the
@@ -1972,6 +2025,32 @@ into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
 
+A Gemini account runs on the Antigravity CLI (agy) and holds one of two
+credentials. "Continue with Google" and "Use a Google Cloud project" drive bare
+`agy`'s own sign-in menu, which writes agy's OAuth token into the account
+folder; the probe that decides them is `agy models`. "Use an API key" writes the
+pasted key to `gemini_api_key` (0600) in the account folder
+(`harnesses/antigravity/account_binding.py`), since agy reads no key file: it
+runs on a key only when `GEMINI_API_KEY` is exported and its `modelProvider`
+setting is `gemini`, so whatever runs agy on the account (the model list, and an
+agent's launch at every start) passes both. agy lists models for any key, so a
+pasted key is checked with Google's API instead (`GET
+generativelanguage.googleapis.com/v1beta/models` with the key in
+`x-goog-api-key`): a 400, 401 or 403 fails the sign-in and puts the account's
+previous credential back, while any other answer, or no answer, keeps the key.
+The same field takes env-file lines for a key behind a proxy: `GEMINI_API_KEY`
+and `GOOGLE_GEMINI_BASE_URL`, the host root the proxy serves the Gemini API
+from. The endpoint is kept beside the key in `gemini_base_url`, agy is started
+with it exported, and the check asks it rather than Google, so a proxy that
+does not serve the model listing (a 404) keeps the key unchecked. A bare key
+pasted over such an account removes the endpoint.
+A sign-in outranks a key, so each way in removes the other's credential: a
+pasted key deletes the token, and a Google sign-in deletes the key and its
+endpoint. An agent's
+token link points at the account's token path either way, and is how its launch
+finds the key, so a changed key reaches a chat when it restarts, which signing
+in again does.
+
 A failed turn (`is_api_error` or `is_auth_error`) renders as a card
 (`provider-error-card.ts`): "Couldn't reply", the chat's provider mark, a
 plain-language title and line chosen by the failure's kind, its ways forward as
@@ -2252,9 +2331,16 @@ and the notice, and `MessageInput.ts` follows the page's speech model, drives
 the dictation, and writes its words. The page's policy admits the model's
 WebAssembly (`'wasm-unsafe-eval'`) and Hugging Face's hosts (see
 `create_application`), the manifest declares `uses_microphone`, and the root's
-inner frames allow the microphone. For a side-by-side evaluation, a browser's
-`localStorage` may name another registered engine under
-`workspace-voice:engine`.
+inner frames allow the microphone. A page the root frames has the root open
+the microphone and create the voice detector for it (`models/dictationRoot.ts`,
+`root/rootDictation.ts`): Safari reuses a microphone grant only for the frame
+that received it, and the root's frame outlives the chat pages it frames, so
+switching chats asks for the microphone once. The detector's model runs in the
+workspace's speech engine worker, on the speech model's own runtime, so a
+workspace starts one WebAssembly runtime for dictation. The root releases a
+page's detectors when that page's frame goes. For a
+side-by-side evaluation, a browser's `localStorage` may name another registered
+engine under `workspace-voice:engine`.
 
 Speech recognition mishears, so a message sent from a draft that dictation wrote
 into tells the model so: it ends with a dictation note, a short paragraph in a

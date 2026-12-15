@@ -17,7 +17,16 @@ import { icon as drawIcon, type IconName } from "./icons";
  * contiguous literal -- never build one by string interpolation. */
 
 export type ButtonVariant =
-  "primary" | "secondary" | "ghost" | "destructive" | "ghost-destructive" | "inverse" | "ghost-inverse" | "quiet";
+  | "primary"
+  | "secondary"
+  | "ghost"
+  | "destructive"
+  | "ghost-destructive"
+  | "inverse"
+  | "primary-inverse"
+  | "secondary-inverse"
+  | "ghost-inverse"
+  | "quiet";
 
 export interface ButtonOptions {
   /** 28px tall, 12px sides. */
@@ -90,6 +99,13 @@ const BTN_VARIANTS: Record<Exclude<ButtonVariant, "quiet">, string> = {
   // A solid neutral: the composer's stop, a dark action on a light page.
   inverse:
     "focus-ring-gap bg-surface-inverse text-content-inverse border-transparent not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:active:bg-inverse-pressed",
+  // The primary and secondary of a dark surface (a toast, a dark cover), where the workspace colour may not read: a
+  // light fill in the inverse surface's text colour, and an edge in its subtle text colour. The focus ring takes the
+  // surface's text colour, as the ghost's does.
+  "primary-inverse":
+    "focus-ring-gap [--focus-color:var(--color-content-inverse)] bg-surface text-content border-transparent not-disabled:not-aria-disabled:hover:bg-neutral-hover not-disabled:not-aria-disabled:active:bg-neutral-pressed",
+  "secondary-inverse":
+    "focus-ring-edge [--focus-color:var(--color-content-inverse)] bg-transparent text-content-inverse border-content-inverse-subtle not-disabled:not-aria-disabled:hover:bg-inverse-hover not-disabled:not-aria-disabled:active:bg-inverse-pressed",
   // Bare, for controls on a dark surface (the lightbox's scrim): the inverse family's text and states.
   // On the dark toast the ring takes the toast's text colour, which reads there where the primary may not.
   "ghost-inverse":
