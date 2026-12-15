@@ -833,7 +833,6 @@ describe("the failed-turn card's switch button", () => {
 
     pickAccount(ANTHROPIC_ID);
 
-    // With the failed turn, whose refused message the switch sends again.
     expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, {
       event: failure,
       isFailure: isAuthFailure,
