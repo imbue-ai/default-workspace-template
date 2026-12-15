@@ -119,11 +119,11 @@ export function launchPathOf(app: AppRecord, launchId: string): LaunchPath | nul
   return app.launch_paths.find((candidate) => candidate.id === launchId) ?? null;
 }
 
-/** The app's desktop shortcuts, by the rule the shell seeds desktops with (desktop-interface plan section 3.6): each
- *  of its ``default_shortcuts`` that names a launch path it offers, whether or not that path takes text; else, for an
- *  app a program runs that declares none, its first launch path taking no text, no mention, and no app, or its first
- *  when every one takes one, focusing. An internal app has none, and so does a row with no program (a preview frame,
- *  an isolated test server) that declares none. */
+/** The app's desktop shortcuts, by the rule the shell seeds a person's shortcuts with (desktop-interface plan section
+ *  3.6): each of its ``default_shortcuts`` that names a launch path it offers, whether or not that path takes text;
+ *  else, for an app a program runs that declares none, its first launch path taking no text, no mention, and no app,
+ *  or its first when every one takes one, focusing. An internal app has none, and so does a row with no program (a
+ *  preview frame, an isolated test server) that declares none. */
 export function appShortcutsOf(app: AppRecord): readonly DefaultShortcut[] {
   if (app.internal) return [];
   if (app.default_shortcuts.length > 0) {

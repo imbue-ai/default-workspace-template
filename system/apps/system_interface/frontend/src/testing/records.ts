@@ -161,7 +161,7 @@ export function windowRecord(
   };
 }
 
-/** The workspace owner's desktop named after its id, with no wallpaper, shortcuts, or windows. */
+/** The workspace owner's desktop named after its id, with no wallpaper or windows. */
 export function desktopRecord(id: string, overrides: Partial<Desktop> = {}): Desktop {
   return {
     id,
@@ -170,7 +170,6 @@ export function desktopRecord(id: string, overrides: Partial<Desktop> = {}): Des
     glyph: 0,
     wallpaper: null,
     theme: null,
-    shortcuts: [],
     windows: [],
     owner: null,
     ...overrides,

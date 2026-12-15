@@ -4,14 +4,17 @@
  * client's layout and opens at the launch path only when there is none, except that one of a
  * one-window app's POST launch path always runs it into that app's window, as its launcher row does;
  * a new desktop is minted ``Desktop <n>``; a shortcut added from a tile lands at the first free cell
- * in reading order over the current grid.
+ * in reading order over the current grid. And whose shortcuts a desktop shows (the per-person desktop icons
+ * plan): a shortcut belongs to a person rather than to a desktop, and a backdrop draws the list of its
+ * desktop's owner.
  */
 
 import { drawnCells, firstFreeCellInReadingOrder, placeShortcuts } from "../geometry/grid";
 import type { GridDimensions } from "../geometry/grid";
 import { mostRecentlyFocusedWindowOfApp } from "../geometry/stack";
 import { launchPathOf, launchRowKindOf } from "../model/launch";
-import type { Desktop, DesktopShortcut, GridCell, ShortcutMode } from "../model/records";
+import type { Desktop, DesktopShortcut, GridCell, ShortcutMode, ShortcutsByPerson } from "../model/records";
+import { OWNER_KEY } from "../model/Roster";
 import { activeDesktop, appByName } from "./desktopState";
 import type { DesktopState } from "./desktopState";
 
@@ -62,24 +65,61 @@ export function nextDesktopName(desktops: readonly Pick<Desktop, "name" | "id">[
   return `Desktop ${index}`;
 }
 
+/** The person key a desktop's shortcuts are held under: its owner's, which for a desktop with no owner is the
+ *  workspace owner's one key. */
+export function shortcutHolderOf(desktop: Desktop): string {
+  return desktop.owner ?? OWNER_KEY;
+}
+
+/** The shortcuts a person's desktops show: their own list, or the workspace owner's while they have none on file
+ *  (a desktop a visiting agent created), or none. */
+export function shortcutsOfPerson(shortcutsByPerson: ShortcutsByPerson, person: string): readonly DesktopShortcut[] {
+  return shortcutsByPerson[person] ?? shortcutsByPerson[OWNER_KEY] ?? [];
+}
+
+/** The shortcuts the desktop shows: its owner's (``shortcutsOfPerson``), the same on every desktop they own. On one
+ *  of the viewer's own desktops that is the viewer's own list, the one every edit acts on. */
+export function shortcutsOfDesktop(state: DesktopState, desktop: Desktop): readonly DesktopShortcut[] {
+  return shortcutsOfPerson(state.shortcutsByPerson, shortcutHolderOf(desktop));
+}
+
+/** The map with ``person``'s list replaced, as an edit's answer or an optimistic write leaves it. */
+export function withPersonShortcuts(
+  shortcutsByPerson: ShortcutsByPerson,
+  person: string,
+  shortcuts: readonly DesktopShortcut[],
+): ShortcutsByPerson {
+  return { ...shortcutsByPerson, [person]: shortcuts };
+}
+
 /** Where a shortcut added with no cell goes: the first cell in reading order over the current grid
- *  that no shortcut is placed in, counting an internal app's undrawn shortcut, which keeps its cell
- *  for when it is drawn again. */
-export function cellForAddedShortcut(desktop: Desktop, dimensions: GridDimensions): GridCell {
-  return firstFreeCellInReadingOrder(drawnCells(placeShortcuts(desktop.shortcuts, dimensions)), dimensions.columns);
+ *  that no shortcut the desktop shows is placed in, counting an internal app's undrawn shortcut, which keeps
+ *  its cell for when it is drawn again. */
+export function cellForAddedShortcut(state: DesktopState, desktop: Desktop, dimensions: GridDimensions): GridCell {
+  return firstFreeCellInReadingOrder(
+    drawnCells(placeShortcuts(shortcutsOfDesktop(state, desktop), dimensions)),
+    dimensions.columns,
+  );
 }
 
 export function isShortcutOf(shortcut: DesktopShortcut, app: string, launch: string): boolean {
   return shortcut.target.app === app && shortcut.target.launch === launch;
 }
 
-/** The desktop's shortcuts that are drawn: all but those of an internal app, which no surface offers to open. An app
- *  the page does not know yet keeps its shortcut, drawn as connecting. */
+/** The shortcuts the desktop shows that are drawn: all but those of an internal app, which no surface offers to
+ *  open. An app the page does not know yet keeps its shortcut, drawn as connecting. */
 export function drawnShortcutsOf(state: DesktopState, desktop: Desktop): DesktopShortcut[] {
-  return desktop.shortcuts.filter((shortcut) => appByName(state, shortcut.target.app)?.internal !== true);
+  return shortcutsOfDesktop(state, desktop).filter(
+    (shortcut) => appByName(state, shortcut.target.app)?.internal !== true,
+  );
 }
 
-/** The desktop's shortcut of ``(app, launch)``; a desktop holds at most one. */
-export function findShortcut(desktop: Desktop, app: string, launch: string): DesktopShortcut | undefined {
-  return desktop.shortcuts.find((shortcut) => isShortcutOf(shortcut, app, launch));
+/** The shortcut of ``(app, launch)`` the desktop shows; a person's list holds at most one. */
+export function findShortcut(
+  state: DesktopState,
+  desktop: Desktop,
+  app: string,
+  launch: string,
+): DesktopShortcut | undefined {
+  return shortcutsOfDesktop(state, desktop).find((shortcut) => isShortcutOf(shortcut, app, launch));
 }

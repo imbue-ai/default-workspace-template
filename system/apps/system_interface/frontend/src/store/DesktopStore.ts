@@ -78,10 +78,12 @@ import type {
   Layout,
   MessageRelay,
   OwnerLayout,
+  PersonShortcuts,
   Placement,
   PresentUser,
   RosterParticipant,
   ShortcutMode,
+  ShortcutsByPerson,
   Wallpaper,
   WindowRecord,
   WindowState,
@@ -174,6 +176,10 @@ import {
   isShortcutOf,
   nextDesktopName,
   resolveLaunchRun,
+  shortcutHolderOf,
+  shortcutsOfDesktop,
+  shortcutsOfPerson,
+  withPersonShortcuts,
 } from "../reducers/shortcuts";
 import type { ThemeMetrics, RenderModes } from "../theme/metrics";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
@@ -236,9 +242,11 @@ export interface DesktopApi {
   /** Turn a themeable app's theming on or off (workspace-themes plan section 7.1). */
   setAppTheming(app: string, isOn: boolean): Promise<void>;
   deleteDesktop(desktopId: string): Promise<string>;
-  setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop>;
-  moveDesktopShortcut(desktopId: string, app: string, launch: string, cell: GridCell): Promise<Desktop>;
-  removeDesktopShortcut(desktopId: string, app: string, launch: string): Promise<Desktop>;
+  /** Put a shortcut in the requester's own list, in place of the one of the same app and launch path if there is
+   *  one. Each shortcut edit answers the person the shell edited and their list after it. */
+  setOwnShortcut(shortcut: DesktopShortcut): Promise<PersonShortcuts>;
+  moveOwnShortcut(app: string, launch: string, cell: GridCell): Promise<PersonShortcuts>;
+  removeOwnShortcut(app: string, launch: string): Promise<PersonShortcuts>;
   openWindow(desktopId: string, request: WindowOpenRequest): Promise<WindowOpenOutcome>;
   /** Run a launch path (post-launch-paths plan section 5.3): the shell resolves the page and opens or navigates.
    *  Throws ``LaunchNotTakenError`` when the launch failed before any app took it. */
@@ -517,7 +525,7 @@ export interface FloatingEntryGesture {
   readonly currentRect: PixelRect;
 }
 
-/** A shortcut and the cell it should take: what an optimistic write of the desktop names, one per shortcut. */
+/** A shortcut and the cell it should take: what an optimistic write of a person's list names, one per shortcut. */
 interface ShortcutCellUpdate {
   readonly app: string;
   readonly launch: string;
@@ -594,6 +602,9 @@ export class DesktopStore {
   // linked window's navigate this window landed), and not by a local edit: the live pages follow their windows'
   // stored paths after the shell speaks.
   private desktopsRevision = 0;
+  // Bumped by every word the shell has on everybody's shortcuts (the inventory's read, each broadcast), and not by
+  // a local edit or an edit's answer: a refused edit is undone only while the shell has said nothing since.
+  private shortcutsRevision = 0;
   // Bumped by every layout the shell hands over: an independent window's stored path arrives with the layout.
   private layoutLoadsRevision = 0;
   // Bumped by every push of the workspace's selection and of this client's entries: a read issued before a
@@ -1271,6 +1282,7 @@ export class DesktopStore {
       return;
     }
     this.takeApps(inventory.apps);
+    this.takeShortcuts(inventory.shortcuts);
     // As a push: a desktop deleted while the page was away moves this client to the fallback, told to the shell.
     this.takeDesktops(inventory.desktops);
     this.dispatch({ type: "workspace_name_updated", workspaceName: inventory.workspace_name });
@@ -1382,16 +1394,17 @@ export class DesktopStore {
     return this.appsLoaded;
   }
 
-  /** Connect, post this client's arrival, read the inventory (the apps, the desktops, and this client's record),
-   *  land on the deep link's desktop else the one the shell answered, fetch the layout, and honour the deep
-   *  link's open or launch. The apps come with the inventory rather than waiting on the socket, so a shortcut
-   *  is never drawn for an app the page does not know yet. */
+  /** Connect, post this client's arrival, read the inventory (the apps, the desktops, every person's shortcuts,
+   *  and this client's record), land on the deep link's desktop else the one the shell answered, fetch the
+   *  layout, and honour the deep link's open or launch. The apps come with the inventory rather than waiting on
+   *  the socket, so a shortcut is never drawn for an app the page does not know yet. */
   async start(deepLink: DeepLink): Promise<void> {
     this.deps.socket.connect({
       onConnected: () => this.takeConnected(),
       onLiveConfirmed: () => this.takeLiveConfirmed(),
       onAppsUpdated: (apps) => this.takeApps(apps),
       onDesktopsUpdated: (desktops) => this.takeDesktops(desktops),
+      onShortcutsUpdated: (shortcutsByPerson) => this.takeShortcuts(shortcutsByPerson),
       onPlacementsUpdated: (event) => this.takePlacementsUpdated(event),
       onActiveDesktopChanged: (event) => this.takeActiveDesktopChanged(event),
       onClientEntriesChanged: (event) => this.takeClientEntriesChanged(event),
@@ -1450,8 +1463,10 @@ export class DesktopStore {
       this.landPhone();
       return;
     }
-    // The apps before the desktops, so the first draw of a desktop's shortcuts already knows every app.
+    // The apps and the shortcuts before the desktops, so the first draw of a desktop already has its owner's
+    // shortcuts and knows every app.
     this.takeApps(inventory.apps);
+    this.takeShortcuts(inventory.shortcuts);
     this.desktopsRevision += 1;
     this.dispatch({ type: "desktops_updated", desktops: inventory.desktops });
     this.dispatch({ type: "workspace_name_updated", workspaceName: inventory.workspace_name });
@@ -2744,32 +2759,58 @@ export class DesktopStore {
     this.dispatch({ type: "desktops_updated", desktops });
   }
 
-  /** Add a launch path to the active desktop at the first free cell in reading order over the current grid, drawn
-   *  at once and taken off again if the shell refuses; nothing when it is already there (the shell would move the
-   *  shortcut and reset its mode). A refusal takes off only the shortcut drawn here: one a broadcast put there in
-   *  the meantime is the shell's and stays. */
+  /** Every person's shortcuts as the shell says them, the map of record: the inventory's, and each broadcast's. */
+  private takeShortcuts(shortcutsByPerson: ShortcutsByPerson): void {
+    this.shortcutsRevision += 1;
+    this.dispatch({ type: "shortcuts_updated", shortcutsByPerson });
+  }
+
+  /** One person's list as an optimistic write or an edit's answer leaves it; everybody else's stands. */
+  private takePersonShortcuts(person: string, shortcuts: readonly DesktopShortcut[]): void {
+    this.dispatch({
+      type: "shortcuts_updated",
+      shortcutsByPerson: withPersonShortcuts(this.state.shortcutsByPerson, person, shortcuts),
+    });
+  }
+
+  /** Add a launch path to the viewer's own shortcuts at the first free cell in reading order over the current
+   *  grid, drawn at once and taken off again if the shell refuses; nothing when it is already there (the shell would
+   *  move the shortcut and reset its mode). A refusal takes off only the shortcut drawn here: one a broadcast put
+   *  there in the meantime is the shell's and stays.
+   *
+   *  Like every shortcut edit, the write that draws at once goes to the list the active desktop shows, its owner's,
+   *  which on one of the viewer's own desktops is the viewer's own; the shell's answer names the person it edited,
+   *  and their list is taken as it answers it. */
   async addShortcut(app: string, launch: string, mode: ShortcutMode): Promise<void> {
+    if (this.refuseWhileViewing("add a shortcut")) return;
     const desktop = activeDesktop(this.state);
     if (desktop === null) return;
-    if (findShortcut(desktop, app, launch) !== undefined) return;
-    const cell = cellForAddedShortcut(desktop, this.gridDimensions());
+    if (findShortcut(this.state, desktop, app, launch) !== undefined) return;
+    const holder = shortcutHolderOf(desktop);
+    const cell = cellForAddedShortcut(this.state, desktop, this.gridDimensions());
     const shortcut: DesktopShortcut = { target: { kind: "launch", app, launch }, mode, cell };
-    this.takeDesktop({ ...desktop, shortcuts: [...desktop.shortcuts, shortcut] });
+    this.takePersonShortcuts(holder, [...shortcutsOfDesktop(this.state, desktop), shortcut]);
     try {
-      this.takeDesktop(await this.deps.api.setDesktopShortcut(desktop.id, shortcut));
+      const answer = await this.deps.api.setOwnShortcut(shortcut);
+      this.takePersonShortcuts(answer.person, answer.shortcuts);
     } catch (error) {
-      const now = desktopById(this.state, desktop.id);
-      if (now !== null && findShortcut(now, app, launch) === shortcut) {
-        this.takeDesktop({ ...now, shortcuts: now.shortcuts.filter((candidate) => candidate !== shortcut) });
+      const now = shortcutsOfPerson(this.state.shortcutsByPerson, holder);
+      if (now.includes(shortcut)) {
+        this.takePersonShortcuts(
+          holder,
+          now.filter((candidate) => candidate !== shortcut),
+        );
       }
       this.toast(`Could not add the shortcut: ${(error as Error).message}`);
     }
   }
 
-  /** Replace a shortcut the desktop holds, as the shortcut menu's mode flip does. */
-  async setShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<void> {
+  /** Replace one of the viewer's own shortcuts, as the shortcut menu's mode flip does. */
+  async setShortcut(shortcut: DesktopShortcut): Promise<void> {
+    if (this.refuseWhileViewing("change a shortcut")) return;
     try {
-      this.takeDesktop(await this.deps.api.setDesktopShortcut(desktopId, shortcut));
+      const answer = await this.deps.api.setOwnShortcut(shortcut);
+      this.takePersonShortcuts(answer.person, answer.shortcuts);
     } catch (error) {
       this.toast(`Could not change the shortcut: ${(error as Error).message}`);
     }
@@ -2781,10 +2822,10 @@ export class DesktopStore {
    *
    *  Only the dragged shortcut is named: the shell displaces whatever was in the cell by the same rule and
    *  its answer is what stands. It searches the unbounded plane where the drag searched the grid, so on a
-   *  desktop with no free cell near the target the shortcut settles where the shell put it rather than
+   *  grid with no free cell near the target the shortcut settles where the shell put it rather than
    *  where the drag drew it (contracts.md section 10).
    *
-   *  Both writes move the shortcuts of whatever the desktop is by then, rather than restoring a snapshot
+   *  Both writes move the shortcuts of whatever the person's list is by then, rather than restoring a snapshot
    *  taken before the request: a later drop, or a broadcast that landed in between, is someone else's edit
    *  and is not this refusal's to undo. */
   private async dropShortcut(
@@ -2796,6 +2837,7 @@ export class DesktopStore {
     if (this.refuseWhileViewing("move a shortcut")) return;
     const desktop = activeDesktop(this.state);
     if (desktop === null) return;
+    const holder = shortcutHolderOf(desktop);
     // What the room made moved, against the cells the shortcuts were already drawn in: a drop that moved
     // nothing (back into the cell it came from) is not worth a round trip, and a cell the placement re-fitted
     // is where that shortcut was drawn all along rather than anything this drag decided.
@@ -2807,45 +2849,52 @@ export class DesktopStore {
       return [{ app: target.app, launch: target.launch, cell: entry.cell, storedCell: entry.shortcut.cell }];
     });
     if (changes.length === 0) return;
-    this.withShortcutCells(changes);
+    this.withShortcutCells(holder, changes);
     try {
-      this.takeDesktop(await this.deps.api.moveDesktopShortcut(desktop.id, app, launch, cell));
+      const answer = await this.deps.api.moveOwnShortcut(app, launch, cell);
+      this.takePersonShortcuts(answer.person, answer.shortcuts);
     } catch (error) {
-      this.withShortcutCells(changes.map((entry) => ({ ...entry, cell: entry.storedCell })));
+      this.withShortcutCells(
+        holder,
+        changes.map((entry) => ({ ...entry, cell: entry.storedCell })),
+      );
       this.toast(`Could not move the shortcut: ${(error as Error).message}`);
     }
   }
 
-  /** The active desktop with the named shortcuts' cells rewritten, taken as the desktop of record. */
-  private withShortcutCells(cells: readonly ShortcutCellUpdate[]): void {
-    const desktop = activeDesktop(this.state);
-    if (desktop === null) return;
-    this.takeDesktop({
-      ...desktop,
-      shortcuts: desktop.shortcuts.map((shortcut) => {
+  /** The shortcuts ``person``'s desktops show with the named shortcuts' cells rewritten, taken as their list. */
+  private withShortcutCells(person: string, cells: readonly ShortcutCellUpdate[]): void {
+    this.takePersonShortcuts(
+      person,
+      shortcutsOfPerson(this.state.shortcutsByPerson, person).map((shortcut) => {
         const wanted = cells.find((entry) => isShortcutOf(shortcut, entry.app, entry.launch));
         return wanted === undefined ? shortcut : { ...shortcut, cell: wanted.cell };
       }),
-    });
+    );
   }
 
-  /** Take a shortcut off the active desktop at once, putting it back if the shell refuses. A refusal puts it back
-   *  only while the shell has said nothing of the desktops since: a broadcast in the meantime is the shell's word on
-   *  whether it is still there, and stands. */
+  /** Take one of the viewer's own shortcuts off at once, putting it back if the shell refuses. A refusal puts it
+   *  back only while the shell has said nothing of the shortcuts since: a broadcast in the meantime is the shell's
+   *  word on whether it is still there, and stands. */
   async removeShortcut(app: string, launch: string): Promise<void> {
     if (this.refuseWhileViewing("remove a shortcut")) return;
     const desktop = activeDesktop(this.state);
     if (desktop === null) return;
-    const removed = findShortcut(desktop, app, launch);
+    const removed = findShortcut(this.state, desktop, app, launch);
     if (removed === undefined) return;
-    this.takeDesktop({ ...desktop, shortcuts: desktop.shortcuts.filter((candidate) => candidate !== removed) });
-    const revision = this.desktopsRevision;
+    const holder = shortcutHolderOf(desktop);
+    this.takePersonShortcuts(
+      holder,
+      shortcutsOfDesktop(this.state, desktop).filter((candidate) => candidate !== removed),
+    );
+    const revision = this.shortcutsRevision;
     try {
-      this.takeDesktop(await this.deps.api.removeDesktopShortcut(desktop.id, app, launch));
+      const answer = await this.deps.api.removeOwnShortcut(app, launch);
+      this.takePersonShortcuts(answer.person, answer.shortcuts);
     } catch (error) {
-      const now = desktopById(this.state, desktop.id);
-      if (this.desktopsRevision === revision && now !== null && findShortcut(now, app, launch) === undefined) {
-        this.takeDesktop({ ...now, shortcuts: [...now.shortcuts, removed] });
+      const now = shortcutsOfPerson(this.state.shortcutsByPerson, holder);
+      if (this.shortcutsRevision === revision && !now.some((candidate) => isShortcutOf(candidate, app, launch))) {
+        this.takePersonShortcuts(holder, [...now, removed]);
       }
       this.toast(`Could not remove the shortcut: ${(error as Error).message}`);
     }
@@ -3583,7 +3632,7 @@ export class DesktopStore {
     return placeShortcuts(drawnShortcutsOf(this.state, desktop), this.gridDimensions());
   }
 
-  /** The box of the cell a shortcut is placed in, or null when the desktop holds no such shortcut: what the
+  /** The box of the cell a shortcut is placed in, or null when the desktop shows no such shortcut: what the
    *  paint of a drop writes, as ``windowRect`` is for a window. For the one a drag holds this is the cell it
    *  would land in rather than the box it draws in, which its lift carries it out of. */
   shortcutRect(app: string, launch: string): PixelRect | null {

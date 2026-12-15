@@ -93,6 +93,17 @@ export interface DesktopShortcut {
   readonly cell: GridCell;
 }
 
+/** Every person's shortcuts, by person key (the per-person desktop icons plan): ``owner`` for the workspace owner,
+ *  under either of the owner's keys, and otherwise the key a desktop's ``owner`` carries. A backdrop draws the list
+ *  of its desktop's owner. */
+export type ShortcutsByPerson = Readonly<Record<string, readonly DesktopShortcut[]>>;
+
+/** What an edit of the requester's own shortcuts answers: the person the shell edited, and their list after it. */
+export interface PersonShortcuts {
+  readonly person: string;
+  readonly shortcuts: readonly DesktopShortcut[];
+}
+
 export interface Wallpaper {
   readonly kind: WallpaperKind;
   readonly name: string;
@@ -119,7 +130,6 @@ export interface Desktop {
   readonly wallpaper: Wallpaper | null;
   /** The theme the desktop wears by its own choice (the theme chooser); null wears the workspace's default. */
   readonly theme: string | null;
-  readonly shortcuts: readonly DesktopShortcut[];
   readonly windows: readonly WindowRecord[];
   /** Whose desktop it is by convention (the multiplayer spec, section 8.1): a participant key, or null for the
    *  workspace owner's. */
@@ -246,8 +256,8 @@ export interface AppRecord {
   readonly uses_microphone: boolean;
   /** The app's launch paths; the shell synthesizes ``open`` at ``/`` for an app declaring none. */
   readonly launch_paths: readonly LaunchPath[];
-  /** The shortcuts a new desktop is seeded with, as the app declares them; none for an app that leaves the choice to
-   *  the shell. */
+  /** The shortcuts every person's list is given once when the app registers, as the app declares them; none for an
+   *  app that leaves the choice to the shell. */
   readonly default_shortcuts: readonly DefaultShortcut[];
   readonly launcher_rank: number | null;
   readonly pin: AppPin | null;
@@ -343,10 +353,12 @@ export interface WallpaperListing {
 }
 
 /** What a shell page reads once it has arrived (contracts.md section 5.5): every desktop, every registered app,
- *  and every known client, in one answer, so the page knows the apps before it draws a shortcut. The document's
- *  ``is_preview`` and each client's ``shown`` are an agent's reading of it and are not kept here. */
+ *  every known client, and every person's shortcuts, in one answer, so the page knows the apps before it draws a
+ *  shortcut. The document's ``is_preview`` and each client's ``shown`` are an agent's reading of it and are not kept
+ *  here. */
 export interface Inventory {
   readonly desktops: readonly Desktop[];
+  readonly shortcuts: ShortcutsByPerson;
   readonly apps: readonly AppRecord[];
   readonly clients: readonly ClientRecord[];
   /** What the workspace is called. */
@@ -524,6 +536,26 @@ function parseShortcut(raw: unknown): DesktopShortcut {
   };
 }
 
+function parseShortcuts(raw: unknown, what: string): DesktopShortcut[] {
+  return asArray(raw, what).map(parseShortcut);
+}
+
+/** Every person's shortcuts, as the inventory and a ``shortcuts_updated`` push carry them. */
+export function parseShortcutsByPerson(raw: unknown): ShortcutsByPerson {
+  const record = asObject(raw, "shortcuts");
+  return Object.fromEntries(
+    Object.entries(record).map(([person, shortcuts]) => [person, parseShortcuts(shortcuts, `shortcuts.${person}`)]),
+  );
+}
+
+export function parsePersonShortcuts(raw: unknown): PersonShortcuts {
+  const record = asObject(raw, "person shortcuts");
+  return {
+    person: asString(record.person, "person shortcuts.person"),
+    shortcuts: parseShortcuts(record.shortcuts, "person shortcuts.shortcuts"),
+  };
+}
+
 export function parseWallpaper(raw: unknown): Wallpaper | null {
   if (raw === null || raw === undefined) return null;
   const record = asObject(raw, "wallpaper");
@@ -555,7 +587,6 @@ export function parseDesktop(raw: unknown): Desktop {
     glyph: asNumber(record.glyph, "desktop.glyph"),
     wallpaper: parseWallpaper(record.wallpaper),
     theme: asOptionalString(record.theme, "desktop.theme"),
-    shortcuts: asArray(record.shortcuts, "desktop.shortcuts").map(parseShortcut),
     windows: asArray(record.windows, "desktop.windows").map(parseWindow),
     owner: asOptionalString(record.owner, "desktop.owner"),
   };
@@ -840,6 +871,7 @@ export function parseInventory(raw: unknown): Inventory {
   const record = asObject(raw, "inventory");
   return {
     desktops: parseDesktops(record.desktops),
+    shortcuts: parseShortcutsByPerson(record.shortcuts),
     apps: parseAppRecords(record.apps),
     clients: parseClientRecords(record.clients),
     workspace_name: asString(record.workspace_name ?? "", "inventory.workspace_name"),
@@ -986,7 +1018,7 @@ export function isSameWindowPaths(
   );
 }
 
-/** The key a shortcut is unique under on a desktop, and the spelling of ``data-shortcut``. */
+/** The key a shortcut is unique under in a person's list, and the spelling of ``data-shortcut``. */
 export function shortcutKey(app: string, launch: string): string {
   return `${app}:${launch}`;
 }

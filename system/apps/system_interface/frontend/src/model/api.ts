@@ -20,6 +20,7 @@ import {
   parseLayout,
   parseMessageRelay,
   parseOwnerLayout,
+  parsePersonShortcuts,
   parseWallpaperListings,
   parseWindow,
 } from "./records";
@@ -37,6 +38,7 @@ import type {
   Layout,
   MessageRelay,
   OwnerLayout,
+  PersonShortcuts,
   Placement,
   Viewport,
   Wallpaper,
@@ -209,21 +211,18 @@ export async function deleteDesktop(desktopId: string): Promise<string> {
   return data.fallback_desktop_id;
 }
 
-export async function setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop> {
-  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), shortcut));
+/** Put a shortcut in the requester's own list, in place of the one of the same app and launch path if there is
+ *  one; answers their list after it. */
+export async function setOwnShortcut(shortcut: DesktopShortcut): Promise<PersonShortcuts> {
+  return parsePersonShortcuts(await postJson<unknown>(apiUrl("/api/shortcuts/me"), shortcut));
 }
 
-export async function moveDesktopShortcut(
-  desktopId: string,
-  app: string,
-  launch: string,
-  cell: GridCell,
-): Promise<Desktop> {
-  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts/move"), { app, launch, cell }));
+export async function moveOwnShortcut(app: string, launch: string, cell: GridCell): Promise<PersonShortcuts> {
+  return parsePersonShortcuts(await postJson<unknown>(apiUrl("/api/shortcuts/me/move"), { app, launch, cell }));
 }
 
-export async function removeDesktopShortcut(desktopId: string, app: string, launch: string): Promise<Desktop> {
-  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts/remove"), { app, launch }));
+export async function removeOwnShortcut(app: string, launch: string): Promise<PersonShortcuts> {
+  return parsePersonShortcuts(await postJson<unknown>(apiUrl("/api/shortcuts/me/remove"), { app, launch }));
 }
 
 export interface WindowOpenRequest {

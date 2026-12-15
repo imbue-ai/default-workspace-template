@@ -62,6 +62,7 @@ beforeEach(() => {
   handlers = {
     onAppsUpdated: vi.fn(),
     onDesktopsUpdated: vi.fn(),
+    onShortcutsUpdated: vi.fn(),
     onPlacementsUpdated: vi.fn(),
     onActiveDesktopChanged: vi.fn(),
     onClientEntriesChanged: vi.fn(),
@@ -197,6 +198,19 @@ describe("ShellSocket", () => {
     // A selection naming no design is refused like any other malformed message, not dropped in silence.
     expect(() => current().receive({ type: "avatar_selection_changed", design: 7 })).toThrow(WireShapeError);
     expect(handlers.onAvatarSelectionChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands every person's shortcuts to their handler as one map, and refuses a message carrying none", () => {
+    current().open();
+    const shortcut = {
+      target: { kind: "launch", app: "docs", launch: "new" },
+      mode: "focus",
+      cell: { column: 1, row: 2 },
+    };
+    current().receive({ type: "shortcuts_updated", shortcuts: { owner: [shortcut], "user:user-bob-4471": [] } });
+    expect(handlers.onShortcutsUpdated).toHaveBeenCalledWith({ owner: [shortcut], "user:user-bob-4471": [] });
+    expect(() => current().receive({ type: "shortcuts_updated" })).toThrow(WireShapeError);
+    expect(handlers.onShortcutsUpdated).toHaveBeenCalledTimes(1);
   });
 
   it("delivers the update notice as the shell holds it, and null once the record is cleared", () => {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { windowRecord } from "../testing/records";
-import { LaunchNotTakenError, launch } from "./api";
+import { shortcutRecord, windowRecord } from "../testing/records";
+import { LaunchNotTakenError, launch, moveOwnShortcut, removeOwnShortcut, setOwnShortcut } from "./api";
 import type { LaunchRequest } from "./api";
 
 const REQUEST: LaunchRequest = {
@@ -14,7 +14,7 @@ const REQUEST: LaunchRequest = {
   isMinimized: false,
 };
 
-function answerLaunch(status: number, body: unknown): ReturnType<typeof vi.fn> {
+function answerRequest(status: number, body: unknown): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify(body), { status })));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -22,7 +22,7 @@ function answerLaunch(status: number, body: unknown): ReturnType<typeof vi.fn> {
 
 /** The error a launch the shell answered with ``status`` and ``detail`` throws. */
 async function launchFailure(status: number, detail: string | null): Promise<unknown> {
-  answerLaunch(status, detail === null ? "<html>Bad Gateway</html>" : { detail });
+  answerRequest(status, detail === null ? "<html>Bad Gateway</html>" : { detail });
   return launch("home", REQUEST).catch((error: unknown) => error);
 }
 
@@ -33,7 +33,7 @@ afterEach(() => {
 describe("launch", () => {
   it("posts the launch to the desktop's route and answers the window showing its page", async () => {
     const window = windowRecord("win-9", "chat", "/?chat=agent-1");
-    const fetchMock = answerLaunch(201, { window, path: "/?chat=agent-1", is_new: true });
+    const fetchMock = answerRequest(201, { window, path: "/?chat=agent-1", is_new: true });
     expect(await launch("home", REQUEST)).toEqual({ window, path: "/?chat=agent-1", isNew: true });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/desktops/home/launch");
@@ -85,5 +85,43 @@ describe("launch", () => {
     expect(await launchFailure(400, "chat refused the launch: no such chat")).toBeInstanceOf(HttpError);
     expect(await launchFailure(404, "Desktop 'home' not found")).toBeInstanceOf(HttpError);
     expect(await launchFailure(500, null)).toBeInstanceOf(HttpError);
+  });
+});
+
+describe("the requester's own shortcuts", () => {
+  const docs = shortcutRecord("docs", { column: 1, row: 0 });
+  const ANSWER = { person: "user:user-bob-4471", shortcuts: [docs] };
+
+  /** The route and the body of the one request made. */
+  function requestOf(fetchMock: ReturnType<typeof vi.fn>): { url: string; body: unknown } {
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    return { url, body: JSON.parse(init.body as string) };
+  }
+
+  it("sets a shortcut in the requester's own list and answers whose list the shell edited", async () => {
+    const fetchMock = answerRequest(200, ANSWER);
+    expect(await setOwnShortcut(docs)).toEqual(ANSWER);
+    expect(requestOf(fetchMock)).toEqual({ url: "/api/shortcuts/me", body: docs });
+  });
+
+  it("moves one of the requester's own shortcuts by its app and launch path", async () => {
+    const fetchMock = answerRequest(200, ANSWER);
+    expect(await moveOwnShortcut("docs", "new", { column: 1, row: 0 })).toEqual(ANSWER);
+    expect(requestOf(fetchMock)).toEqual({
+      url: "/api/shortcuts/me/move",
+      body: { app: "docs", launch: "new", cell: { column: 1, row: 0 } },
+    });
+  });
+
+  it("removes one of the requester's own shortcuts, and passes a refusal on with the shell's detail", async () => {
+    const fetchMock = answerRequest(200, { person: "owner", shortcuts: [] });
+    expect(await removeOwnShortcut("docs", "new")).toEqual({ person: "owner", shortcuts: [] });
+    expect(requestOf(fetchMock)).toEqual({ url: "/api/shortcuts/me/remove", body: { app: "docs", launch: "new" } });
+
+    answerRequest(404, { detail: "No shortcut for docs new" });
+    const failure = await removeOwnShortcut("docs", "new").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(HttpError);
+    expect((failure as Error).message).toBe("No shortcut for docs new");
   });
 });
