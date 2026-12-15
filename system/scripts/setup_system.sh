@@ -28,7 +28,7 @@ export UV_PYTHON=3.12
 provision_skip_if_done setup_system
 
 # Every download below goes through `download` (see _download.sh), which
-# retries an upstream's transient failures instead of failing the provision.
+# retries an upstream's transient failures.
 . "$(dirname "$0")/_download.sh"
 
 # Pin all apt operations to the committed archive snapshot timestamp before the
@@ -232,8 +232,11 @@ if ! grep -qF "$mngr_host_env" /root/.bashrc 2>/dev/null; then
 fi
 
 # Claude Code CLI (pinned; the provisioning-time version check expects this exact version).
-download https://claude.ai/install.sh /tmp/install_claude.sh
-bash /tmp/install_claude.sh "${CLAUDE_CODE_VERSION}"
+if [ -f "$sources_dir/install_claude_code.sh" ]; then
+    bash "$sources_dir/install_claude_code.sh" "${CLAUDE_CODE_VERSION}"
+else
+    bash "$sources_dir/default-workspace-template-install-claude-code" "${CLAUDE_CODE_VERSION}"
+fi
 test -x /root/.local/bin/claude
 # Fail the build/provision right here on a pin mismatch. mngr's own runtime
 # version check only warns (version_mismatch = "WARN" in .mngr/settings.toml)
