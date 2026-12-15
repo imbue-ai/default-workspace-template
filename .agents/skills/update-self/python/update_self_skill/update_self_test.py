@@ -4209,29 +4209,18 @@ def _frontend_manifest(bundle: update_frontend_layout.FrontendBundle) -> dict:
     )
 
 
-def _npm_workspace_dirs_by_name() -> dict[str, str]:
-    return {
-        json.loads((_WORKSPACE_ROOT / package / "package.json").read_text())[
-            "name"
-        ]: package
-        for package in _npm_workspace_packages()
-    }
-
-
 @pytest.mark.parametrize("bundle", _LAYOUT.bundles, ids=lambda bundle: bundle.app)
 def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
     bundle: update_frontend_layout.FrontendBundle,
 ) -> None:
     """A library the stamp leaves out can change under a worker's bundle without the apply
-    seeing it, and the apply would install that stale bundle as if it were the merged source."""
-    manifest = _frontend_manifest(bundle)
-    dirs_by_name = _npm_workspace_dirs_by_name()
-    compiled_in = {
-        dirs_by_name[name]
-        for section in ("dependencies", "devDependencies")
-        for name in manifest.get(section, {})
-        if name in dirs_by_name
-    }
+    seeing it, and the apply would install that stale bundle as if it were the merged source.
+    One reached through another library is compiled in all the same."""
+    workspace = npm_workspace.read_npm_workspace(_WORKSPACE_ROOT)
+    assert workspace is not None
+    compiled_in = set(
+        npm_workspace.workspace_dependencies(workspace.packages)[bundle.frontend_dir]
+    )
     stamped_dirs = {
         os.path.normpath(os.path.join(bundle.frontend_dir, path))
         for path in bundle.stamped_paths
