@@ -570,7 +570,11 @@ def _reset_old_caretaker_switch() -> None:
 
 def _restart_caretaker_clock_at_handover() -> None:
     """Start the Caretaker's clock again on the boot that hands the workspace to whoever created it, since a
-    pool host's routines ran while it was baked; a no-op after the first time."""
+    pool host's routines ran while it was baked; a no-op after the first time.
+
+    Unlike the migrations, a failed run is not tried again at the next boot, which no longer finds the document:
+    the Caretaker then introduces itself at the first check after handover, as before this step existed.
+    """
     # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
     command = ["uv", "run", "--no-sync", "caretaker", "handed-over"]
     _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker clock restart")
