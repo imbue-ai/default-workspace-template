@@ -6432,7 +6432,8 @@ def test_a_tour_run_from_the_launcher_and_left_early_is_logged_card_by_card_with
 
         card.locator("[data-tour-exit]").click()
 
-        expect(page.locator("[data-tour-badge]")).to_be_visible()
+        # Exit puts the tour away and leaves nothing behind.
+        expect(card).to_have_count(0)
         _wait_for_logged_activity(server, "tour_ended")
         _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index=1, outcome="exited")
 
