@@ -5569,9 +5569,15 @@ def _size_the_page_for_the_tour(page: Page) -> None:
     page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
 
 
+# The shell's query parameter that sets how long the agent works before the checklist comes up by itself. The tests
+# here are about what comes up and what holds it back, so they have it come up as soon as the agent works; the
+# length of the wait is the shell's unit tests' to pin.
+_CHECKLIST_AT_ONCE_QUERY = "?checklist_wait_ms=0"
+
+
 def _land_on_the_desktop(page: Page, server: RunningWorkspace) -> None:
     _size_the_page_for_the_tour(page)
-    _land(page, server)
+    _land(page, server, _CHECKLIST_AT_ONCE_QUERY)
 
 
 def _start_the_tour(page: Page) -> Locator:

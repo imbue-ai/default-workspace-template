@@ -3478,7 +3478,8 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         # itself.
         server.state_dir.mkdir(parents=True, exist_ok=True)
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
-        _land(page, server)
+        # With no wait of its own for the checklist, which the frontend's unit tests pin.
+        _land(page, server, "?checklist_wait_ms=0")
         entry = _pinned_entry(page)
         expect(entry).to_be_visible(timeout=15000)
         expect(entry).to_have_attribute("data-entry-style", "avatar")

@@ -1,10 +1,10 @@
 /**
  * The show-around tour (the new-onboarding spec, sections 2.6 and 3.4): a pure state machine over the cards, and
  * the controller that runs it in the shell. The first time the workspace's agent goes to work, so the user has
- * something to look at while they wait for a reply (after ``startAfterWorkingMs`` of work, for a start on the first
- * message or only on a task that is taking a while), the controller has the onboarding checklist put on screen
- * (``show-onboarding-checklist``), once per workspace. The tour itself begins by itself only after a first
- * conversation that asked to see what Studio can do, in the checklist's place; otherwise it runs from the
+ * something to look at while they wait for a reply (once it has worked for ``checklistWaitMs``, so only on a task
+ * that is taking a while), the controller has the onboarding checklist put on screen (``show-onboarding-checklist``),
+ * once per workspace. The tour itself begins by itself only after a first conversation that asked to see what Studio
+ * can do, in the checklist's place and as soon as the agent works; otherwise it runs from the
  * checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me around". The agent answering
  * interrupts a tour on screen, so that Next then shows a pause notice and the tour resumes from the card that would
  * have come next the next time the agent works. Nothing begins or resumes by itself while a page says the
@@ -47,17 +47,17 @@ export type TourState =
 
 export const IDLE_TOUR: TourState = { phase: "idle" };
 
-/** How long the agent has to have been working before the shell puts the checklist up (or begins or resumes the
- *  tour): 0 does it on the first message, a longer wait only on a task that is taking a while. Overridden per visit
- *  by the ``tour_start_ms`` query parameter, to try both. */
-export const TOUR_START_AFTER_WORKING_MS = 0;
-export const TOUR_START_QUERY_PARAM = "tour_start_ms";
+/** How long the agent has to have been working, in one unbroken stretch, before the shell puts the checklist up by
+ *  itself, so it comes up beside a task that is taking a while rather than on the first message. The tour begins and
+ *  resumes by itself with no wait. Overridden per visit by the ``checklist_wait_ms`` query parameter. */
+export const CHECKLIST_WAIT_AFTER_WORKING_MS = 15_000;
+export const CHECKLIST_WAIT_QUERY_PARAM = "checklist_wait_ms";
 
 /** That wait for a page opened with ``search``: the query parameter when it is a whole number of milliseconds,
  *  else the default. */
-export function tourStartDelayFromSearch(search: string): number {
-  const raw = new URLSearchParams(search).get(TOUR_START_QUERY_PARAM);
-  if (raw === null || !/^\d+$/.test(raw)) return TOUR_START_AFTER_WORKING_MS;
+export function checklistWaitFromSearch(search: string): number {
+  const raw = new URLSearchParams(search).get(CHECKLIST_WAIT_QUERY_PARAM);
+  if (raw === null || !/^\d+$/.test(raw)) return CHECKLIST_WAIT_AFTER_WORKING_MS;
   return Number(raw);
 }
 
@@ -204,7 +204,7 @@ export interface TourControllerDependencies {
   readonly report?: (activity: TourActivity) => void;
   readonly schedule?: (callback: () => void, delayMs: number) => void;
   readonly cards?: readonly TourCard[];
-  readonly startAfterWorkingMs?: number;
+  readonly checklistWaitMs?: number;
 }
 
 export class TourController {
@@ -227,12 +227,12 @@ export class TourController {
   private startGeneration = 0;
   private readonly cards: readonly TourCard[];
   private readonly schedule: (callback: () => void, delayMs: number) => void;
-  private readonly startAfterWorkingMs: number;
+  private readonly checklistWaitMs: number;
 
   constructor(private readonly deps: TourControllerDependencies) {
     this.cards = deps.cards ?? TOUR_CARDS;
     this.schedule = deps.schedule ?? ((callback, delayMs) => setTimeout(callback, delayMs));
-    this.startAfterWorkingMs = deps.startAfterWorkingMs ?? TOUR_START_AFTER_WORKING_MS;
+    this.checklistWaitMs = deps.checklistWaitMs ?? CHECKLIST_WAIT_AFTER_WORKING_MS;
   }
 
   getState(): TourState {
@@ -304,15 +304,18 @@ export class TourController {
    *  conversation; ``start`` runs the tour all the same. ``isSaidByPage`` tells a page's own word from one dropped
    *  with its page (it went away, or loaded again). A page saying the conversation is over, as the first thing any
    *  page says or after one said it was under way, lets the shell act right then when an agent is already at work,
-   *  since the reply to the message that ended it is the first the shell may show something beside. A dropped word
-   *  only stops holding, so a page that loads again in the middle of that conversation, and says so again, starts
-   *  nothing in between. */
+   *  since the reply to the message that ended it is the first the shell may show something beside. A page's word
+   *  that changes what is due while an agent works schedules that instead, so a tour now asked for does not wait out
+   *  the checklist's wait. A dropped word only stops holding, so a page that loads again in the middle of that
+   *  conversation, and says so again, starts nothing in between. */
   noteFirstConversationPending(isPending: boolean, isSaidByPage: boolean, isTourAsked: boolean): void {
     const wasHeld = !this.isFirstConversationKnown || this.isFirstConversationPending;
+    const dueBefore = this.dueNow();
     if (isSaidByPage) this.isFirstConversationKnown = true;
     this.isFirstConversationPending = isPending;
     this.isTourAskedByFirstConversation = isTourAsked;
-    if (wasHeld && !isPending && isSaidByPage && this.isAgentWorking) this.considerStart();
+    if (isPending || !isSaidByPage || !this.isAgentWorking) return;
+    if (wasHeld || this.dueNow() !== dueBefore) this.considerStart();
   }
 
   /** The wait for a page's word ran out: no page will say (no chat window on screen), so there is nothing to hold
@@ -323,20 +326,34 @@ export class TourController {
     if (this.isAgentWorking) this.considerStart();
   }
 
-  /** After the configured stretch of work, bring up what ``startDue`` finds due. Nothing when the record is
-   *  unknown, while the workspace's first conversation is still following its script, or while the shell has yet
-   *  to learn whether it is. */
+  /** Bring up what ``startDue`` finds due: the checklist after ``checklistWaitMs`` more of work, the tour at once.
+   *  Nothing when the record is unknown, while the workspace's first conversation is still following its script, or
+   *  while the shell has yet to learn whether it is. */
   private considerStart(): void {
     if (this.record === null || !this.isFirstConversationKnown) return;
-    if (!isOpenToTour(this.state) || this.startDue(this.record) === null) return;
+    if (!isOpenToTour(this.state)) return;
+    const due = this.startDue(this.record);
+    if (due === null) return;
+    const isChecklistWait = due === "checklist";
     const generation = (this.startGeneration += 1);
-    this.schedule(() => {
-      if (generation !== this.startGeneration || !this.isAgentWorking || !isOpenToTour(this.state)) return;
-      if (this.isFirstConversationPending || !this.deps.isAutoStartAllowed() || this.record === null) return;
-      const due = this.startDue(this.record);
-      if (due === "checklist") this.offerChecklist();
-      else if (due !== null) this.begin(due, this.record.resumeCardId !== null ? "resume" : "auto");
-    }, this.startAfterWorkingMs);
+    this.schedule(
+      () => {
+        if (generation !== this.startGeneration || !this.isAgentWorking || !isOpenToTour(this.state)) return;
+        if (this.isFirstConversationPending || !this.deps.isAutoStartAllowed() || this.record === null) return;
+        const dueAtEnd = this.startDue(this.record);
+        if (dueAtEnd === "checklist") {
+          // What was due when this was scheduled may have been the tour, which waits for nothing.
+          if (isChecklistWait) this.offerChecklist();
+          else this.considerStart();
+        } else if (dueAtEnd !== null) this.begin(dueAtEnd, this.record.resumeCardId !== null ? "resume" : "auto");
+      },
+      isChecklistWait ? this.checklistWaitMs : 0,
+    );
+  }
+
+  /** What ``startDue`` finds due, or null while the record is unknown. */
+  private dueNow(): number | "checklist" | null {
+    return this.record === null ? null : this.startDue(this.record);
   }
 
   /** What the agent's work brings up by itself as the record stands: the tour at a card, the checklist, or nothing.

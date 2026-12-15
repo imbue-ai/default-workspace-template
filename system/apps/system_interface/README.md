@@ -187,8 +187,13 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   again. The first time the agent of a new workspace (one the bootstrap
   marked with `offer_tour` on its first boot) goes to work, the page has the
   onboarding checklist put on screen, once per workspace (so the owner has
-  something to try while waiting for a reply; the page's `tour_start_ms`
-  query parameter makes it wait for a task that is taking a while instead).
+  something to try while waiting for a reply), once the agent has worked
+  for 15 seconds without a break: a reply that finishes sooner brings up
+  nothing, and the next one waits again from the start, so a workspace whose
+  replies are all quick gets the checklist only from its desktop shortcut,
+  the launcher or the tour's end. The page's `checklist_wait_ms` query
+  parameter sets another wait for that visit. The tour's own begin and
+  resume below wait for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
   the tour has never run; the agent answering interrupts it, and the next
