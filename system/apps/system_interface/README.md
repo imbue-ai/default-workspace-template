@@ -184,16 +184,15 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   itself. A tour that waits to resume is not finished. A record written with
   `is_finished` true also sets the `tour_finished` marker (see the state
   paragraph below), which outlives a later record that asks for the tour
-  again. The first time the agent of a new workspace (one the bootstrap
-  marked with `offer_tour` on its first boot) goes to work, the page has the
-  onboarding checklist put on screen, once per workspace (so the owner has
-  something to try while waiting for a reply), once the agent has worked
-  for 15 seconds without a break: a reply that finishes sooner brings up
-  nothing, and the next one waits again from the start, so a workspace whose
-  replies are all quick gets the checklist only from its desktop shortcut,
-  the launcher or the tour's end. The page's `checklist_wait_ms` query
-  parameter sets another wait for that visit. The tour's own begin and
-  resume below wait for nothing.
+  again. Once the agent of a new workspace (one the bootstrap marked with
+  `offer_tour` on its first boot) has worked for 15 seconds without a break,
+  the page has the onboarding checklist put on screen, once per workspace (so
+  the owner has something to try while waiting for a reply): a reply that
+  finishes sooner brings up nothing, and the next one waits again from the
+  start, so a workspace whose replies are all quick gets the checklist only
+  from its desktop shortcut, the launcher or the tour's end. The page's
+  `checklist_wait_ms` query parameter sets another wait for that visit. The
+  tour's own begin and resume below wait for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
   the tour has never run; the agent answering interrupts it, and the next
