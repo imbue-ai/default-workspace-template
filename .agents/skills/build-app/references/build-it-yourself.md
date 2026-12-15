@@ -49,7 +49,8 @@ uv run --no-sync .agents/skills/build-app/python/build_app_skill/app_build.py go
 ```
 
 It refuses a page that still marks a control `data-not-built`, deletes the
-sketch's two scripts and its copy of the user's data, restarts the app, checks
+sketch's two scripts, its copy of the user's data and the manifest's
+`internal` line (which hid the sketch), restarts the app, checks
 that its page loads cleanly on the real routes, takes the sketch's frame down
 and opens the app's window beside the chat. When the check fails the sketch is
 back, and the call says what to fix. Once the real app is on screen, do not
