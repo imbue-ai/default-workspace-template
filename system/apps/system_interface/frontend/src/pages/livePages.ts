@@ -947,7 +947,7 @@ export class LivePagesLayer implements PageDriver {
    *  back since the last reconcile is a change too. A change a show of the shell's own brought leaves the keyboard
    *  with whatever holds it (``leaveKeyboardWhileShowing``). */
   private focusIfChanged(focused: string | null): void {
-    const isOwnShow = this.isOwnShowArriving(focused);
+    const isOwnShow = this.takeOwnShowArrival(focused);
     const hasPassedThroughAnother = this.passedFocusWindowIds.size > 0;
     this.passedFocusWindowIds.clear();
     if (focused === this.lastFocusedWindowId && !hasPassedThroughAnother) return;
@@ -975,9 +975,10 @@ export class LivePagesLayer implements PageDriver {
 
   /** Whether the desktop's focused window is ``focused`` because of the show the shell is doing by itself: a layout
    *  arrived since the last reconcile and put in front a window of an app the show is for while the shell has yet to
-   *  answer, or one of the windows it showed, which settles it. A change a gesture of this client's made comes with
-   *  no layout. */
-  private isOwnShowArriving(focused: string | null): boolean {
+   *  answer, or one of the windows it showed, which ends the show. Every reconcile takes it, so the layout loads
+   *  revision it notes is the one the last reconcile saw. A change a gesture of this client's made comes with no
+   *  layout. */
+  private takeOwnShowArrival(focused: string | null): boolean {
     const layoutLoadsRevision = this.store.getLayoutLoadsRevision();
     const isLayoutLoaded = layoutLoadsRevision !== this.focusedLayoutLoadsRevision;
     this.focusedLayoutLoadsRevision = layoutLoadsRevision;
