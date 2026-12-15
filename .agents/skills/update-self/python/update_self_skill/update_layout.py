@@ -68,7 +68,7 @@ SYSTEM_MONITOR_DIR = "system/apps/system_monitor"
 
 SYSTEM_MONITOR_FRONTEND_DIR = f"{SYSTEM_MONITOR_DIR}/frontend"
 
-# The frontends' shared libraries (source only: each app's build compiles what it imports) and
+# The libraries the frontends compile in (source only: each app's build compiles what it imports) and
 # the npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
 FRONTEND_UI_LIB_DIR = "system/libs/workspace_ui"
 
