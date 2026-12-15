@@ -1344,7 +1344,7 @@ class ShellState(MutableModel):
         """Record that a show put something in the window for the person to see. The show is on screen already, so a
         failed write is logged and never fails it: a later show may then repoint the window."""
         try:
-            self.attention.note_shown(client_id, window_id, datetime.now(timezone.utc), self._window_ids())
+            self.attention.note_shown(client_id, window_id, datetime.now(timezone.utc), self._window_ids)
         except ShellStateError as e:
             logger.opt(exception=e).warning("Failed to record the show in window {} for attention", window_id)
 

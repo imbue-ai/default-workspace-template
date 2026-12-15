@@ -7,6 +7,7 @@ at it (a sleeping laptop's brief wakes keep the shell's socket connected). The `
 window, so a second show cannot replace what the first one put up unseen (contracts.md section 8).
 """
 
+from collections.abc import Callable
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from pathlib import Path
@@ -67,16 +68,20 @@ class AttentionWindowStore(MutableModel):
         return frozenset(WindowId(window_id) for window_id in by_window)
 
     def note_shown(
-        self, client_id: ClientId, window_id: WindowId, shown_at: datetime, live_window_ids: AbstractSet[WindowId]
+        self,
+        client_id: ClientId,
+        window_id: WindowId,
+        shown_at: datetime,
+        live_window_ids: Callable[[], AbstractSet[WindowId]],
     ) -> None:
         """Record that a show put something in the window for the client at ``shown_at``, dropping the client's
-        entries for windows since gone."""
+        entries for windows since gone. ``live_window_ids`` is read under the lock, so a window another show opened and
+        held between the caller's read and this write is not pruned."""
         with STATE_FILES_LOCK:
             clients = self._read_unlocked()
+            live = live_window_ids()
             by_window = {
-                kept_id: kept_at
-                for kept_id, kept_at in clients.get(str(client_id), {}).items()
-                if kept_id in live_window_ids
+                kept_id: kept_at for kept_id, kept_at in clients.get(str(client_id), {}).items() if kept_id in live
             }
             by_window[str(window_id)] = shown_at
             clients[str(client_id)] = by_window
