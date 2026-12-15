@@ -50,7 +50,7 @@ describe("noteStatuses", () => {
   });
 
   it("marks a chat that finished on screen with nobody touching it, and showing it again leaves the mark", async () => {
-    // A show put the chat in front of a sleeping laptop, whose brief wakes heard the turn start and end.
+    // A show put the chat on screen with nobody at it; the root still hears the turn start and end.
     const { noteStatuses, isUnread, noteTouched } = await loadChatUnread();
     noteTouched("agent-a");
     vi.advanceTimersByTime(24 * 60 * 60 * 1000);
@@ -60,7 +60,7 @@ describe("noteStatuses", () => {
     noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
     expect(isUnread("agent-a")).toBe(true);
 
-    // The morning: the chat is still on screen, and only the person's click takes the mark off.
+    // Still on screen later, the chat keeps its mark until the person's click.
     noteStatuses(statuses({ "agent-a": "idle" }), "agent-a");
     expect(isUnread("agent-a")).toBe(true);
     noteTouched("agent-a");

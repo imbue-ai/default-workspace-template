@@ -1342,7 +1342,7 @@ class ShellState(MutableModel):
 
     def _hold_for_attention(self, client_id: ClientId, window_id: WindowId) -> None:
         """Record that a show put something in the window for the person to see. The show is on screen already, so a
-        failed write is logged and never fails it: a later show may then repoint the window, as before the record."""
+        failed write is logged and never fails it: a later show may then repoint the window."""
         try:
             self.attention.note_shown(client_id, window_id, datetime.now(timezone.utc), self._window_ids())
         except ShellStateError as e:

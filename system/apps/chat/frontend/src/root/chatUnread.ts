@@ -6,8 +6,9 @@
  * Read off the chat list: a chat whose status goes from working or background to anything but
  * those two is marked unless the root shows it on screen as the turn ends and the person touched
  * it during that turn, that is, clicked or typed while the root showed it at some point since the
- * turn started (or in the minute before, the send that started it). Being on screen is not enough: the root shows whatever a
- * show put in its window, a sleeping laptop's brief wakes included, with nobody at it. The mark
+ * turn started (or in the minute before, the send that started it). Being on screen is not
+ * enough: the root shows whatever a show put in its window, a sleeping laptop's brief wakes
+ * included, with nobody at it. The mark
  * goes when the person touches the chat (a click or key press while the root shows it, or picking
  * it in the list), or when it is working or waiting on a background task again (a new turn makes
  * the old reply old news). A turn that ends to wait on a background task (working to background)
