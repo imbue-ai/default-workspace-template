@@ -2056,14 +2056,13 @@ def _dispatch_subtree(
     excluding that chat's own agents.
 
     The chain is walked by chat id because that is what ``launch`` labels each
-    worker with: a rename anywhere in the tree would
-    otherwise sever it, and a severed subtree is one a teardown silently leaves
-    running. A worker a switch handed to a new agent is reached through each of
-    its chat's agents, the retired one included. The order is what lets a
-    teardown work deepest-first: a descendant is handled while its lead --
-    whose worktree holds the descendant's runtime dir -- still exists. Records
-    without both an ``id`` and a ``name`` are skipped, and a mislabelled cycle
-    cannot loop it.
+    worker with: a rename anywhere in the tree would otherwise sever it, and a
+    severed subtree is one a teardown silently leaves running. A worker a
+    switch handed to a new agent is reached through each of its chat's agents,
+    the retired one included. The order is what lets a teardown work
+    deepest-first: a descendant is handled while its lead -- whose worktree
+    holds the descendant's runtime dir -- still exists. Records without both an
+    ``id`` and a ``name`` are skipped, and a mislabelled cycle cannot loop it.
     """
     workers = [
         record
@@ -2602,8 +2601,7 @@ def _deliver_report_through_listing(
     Two lookups in one listing give a real destination on disk without either
     agent's cooperation: the worker's own agent record carries the
     ``lead_agent`` label ``launch`` attached at create time (the lead's chat
-    id), and that chat's
-    current agent carries its ``work_dir``. Because
+    id), and that chat's current agent carries its ``work_dir``. Because
     ``finish_report_path`` is repo-relative, joining it onto the lead's work dir
     is the same file the lead's ``await`` is polling for.
 
