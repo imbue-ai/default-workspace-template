@@ -2551,7 +2551,10 @@ def _make_apply_repo(tmp_path: Path) -> Path:
     repo_root = tmp_path / "repo"
     for bundle in update_layout.FRONTEND_BUNDLES:
         (repo_root / bundle.frontend_dir).mkdir(parents=True)
-        (repo_root / bundle.frontend_dir / "package.json").write_text("{}")
+        shutil.copy(
+            _WORKSPACE_ROOT / bundle.frontend_dir / "package.json",
+            repo_root / bundle.frontend_dir / "package.json",
+        )
     (repo_root / update_layout.NPM_ROOT_DIR / "package.json").write_text("{}")
     # A live workspace has its dependencies installed; a tree without them is the
     # exception, and the tests that want it remove this.
@@ -4148,6 +4151,120 @@ def test_apply_unresolvable_merge_ref_leaves_no_marker_behind(
     assert not _marker_exists(apply_repo)
 
 
+# apply: bundle stamps
+
+
+def _frontend_manifest(bundle: update_layout.FrontendBundle) -> dict:
+    return json.loads(
+        (_WORKSPACE_ROOT / bundle.frontend_dir / "package.json").read_text()
+    )
+
+
+def _npm_workspace_dirs_by_name() -> dict[str, str]:
+    return {
+        json.loads((_WORKSPACE_ROOT / package / "package.json").read_text())[
+            "name"
+        ]: package
+        for package in _npm_workspace_packages()
+    }
+
+
+@pytest.mark.parametrize(
+    "bundle", update_layout.FRONTEND_BUNDLES, ids=lambda bundle: bundle.app
+)
+def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
+    bundle: update_layout.FrontendBundle,
+) -> None:
+    """A library the stamp leaves out can change under a worker's bundle without the apply
+    seeing it, and the apply would install that stale bundle as if it were the merged source."""
+    manifest = _frontend_manifest(bundle)
+    dirs_by_name = _npm_workspace_dirs_by_name()
+    compiled_in = {
+        dirs_by_name[name]
+        for section in ("dependencies", "devDependencies")
+        for name in manifest.get(section, {})
+        if name in dirs_by_name
+    }
+    stamped = update_apply.stamped_paths(manifest["scripts"]["postbuild"])
+    assert stamped is not None
+    stamped_dirs = {
+        os.path.normpath(os.path.join(bundle.frontend_dir, path)) for path in stamped
+    }
+    assert compiled_in - stamped_dirs == set()
+
+
+def _commit_all(repo: Path, message: str) -> None:
+    _git_in(repo, "add", "-A")
+    _git_in(
+        repo,
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "-m",
+        message,
+    )
+
+
+def _stamps_the_builds_write(repo: Path) -> dict[str, str]:
+    """Run each frontend's real ``postbuild`` and read back the stamp it wrote."""
+    stamps = {}
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        (repo / bundle.static_dir).mkdir(parents=True, exist_ok=True)
+        postbuild = _frontend_manifest(bundle)["scripts"]["postbuild"]
+        subprocess.run(
+            ["sh", "-c", postbuild], cwd=repo / bundle.frontend_dir, check=True
+        )
+        stamps[bundle.app] = (
+            (repo / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME)
+            .read_text()
+            .strip()
+        )
+    return stamps
+
+
+def _expected_stamps(repo: Path) -> dict[str, str | None]:
+    return {
+        bundle.app: update_apply._expected_frontend_tree_hash(
+            repo, update_runtime.Runner(), bundle
+        )
+        for bundle in update_layout.FRONTEND_BUNDLES
+    }
+
+
+def test_the_apply_expects_the_stamp_each_build_writes_and_sees_a_library_change(
+    tmp_path: Path,
+) -> None:
+    """The apply's expectation is the build's own stamp, so a chat bundle built before a change to
+    the dictation library only the chat compiles in no longer passes for the merged source."""
+    repo = tmp_path / "repo"
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        (repo / bundle.frontend_dir).mkdir(parents=True)
+        shutil.copy(
+            _WORKSPACE_ROOT / bundle.frontend_dir / "package.json",
+            repo / bundle.frontend_dir / "package.json",
+        )
+    for directory in update_layout.FRONTEND_LIB_DIRS:
+        (repo / directory / "src").mkdir(parents=True)
+        (repo / directory / "src" / "index.ts").write_text("export {};\n")
+    (repo / update_layout.NPM_LOCKFILE).write_text("{}\n")
+    _git_in(tmp_path, "init", "-q", str(repo))
+    _commit_all(repo, "base")
+    before = _expected_stamps(repo)
+    assert before == _stamps_the_builds_write(repo)
+
+    (repo / update_layout.FRONTEND_VOICE_LIB_DIR / "src" / "index.ts").write_text(
+        "export const changed = true;\n"
+    )
+    _commit_all(repo, "voice change")
+    after = _expected_stamps(repo)
+
+    assert after == _stamps_the_builds_write(repo)
+    assert [app for app in after if after[app] != before[app]] == ["chat"]
+
+
 # apply: worker bundle
 
 
@@ -4267,11 +4384,9 @@ def _verifiable_runner(name_status: str, repo_root: Path) -> _RecordingRunner:
     so bundle stamps are actually compared (and whose emulated build stamps
     its output like the real postbuild step)."""
     runner = _apply_runner(name_status, repo_root)
-    for bundle in update_layout.FRONTEND_BUNDLES:
-        runner.respond(
-            ("git", "rev-parse", f"HEAD:{bundle.frontend_dir}"),
-            _Result(stdout=_FRONTEND_TREE_HASH + "\n"),
-        )
+    runner.respond(
+        ("git", "rev-parse", "HEAD:./"), _Result(stdout=_FRONTEND_TREE_HASH + "\n")
+    )
     runner.build_stamp = _FRONTEND_TREE_HASH
     return runner
 
@@ -4617,7 +4732,7 @@ def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
     worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     runner.respond(
-        ("git", "rev-parse", f"HEAD:{update_layout.FRONTEND_DIR}"),
+        ("git", "rev-parse", "HEAD:./"),
         _Result(returncode=128, stderr="fatal: not a tree"),
     )
 

@@ -105,14 +105,13 @@ from update_self_skill.update_layout import (
     ENV_WORKSPACE_URL,
     FRONTEND_BUNDLES,
     FRONTEND_DIR,
-    FRONTEND_UI_LIB_DIR,
     MANIFEST_FILENAME,
     MNGR_ASSETS_DIR,
     MNGR_ASSETS_SCRIPT,
     MNGR_ASSETS_STAGING_DIR,
-    NPM_LOCKFILE,
     NPM_ROOT_DIR,
     PROVISIONER_SCRIPT,
+    STAMPING_POSTBUILD_PATTERN,
     SUPERVISORD_CONF,
     SUPERVISORD_DROPIN_DIR,
     FrontendBundle,
@@ -526,23 +525,39 @@ def _refuse_a_merge_that_leaves_an_update_rolled_back(
     )
 
 
+def stamped_paths(postbuild: str) -> tuple[str, ...] | None:
+    """The paths, relative to the frontend directory, whose trees a stamping ``postbuild``
+    writes into its bundle; ``None`` for a ``postbuild`` that writes no stamp."""
+    match = STAMPING_POSTBUILD_PATTERN.search(postbuild)
+    if match is None:
+        return None
+    return tuple(ref.removeprefix("HEAD:") for ref in match.group("refs").split())
+
+
+def _read_postbuild(frontend_dir: Path) -> str | None:
+    try:
+        scripts = json.loads((frontend_dir / "package.json").read_text()).get("scripts")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return None
+    postbuild = scripts.get("postbuild") if isinstance(scripts, dict) else None
+    return postbuild if isinstance(postbuild, str) else None
+
+
 def _expected_frontend_tree_hash(
     repo_root: Path, runner: Runner, bundle: FrontendBundle
 ) -> str | None:
-    """The merged tree's source hashes for one bundle (its frontend directory,
-    the shared UI library, the npm lockfile: what its postbuild stamps), or
-    ``None`` when git cannot answer (verification then degrades to the
-    index-only check with a warning rather than blocking an apply over a read
-    failure)."""
+    """The stamp the merged tree's own build of one bundle writes: the hashes of the trees its
+    ``postbuild`` names, resolved as that ``postbuild`` resolves them. ``None`` when the merged
+    ``postbuild`` writes no stamp or git cannot answer (verification then degrades to the
+    index-only check with a warning rather than blocking an apply over a read failure)."""
+    frontend_dir = repo_root / bundle.frontend_dir
+    postbuild = _read_postbuild(frontend_dir)
+    paths = None if postbuild is None else stamped_paths(postbuild)
+    if paths is None:
+        return None
     result = runner.run(
-        [
-            "git",
-            "rev-parse",
-            f"HEAD:{bundle.frontend_dir}",
-            f"HEAD:{FRONTEND_UI_LIB_DIR}",
-            f"HEAD:{NPM_LOCKFILE}",
-        ],
-        cwd=str(repo_root),
+        ["git", "rev-parse", *(f"HEAD:{path}" for path in paths)],
+        cwd=str(frontend_dir),
         capture_output=True,
         text=True,
         check=False,

@@ -5,6 +5,7 @@ provisioner the apply re-runs.
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 # The pinned-toolchain provisioner: the one script every provider runs to
@@ -265,21 +266,28 @@ NPM_MANIFEST_PATHS = frozenset(
 )
 
 # The identity stamp each frontend build writes into its bundle: the git tree
-# hashes, one per line, of the app's frontend directory, the shared UI library
-# and the npm lockfile at the checkout's HEAD commit (an npm `postbuild` step
-# in the app's package.json running `git rev-parse` on the three; best-effort,
-# absent when the build ran with no git repo). It names the committed trees,
-# not the working tree: uncommitted frontend edits at build time are not
-# reflected in it, so a worker's bundle only describes its source when the
-# worker built after committing. The apply compares it against the merged
-# tree's own hashes, so a populated bundle built from some other source -- a
-# wrong --worker-bundle path, an old worker's leftovers -- falls back to a
+# hashes, one per line, of the trees the app's `postbuild` names (its frontend
+# directory, each workspace library it compiles in, and the npm lockfile) at the
+# checkout's HEAD commit (best-effort, absent when the build ran with no git
+# repo). It names the committed trees, not the working tree: uncommitted
+# frontend edits at build time are not reflected in it, so a worker's bundle
+# only describes its source when the worker built after committing. The apply
+# reads the same `postbuild` from the merged tree and compares the stamp
+# against that tree's hashes, so a populated bundle built from some other
+# source -- a wrong --worker-tree, an old worker's leftovers -- falls back to a
 # live build instead of being served as if it were the merged source. A live
 # build in the merged checkout stamps that same hash, so for it the comparison
 # is only a consistency check; the postbuild runs after any
 # exit-0 build, and a build that wrote nothing is caught by the index check
 # (vite empties the output directory first), not by the stamp.
 BUNDLE_STAMP_FILENAME = ".source-tree-hash"
+
+# A stamping `postbuild`: `git rev-parse HEAD:<path>... > <static>/.source-tree-hash`, each path
+# relative to the frontend directory. app_manifest's frontends.py reads the same shape; update-self
+# cannot import it, since it runs from a staged copy with no dependencies.
+STAMPING_POSTBUILD_PATTERN = re.compile(
+    r"git rev-parse (?P<refs>(?:HEAD:\S+\s+)+)>\s*\S+/\.source-tree-hash"
+)
 
 # The environment the provisioner runs under when re-run live: the image
 # build's, not the calling agent's. Root's passwd home moves to /home/user at

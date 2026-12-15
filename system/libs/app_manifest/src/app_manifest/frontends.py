@@ -147,7 +147,7 @@ def _is_bundle_current(
     """Whether the bundle a stamping ``postbuild`` names was built from the trees the checkout holds now: its
     stamp matches them, none of them has uncommitted changes the stamp cannot see, it was stamped after the
     mngr assets it embeds were last fetched, and no tracked file of those trees or of a workspace package it
-    builds from that the stamp leaves out (the chat's dictation library) was written since. The stamp names
+    builds from that the stamp leaves out was written since. The stamp names
     the committed trees even when the build ran over uncommitted edits, so an edit reverted after the build
     shows only in the reverted file's newer write."""
     match = _STAMPING_POSTBUILD_PATTERN.search(postbuild)
