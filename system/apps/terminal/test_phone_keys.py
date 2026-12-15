@@ -108,6 +108,12 @@ def _wait_for(frame: Frame, expression: str) -> None:
     frame.wait_for_function(expression, timeout=5000)
 
 
+def _wait_for_layout(page: Page, expression: str) -> None:
+    """Wait for the wrapper's layout to satisfy ``expression``: each nudge (``nudgeFrameSize``) leaves the frame a
+    pixel short until the next animation frame, so a single reading can land on it."""
+    page.wait_for_function(expression, timeout=5000)
+
+
 def _terminal_messages(frame: Frame) -> list[dict[str, object]]:
     return frame.evaluate("received.filter((message) => message.type !== undefined)")
 
@@ -177,13 +183,17 @@ def test_the_strip_shows_only_on_a_phone_sized_touch_page_that_frames_a_terminal
     page, _frame = _open(phone_context, _RECORDING_PTY_PAGE)
     strip = page.locator("#keys")
     expect(strip).to_be_visible()
-    frame_box = page.locator("#pty").bounding_box()
-    strip_box = strip.bounding_box()
     viewport = page.viewport_size
-    assert frame_box is not None and strip_box is not None and viewport is not None
+    assert viewport is not None
     # The strip sits under the terminal at the bottom of the page, and the terminal gives it the room.
-    assert frame_box["y"] + frame_box["height"] == pytest.approx(strip_box["y"])
-    assert strip_box["y"] + strip_box["height"] == pytest.approx(viewport["height"])
+    _wait_for_layout(
+        page,
+        """() => {
+          const frame = document.getElementById("pty").getBoundingClientRect();
+          const strip = document.getElementById("keys").getBoundingClientRect();
+          return frame.bottom === strip.top && strip.bottom === innerHeight;
+        }""",
+    )
 
     # A phone on its side is still a phone; a touch page with either side longer than a phone's (the Studio's
     # smallest window, or one short but wide) is not, as in the shell's own layout. Each size flips the strip, so every
@@ -198,12 +208,13 @@ def test_the_strip_shows_only_on_a_phone_sized_touch_page_that_frames_a_terminal
     expect(strip).to_be_visible()
     page.set_viewport_size({"width": 1024, "height": 768})
     expect(strip).to_be_hidden()
-    assert page.locator("#pty").bounding_box() == {
-        "x": 0,
-        "y": 0,
-        "width": 1024,
-        "height": 768,
-    }
+    _wait_for_layout(
+        page,
+        """() => {
+          const frame = document.getElementById("pty").getBoundingClientRect();
+          return frame.x === 0 && frame.y === 0 && frame.width === 1024 && frame.height === 768;
+        }""",
+    )
 
     page.set_viewport_size(viewport)
     page.goto(_BARE_WRAPPER_URL)
