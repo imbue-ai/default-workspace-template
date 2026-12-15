@@ -1471,10 +1471,10 @@ switched off; the workspace's first conversation is still following its tree
 (`AgentManager.get_first_conversation_state`, below) and the tour has not finished
 (`tour_finished` is not set, or cannot be read); or `chat_id` names the first-run chat while
 its tree's step is not `done`. So the owner is offered them once the tour has finished or the
-first conversation has left its tree, whichever comes first. The first conversation's end is
-when the shell puts the onboarding checklist up, which offers the same things to try; an owner
-whose tour finished while the first-run chat sat unanswered is offered them in every other
-chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
+first conversation has left its tree, whichever comes first. From the first conversation's end
+the shell may put the onboarding checklist up (once a reply has run for 15 seconds without a
+break), which offers the same things to try; an owner whose tour finished while the first-run
+chat sat unanswered is offered them in every other chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
 tree of its own, and is held back only as every chat is. The route answers every suggestion
 that is offered and leaves it to the page to drop the ones it cannot carry out and to decide
 how many to draw.
