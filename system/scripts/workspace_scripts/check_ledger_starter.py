@@ -8,7 +8,7 @@ test gate. A workspace's ledger is its own record, holding entries and notes the
 
 Run it from the repo root::
 
-    uv run --no-sync .agents/skills/update-self/python/update_self_skill/check_ledger_starter.py
+    uv run --no-sync system/scripts/workspace_scripts/check_ledger_starter.py
 
 Exits 1 and prints a diff when the two differ; 0 when they match.
 """
@@ -21,7 +21,7 @@ from typing import Final
 
 from update_self_skill.update_ledger import VERSION_HISTORY_REL, VERSION_HISTORY_STARTER
 
-REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
 
 
 def main() -> int:
