@@ -163,6 +163,31 @@ class LoadedRoutine(FrozenModel):
     )
 
 
+class WakeInFlight(FrozenModel):
+    """The turn of a routine's chat a run is waiting on: a skill run's own, or one a command's ``routines wake``
+    started, so a run paused while it waits can be taken up where it stood."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    routine_id: RoutineId = Field(description="The routine whose chat it is")
+    chat_id: str = Field(description="The chat")
+    opening_event_id: str | None = Field(
+        description="The transcript event that opens the turn's recurrence, after which its reply comes; None when "
+        "the turn is read from the transcript's start"
+    )
+
+
+class PausedRun(FrozenModel):
+    """A run the pause for the workspace's update stopped, which the next run takes over."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    run_id: RunId = Field(description="The run that was stopped")
+    wake: WakeInFlight | None = Field(
+        default=None, description="The chat's turn it was waiting on; None when it waited on none"
+    )
+
+
 class CurrentRun(FrozenModel):
     """The run in flight, as the state records it."""
 
@@ -185,6 +210,16 @@ class CurrentRun(FrozenModel):
         default=0,
         description="The process group of a command run's process, so the reaper can stop what a dead runner "
         "left running; 0 before the command starts and for a skill run",
+    )
+    wake: WakeInFlight | None = Field(
+        default=None,
+        description="The last chat turn the run waited on, kept for the rest of the run; None before it has waited "
+        "on any",
+    )
+    resumes: PausedRun | None = Field(
+        default=None,
+        description="The run the pause for an update stopped, which this run takes over, its turn cleared once this "
+        "run has waited on a turn of that chat; None for none",
     )
 
 
@@ -232,6 +267,11 @@ class RoutineState(FrozenModel):
     is_failure_notified: bool = Field(default=False, description="Whether the feed was told of the current streak")
     current_run: CurrentRun | None = Field(default=None, description="The run in flight")
     last_run: LastRun | None = Field(default=None, description="The most recent finished run")
+    paused_run: PausedRun | None = Field(
+        default=None,
+        description="The run the pause for the workspace's update stopped, until the next run takes it over; the "
+        "routine is due again as soon as the pause lifts",
+    )
 
 
 class ResultLink(FrozenModel):
@@ -274,6 +314,9 @@ class RunStartedEvent(RunEvent):
     )
     kind: RunKind = Field(description="A command run or a skill run")
     command: str = Field(description="The command line, or the skill's slash command")
+    resumes_run_id: RunId | None = Field(
+        default=None, description="The run the pause for an update stopped, which this run takes over"
+    )
 
 
 class RunBlockedEvent(RunEvent):
@@ -449,12 +492,44 @@ class RecurrenceFailed(FrozenModel):
 RecurrenceAnswer = RecurrenceStarted | RecurrenceRefused | RecurrenceFailed
 
 
+class UpdateRunIdentity(FrozenModel):
+    """Which run of the workspace's update a pause belongs to, as its run record names it."""
+
+    chat_agent_name: NonEmptyStr = Field(description="The agent leading the run")
+    started_at: float = Field(description="When the run started, in epoch seconds, as its record has it")
+
+
+class UpdatePause(FrozenModel):
+    """Routines are paused while the workspace's update applies: ``data/.state/routines/update-pause.json``."""
+
+    paused_at: datetime = Field(description="When the pause began")
+    update_run: UpdateRunIdentity = Field(description="The update run that paused them, which ending lifts it")
+
+
+class PausedRoutine(FrozenModel):
+    """A routine whose run in flight the pause stopped."""
+
+    routine_id: RoutineId = Field(description="The routine")
+    title: str = Field(description="What the user sees it called")
+    run_id: RunId = Field(description="The run that was stopped")
+
+
+class UpdatePauseReport(FrozenModel):
+    """What pausing the routines for the workspace's update did."""
+
+    paused: tuple[PausedRoutine, ...] = Field(description="The routines whose runs in flight were stopped")
+    unstopped: tuple[PausedRoutine, ...] = Field(
+        description="The runs still going when the pause stopped waiting on them"
+    )
+
+
 class TickReport(FrozenModel):
     """What one tick did."""
 
     started: tuple[RoutineId, ...] = Field(description="The routines whose runs it spawned")
     reaped: tuple[RoutineId, ...] = Field(description="The routines whose dead runs it closed off")
     is_skipped: bool = Field(description="Whether another tick held the lock")
+    is_paused: bool = Field(description="Whether routines are paused for the workspace's update, so it started none")
 
 
 class RunStartReceipt(FrozenModel):
