@@ -88,6 +88,8 @@ export class FakeDesktopApi implements DesktopApi {
     payload: Readonly<Record<string, unknown>>;
     sender: string;
   }[] = [];
+  /** The types of the messages relayed asking for a stopped app to be started before its page is shown, in order. */
+  readonly relayedTypesStartingAppFirst: string[] = [];
   /** What the relay answers each app did with a message it took. */
   relayDeliveries: MessageDelivery[] = [];
   /** What every window open answers of whether the client has only pop-outs open. */
@@ -674,10 +676,12 @@ export class FakeDesktopApi implements DesktopApi {
     clientId: string,
     payload: Readonly<Record<string, unknown>>,
     sender: string,
+    isAppStartedFirst: boolean,
   ): Promise<MessageRelay> {
     this.calls.push(`relayEmbedderMessage:${type}:${clientId}:${sender}`);
     this.refuse();
     this.relayedMessages.push({ type, clientId, payload, sender });
+    if (isAppStartedFirst) this.relayedTypesStartingAppFirst.push(type);
     return { deliveries: this.relayDeliveries };
   }
 }

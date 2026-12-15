@@ -2,7 +2,14 @@
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shortcutRecord, windowRecord } from "../testing/records";
-import { LaunchNotTakenError, launch, moveOwnShortcut, removeOwnShortcut, setOwnShortcut } from "./api";
+import {
+  LaunchNotTakenError,
+  launch,
+  moveOwnShortcut,
+  relayEmbedderMessage,
+  removeOwnShortcut,
+  setOwnShortcut,
+} from "./api";
 import type { LaunchRequest } from "./api";
 
 const REQUEST: LaunchRequest = {
@@ -123,5 +130,25 @@ describe("the requester's own shortcuts", () => {
     const failure = await removeOwnShortcut("docs", "new").catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(HttpError);
     expect((failure as Error).message).toBe("No shortcut for docs new");
+  });
+});
+
+describe("relayEmbedderMessage", () => {
+  it("posts the message with whether a stopped app is started before its page is shown", async () => {
+    const delivery = { app: "items", window_id: "win-5", has_no_desktop_window: false };
+    const fetchMock = answerRequest(200, { type: "onboarding:show-checklist", deliveries: [delivery], detail: null });
+
+    const relay = await relayEmbedderMessage("onboarding:show-checklist", "client-1", {}, "system_interface", true);
+
+    expect(relay).toEqual({ deliveries: [delivery] });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/embedder-messages");
+    expect(JSON.parse(init.body as string)).toEqual({
+      type: "onboarding:show-checklist",
+      client_id: "client-1",
+      payload: {},
+      sender: "system_interface",
+      is_app_started_first: true,
+    });
   });
 });

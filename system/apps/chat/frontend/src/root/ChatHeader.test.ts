@@ -21,6 +21,7 @@ import { ChatDrawer } from "./ChatDrawer";
 import { ChatHeader } from "./ChatHeader";
 import { chatRailAttrsFixture } from "./chatRailAttrsFixture";
 import { chatRowFixture } from "./chatRowFixture";
+import { RootNoticeView } from "./rootNotice";
 import type { ChatRow } from "./rows";
 
 // The workspace's only chat, so its main chat too.
@@ -39,14 +40,15 @@ afterEach(() => {
 
 describe("the chat header", () => {
   it("offers the row's verbs, and moves off the only chat as its delete starts", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     root = document.createElement("div");
     document.body.appendChild(root);
     const onPick = vi.fn<(chatId: string | null) => void>();
     const context = chatRailAttrsFixture({ rows: [ONLY_CHAT], selectedChatId: ONLY_CHAT.chatId, onPick });
     m.mount(root, {
-      view: () =>
+      view: () => [
         m(ChatHeader, { row: ONLY_CHAT, context, isListOpen: false, onOpenList: () => undefined, isTouch: true }),
+        m(RootNoticeView),
+      ],
     });
 
     root.querySelector<HTMLElement>("[data-chat-header-menu]")?.click();
@@ -62,6 +64,9 @@ describe("the chat header", () => {
       "modify-element",
     ]);
     document.querySelector<HTMLElement>('.chat-header-menu [data-menu-row="delete"]')?.click();
+    m.redraw.sync();
+    expect(verbs.destroyChat).not.toHaveBeenCalled();
+    document.querySelector<HTMLElement>(".destroy-dialog-btn-destroy")?.click();
     m.redraw.sync();
 
     expect(verbs.destroyChat).toHaveBeenCalledTimes(1);

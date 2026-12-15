@@ -297,6 +297,55 @@ def test_a_post_launch_to_a_stopped_stoppable_app_wakes_it_and_waits_for_it_to_a
     assert started == ["docs", "docs"]
 
 
+def test_bringing_up_a_stopped_app_that_never_answers_gives_up_without_failing_whoever_asked(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, loguru_records: list[str]
+) -> None:
+    """A page shown by itself is shown whether or not its app came up, so the wait (over a clock that steps past
+    it on each read) ends in a warning, never an error."""
+    started: list[str] = []
+    built = _shell_with_a_stopped_docs_app(tmp_path, broadcaster, find_free_port(), None)
+    ticks = itertools.count(start=0.0, step=WAKE_WAIT_SECONDS)
+    shell = built.model_copy_update(
+        to_update(built.field_ref().lifecycle, _launch_waking_manager(built, started.append, lambda: next(ticks)))
+    )
+
+    shell.bring_up_stopped_app(AppName("docs"))
+
+    assert started == ["docs"]
+    assert [record for record in loguru_records if record.startswith("WARNING Gave up waiting for docs")] != []
+
+
+@pytest.mark.parametrize("app", ["running", "unsupervised", "critical", "unregistered"])
+def test_bringing_up_an_app_starts_nothing_for_one_that_is_running_or_that_the_workspace_cannot_start(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, loguru_records: list[str], app: str
+) -> None:
+    """A wake of an app with no stoppable program is refused with an error, which a page shown by itself must not
+    turn into a failed show: any app may register a page to show. Nothing was waited for, so nothing is logged."""
+    registry_path = write_registry(
+        tmp_path / "apps.toml",
+        registry_row_toml("running", "http://127.0.0.1:1", program="running"),
+        registry_row_toml("unsupervised", "http://127.0.0.1:2"),
+        registry_row_toml("critical", "http://127.0.0.1:3", program="critical", is_critical=True),
+    )
+    prober = FakeLivenessProber()
+    prober.is_running_by_name.update({"unsupervised": False, "critical": False})
+    built = build_shell_state(
+        tmp_path / "state",
+        registry_path,
+        broadcaster,
+        inventory=build_inventory(registry_path, broadcaster, prober=prober),
+    )
+    started: list[str] = []
+    shell = built.model_copy_update(
+        to_update(built.field_ref().lifecycle, _launch_waking_manager(built, started.append, time.monotonic))
+    )
+
+    shell.bring_up_stopped_app(AppName(app))
+
+    assert started == []
+    assert [record for record in loguru_records if "before a window of it was shown" in record] == []
+
+
 def _refusing_launch_poster(post: LaunchPost) -> LaunchPostOutcome:
     raise LaunchUnavailableError(f"{post.app} could not be reached for the launch: refused")
 

@@ -521,14 +521,22 @@ export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
 
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame
  *  (``sender`` says which: ``embedder`` or the app), to the apps registered for its type (contracts.md section 5.6);
- *  answers what each app did with it, and throws with the shell's detail when an app did not take it. */
+ *  answers what each app did with it, and throws with the shell's detail when an app did not take it. With
+ *  ``isAppStartedFirst`` the shell starts a stopped app, and waits for it, before it shows a page of it. */
 export async function relayEmbedderMessage(
   type: string,
   clientId: string,
   payload: Readonly<Record<string, unknown>>,
   sender: string,
+  isAppStartedFirst: boolean,
 ): Promise<MessageRelay> {
   return parseMessageRelay(
-    await postJson<unknown>(apiUrl("/api/embedder-messages"), { type, client_id: clientId, payload, sender }),
+    await postJson<unknown>(apiUrl("/api/embedder-messages"), {
+      type,
+      client_id: clientId,
+      payload,
+      sender,
+      is_app_started_first: isAppStartedFirst,
+    }),
   );
 }

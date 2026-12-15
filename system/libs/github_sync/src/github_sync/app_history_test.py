@@ -244,6 +244,8 @@ def test_git_subtree_alone_cannot_split_after_an_update(tmp_path: Path) -> None:
     assert b"recursion depth" in failure.value.stderr
 
 
+# A cut split and git subtree's own split of the whole history.
+@pytest.mark.timeout(60)
 def test_a_cut_split_is_the_split_git_subtree_makes_of_the_whole_history(
     tmp_path: Path,
 ) -> None:

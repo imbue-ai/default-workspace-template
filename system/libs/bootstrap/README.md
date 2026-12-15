@@ -41,7 +41,11 @@ service.
    is waiting on, so before it applies the document it marks a hold
    (`/run/first-page-hold`, `oom_priority.first_page_hold`): the programs
    the first page does not need then start once that page has been served (see
-   "Services" below). A boot that finds no document removes the mark.
+   "Services" below). A boot that finds no document removes the mark. The boot
+   that finds the document also runs `caretaker handed-over` before cron
+   starts: a pool host's routines ran while it was baked, and the Caretaker
+   starts its clock again so its introduction waits for a nightly check
+   (`system/services/caretaker/README.md`).
 4. **Retired registrations** - removes the app registry's `owner-exec` and
    `vm-exec` rows and `data/.state/owner_exec_inner.toml`. No program of this
    release registers them, so a workspace updated from a release that ran those
