@@ -1145,8 +1145,8 @@ alias for Claude, the newest "terra" model of the account's list for Codex, each
 the account's default model; for Grok, Antigravity and Pi, the model ai_integration defaults to for
 the account) with an allowance of 20,000 tokens for thinking (for Codex, a `medium` reasoning effort
 where the model offers one; Grok and Antigravity run at their model's own effort, and Pi with
-thinking off), and each
-model it is asked on has 120 seconds to answer. The system prompt asks for a draft,
+thinking off), and each model it is asked on has 120 seconds to answer. The system prompt asks
+for a draft,
 a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
 question has a few possible answers gets those answers themselves. The prompt is the end of
