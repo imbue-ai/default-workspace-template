@@ -152,6 +152,18 @@ def test_the_first_check_introduces_the_caretaker_and_a_yes_puts_it_to_work(care
     assert [creation.creation for creation in working.passes_to_harden[0].creations] == ["app:news"]
 
 
+def test_a_check_from_a_pool_hosts_bake_does_not_bring_the_introduction_at_handover(caretaker_workspace: Path) -> None:
+    # The bake's boot ran the routine days before anyone was handed the workspace.
+    _start(caretaker_workspace)
+
+    assert _run_cli("handed-over").exit_code == 0
+
+    # The run the routine catches up on at handover only starts the clock again; the introduction is the night after.
+    assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=3))
+    assert _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=4))
+    assert _briefing(caretaker_workspace).reasons == (WakeReason.INTRODUCTION,)
+
+
 def test_the_check_marks_passes_from_before_markers_once_whatever_the_answer(caretaker_workspace: Path) -> None:
     _build_app(caretaker_workspace, "news")
     merge = merge_branch(
