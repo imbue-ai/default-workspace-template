@@ -265,7 +265,13 @@ export function resendStateOf(failedEventId: string, offered: readonly UserMessa
   return record.state;
 }
 
-function setResendState(failedEventId: string, state: ResendState, unconfirmedPromptId: string | null = null): void {
+/** Record how the page's send of the turn's messages is going; ``sendAgain`` records its own, and a switch that
+ *  carries them records its. */
+export function setResendState(
+  failedEventId: string,
+  state: ResendState,
+  unconfirmedPromptId: string | null = null,
+): void {
   resendStates.set(failedEventId, { state, unconfirmedPromptId });
   m.redraw();
 }

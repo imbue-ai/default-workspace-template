@@ -35,6 +35,7 @@ vi.mock("../models/Chats", () => ({
   getChatById: () => state.chat ?? undefined,
   addChatsUpdatedListener: () => undefined,
   addActiveAgentChangedListener: () => undefined,
+  ChatNotStartedError: class extends Error {},
   launchChat: (...args: unknown[]) => {
     state.launches.push(args);
     return state.launchRefusal === null ? Promise.resolve({}) : Promise.reject(new Error(state.launchRefusal));
@@ -113,7 +114,7 @@ import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
 import type { AssistantMessageEvent } from "../models/Response";
-import { isUsageLimitFailure } from "./auth-recovery";
+import { isUsageLimitFailure, resendStateOf, resetResendStatesForTesting } from "./auth-recovery";
 import {
   SwitchDialog,
   beginSwitchTo,
@@ -239,6 +240,7 @@ describe("the switch dialog", () => {
     state.loadLands = null;
     state.launches.length = 0;
     state.launchRefusal = null;
+    resetResendStatesForTesting();
     setPendingAccount("agent-1", null);
     // The dialog is module state: a test that leaves it up would render into the next one's root.
     closeSwitchDialog();
@@ -765,6 +767,23 @@ describe("the switch dialog", () => {
       expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
     });
 
+    it("tells the failed turn its message is on its way, so the turn does not offer it a second time", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      let accept: (result: { kind: string; phase: string; returned_block: string }) => void = () => undefined;
+      vi.mocked(switchChat).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            accept = resolve as typeof accept;
+          }),
+      );
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      expect(resendStateOf(LIMITED.event_id, null)).toBe("sending");
+      accept({ kind: "rebind", phase: "draining", returned_block: "" });
+      await flush();
+      expect(resendStateOf(LIMITED.event_id, null)).toBe("sent");
+    });
+
     it("arms the switch as before once the user has moved on from the failure", () => {
       state.events = [
         ...state.events,
@@ -782,6 +801,7 @@ describe("the switch dialog", () => {
       await flush();
       const [notice] = state.notices as { retry?: () => Promise<void> }[];
       expect(notice.retry).toBeDefined();
+      expect(resendStateOf(LIMITED.event_id, null)).toBe("failed");
       // Still armed, so the composer's next send would carry the switch out too.
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
       // The refused call is not recorded: only Try again's is.

@@ -26,7 +26,7 @@ import { getShellConnection } from "../shellConnection";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { describeSwitchFailure } from "./composer-failures";
+import { composerFailureKindOf, describeSwitchFailure } from "./composer-failures";
 import { plainFailureLines } from "./failure-lines";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
@@ -52,7 +52,7 @@ import type { ProviderAccount } from "../models/Providers";
 import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoadSettles } from "../models/Response";
 import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
 import { startChatOnAccount } from "../shell";
-import { messagesToSendAgain, sendAgain, wordsOf } from "./auth-recovery";
+import { messagesToSendAgain, sendAgain, setResendState, wordsOf } from "./auth-recovery";
 import type { FailureFamily } from "./auth-recovery";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
@@ -195,12 +195,19 @@ async function switchAndSendAgain(
   setSwitchSending(chatId, true);
   const messageId = mintMessageId();
   const outgoingId = addOutgoing(chatId, wordsOf(first), messageId);
+  // The failed turn offers its messages again until a copy lands, so it is told the switch is sending them.
+  setResendState(failed.event_id, "sending");
   m.redraw();
   try {
     const { returned_block } = await switchChat(chatId, target.id, first.content, messageId, pick?.identity ?? null);
     prependToComposer(chatId, returned_block);
   } catch (error) {
     dropOutgoing(chatId, outgoingId);
+    if (composerFailureKindOf(error) === "not_answered") {
+      setResendState(failed.event_id, "unconfirmed", first.event_id);
+    } else {
+      setResendState(failed.event_id, "failed");
+    }
     raiseFailureNotice(chatId, {
       describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
       error,
@@ -218,7 +225,11 @@ async function switchAndSendAgain(
     setSwitchSending(chatId, false);
     m.redraw();
   }
-  if (rest.length > 0) await sendAgain(chatId, failed.event_id, rest);
+  if (rest.length > 0) {
+    await sendAgain(chatId, failed.event_id, rest);
+  } else {
+    setResendState(failed.event_id, "sent");
+  }
 }
 
 /** Make the chat a room (the multiplayer spec, section 7.6): a switch with nothing to hand over, since the room
