@@ -89,6 +89,7 @@ import type {
   ShownFailure,
   StartOutcome,
 } from "@imbue/workspace-ui/src/app_contract";
+import { isEditableElement } from "@imbue/workspace-ui/src/element_reference";
 import { DEFAULT_WHAT_FAILED, fallbackSentence, type RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
@@ -1003,11 +1004,7 @@ export class LivePagesLayer implements PageDriver {
       const page = this.pageOfFrame(active);
       return page !== undefined && page.windowId !== focused;
     }
-    return (
-      active instanceof HTMLInputElement ||
-      active instanceof HTMLTextAreaElement ||
-      (active instanceof HTMLElement && active.isContentEditable)
-    );
+    return active !== null && isEditableElement(active);
   }
 
   /** Whether ``windowId`` is the window the last reconcile focused and, on the desktop, still the one the store focuses. */
