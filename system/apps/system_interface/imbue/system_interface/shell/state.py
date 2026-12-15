@@ -400,13 +400,15 @@ class ShellState(MutableModel):
         for client_id in pruned:
             removed = self.placements.delete_client_layouts(client_id)
             is_paths_file_removed = self.window_paths.delete_client_paths(client_id)
-            self.attention.forget_client(client_id)
+            is_attention_forgotten = self.attention.forget_client(client_id)
             logger.info(
-                "Pruned client {} unseen for {} days ({} layout file(s), window paths file removed: {})",
+                "Pruned client {} unseen for {} days ({} layout file(s), window paths file removed: {}, attention "
+                "entries removed: {})",
                 client_id,
                 CLIENT_RETENTION.days,
                 removed,
                 is_paths_file_removed,
+                is_attention_forgotten,
             )
         if pruned:
             self.broadcaster.broadcast_clients_updated()

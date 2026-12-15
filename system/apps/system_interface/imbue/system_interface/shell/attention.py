@@ -87,18 +87,17 @@ class AttentionWindowStore(MutableModel):
             clients[str(client_id)] = by_window
             self._write_unlocked(clients)
 
-    def note_input(self, client_id: ClientId, window_id: WindowId, input_at: datetime) -> bool:
-        """The person clicked or typed in the window at ``input_at``: what a show put there before then has been seen.
-        Answers whether that cleared an entry (input from before the show clears nothing)."""
+    def note_input(self, client_id: ClientId, window_id: WindowId, input_at: datetime) -> None:
+        """The person clicked or typed in the window at ``input_at``: what a show put there before then has been seen
+        (input from before the show clears nothing)."""
         with STATE_FILES_LOCK:
             clients = self._read_unlocked()
             by_window = clients.get(str(client_id), {})
             shown_at = by_window.get(str(window_id))
             if shown_at is None or input_at < shown_at:
-                return False
+                return
             del by_window[str(window_id)]
             self._write_unlocked(clients)
-        return True
 
     def forget_client(self, client_id: ClientId) -> bool:
         """Drop every entry of the client; answers whether there were any."""
