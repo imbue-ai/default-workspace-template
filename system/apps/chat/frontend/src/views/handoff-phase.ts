@@ -24,7 +24,7 @@ export function handoffPhaseText(handoff: HandoffState, retiringHarness: string)
     case "restarting":
       return `Restarting ${to}…`;
     case "failed":
-      return handoff.kind === "rebind" ? `Could not restart ${to}` : `Could not start ${to}`;
+      return handoff.kind === "rebind" ? `Couldn't restart ${to}` : `Couldn't start ${to}`;
     default:
       return handoff.phase satisfies never;
   }

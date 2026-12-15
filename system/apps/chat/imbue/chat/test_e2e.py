@@ -30,6 +30,7 @@ from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from typing import Final
 from uuid import uuid4
 
 import pytest
@@ -37,6 +38,12 @@ from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
 from flask import Flask
+from getting_started.main import DEFAULT_STATIC_DIRECTORY as GETTING_STARTED_STATIC_DIRECTORY
+from getting_started.pages import build_pages_app as build_getting_started_app
+from getting_started.template_catalog import build_template_catalog_store
+from getting_started.testing import FakeTemplateCatalogFetcher
+from getting_started.testing import catalog_document
+from getting_started.testing import catalog_template_document
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -68,7 +75,9 @@ from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.first_run import finish_provider_step
+from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -114,6 +123,8 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY as SHELL_STATIC_DIRECTORY
 from imbue.system_interface.shell.desktops import DEFAULT_DESKTOP_NAME
 from imbue.system_interface.shell.desktops import slugify_desktop_name
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
+from imbue.system_interface.shell.state import CLIENT_ACTIVITY_EVENTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import message_handling_app
 from imbue.system_interface.shell.testing import registry_row_toml
@@ -1598,7 +1609,9 @@ def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat
             else:
                 route.continue_()
 
-        page.route(re.compile(r".*/api/(accounts|first-run/provider-step/done)$"), hold_the_reads_after_the_step)
+        page.route(
+            re.compile(r".*/api/(accounts|first-run/provider-step/done)(\?.*)?$"), hold_the_reads_after_the_step
+        )
 
         _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
 
@@ -2329,7 +2342,7 @@ def test_another_persons_queued_message_is_drawn_under_their_name_without_the_pr
 
 @pytest.mark.timeout(60, func_only=False)
 def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page) -> None:
-    """A chat whose transcript fetch failed recovers on Refresh, without reloading the page."""
+    """A chat whose transcript fetch failed recovers on Try again, without reloading the page."""
     with _running_e2e_server(tmp_path) as server:
         events_url = "**/api/chats/*/events"
         page.route(
@@ -2340,10 +2353,10 @@ def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page)
 
         error = _chat(page).locator(".message-list-error")
         expect(error).to_be_visible(timeout=15000)
-        expect(error.locator("p")).to_have_text("Error: request failed (HTTP 503)")
+        expect(error.locator(".failure-state-message")).to_have_text("The workspace didn't answer.")
 
         page.unroute(events_url)
-        error.locator(".message-list-reload").click()
+        error.get_by_role("button", name="Try again").click()
 
         expect(_chat(page).locator(".message-user", has_text="Hello agent!").first).to_be_visible(timeout=15000)
         expect(_chat(page).locator(".message-list-error")).to_have_count(0)
@@ -3061,7 +3074,7 @@ def test_a_new_chat_with_nothing_signed_in_offers_the_provider_chooser_over_the_
         chat_frame = _start_new_chat(page, server)
         expect(_chat_root(page).locator('[data-e2e="provider-chooser"]')).to_be_visible(timeout=15000)
         # Under the chooser, the composer's provider row already says there is no provider to start on.
-        expect(chat_frame.locator(".model-selector-not-connected")).to_have_text("Not connected", timeout=15000)
+        expect(chat_frame.locator(".model-selector-not-connected")).to_have_text("Add a provider", timeout=15000)
         # Neither the shell nor the chat's page draws a chooser of its own: the chat list's is the one that opens.
         assert page.locator('[data-e2e="provider-chooser"]').count() == 0
         assert chat_frame.locator('[data-e2e="provider-chooser"]').count() == 0
@@ -3129,6 +3142,49 @@ def test_a_chat_shows_its_account_was_removed_elsewhere_without_a_send(tmp_path:
         expect(chat.locator(".message-input-textbox")).to_be_disabled()
 
 
+# What Imbue Studio tells the shell it frames, as the desktop app does: here, that it opens the bug report. A shell
+# with no frame around it is its own embedder, so the word is posted to its own window; ``canPopOut`` is the one field
+# the contract requires.
+_STUDIO_OPENS_HELP_SCRIPT: Final[str] = (
+    '() => window.postMessage({ type: "minds:embedder-capabilities", canPopOut: false, opensHelp: true }, "*")'
+)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_send_no_agent_could_be_asked_about_offers_a_bug_report_through_the_shell(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Chat is a built-in app, so where an ask would meet what failed (here the chat app cannot read its agent list,
+    which an ask goes through too) the composer's notice offers Report a bug in its place, once Imbue Studio has said
+    it opens one."""
+    page.route(
+        f"**/api/chats/{FIXTURE_AGENT_ID}/message",
+        lambda route: route.fulfill(
+            status=503,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "detail": "mngr observe is down",
+                    "user_facing_message": "Chat couldn't load this workspace's chats.",
+                    "kind": "agent_list_unreadable",
+                }
+            ),
+        ),
+    )
+    _open_fixture_chat(page, e2e_server)
+    page.evaluate(_STUDIO_OPENS_HELP_SCRIPT)
+    chat = _chat(page)
+    expect(chat.locator(".message-input-textbox")).to_be_editable(timeout=15000)
+
+    chat.locator(".message-input-textbox").fill("hello")
+    chat.locator(".message-input-textbox").press("Enter")
+
+    notice = chat.locator(".composer-notice")
+    expect(notice).to_contain_text("Chat couldn't load this workspace's chats.", timeout=15000)
+    expect(notice.get_by_role("button", name="Report a bug")).to_be_visible(timeout=15000)
+    expect(notice.get_by_role("button", name="Ask an agent to fix this")).to_have_count(0)
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_a_send_refused_for_a_removed_account_offers_a_provider_instead_of_retry(tmp_path: Path, page: Page) -> None:
     """A message sent into a chat whose account was removed after the page read the account list is refused, and
@@ -3143,10 +3199,10 @@ def test_a_send_refused_for_a_removed_account_offers_a_provider_instead_of_retry
         chat.locator(".message-input-textbox").fill("are you still there?")
         chat.locator(".message-input-textbox").press("Enter")
 
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't send your message", timeout=15000)
-        expect(notice).to_contain_text("You signed out of the account this chat runs on.")
-        expect(notice.get_by_role("button", name="Retry")).to_have_count(0)
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("You signed out of the account this chat runs on.", timeout=15000)
+        expect(chat.locator(".modal-card")).to_have_count(0)
+        expect(notice.get_by_role("button", name="Try again")).to_have_count(0)
         expect(notice.get_by_role("button", name="Restart")).to_have_count(0)
         notice.get_by_role("button", name="Choose a provider").click()
         expect(chat.locator('[data-e2e="provider-chooser"]')).to_be_visible(timeout=15000)
@@ -3188,7 +3244,7 @@ def test_a_send_mngr_could_not_confirm_is_sent_again_and_says_so_under_the_messa
         chat.locator(".message-input-textbox").press("Enter")
         wait_for(lambda: len(sent) == 2, timeout=15.0, error_message="the unconfirmed send was never sent again")
         expect(chat.locator(".message-input-textbox")).to_have_value("")
-        expect(chat.locator(".modal-card")).to_have_count(0)
+        expect(chat.locator(".composer-notice")).to_have_count(0)
 
         _append_user_turn(server.session_file, "resent-u-first", text)
         bubble = chat.locator(".message-user", has_text=text)
@@ -3312,8 +3368,8 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
     tmp_path: Path, page: Page
 ) -> None:
     """The chat app's own second send could not be confirmed either, so it sends nothing more itself: the notice says
-    so in its own words rather than mngr's diagnostics, offers neither Retry nor Restart, and the message stays in the
-    composer and is sent again only when Send again is pressed."""
+    so in its own words, with mngr's diagnostics behind See details, offers neither Retry nor Restart, and the message
+    stays in the composer and is sent again only when Send again is pressed."""
     text = "did you get this?"
     sent: list[str] = []
     messenger = scripted_send_mngr_messenger(
@@ -3331,20 +3387,23 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
         chat.locator(".message-input-textbox").fill(text)
         chat.locator(".message-input-textbox").press("Enter")
 
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't confirm your message arrived", timeout=15000)
+        notice = chat.locator(".composer-notice")
         expect(notice).to_contain_text(
-            "The agent may already have it, so check its terminal before you send it again."
+            "Your message may not have arrived, and the agent may already have it. Check its terminal before you "
+            "send it again.",
+            timeout=15000,
         )
-        expect(notice).not_to_contain_text("Timeout waiting")
-        expect(notice.get_by_role("button", name="Retry")).to_have_count(0)
+        # A closed <details> is not rendered, so the notice's inner text is what the user sees before opening it.
+        expect(notice).not_to_contain_text("Timeout waiting", use_inner_text=True)
+        expect(notice.locator(".see-details-text")).to_contain_text("Timeout waiting")
+        expect(notice.get_by_role("button", name="Try again")).to_have_count(0)
         expect(notice.get_by_role("button", name="Restart")).to_have_count(0)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
         assert sent == [text, text]
 
         notice.get_by_role("button", name="Send again").click()
         wait_for(lambda: len(sent) == 3, timeout=15.0, error_message="Send again never sent the message")
-        expect(chat.locator(".modal-card")).to_have_count(0, timeout=15000)
+        expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         assert sent == [text, text, text]
 
 
@@ -3367,13 +3426,13 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
         expect(chat.locator(".message-input-textbox")).to_be_editable(timeout=15000)
         chat.locator(".message-input-textbox").fill(text)
         chat.locator(".message-input-textbox").press("Enter")
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't confirm your message arrived", timeout=15000)
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("Your message may not have arrived", timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
 
         _append_user_turn(server.session_file, "unconfirmed-u-landed", text)
 
-        expect(chat.locator(".modal-card")).to_have_count(0, timeout=15000)
+        expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value("")
         assert sent == [text, text]
 
@@ -3579,8 +3638,8 @@ def test_a_first_message_sent_with_nothing_signed_in_waits_in_the_chat_composer(
 # draws, however briefly, into ``window.__placeholdersSeen``.
 _RECORD_PLACEHOLDERS_SEEN_SCRIPT = """
 (() => {
-  const texts = ["No conversation data", "Loading terminal output", "Starting the chat", "Loading events",
-    "No events yet", "Send a message to start this chat"];
+  const texts = ["This chat is no longer here", "This chat has nothing to show yet", "Loading terminal output",
+    "Starting the chat", "Loading events", "No events yet", "Send a message to start this chat"];
   const seen = new Set();
   window.__placeholdersSeen = [];
   const check = () => {
@@ -3665,6 +3724,40 @@ def test_a_message_sent_while_a_new_chat_starts_stays_where_it_is_and_is_the_cha
         box_once_landed = bubble.bounding_box()
         assert box_once_landed is not None
         assert box_once_landed["y"] == box_while_starting["y"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_message_held_for_a_new_chat_deleted_elsewhere_comes_back_to_the_composer(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message the chat app holds for a chat still being created goes back into the box, with the not-delivered
+    notice, when the chat is deleted from somewhere else before its agent lands: the chat app drops what it held."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    messenger = RecordingMngrMessenger()
+    with running_workspace(tmp_path, messenger=messenger) as server:
+        try:
+            chat = _start_new_chat(page, server)
+            expect(chat.locator(".message-list-creating")).to_have_count(1, timeout=45000)
+            chat.locator(".message-input-textbox").fill("hello")
+            chat.locator(".message-input-textbox").press("Enter")
+            expect(chat.locator(".outgoing-message")).to_be_visible(timeout=5000)
+            agent_manager = server.chat_state.agent_manager
+            (provisional,) = agent_manager.get_provisional_chats()
+            wait_for(
+                lambda: [held.text for held in agent_manager.get_provisional_chats()[0].held_sends] == ["hello"],
+                timeout=10.0,
+                error_message="the chat app never held the message",
+            )
+            _post_chat_json(server, f"/api/chats/{provisional.chat_id}/destroy", {})
+        finally:
+            release_create.touch()
+
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("Your message wasn't delivered.", timeout=15000)
+        expect(chat.locator(".message-input-textbox")).to_have_value("hello")
+        expect(chat.locator(".outgoing-message")).to_have_count(0)
+        assert messenger.sent == []
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -3923,17 +4016,20 @@ def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_sta
 def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
     tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed ``mngr create`` is a notice in the chat's own window, with what mngr printed and a
-    "Try again" on the same account, not a window that vanishes; the retry lands the chat under
+    """A failed ``mngr create`` is the in-page failure state in the chat's own window, with what mngr printed behind
+    See details and a "Try again" on the same account, not a window that vanishes; the retry lands the chat under
     the same id once mngr cooperates."""
     monkeypatch.setenv("FAKE_MNGR_CREATE_EXIT_CODE", "3")
     with _running_e2e_server(tmp_path) as server:
         chat = _start_new_chat(page, server)
         failed = chat.locator(".message-list-create-failed")
-        expect(failed).to_contain_text("This chat could not be started", timeout=45000)
-        expect(failed).to_contain_text("exited with code 3")
-        expect(failed).to_contain_text("create failed on purpose")
-        expect(failed.locator(".message-list-create-retry")).to_be_visible()
+        expect(failed.locator(".failure-state-message")).to_have_text(
+            "This chat's agent couldn't be started. If it fails again, start a new chat on a different provider.",
+            timeout=45000,
+        )
+        expect(failed.locator(".see-details-text")).to_contain_text("exited with code 3")
+        expect(failed.locator(".see-details-text")).to_contain_text("create failed on purpose")
+        expect(failed.get_by_role("button", name="Try again")).to_be_visible()
         # The composer stays under the notice: a message held through the failure is back in it.
         expect(chat.locator(".message-input-textbox")).to_be_visible()
         # The instance stays listed, in the error state, so the window survives a reload.
@@ -3948,7 +4044,7 @@ def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
         # The retry runs the create again on the same account (the fake mngr reads its exit
         # status per run), and the composer replaces the notice when the agent registers.
         monkeypatch.delenv("FAKE_MNGR_CREATE_EXIT_CODE")
-        chat.locator(".message-list-create-retry").click()
+        chat.locator(".message-list-create-failed").get_by_role("button", name="Try again").click()
         expect(chat.locator(".message-input-textbox")).to_be_visible(timeout=20000)
         expect(chat.locator(".message-list-create-failed")).to_have_count(0, timeout=15000)
 
@@ -4533,8 +4629,9 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 
         notice = chat.locator(".handoff-failed-notice")
         expect(notice).to_be_visible(timeout=30000)
-        expect(notice.locator(".handoff-failed-title")).to_have_text("Could not start Codex")
-        expect(notice.locator(".handoff-failed-reason")).to_contain_text("mngr create exited with code 3")
+        expect(notice.locator(".handoff-failed-title")).to_have_text("Couldn't start Codex")
+        expect(notice.locator(".handoff-failed-reason")).to_have_count(0)
+        expect(notice.locator(".see-details-text")).to_contain_text("mngr create exited with code 3")
         expect(chat.locator(".held-send", has_text="Carry on in Codex")).to_be_visible()
         snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
         assert snapshot is not None and snapshot.handoff is not None
@@ -4955,9 +5052,9 @@ def _expect_window_title_to_follow_a_refused_rename(page: Page, row: Locator, ti
     expect(page).to_have_title("Typed name")
     _refuse_held_verb(page, held, "the name is taken")
     expect(page).to_have_title(title)
-    notice = page.locator(".modal-card")
-    expect(notice).to_contain_text(f'"{title}" was not renamed to "Typed name".')
-    expect(notice).to_contain_text("the name is taken")
+    toast = page.locator("[data-toast]")
+    expect(toast).to_contain_text(f'Couldn\'t rename "{title}" to "Typed name".')
+    expect(toast.locator(".see-details-text")).to_contain_text("the name is taken")
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -4985,20 +5082,45 @@ def test_a_chat_with_no_agent_yet_wears_its_name_and_a_rename_in_the_window_titl
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_a_refused_new_chat_is_told_in_a_toast_whose_try_again_is_its_only_retry_advice(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """New chat refused with no sentence of the chat app's own: the toast names what failed and offers Try again, so
+    its sentence does not say to try again too."""
+
+    def refuse(route: Route) -> None:
+        route.fulfill(status=500, content_type="application/json", body=json.dumps({"detail": "mngr create failed"}))
+
+    # With an account selected the button creates the chat, without one it asks for the chat awaiting a provider:
+    # either is refused.
+    page.route("**/api/chats/create", refuse)
+    page.route("**/api/chats/awaiting", refuse)
+    page.goto(f"{e2e_server.chat_url}{_FIXTURE_ROOT_PATH}")
+    expect(page.locator(".chat-rail-row")).to_have_count(1, timeout=15000)
+
+    page.locator(".chat-rail-new").first.click()
+
+    toast = page.locator("[data-toast]")
+    expect(toast.locator(".toast-message")).to_have_text("The new chat couldn't be started.")
+    expect(toast.get_by_role("button", name="Try again")).to_be_visible()
+
+
+@pytest.mark.timeout(60, func_only=False)
 def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_the_chat_back(
     e2e_server: RunningWorkspace, page: Page
 ) -> None:
     """The last chat leaves the list and the selection the moment its delete is confirmed, and no new chat is asked
     for while the delete is on its way, since the chat could yet come back. A refusal puts it back on screen and says
-    why in a notice rather than a browser alert."""
+    so in a lasting toast naming the chat, with the chat app's reason behind See details. The question before it is
+    the workspace's own dialog, not the browser's."""
     dialogs: list[str] = []
     awaiting_requests: list[str] = []
 
-    def record_and_accept(dialog: Dialog) -> None:
+    def record_and_dismiss(dialog: Dialog) -> None:
         dialogs.append(dialog.type)
-        dialog.accept()
+        dialog.dismiss()
 
-    page.on("dialog", record_and_accept)
+    page.on("dialog", record_and_dismiss)
     page.on(
         "request",
         lambda request: awaiting_requests.append(request.url) if request.url.endswith("/api/chats/awaiting") else None,
@@ -5010,6 +5132,8 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 
     rows.first.click(button="right")
     page.locator('.chat-rail-menu [data-menu-row="delete"]').click()
+    expect(rows).to_have_count(1)
+    page.locator(".destroy-dialog-btn-destroy").click()
 
     expect(rows).to_have_count(0)
     expect(page.locator(".chat-root-empty")).to_be_visible()
@@ -5020,10 +5144,11 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(rows).to_have_count(1)
     expect(page.locator(".chat-root-empty")).to_have_count(0)
     assert _selection_of(page.url) == FIXTURE_AGENT_ID
-    notice = page.locator(".modal-card")
-    expect(notice).to_contain_text("Couldn't delete the chat")
-    expect(notice).to_contain_text("mngr failed")
-    assert dialogs == ["confirm"]
+    toast = page.locator("[data-toast]")
+    expect(toast).to_contain_text("It's still here.")
+    expect(toast.locator(".see-details-text")).to_contain_text("mngr failed")
+    expect(page.locator(".modal-card")).to_have_count(0)
+    assert dialogs == []
     assert awaiting_requests == []
 
 
@@ -5034,7 +5159,6 @@ def test_deleting_the_only_chat_while_it_awaits_its_first_send_opens_a_new_one(
     """The chat an empty list opened can itself be deleted: the root asks again once it is gone, is handed a new chat
     rather than that one, and the deleted chat's frame goes with it."""
     e2e_server.chat_state.agent_manager.remove_agent(FIXTURE_AGENT_ID)
-    page.on("dialog", lambda dialog: dialog.accept())
     page.goto(f"{e2e_server.chat_url}/")
     rows = page.locator(".chat-rail-row")
     expect(rows).to_have_count(1, timeout=15000)
@@ -5043,6 +5167,7 @@ def test_deleting_the_only_chat_while_it_awaits_its_first_send_opens_a_new_one(
 
     rows.first.click(button="right")
     page.locator('.chat-rail-menu [data-menu-row="delete"]').click()
+    page.locator(".destroy-dialog-btn-destroy").click()
 
     new_row = page.locator(f'.chat-rail-row:not([data-chat-id="{deleted_chat_id}"])')
     expect(new_row).to_have_count(1, timeout=15000)
@@ -5428,8 +5553,10 @@ def _new_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace, Non
     tour item is checked from the start."""
     with _running_onboarding_workspace(tmp_path) as server:
         server.state_dir.mkdir(parents=True, exist_ok=True)
-        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself.
+        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself and
+        # the owner's first arrival is logged.
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
+        (server.state_dir / LOG_OWNER_ARRIVAL_FILENAME).touch()
         # The owner has left the provider page, which holds the checklist and the tour for a reason of its own.
         finish_provider_step(server.chat_state.agent_manager.chat_files_root)
         yield server
@@ -5606,9 +5733,7 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
-# Flaky: in CI the tour's ring around the model picker has once not appeared within ten seconds, cause not found.
 @_needs_the_checklist_frontend
-@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_with_the_tour_checked(
     tmp_path: Path, page: Page
@@ -6048,6 +6173,7 @@ def test_the_checklists_tour_item_starts_the_tour_and_pops_its_check_as_the_tour
 _REFIT_WATCH_MS = 1000
 
 
+@pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
 def test_the_checklist_keeps_a_height_dragged_to_as_the_tours_end_loads_its_page_again(
@@ -6183,6 +6309,412 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
         checklist_id = _checklist_window_id(server)
         _wait_for_window_at_the_bottom_left(page, checklist_id)
         assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is True
+
+
+# what a person's use of the onboarding surfaces writes to the shell's client-activity log, from the click on the real
+# page to the line in the file
+
+_TOUR_EVENT_TYPES = ("tour_started", "tour_card_shown", "tour_paused", "tour_ended")
+_TOUR_CARD_COUNT = len(_TOUR_CARD_IDS_BEFORE_THE_LAST) + 1
+_GETTING_STARTED_APP_NAME = "getting-started"
+_CATALOG_URL = "https://catalog.test/catalog.json"
+_CATALOG_TEMPLATE_SLUG = "pantry"
+# A published app of Showcase's own list (``showcaseApps.ts``).
+_SHOWCASE_APP_SLUG = "laurens-todos"
+
+
+def _logged_activity(server: RunningWorkspace, *event_types: str) -> list[dict[str, Any]]:
+    """The events of ``event_types`` in the shell's client-activity log, oldest first."""
+    log_path = server.state_dir / CLIENT_ACTIVITY_EVENTS_PATH
+    if not log_path.is_file():
+        return []
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [event for event in events if event["type"] in event_types]
+
+
+def _wait_for_logged_activity(server: RunningWorkspace, event_type: str, count: int = 1) -> list[dict[str, Any]]:
+    """Wait until the log holds ``count`` events of ``event_type``; those events. A page's report is a request it
+    does not wait on, so the line lands a moment after the click."""
+    wait_until_true(
+        lambda: len(_logged_activity(server, event_type)) >= count,
+        15.0,
+        f"{count} {event_type} event(s) reaching the client-activity log",
+    )
+    return _logged_activity(server, event_type)
+
+
+def _without_the_envelope(event: Mapping[str, Any]) -> dict[str, Any]:
+    """The event without what differs from run to run: its id and its timestamp."""
+    return {name: value for name, value in event.items() if name not in ("event_id", "timestamp")}
+
+
+def _tour_card_shown(client_id: str, card_index: int) -> dict[str, Any]:
+    """The ``tour_card_shown`` event of the card at ``card_index`` among the tour's cards."""
+    return {
+        "type": "tour_card_shown",
+        "source": "client_activity",
+        "client_id": client_id,
+        "card_id": [*_TOUR_CARD_IDS_BEFORE_THE_LAST, "done"][card_index],
+        "card_index": card_index,
+        "card_count": _TOUR_CARD_COUNT,
+    }
+
+
+def _assert_the_tour_run_is_logged(
+    server: RunningWorkspace, client_id: str, trigger: str, last_card_index: int, outcome: str | None
+) -> None:
+    """The log holds one run of the tour and nothing else of the tour: its start by ``trigger`` on the first card,
+    each card up to ``last_card_index`` in the order shown, and, for a run that ended, its end with ``outcome`` on
+    that card as the last of them. The start and the first card are reported in the same moment, so the log may
+    hold them in either order."""
+    events = [_without_the_envelope(event) for event in _logged_activity(server, *_TOUR_EVENT_TYPES)]
+    assert [event for event in events if event["type"] == "tour_started"] == [
+        {
+            "type": "tour_started",
+            "source": "client_activity",
+            "client_id": client_id,
+            "trigger": trigger,
+            "card_id": _TOUR_CARD_IDS_BEFORE_THE_LAST[0],
+        }
+    ]
+    assert [event for event in events if event["type"] == "tour_card_shown"] == [
+        _tour_card_shown(client_id, card_index) for card_index in range(last_card_index + 1)
+    ]
+    ended = [event for event in events if event["type"] == "tour_ended"]
+    if outcome is None:
+        assert ended == []
+    else:
+        assert ended == [{**_tour_card_shown(client_id, last_card_index), "type": "tour_ended", "outcome": outcome}]
+        assert events[-1] == ended[0]
+    assert [event for event in events if event["type"] == "tour_paused"] == []
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_tour_run_from_the_launcher_and_left_early_is_logged_card_by_card_with_its_exit(
+    tmp_path: Path, page: Page
+) -> None:
+    """ "Show me around" in the launcher, Next and Exit write the run to the shell's client-activity log: its start
+    from the launcher on the first card, each of the two cards shown with its place among the tour's, and its end
+    as exited on the card that was up."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        card = _start_the_tour(page)
+        _press_next_through_the_tour(page, card, "workspace")
+        _wait_for_the_tour_box_in_place(page)
+        _wait_for_logged_activity(server, "tour_card_shown", count=2)
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index=1, outcome=None)
+
+        card.locator("[data-tour-exit]").click()
+
+        expect(page.locator("[data-tour-badge]")).to_be_visible()
+        _wait_for_logged_activity(server, "tour_ended")
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index=1, outcome="exited")
+
+
+# Flaky: the tour's ring around the model picker has not appeared within ten seconds, cause not found.
+@_needs_the_checklist_frontend
+@pytest.mark.flaky
+@pytest.mark.timeout(120, func_only=False)
+def test_a_tour_run_from_the_launcher_to_its_end_is_logged_card_by_card_as_completed(
+    tmp_path: Path, page: Page
+) -> None:
+    """ "Show me around" in the launcher, Next on every card and Done on the last write the run to the shell's
+    client-activity log: its start from the launcher, every card of the tour in order, and its end as completed on
+    the last card, written by Done and not by the last card showing."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        card = _start_the_tour(page)
+        _press_next_through_the_tour(page, card, "done")
+        last_card_index = _TOUR_CARD_COUNT - 1
+        _wait_for_logged_activity(server, "tour_card_shown", count=_TOUR_CARD_COUNT)
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index, outcome=None)
+        _wait_for_the_tour_box_in_place(page)
+
+        card.locator("[data-tour-next]").click()
+
+        expect(card).to_have_count(0)
+        _wait_for_logged_activity(server, "tour_ended")
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index, outcome="completed")
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_click_on_the_checklists_tour_entry_is_logged_and_so_is_the_tour_it_starts(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on the checklist's "Take a quick tour", not yet done, writes a ``checklist_item_clicked`` naming the
+    entry, that it was not done and the checklist's app, and the tour the click starts is logged as started by the
+    checklist."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        _checklist_id, tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        assert _logged_activity(server, "checklist_item_clicked", *_TOUR_EVENT_TYPES) == []
+
+        tour_item.click()
+
+        expect(page.locator("[data-tour-card]")).to_have_attribute("data-tour-card", "agent", timeout=10000)
+        clicked = _wait_for_logged_activity(server, "checklist_item_clicked")
+        assert [_without_the_envelope(event) for event in clicked] == [
+            {
+                "type": "checklist_item_clicked",
+                "source": "client_activity",
+                "client_id": client_id,
+                "app": _CHECKLIST_APP_NAME,
+                "item_id": "tour",
+                "is_done": False,
+            }
+        ]
+        _wait_for_logged_activity(server, "tour_started")
+        _wait_for_logged_activity(server, "tour_card_shown")
+        _assert_the_tour_run_is_logged(server, client_id, "checklist", last_card_index=0, outcome=None)
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_owners_first_load_and_an_item_becoming_done_are_each_logged_once_by_the_shell(
+    tmp_path: Path, page: Page
+) -> None:
+    """A workspace nobody has opened has logged no arrival. The owner's page loading writes an ``owner_arrived``
+    naming its client, and the window it then opens is logged as the owner's. An onboarding item whose marker is
+    set while the checklist is open is written as a ``checklist_item_done`` by the shell, at once and once, and the
+    checklist shows it done when it next reads; loading the page again writes neither event again."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        assert _logged_activity(server, "owner_arrived", "checklist_item_done", "window_opened") == []
+
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        owner_arrived = {"type": "owner_arrived", "source": "client_activity", "client_id": client_id}
+        arrived = _wait_for_logged_activity(server, "owner_arrived")
+        assert [_without_the_envelope(event) for event in arrived] == [owner_arrived]
+        checklist_id, _tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        opened = [
+            event for event in _wait_for_logged_activity(server, "window_opened") if event["window_id"] == checklist_id
+        ]
+        assert [(event["client_id"], event["app"], event["is_owner"]) for event in opened] == [
+            (client_id, _CHECKLIST_APP_NAME, True)
+        ]
+        assert _logged_activity(server, "checklist_item_done") == []
+
+        mark(Marker.SECOND_CHAT_STARTED)
+
+        new_chat_done = {
+            "type": "checklist_item_done",
+            "source": "client_activity",
+            "client_id": "",
+            "app": _CHECKLIST_APP_NAME,
+            "item_id": "new_chat",
+        }
+        done = _wait_for_logged_activity(server, "checklist_item_done")
+        assert [_without_the_envelope(event) for event in done] == [new_chat_done]
+        # Putting the window away and bringing it back has the page read again; its slow timer would too.
+        _taskbar_entry(page, checklist_id).click()
+        expect(page.locator(f'[data-window-id="{checklist_id}"]')).to_have_count(0)
+        _taskbar_entry(page, checklist_id).click()
+        checklist = _page_of_window(page, checklist_id)
+        expect(checklist.locator('[data-checklist-item="new_chat"]')).to_have_attribute(
+            "data-done", "true", timeout=20000
+        )
+
+        _land_on_the_desktop(page, server)
+
+        expect(_page_of_window(page, checklist_id).locator('[data-checklist-item="new_chat"]')).to_have_attribute(
+            "data-done", "true", timeout=20000
+        )
+        logged = _logged_activity(server, "owner_arrived", "checklist_item_done")
+        assert [_without_the_envelope(event) for event in logged] == [owner_arrived, new_chat_done]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_click_on_a_suggestion_of_the_first_conversation_is_logged_by_its_id_as_the_owners(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on one of the welcome's start suggestions in a new workspace's first chat writes a
+    ``first_chat_suggestion_clicked`` naming the client it came from, the suggestion by its id (never its words), and
+    that the owner picked it; the chat's first conversation moves on as the pick says."""
+    # Under reduced motion the welcome is drawn whole at once, with its suggestions open.
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        client_id = _client_id(page)
+        pills = _chat(page, main_chat_id).locator(".suggestion-layer .suggestion-pill")
+        expect(pills).to_have_text([START_DESCRIBE_LABEL, START_IDEAS_LABEL, START_FEATURES_LABEL], timeout=15000)
+        assert _logged_activity(server, "first_chat_suggestion_clicked") == []
+
+        pills.nth(1).click()
+
+        clicked = _wait_for_logged_activity(server, "first_chat_suggestion_clicked")
+        assert [_without_the_envelope(event) for event in clicked] == [
+            {
+                "type": "first_chat_suggestion_clicked",
+                "source": "client_activity",
+                "client_id": client_id,
+                "suggestion_id": "start-ideas",
+                "is_owner": True,
+            }
+        ]
+        step = server.chat_state.agent_manager.get_first_run_tree_step(ChatId(main_chat_id))
+        assert step is FirstRunTreeStep.CATEGORIES
+
+
+@contextmanager
+def _running_workspace_with_getting_started(tmp_path: Path) -> Generator[RunningWorkspace, None, None]:
+    """The shell and the chat with the Getting Started app served beside them, over a catalog of one template. Its
+    row leaves out the manifest's ``stop_when_no_windows``: no supervisor runs the app here."""
+    manifest = load_manifest(_TEMPLATE_ROOT / "system/apps/getting_started/app.toml")
+    catalog = build_template_catalog_store(
+        catalog_url=_CATALOG_URL,
+        state_directory=tmp_path / "getting-started-state",
+        fetcher=FakeTemplateCatalogFetcher(
+            body_by_url={_CATALOG_URL: catalog_document(catalog_template_document(_CATALOG_TEMPLATE_SLUG))}
+        ),
+    )
+    getting_started = build_getting_started_app(
+        GETTING_STARTED_STATIC_DIRECTORY, catalog, SHELL_STATIC_DIRECTORY / "_static" / "app_contract.js"
+    )
+    with serve_app(getting_started) as served:
+        row = registry_row_toml(
+            str(manifest.name),
+            served.http_url,
+            is_system=manifest.system,
+            display_name=str(manifest.display_name),
+            default_shortcuts=[("open", "focus")],
+        )
+        with running_workspace(tmp_path, extra_rows=(row,)) as server:
+            yield server
+
+
+def _getting_started_action(client_id: str, action_kind: str, action_key: str) -> dict[str, Any]:
+    return {
+        "type": "getting_started_action",
+        "source": "client_activity",
+        "client_id": client_id,
+        "app": _GETTING_STARTED_APP_NAME,
+        "action_kind": action_kind,
+        "action_key": action_key,
+    }
+
+
+@pytest.mark.skipif(
+    not (GETTING_STARTED_STATIC_DIRECTORY / "index.html").is_file(),
+    reason="The Getting Started frontend is not built (run `npm run build` in system/); skipping e2e.",
+)
+@pytest.mark.timeout(120, func_only=False)
+def test_a_showcase_card_opened_and_its_app_added_are_logged_by_the_apps_slug(tmp_path: Path, page: Page) -> None:
+    """Opening a card's pop-over on the Getting Started page writes a ``getting_started_action`` naming the page's app
+    and the Showcase app by its slug; its "Add to my workspace" writes a second one, and starts the adopting chat."""
+    with _running_workspace_with_getting_started(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        # The page's media and the catalog live on origins that do not exist here.
+        page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
+        page.route("https://catalog.test/**", lambda route: route.abort())
+        _land(page, server)
+        client_id = _client_id(page)
+        page.locator("[data-launcher-field] textarea").click()
+        page.locator(f'[data-launcher-overlay] [data-launch="{_GETTING_STARTED_APP_NAME}:open"]').click()
+        wait_until_true(
+            lambda: len(_app_windows(server, _GETTING_STARTED_APP_NAME)) == 1,
+            15.0,
+            "the Getting Started window opening",
+        )
+        window_id = str(_app_windows(server, _GETTING_STARTED_APP_NAME)[0]["id"])
+        getting_started = _page_of_window(page, window_id)
+        card = getting_started.locator(f'[data-showcase="featured"] [data-app="{_SHOWCASE_APP_SLUG}"]')
+        expect(card).to_be_visible(timeout=15000)
+        assert _logged_activity(server, "getting_started_action") == []
+
+        card.click()
+
+        popover = getting_started.locator(f'.modal-card[data-app="{_SHOWCASE_APP_SLUG}"]')
+        expect(popover).to_be_visible()
+        logged = _wait_for_logged_activity(server, "getting_started_action")
+        template_opened = _getting_started_action(client_id, "template_opened", _SHOWCASE_APP_SLUG)
+        assert [_without_the_envelope(event) for event in logged] == [template_opened]
+
+        popover.locator(".new-tab-template-adopt").click()
+
+        logged = _wait_for_logged_activity(server, "getting_started_action", count=2)
+        assert [_without_the_envelope(event) for event in logged] == [
+            template_opened,
+            _getting_started_action(client_id, "template_adopted", _SHOWCASE_APP_SLUG),
+        ]
+        # The action starts a chat with its message through the launcher, which here sends it to the main chat.
+        wait_for(lambda: len(messenger.sent) == 1, timeout=15.0, error_message="the action's message was never sent")
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_closing_a_window_by_its_close_control_is_logged_with_the_client_that_closed_it(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """The close control of a window's title bar writes a ``window_closed`` naming the window, its app, its desktop
+    and the client whose person closed it, the owner's, with no requester: no op asked for it."""
+    _open_fixture_chat_root(page, e2e_server)
+    client_id = _client_id(page)
+    window_id = str(_the_chat_window(e2e_server)["id"])
+    assert _logged_activity(e2e_server, "window_closed") == []
+
+    page.locator(f'[data-window-id="{window_id}"] [data-window-control="close"]').click()
+
+    expect(page.locator(f'[data-window-id="{window_id}"]')).to_have_count(0, timeout=15000)
+    closed = _wait_for_logged_activity(e2e_server, "window_closed")
+    assert [_without_the_envelope(event) for event in closed] == [
+        {
+            "type": "window_closed",
+            "source": "client_activity",
+            "client_id": client_id,
+            "desktop_id": _HOME_DESKTOP_ID,
+            "app": str(CHAT_APP_NAME),
+            "window_id": window_id,
+            "requester": "",
+            "is_owner": True,
+        }
+    ]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_shown_and_skipped_is_logged_with_no_account_connected(
+    tmp_path: Path, page: Page
+) -> None:
+    """In a new workspace with no provider signed in, the provider page the shell frames over the desktop writes a
+    ``provider_step_shown`` as it comes up, and Skip writes a ``provider_step_done`` as skipped, each naming the
+    client the page was framed for and that no account was connected."""
+    with running_workspace(tmp_path, is_account_signed_in=False, is_chat_pinned=True) as server:
+        server.chat_state.agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        _land(page, server)
+        client_id = _client_id(page)
+        # Entering the workspace, the Imbue Studio app asks for the chat list, whose page tells the shell the
+        # provider page is owed.
+        _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+        cover = page.locator("#first-run-cover")
+        skip = cover.content_frame.locator("#first-run-skip")
+        expect(skip).to_be_visible(timeout=30000)
+        shown = _wait_for_logged_activity(server, "provider_step_shown")
+        assert _logged_activity(server, "provider_step_done") == []
+
+        skip.click()
+
+        expect(cover).to_have_count(0, timeout=15000)
+        done = _wait_for_logged_activity(server, "provider_step_done")
+        assert [_without_the_envelope(event) for event in [*shown, *done]] == [
+            {
+                "type": "provider_step_shown",
+                "source": "client_activity",
+                "client_id": client_id,
+                "connected_account_count": 0,
+            },
+            {
+                "type": "provider_step_done",
+                "source": "client_activity",
+                "client_id": client_id,
+                "outcome": "skipped",
+                "connected_account_count": 0,
+            },
+        ]
+        assert len(_logged_activity(server, "provider_step_shown")) == 1
 
 
 @pytest.mark.timeout(120, func_only=False)

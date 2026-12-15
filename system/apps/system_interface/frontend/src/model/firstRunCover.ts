@@ -54,9 +54,14 @@ export function isFirstRunProviderStepPending(): boolean {
   return pendingOrigin !== null;
 }
 
-/** The page the cover frames, or null while none is owed. */
-export function firstRunProvidersUrl(): string | null {
-  return pendingOrigin === null ? null : `${pendingOrigin}${FIRST_RUN_PROVIDERS_PATH}`;
+/** The query parameter that tells the page which client it is framed in. The cover is no window of the desktop and
+ *  gets no handshake, so this is how the page can name the client when it reports itself shown and left. */
+export const FIRST_RUN_CLIENT_PARAM = "client_id";
+
+/** The page the cover frames for ``clientId``, or null while none is owed. */
+export function firstRunProvidersUrl(clientId: string): string | null {
+  if (pendingOrigin === null) return null;
+  return `${pendingOrigin}${FIRST_RUN_PROVIDERS_PATH}&${FIRST_RUN_CLIENT_PARAM}=${encodeURIComponent(clientId)}`;
 }
 
 /** Take an app's word for it (`origin` is that app's own); answers whether that changed anything. */
