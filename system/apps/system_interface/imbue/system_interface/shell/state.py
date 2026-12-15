@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
 from typing import Final
@@ -86,6 +87,7 @@ from imbue.system_interface.shell.app_lifecycle import IDLE_SWEEP_INTERVAL_SECON
 from imbue.system_interface.shell.app_lifecycle import NO_WINDOWS_GRACE_SECONDS
 from imbue.system_interface.shell.app_lifecycle import build_app_lifecycle_manager
 from imbue.system_interface.shell.app_theming import AppThemingStore
+from imbue.system_interface.shell.attention import AttentionWindowStore
 from imbue.system_interface.shell.client_activity import ClientActivityLog
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.clients import ClientStore
@@ -232,6 +234,9 @@ class ShellState(MutableModel):
     placements: PlacementStore = Field(frozen=True, description="The per-client layouts of each desktop")
     window_paths: WindowPathStore = Field(
         frozen=True, description="The per-client paths and titles of independent windows"
+    )
+    attention: AttentionWindowStore = Field(
+        frozen=True, description="The per-client windows an app's or agent's show put up that nobody has touched since"
     )
     wallpaper_files_directory: Path = Field(
         frozen=True, description="Where the workspace's own wallpaper files are read from, as an absolute path"
@@ -395,6 +400,7 @@ class ShellState(MutableModel):
         for client_id in pruned:
             removed = self.placements.delete_client_layouts(client_id)
             is_paths_file_removed = self.window_paths.delete_client_paths(client_id)
+            self.attention.forget_client(client_id)
             logger.info(
                 "Pruned client {} unseen for {} days ({} layout file(s), window paths file removed: {})",
                 client_id,
@@ -609,19 +615,30 @@ class ShellState(MutableModel):
         is_every_desktop_searched: bool,
         is_minimized: bool,
         requester: OpRequester | None,
+        is_for_attention: bool,
     ) -> ShownWindow:
         """Put ``path`` of ``app`` on the client's screen by the ``show`` op's rule (desktop contracts.md section 8,
         ``choose_show_target``): a window already at the path raised (on the given desktop, or on any desktop when
         ``is_every_desktop_searched``), else a window on a page in ``repoint`` or the app's pinned window navigated
-        there, else a new window opened on the desktop (placed minimized for the client when ``is_minimized``, as
-        an open is); a pulled-out window is left where it is."""
+        there, unless it holds an earlier show the person has not touched, else a new window opened on the desktop
+        (placed minimized for the client when ``is_minimized``, as an open is); a pulled-out window is left where it
+        is. ``is_for_attention`` (an app's or an agent's show, not the person's own click) records the window as
+        holding something they have not seen yet (contracts.md section 4.4a)."""
         self.require_app_entry(str(app))
         others = (
             [self._client_desktop_view(other, client_id) for other in self.list_desktops() if other.id != desktop.id]
             if is_every_desktop_searched
             else []
         )
-        choice = choose_show_target(self._client_desktop_view(desktop, client_id), others, app, path, showing, repoint)
+        choice = choose_show_target(
+            self._client_desktop_view(desktop, client_id),
+            others,
+            app,
+            path,
+            showing,
+            repoint,
+            self.attention.unattended_window_ids(client_id),
+        )
         shown_on = self.get_desktop(choice.desktop_id)
         is_raised_in_own_window = False
         raised_at: WindowPath | None = None
@@ -642,6 +659,8 @@ class ShellState(MutableModel):
             ).is_detached
             if not is_raised_in_own_window:
                 self.edit_desktop_layout(shown_on, client_id, lambda current: with_window_raised(current, window_id))
+        if is_for_attention:
+            self.attention.note_shown(client_id, window_id, datetime.now(timezone.utc), self._window_ids())
         return ShownWindow(
             desktop=self.get_desktop(shown_on.id),
             window_id=window_id,
@@ -745,6 +764,7 @@ class ShellState(MutableModel):
                     is_every_desktop_searched=False,
                     is_minimized=request.minimized,
                     requester=None,
+                    is_for_attention=False,
                 )
                 window = require_window(shown.desktop, shown.window_id)
                 # The pinned window's own balloon names it as ``beside`` and the show navigates it: one window, nothing
@@ -799,7 +819,13 @@ class ShellState(MutableModel):
             case LaunchTargetKind.SHOW:
                 # The writes before the failed one changed nothing the rule reads, but the opened window itself.
                 window = choose_show_target(
-                    self._client_desktop_view(desktop, request.client_id), [], request.app, path, set(), set()
+                    self._client_desktop_view(desktop, request.client_id),
+                    [],
+                    request.app,
+                    path,
+                    set(),
+                    set(),
+                    self.attention.unattended_window_ids(request.client_id),
                 ).window
             case _ as unreachable:
                 assert_never(unreachable)
@@ -1233,16 +1259,26 @@ class ShellState(MutableModel):
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record a first-chat suggestion report")
 
-    def record_window_input(self, client_id: ClientId, reports: Sequence[WindowInputReport]) -> None:
+    def record_window_input(
+        self,
+        client_id: ClientId,
+        reports: Sequence[WindowInputReport],
+        now: datetime,
+        heartbeat_input_at: datetime | None,
+    ) -> None:
         """Record a heartbeat's input reports in the client-activity log as ``window_input`` events (the
         app-usage-signals spec, section 6.2). A window still on a desktop is recorded with that desktop's app and
         desktop, whatever the page said; one that is gone with the reported app, which must be registered, and the
         client's active desktop. Input reports go first, so a window reported with both kinds in one heartbeat is
         written as input. A heartbeat reporting no window reads nothing, and a desktops record the shell cannot bring
-        up to date drops the reports with a warning, never the heartbeat."""
+        up to date drops the reports with a warning, never the heartbeat.
+
+        An input report also tells the shell the person has seen what a show put in that window before the input
+        (contracts.md section 4.4a): the report's own age dates the input, else, from a page that sends none, the
+        heartbeat's newest input (``heartbeat_input_at``)."""
         if not reports:
             return
-        now = datetime.now(timezone.utc)
+        self._note_attended_windows(client_id, reports, now, heartbeat_input_at)
         try:
             desktops = self.list_desktops()
         except ShellStateError as e:
@@ -1280,6 +1316,29 @@ class ShellState(MutableModel):
                 )
             except OSError as e:
                 logger.opt(exception=e).warning("Failed to record input in window {} of {}", report.window_id, app)
+
+    def _note_attended_windows(
+        self,
+        client_id: ClientId,
+        reports: Sequence[WindowInputReport],
+        now: datetime,
+        heartbeat_input_at: datetime | None,
+    ) -> None:
+        """Clear the attention record of every window the person clicked or typed in after its show."""
+        for report in reports:
+            if report.kind is not WindowInputKind.INPUT:
+                continue
+            input_at = (
+                now - timedelta(seconds=report.input_age_seconds)
+                if report.input_age_seconds is not None
+                else heartbeat_input_at
+            )
+            if input_at is None:
+                continue
+            try:
+                self.attention.note_input(client_id, report.window_id, input_at)
+            except OSError as e:
+                logger.opt(exception=e).warning("Failed to clear the attention record of window {}", report.window_id)
 
     def _append_window(self, desktop: Desktop, app: AppName, path: WindowPath) -> tuple[Desktop, Window]:
         """Mint a window and write it onto the desktop."""
@@ -1359,6 +1418,10 @@ class ShellState(MutableModel):
         if self.window_paths.set_path(client_id, window_id, stored, self._independent_window_ids):
             self.broadcaster.broadcast_placements_updated(str(desktop.id), str(client_id), mint_save_id())
         return effective_window(window, stored)
+
+    def _window_ids(self) -> set[WindowId]:
+        """Every window of every desktop."""
+        return {window.id for desktop in self.desktops.list_desktops() for window in desktop.windows}
 
     def _independent_window_ids(self) -> set[WindowId]:
         """The independent windows of every desktop: the entries a client's window-paths file may still name."""
@@ -1729,6 +1792,7 @@ def build_shell_state(
         app_theming=app_theming,
         placements=PlacementStore(state_directory=state_directory),
         window_paths=WindowPathStore(state_directory=state_directory),
+        attention=AttentionWindowStore(state_directory=state_directory),
         wallpaper_files_directory=_under_repo_root(wallpaper_files_directory, repo_root),
         clients=ClientStore(state_directory=state_directory),
         users=UserStore(state_directory=state_directory),

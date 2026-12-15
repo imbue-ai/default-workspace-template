@@ -2791,6 +2791,108 @@ def test_show_opens_a_window_at_the_path_when_the_app_has_no_pinned_window(
     assert _show_messages(client_queue) == [({"window": answer["window_id"], "is_detached": False}, "c1", "buddy")]
 
 
+# What a second show puts up while the first one's window is still unattended (contracts.md section 4.4a).
+_LATER_SHOW_PATH = "/?doc=agent-9"
+
+
+def _show_path(client: FlaskClient, path: str) -> Any:
+    """An app's show of ``path`` for c1 that names no page to repoint, as the chat app's auto-open sends it."""
+    return _op(client, "show", {"app": "buddy", "path": path, "client": "c1"}, _BUDDY_REQUESTER)
+
+
+def _clicked_in(client: FlaskClient, window_id: str, seconds_ago: float) -> None:
+    """A heartbeat of c1's page reporting a click in ``window_id`` ``seconds_ago``."""
+    beat = client.post(
+        "/api/presence/heartbeat",
+        json={
+            "input_age_seconds": seconds_ago,
+            "client_id": "c1",
+            "input_windows": [
+                {"window_id": window_id, "app": "buddy", "kind": "input", "input_age_seconds": seconds_ago}
+            ],
+        },
+        headers=identity_headers(_BOB_IDENTITY),
+    )
+    assert beat.status_code == 200
+
+
+def test_a_show_never_repoints_the_window_an_earlier_show_put_up_until_the_person_clicks_in_it(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """An app's show puts its path in the pinned window; a second show while nobody has touched that window opens a
+    window of its own rather than replacing what the first put up. A click in the pinned window from before the first
+    show changes nothing; one after it does, and the next show takes the pinned window again."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    first = _show_path(client, _SHOW_PATH).get_json()
+    assert (first["shown"], first["window_id"]) == ("pinned", pinned_id)
+
+    second = _show_path(client, _LATER_SHOW_PATH).get_json()
+
+    assert second["shown"] == "opened"
+    assert second["window_id"] != pinned_id
+    window_paths = second["layout"]["window_paths"]
+    assert window_paths[pinned_id]["path"] == _SHOW_PATH
+    assert _paths_by_window(client)[second["window_id"]] == _LATER_SHOW_PATH
+
+    _clicked_in(client, pinned_id, seconds_ago=3600.0)
+    third = _show_path(client, "/?doc=agent-10").get_json()
+    assert third["shown"] == "opened"
+    assert third["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
+
+    _clicked_in(client, pinned_id, seconds_ago=0.0)
+    fourth = _show_path(client, "/?doc=agent-11").get_json()
+    assert (fourth["shown"], fourth["window_id"]) == ("pinned", pinned_id)
+    assert fourth["layout"]["window_paths"][pinned_id]["path"] == "/?doc=agent-11"
+
+
+def test_a_raise_for_an_app_holds_the_window_too_and_the_hold_outlives_a_restart_of_the_shell(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A show that only raises a window already showing its path has still put that path in front of the person:
+    the window is held the same way, and the hold is on disk, so a shell restarted in between (an update restarts
+    it) still opens a later show in a window of its own."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    navigated = _op(client, "navigate", {"window": "pinned", "path": _SHOW_PATH, "client": "c1"}, _BUDDY_REQUESTER)
+    assert navigated.status_code == 200
+    assert _show_path(client, _SHOW_PATH).get_json()["shown"] == "raised"
+
+    restarted = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    restarted_client = restarted.test_client()
+    _register_client(restarted, "c1", "home")
+    later = _show_path(restarted_client, _LATER_SHOW_PATH).get_json()
+
+    assert later["shown"] == "opened"
+    assert later["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
+
+
+def test_a_show_the_person_asked_for_from_their_own_page_holds_no_window(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A shell page's show is the person's own click, so what it puts in the pinned window counts as seen: an app's
+    show right after it takes the pinned window as before."""
+    app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
+    client = app.test_client()
+    _register_client(app, "c1", "home")
+    pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
+    asked = client.post(
+        "/api/clients/c1/show",
+        json={"app": "buddy", "path": _SHOW_PATH},
+        headers=_PAGE_HEADERS,
+        environ_base=_NOT_LOOPBACK,
+    )
+    assert asked.get_json()["shown"] == "pinned"
+
+    later = _show_path(client, _LATER_SHOW_PATH).get_json()
+
+    assert (later["shown"], later["window_id"]) == ("pinned", pinned_id)
+
+
 def _pull_out(
     client: FlaskClient, window_id: str, client_id: str = "c1", desktop_id: str = "home", is_ghost_hidden: bool = False
 ) -> None:

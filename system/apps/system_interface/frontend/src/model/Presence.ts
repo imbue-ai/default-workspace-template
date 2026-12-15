@@ -19,7 +19,9 @@
  * driver reports each `shell:input` with its window and app, and focus landing in a page that binds
  * no contract, and the shell writes one `window_input` per client, window and minute. The set is
  * cleared once a heartbeat is answered and kept across a failed send, so nothing is lost to an
- * outage; input outranks focus for a window reported with both.
+ * outage; input outranks focus for a window reported with both. An input report carries how long
+ * before the heartbeat the window's newest input was, which the shell dates it by to tell whether
+ * the person touched the window after a show put something in it (desktop contracts.md section 4.4a).
  */
 
 import m from "mithril";
@@ -47,6 +49,15 @@ export interface WindowInputReport {
   window_id: string;
   app: string;
   kind: PageInputKind;
+  /** For input, how many seconds before the heartbeat the window's newest input was. */
+  input_age_seconds?: number;
+}
+
+/** What the page remembers of one window until a heartbeat carries it: the newest input's time, for input. */
+interface NotedWindow {
+  app: string;
+  kind: PageInputKind;
+  inputAt: Date | null;
 }
 
 /** The input events whose newest occurrence the heartbeat reports. */
@@ -59,7 +70,7 @@ let isStarted = false;
 let lastInputAt: Date | null = null;
 let clientId: string | null = null;
 /** The windows reported since the last answered heartbeat, by window id; input outranks focus. */
-let inputWindows = new Map<string, { app: string; kind: PageInputKind }>();
+let inputWindows = new Map<string, NotedWindow>();
 const identityListeners = new Set<() => void>();
 
 /** Hear when a heartbeat changes who this page is (the first answer, or a new account): the viewing chrome and
@@ -92,17 +103,28 @@ function noteInput(): void {
  *  being active: the shell may have put the window on screen itself. */
 export function notePageInput(windowId: string, app: string, kind: PageInputKind): void {
   if (kind === "input") noteInput();
-  rememberInputWindow(windowId, { app, kind });
+  rememberInputWindow(windowId, { app, kind, inputAt: kind === "input" ? new Date() : null });
 }
 
-function rememberInputWindow(windowId: string, report: { app: string; kind: PageInputKind }): void {
+function rememberInputWindow(windowId: string, report: NotedWindow): void {
   const known = inputWindows.get(windowId);
-  if (known === undefined || known.kind === "focus") inputWindows.set(windowId, report);
+  if (known === undefined || known.kind === "focus") {
+    inputWindows.set(windowId, report);
+  } else if (report.inputAt !== null && (known.inputAt === null || report.inputAt > known.inputAt)) {
+    inputWindows.set(windowId, { ...known, inputAt: report.inputAt });
+  }
+}
+
+function asReport(windowId: string, noted: NotedWindow, now: number): WindowInputReport {
+  const report: WindowInputReport = { window_id: windowId, app: noted.app, kind: noted.kind };
+  if (noted.inputAt !== null) report.input_age_seconds = Math.max(0, (now - noted.inputAt.getTime()) / 1000);
+  return report;
 }
 
 /** The windows the next heartbeat will report, in the order they were first noted. Test-only. */
 export function pendingInputReportsForTesting(): WindowInputReport[] {
-  return [...inputWindows].map(([window_id, { app, kind }]) => ({ window_id, app, kind }));
+  const now = Date.now();
+  return [...inputWindows].map(([windowId, noted]) => asReport(windowId, noted, now));
 }
 
 function parseOwnIdentity(body: unknown): OwnIdentity | null {
@@ -137,10 +159,11 @@ async function sendHeartbeat(): Promise<void> {
   // heartbeat's, and a window reported both times keeps the stronger kind.
   const reported = inputWindows;
   inputWindows = new Map();
+  const now = Date.now();
   const body = {
     input_age_seconds: inputAgeSeconds(),
     client_id: clientId,
-    input_windows: [...reported].map(([window_id, { app, kind }]) => ({ window_id, app, kind })),
+    input_windows: [...reported].map(([windowId, noted]) => asReport(windowId, noted, now)),
   };
   try {
     response = await fetch(apiUrl("/api/presence/heartbeat"), {
@@ -172,7 +195,7 @@ async function sendHeartbeat(): Promise<void> {
 }
 
 /** Put the reports of a heartbeat that did not get through back for the next one. */
-function keepReports(reported: ReadonlyMap<string, { app: string; kind: PageInputKind }>): void {
+function keepReports(reported: ReadonlyMap<string, NotedWindow>): void {
   for (const [windowId, report] of reported) rememberInputWindow(windowId, report);
 }
 
