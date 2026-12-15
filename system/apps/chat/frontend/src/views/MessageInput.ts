@@ -364,9 +364,7 @@ export async function takeComposerDraft(chatId: string): Promise<TakenComposerDr
     const names = failed.map((attachment) => attachment.fileName).join(", ");
     raiseFailureNotice(chatId, {
       describe: () => ({
-        body: [
-          `${names} could not be uploaded, so the new chat was not started. Remove the attachment, or try again.`,
-        ],
+        body: [`${names} couldn't be uploaded, so the new chat wasn't started. Remove the attachment, or try again.`],
         details: null,
         isHelpOwed: false,
       }),
@@ -1655,7 +1653,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
             composerNotice({
               body: [
                 diskFullAttachment?.error ??
-                  `${names} could not be uploaded, so the message was not sent. Remove the attachment, or try again.`,
+                  `${names} couldn't be uploaded, so the message wasn't sent. Remove the attachment, or try again.`,
               ],
               details: null,
               isHelpOwed: false,
