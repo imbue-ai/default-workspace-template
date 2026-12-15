@@ -34,6 +34,11 @@ from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
+from update_self_skill.npm_workspace import (
+    INSTALLED_LOCKFILE,
+    LOCKFILE_NAME,
+    is_install_current,
+)
 from update_self_skill.update_agent_upgrade import (
     is_agent_upgrade_on,
     upgrade_stopped_agents,
@@ -782,50 +787,17 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
-    """The ``packages`` map of an npm lockfile, or ``None`` when there is no readable one."""
-    try:
-        packages = json.loads(path.read_text()).get("packages", {})
-    except (OSError, ValueError, AttributeError):
-        return None
-    return packages if isinstance(packages, dict) else None
-
-
 def _is_npm_install_stale(npm_root: Path) -> bool:
     """Whether ``npm_root`` lacks a finished npm install of its lockfile, so a build there
     may have no tsc or vite, or miss a dependency the lockfile added.
 
     The node_modules directory standing is no sign of one: ``npm ci`` empties it but
-    keeps the directory, so one that died leaves it empty or half-filled. npm records
-    the tree it installed in ``node_modules/.package-lock.json``, written only once an
-    install completes (``npm ci`` deletes it first), and an install from an older
-    lockfile lacks or misversions an entry of ``package-lock.json``. An optional entry
-    may be absent: npm skips the builds of other platforms.
+    keeps the directory, so one that died leaves it empty or half-filled. The answer is
+    ``ensure-frontends``' own (:func:`is_install_current`).
     """
-    installed = _read_lockfile_packages(
-        npm_root / "node_modules" / ".package-lock.json"
+    return not is_install_current(
+        npm_root / INSTALLED_LOCKFILE, npm_root / LOCKFILE_NAME
     )
-    if installed is None:
-        return True
-    wanted = _read_lockfile_packages(npm_root / "package-lock.json")
-    if wanted is None:
-        return False
-    for location, entry in wanted.items():
-        if "node_modules/" not in location or not isinstance(entry, dict):
-            continue
-        found = installed.get(location)
-        if found is None:
-            if entry.get("optional") or entry.get("devOptional"):
-                continue
-            return True
-        if not isinstance(found, dict):
-            return True
-        if (found.get("version"), found.get("resolved")) != (
-            entry.get("version"),
-            entry.get("resolved"),
-        ):
-            return True
-    return False
 
 
 def _reinstall_stale_npm_dependencies(

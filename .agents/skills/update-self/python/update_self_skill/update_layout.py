@@ -5,8 +5,6 @@ bundles are built in, and the provisioner the apply re-runs.
 
 from __future__ import annotations
 
-import re
-
 # The pinned-toolchain provisioner: the one script every provider runs to
 # install the global toolchain (system packages, language runtimes, pinned
 # CLIs). Its effects land at image-build / workspace-create time rather than at
@@ -33,8 +31,6 @@ CHAT_DIR = "system/apps/chat"
 # Which packages it holds, and which of them build a bundle, is read off the tree being
 # applied (update_frontend_layout.py).
 NPM_ROOT_DIR = "system"
-
-NPM_ROOT_MANIFEST = f"{NPM_ROOT_DIR}/package.json"
 
 NPM_LOCKFILE = f"{NPM_ROOT_DIR}/package-lock.json"
 
@@ -110,14 +106,6 @@ MANIFEST_FILENAME = "app.toml"
 # exit-0 build, and a build that wrote nothing is caught by the page check (no
 # HTML document left; vite empties the output directory first), not by the stamp.
 BUNDLE_STAMP_FILENAME = ".source-tree-hash"
-
-# A stamping `postbuild`: `git rev-parse HEAD:<path>... > <static>/.source-tree-hash`, each path
-# relative to the frontend directory; the stamp's directory is the bundle's. app_manifest's
-# frontends.py reads the same shape; update-self cannot import it, since it runs from a staged
-# copy with no dependencies.
-STAMPING_POSTBUILD_PATTERN = re.compile(
-    r"git rev-parse (?P<refs>(?:HEAD:\S+\s+)+)>\s*(?P<stamp>\S+/\.source-tree-hash)"
-)
 
 # The environment the provisioner runs under when re-run live: the image
 # build's, not the calling agent's. Root's passwd home moves to /home/user at

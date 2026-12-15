@@ -24,11 +24,10 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 import pytest
-from app_manifest import frontends as app_manifest_frontends
-from app_manifest import workspace_graph
 from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
+    npm_workspace,
     tool_env,
     update_agent_upgrade,
     update_apply,
@@ -2583,8 +2582,9 @@ def _make_apply_repo(tmp_path: Path) -> Path:
     """A repo root shaped like the live tree: the npm workspace at ``system/`` over every app's frontend."""
     repo_root = tmp_path / "repo"
     _copy_npm_workspace(repo_root)
-    # A live workspace has its dependencies installed; a tree without them is the
-    # exception, and the tests that want it remove this.
+    # A live workspace has its dependencies installed from its lockfile; a tree without
+    # them is the exception, and the tests that want it remove this.
+    _write_npm_lockfile(repo_root / update_layout.NPM_ROOT_DIR, {})
     _finish_npm_install(repo_root / update_layout.NPM_ROOT_DIR / "node_modules")
     # The workspace's mngr pin, as build_workspace.sh and the refresh both read it, and
     # its built-in apps named as root members, so any other app here is a user package.
@@ -3225,22 +3225,6 @@ def test_plan_apply_rebuilds_on_a_change_to_any_package_the_build_compiles(
     assert _plan([f"{package}/src/index.ts"]).frontend_src
     manifest_plan = _plan([f"{package}/package.json"])
     assert manifest_plan.frontend_manifest and not manifest_plan.frontend_src
-
-
-def test_the_apply_reads_the_same_frontends_and_libraries_as_app_manifest() -> None:
-    """update-self reads the npm workspace with its own stdlib copy of app_manifest's reader,
-    since its staged copy can import nothing; on the real tree the two must agree."""
-    packages = workspace_graph.read_npm_packages(_WORKSPACE_ROOT)
-    builds = {
-        str(package.directory) for package in packages if "build" in package.scripts
-    }
-    libraries = {
-        directory
-        for directory, consumers in workspace_graph.npm_consumers(packages).items()
-        if builds & set(consumers)
-    }
-    assert {bundle.frontend_dir for bundle in _LAYOUT.bundles} == builds
-    assert set(_LAYOUT.library_dirs) == libraries
 
 
 def test_every_app_the_npm_build_emits_has_a_bundle_the_apply_can_find() -> None:
@@ -4239,22 +4223,6 @@ def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
     assert compiled_in - stamped_dirs == set()
 
 
-@pytest.mark.parametrize("bundle", _LAYOUT.bundles, ids=lambda bundle: bundle.app)
-def test_the_apply_reads_a_postbuilds_stamp_as_ensure_frontends_does(
-    bundle: update_frontend_layout.FrontendBundle,
-) -> None:
-    """update-self keeps its own copy of the pattern app_manifest reads stamps with, since its
-    staged copy can import nothing; the two must agree on what every build stamps and where."""
-    postbuild = _frontend_manifest(bundle)["scripts"]["postbuild"]
-    match = app_manifest_frontends._STAMPING_POSTBUILD_PATTERN.search(postbuild)
-    assert match is not None
-    assert bundle.stamped_paths == tuple(
-        ref.removeprefix("HEAD:") for ref in match.group("refs").split()
-    )
-    stamp = _WORKSPACE_ROOT / bundle.frontend_dir / match.group("stamp")
-    assert stamp.parent.resolve() == (_WORKSPACE_ROOT / bundle.static_dir).resolve()
-
-
 def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
@@ -4529,7 +4497,7 @@ def _add_frontend_app(
 ) -> update_frontend_layout.FrontendBundle:
     """Add an app to the tree's npm workspace as a release or a pass would: a frontend that
     compiles in the UI library and whose ``postbuild`` stamps the bundle its server serves."""
-    root_manifest = repo_root / update_layout.NPM_ROOT_MANIFEST
+    root_manifest = repo_root / npm_workspace.NPM_ROOT_MANIFEST
     manifest = json.loads(root_manifest.read_text())
     manifest["workspaces"].append(f"apps/{app}/frontend")
     root_manifest.write_text(json.dumps(manifest))

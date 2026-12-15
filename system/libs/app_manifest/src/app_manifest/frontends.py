@@ -1,6 +1,5 @@
 import json
 import os
-import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -13,23 +12,18 @@ from loguru import logger
 from pydantic import Field
 
 from app_manifest.errors import FrontendPreparationError
-from app_manifest.workspace_graph import NPM_ROOT
+from app_manifest.npm_workspace import INSTALLED_LOCKFILE
+from app_manifest.npm_workspace import LOCKFILE_NAME
+from app_manifest.npm_workspace import NPM_ROOT
+from app_manifest.npm_workspace import is_install_current
+from app_manifest.npm_workspace import read_build_stamp
 from app_manifest.workspace_graph import npm_consumers
 from app_manifest.workspace_graph import read_npm_packages
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 
-# What npm writes once an install completes (``npm ci`` deletes it first), recording the tree it installed.
-_INSTALLED_LOCKFILE: Final[str] = "node_modules/.package-lock.json"
-_LOCKFILE: Final[str] = "package-lock.json"
-
 # The one file of an install npm rewrites in place (on every ``npm install``), so a linked install gets a copy.
-_INSTALL_RECORD_NAME: Final[str] = Path(_INSTALLED_LOCKFILE).name
-
-# A package's ``postbuild`` stamps its bundle with the git trees it was built from; this reads the stamp back.
-_STAMPING_POSTBUILD_PATTERN: Final[re.Pattern[str]] = re.compile(
-    r"git rev-parse (?P<refs>(?:HEAD:\S+\s+)+)>\s*(?P<stamp>\S+/\.source-tree-hash)"
-)
+_INSTALL_RECORD_NAME: Final[str] = Path(INSTALLED_LOCKFILE).name
 
 # What the npm root's ``prebuild`` writes once it has fetched the mngr assets the bundles embed (the embed contract,
 # the service icons) at the pinned mngr commit; the bundles' own stamps do not cover them.
@@ -76,39 +70,6 @@ def run_npm(argv: Sequence[str], npm_root: Path, timeout_seconds: float) -> None
         raise FrontendPreparationError(f"{' '.join(argv)} failed in {npm_root} (exit {completed.returncode})")
 
 
-def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
-    try:
-        packages = json.loads(path.read_text()).get("packages", {})
-    except (OSError, ValueError, AttributeError):
-        return None
-    return packages if isinstance(packages, dict) else None
-
-
-def is_install_current(installed_lockfile: Path, lockfile: Path) -> bool:
-    """Whether the install that wrote ``installed_lockfile`` is a finished install of ``lockfile``: every
-    entry it locks is installed at its version and source, and nothing it does not lock is. An optional entry
-    may be absent, since npm skips the builds of other platforms."""
-    installed = _read_lockfile_packages(installed_lockfile)
-    if installed is None:
-        return False
-    wanted = _read_lockfile_packages(lockfile)
-    if wanted is None:
-        return False
-    for location, entry in wanted.items():
-        if "node_modules/" not in location or not isinstance(entry, dict):
-            continue
-        found = installed.get(location)
-        if found is None:
-            if entry.get("optional") or entry.get("devOptional"):
-                continue
-            return False
-        if not isinstance(found, dict):
-            return False
-        if (found.get("version"), found.get("resolved")) != (entry.get("version"), entry.get("resolved")):
-            return False
-    return all(location in wanted for location in installed if "node_modules/" in location)
-
-
 def _git(directory: Path, arguments: Sequence[str]) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
@@ -150,11 +111,11 @@ def _is_bundle_current(
     builds from that the stamp leaves out was written since. The stamp names
     the committed trees even when the build ran over uncommitted edits, so an edit reverted after the build
     shows only in the reverted file's newer write."""
-    match = _STAMPING_POSTBUILD_PATTERN.search(postbuild)
-    if match is None:
+    build_stamp = read_build_stamp(postbuild)
+    if build_stamp is None:
         return False
-    refs = match.group("refs").split()
-    stamp_path = package_directory / match.group("stamp")
+    paths = list(build_stamp.paths)
+    stamp_path = package_directory / build_stamp.stamp_path
     try:
         stamp = stamp_path.read_text().strip()
         stamped_at = stamp_path.stat().st_mtime
@@ -162,10 +123,9 @@ def _is_bundle_current(
         return False
     if stamped_at < assets_fetched_at:
         return False
-    expected = _git(package_directory, ["rev-parse", *refs])
+    expected = _git(package_directory, ["rev-parse", *(f"HEAD:{path}" for path in paths)])
     if expected.returncode != 0 or expected.stdout.strip() != stamp:
         return False
-    paths = [ref.removeprefix("HEAD:") for ref in refs]
     stamped_directories = {(package_directory / path).resolve() for path in paths}
     unstamped_paths = [
         os.path.relpath(directory, package_directory)
@@ -257,7 +217,7 @@ def link_install_from(source_repo_root: Path, repo_root: Path) -> bool:
     part-way (another filesystem, say) is removed again."""
     source_npm_root = source_repo_root / NPM_ROOT
     npm_root = repo_root / NPM_ROOT
-    if not is_install_current(source_npm_root / _INSTALLED_LOCKFILE, npm_root / _LOCKFILE):
+    if not is_install_current(source_npm_root / INSTALLED_LOCKFILE, npm_root / LOCKFILE_NAME):
         return False
     directories = [
         directory
@@ -287,7 +247,7 @@ def ensure_frontends(repo_root: Path, run_npm_command: NpmRunner = run_npm) -> F
     Raises FrontendPreparationError when a step fails."""
     npm_root = repo_root / NPM_ROOT
     linked_from: Path | None = None
-    if is_install_current(npm_root / _INSTALLED_LOCKFILE, npm_root / _LOCKFILE):
+    if is_install_current(npm_root / INSTALLED_LOCKFILE, npm_root / LOCKFILE_NAME):
         install = InstallAction.ALREADY_CURRENT
     else:
         main_checkout = find_main_checkout(repo_root)
