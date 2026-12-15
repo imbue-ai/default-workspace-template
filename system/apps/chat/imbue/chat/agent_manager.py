@@ -3612,9 +3612,9 @@ class AgentManager:
     def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
         open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
-        is what made someone watch it."""
+        is a person's first touch of the chat in a while (a chat merely on screen may have nobody at it)."""
         transition = self._oom_prioritizer.record_presence(chat_id, report)
-        if transition.is_newly_watched:
+        if transition.is_newly_attended:
             self._imbue_studio_notifications.mark_chat_read(chat_id)
 
     def notify_owner_mentioned(self, mentioned_in: ChatId, title: str, message: str) -> None:

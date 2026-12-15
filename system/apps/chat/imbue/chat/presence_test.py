@@ -35,12 +35,14 @@ def _report(
     is_focused: bool = False,
     client_id: str = "client-a",
     sequence: int | None = None,
+    is_input: bool = False,
 ) -> PresenceReport:
     return PresenceReport(
         instance_id=instance_id,
         client_id=client_id,
         state=state,
         is_focused=is_focused,
+        is_input=is_input,
         sequence=next(_SEQUENCE_NUMBERS) if sequence is None else sequence,
     )
 
@@ -79,7 +81,7 @@ def test_a_report_that_arrives_after_a_later_one_from_its_page_is_dropped() -> N
     tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, sequence=2))
 
     assert tracker.record(_CHAT, _report("page-1", PresenceState.HIDDEN, is_focused=True, sequence=1)) == (
-        PresenceTransition(is_newly_watched=False, is_open_changed=False, is_visible_changed=False)
+        PresenceTransition(is_newly_attended=False, is_open_changed=False, is_visible_changed=False)
     )
     assert tracker.is_visible(_CHAT)
     assert tracker.watchers(_CHAT) == ["page-1"]
@@ -213,30 +215,34 @@ def test_forgetting_a_chat_drops_every_report() -> None:
     assert tracker.watchers(_CHAT) == []
 
 
-def test_a_report_says_when_it_makes_the_chat_watched_and_only_then() -> None:
+def test_a_report_says_when_a_person_first_touches_the_chat_and_only_then() -> None:
+    """Shown and focused is not touched: a sleeping laptop's brief wakes put a page on screen, focused, with nobody at
+    it. A key or pointer press in the visible page is, and the presses after it, here or in a second page, are not
+    new."""
     tracker, _ = _tracker()
 
     assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE)) == PresenceTransition(
-        is_newly_watched=False, is_open_changed=True, is_visible_changed=True
+        is_newly_attended=False, is_open_changed=True, is_visible_changed=True
     )
-    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)) == PresenceTransition(
-        is_newly_watched=True, is_open_changed=False, is_visible_changed=False
-    )
-    # The heartbeat of a page already watching, and a second page joining it, change nothing.
-    assert not tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_watched
-    assert not tracker.record(_CHAT, _report("page-2", PresenceState.VISIBLE, is_focused=True)).is_newly_watched
+    assert not tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_attended
+    assert tracker.record(
+        _CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)
+    ) == PresenceTransition(is_newly_attended=True, is_open_changed=False, is_visible_changed=False)
+    assert not tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_attended
+    assert not tracker.record(
+        _CHAT, _report("page-2", PresenceState.VISIBLE, is_focused=True, is_input=True)
+    ).is_newly_attended
 
 
-def test_watching_again_after_every_watcher_left_is_a_new_transition() -> None:
+def test_a_touch_after_the_last_one_went_stale_is_a_new_transition_and_a_hidden_page_is_never_touched() -> None:
     tracker, clock = _tracker()
-    tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True))
+    assert not tracker.record(_CHAT, _report("page-1", PresenceState.HIDDEN, is_input=True)).is_newly_attended
+    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)).is_newly_attended
 
-    assert not tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=False)).is_newly_watched
-    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_watched
-
-    # A watcher whose heartbeats stopped long enough to go stale is gone too: its next report is a return.
+    # The heartbeats that follow keep the page visible, but a touch long enough ago no longer counts: the next is new.
     clock.now += WATCHING_STALE_SECONDS + 1.0
-    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_watched
+    assert not tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True)).is_newly_attended
+    assert tracker.record(_CHAT, _report("page-1", PresenceState.VISIBLE, is_focused=True, is_input=True)).is_newly_attended
 
 
 def _changes(transition: PresenceTransition) -> tuple[bool, bool]:
