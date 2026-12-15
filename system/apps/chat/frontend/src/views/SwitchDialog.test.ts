@@ -113,7 +113,7 @@ import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
-import type { AssistantMessageEvent } from "../models/Response";
+import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
 import { isUsageLimitFailure, resendStateOf, resetResendStatesForTesting } from "./auth-recovery";
 import {
   SwitchDialog,
@@ -807,6 +807,16 @@ describe("the switch dialog", () => {
       // The refused call is not recorded: only Try again's is.
       await notice.retry?.();
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+    });
+
+    it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error(""), { code: 0, response: null }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      expect(notice.retry).toBeUndefined();
+      expect(resendStateOf(LIMITED.event_id, [TYPED as UserMessageEvent])).toBe("unconfirmed");
     });
   });
 });

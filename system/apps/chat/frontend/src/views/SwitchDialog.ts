@@ -218,7 +218,8 @@ async function switchAndSendAgain(
     prependToComposer(chatId, returned_block);
   } catch (error) {
     dropOutgoing(chatId, outgoingId);
-    if (composerFailureKindOf(error) === "not_answered") {
+    const isNotAnswered = composerFailureKindOf(error) === "not_answered";
+    if (isNotAnswered) {
       setResendState(failed.event_id, "unconfirmed", first.event_id);
     } else {
       setResendState(failed.event_id, "failed");
@@ -226,6 +227,7 @@ async function switchAndSendAgain(
     raiseFailureNotice(chatId, {
       describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
       error,
+      // An unanswered switch may already have moved the chat with the message, so it offers no Try again.
       ...(isRefusedForNewChat(error)
         ? {
             action: {
@@ -233,7 +235,9 @@ async function switchAndSendAgain(
               onclick: () => void startNewChatWithDraft(chatId, target.id, pick?.identity ?? null),
             },
           }
-        : { retry: () => switchAndSendAgain(chatId, target, pick, failed, refused) }),
+        : isNotAnswered
+          ? {}
+          : { retry: () => switchAndSendAgain(chatId, target, pick, failed, refused) }),
     });
     return;
   } finally {
