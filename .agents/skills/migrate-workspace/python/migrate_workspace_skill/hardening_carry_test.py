@@ -59,10 +59,10 @@ def _mark(repo_root: Path, creation: str) -> None:
 
 def _build_source(repo_root: Path) -> None:
     """The old workspace: news hardened with a marker; weather built before records existed and hardened by a pass
-    from before markers; notes hardened and then changed; inbox hardened and then changed in unsaved work; draft
-    never hardened; archive hardened, and left behind."""
+    from before markers; notes hardened and then changed; inbox, feed and photos hardened and then changed in unsaved
+    work (a file edited, deleted and added); draft never hardened; archive hardened, and left behind."""
     _start_workspace(repo_root)
-    for name in ("news", "notes", "inbox", "archive"):
+    for name in ("news", "notes", "inbox", "feed", "photos", "archive"):
         _write_app(repo_root, name, is_recorded=True)
         commit_everything(repo_root, f"Build {name}")
         _mark(repo_root, f"app:{name}")
@@ -79,12 +79,14 @@ def _build_source(repo_root: Path) -> None:
     _write_app(repo_root, "draft", is_recorded=True)
     commit_everything(repo_root, "Build draft")
     write_repo_file(repo_root, "system/apps/inbox/server.py", "PORT = 3\n")
+    (repo_root / "system/apps/feed/server.py").unlink()
+    write_repo_file(repo_root, "system/apps/photos/albums.py", "ALBUMS = ()\n")
 
 
 def _build_migrated_workspace(repo_root: Path) -> str:
     """This workspace once the migration landed: every app of the old one but archive, each converted to a record."""
     _start_workspace(repo_root)
-    for name in ("news", "notes", "inbox", "weather", "draft"):
+    for name in ("news", "notes", "inbox", "feed", "photos", "weather", "draft"):
         _write_app(repo_root, name, is_recorded=True)
     return commit_everything(repo_root, "Merge mngr/migrate-workspace")
 
@@ -127,7 +129,13 @@ def test_what_the_old_workspace_had_hardened_and_kept_unchanged_comes_over_harde
     result = json.loads(capfd.readouterr().out)
     assert result["commit"] == landed
     assert result["marked"] == ["app:news", "app:weather"]
-    assert result["owed_on_source"] == ["app:draft", "app:inbox", "app:notes"]
+    assert result["owed_on_source"] == [
+        "app:draft",
+        "app:feed",
+        "app:inbox",
+        "app:notes",
+        "app:photos",
+    ]
     assert result["not_here"] == ["app:archive"]
     # The Caretaker's own reading of this workspace now owes a pass only for what the old one did not harden.
     status = compute_hardening_status(checkout)
@@ -137,7 +145,7 @@ def test_what_the_old_workspace_had_hardened_and_kept_unchanged_comes_over_harde
         for harden_pass in status.passes
         for creation in harden_pass.creations
     )
-    assert owed == ["app:draft", "app:inbox", "app:notes"]
+    assert owed == ["app:draft", "app:feed", "app:inbox", "app:notes", "app:photos"]
     marker = read_marker(checkout, parse_creation_spec("app:weather"))
     assert marker is not None
     assert marker.commit == landed
