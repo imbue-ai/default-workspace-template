@@ -6205,7 +6205,7 @@ def test_the_checklist_coming_up_by_itself_leaves_the_keyboard_in_the_chat_compo
         assert chat_box["left"] < checklist_box["right"] and checklist_box["top"] < chat_box["bottom"]
         # In front still, with no click: the keyboard in the chat's page raised nothing back over it.
         page.wait_for_timeout(_HOLD_WATCH_MS)
-        _wait_for_window_in_front(page, checklist_id)
+        assert page.evaluate(_WINDOW_IS_IN_FRONT_JS, checklist_id) is True
         page.screenshot(path=str(tmp_path / "checklist-up-while-typing-in-the-chat.png"))
 
 
