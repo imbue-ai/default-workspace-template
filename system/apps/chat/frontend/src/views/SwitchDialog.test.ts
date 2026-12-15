@@ -774,6 +774,24 @@ describe("the switch dialog", () => {
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
     });
 
+    it("offers a new chat on the account, not another try, for a chat that can't be moved there", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(
+        Object.assign(new Error("{}"), {
+          code: 400,
+          response: {
+            detail: "Chat 'agent-1' cannot change to account acct-anthropic-2 in place",
+            user_facing_message: "This chat can't be moved to that account. Start a new chat on it instead.",
+            kind: "cannot_move_to_account",
+          },
+        }),
+      );
+      const [notice] = (await switchNowNotices()) as (RaisedNotice & { action?: { label: string } })[];
+      expect(notice.retry).toBeUndefined();
+      expect(notice.action?.label).toBe("Start a new chat");
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+    });
+
     it("tells a Try again nothing answered afresh, with no further Try again", async () => {
       await refuseNextSwitch(500);
       await refuseNextSwitch(0);
