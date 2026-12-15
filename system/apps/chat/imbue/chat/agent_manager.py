@@ -2070,7 +2070,7 @@ class AgentManager:
     # Every chat page's presence reports: what the OOM prioritizer reads open and visible from, and
     # who is watching a chat (a page shown and focused), which the notify path asks.
     _presence: PresenceTracker
-    # Tells the Imbue Studio app a chat was read when it goes from unwatched to watched. Reaches the
+    # Tells the Imbue Studio app a chat was read when it becomes attended (a person's input in it). Reaches the
     # app only when ``build`` was given the gateway; the default drops every call.
     _imbue_studio_notifications: ImbueStudioNotificationsClient
     # The chats whose current sign-in failure the app's feed was already told of.

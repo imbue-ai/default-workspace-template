@@ -1,8 +1,9 @@
 """What the chat app tells the Imbue Studio app's notification feed: that the user has just read a chat, that
 they were mentioned in one, or that a chat could not reply because its AI account is signed out.
 
-When a chat goes from unwatched to watched (``presence.py``), the user is reading it now, so
-the app's unread notifications from it are read too. The chat app posts
+When a chat becomes attended (``presence.py``: a person's first key or pointer press in a
+visible page of it in a while), the user is reading it now, so the app's unread notifications
+from it are read too. The chat app posts
 ``POST /api/v1/agents/<agent id>/notifications/read`` with an empty body to the app through the
 latchkey gateway's ``minds-api-proxy``, the same route family ``notify_user.py`` posts a
 notification to, addressed as the chat's current agent (the app files a chat's notifications by
