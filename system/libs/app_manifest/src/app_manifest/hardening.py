@@ -690,8 +690,8 @@ def describe_hardening_status(status: HardeningStatus) -> str:
 # (caretaker.cli.backfill_markers_once), its call in the migrate-workspace skill (hardening_standing.py), the two
 # directories it reads from STANDING_RECORD_DIRECTORIES, and CaretakerState.markers_backfilled_at, once
 # workspaces whose harden passes ran before markers existed no longer matter, as workspaces to migrate from too.
-# A workspace that has not run the backfill by then gets a full pass again for each creation those passes covered. Keep HardenOperation.BACKFILL: the markers the backfill
-# wrote name it, and a marker that fails to read is no marker.
+# A workspace that has not run the backfill by then gets a full pass again for each creation those passes covered.
+# Keep HardenOperation.BACKFILL: the markers the backfill wrote name it, and a marker that fails to read is no marker.
 _PASS_TICKET_TITLE: Final[re.Pattern[str]] = re.compile(r"(crystallize|update|heal) (.+)")
 # A lead words its own merge message, so only the worker's name is looked for in it: "Merge branch
 # 'mngr/update-news'", "Merge update-news: tested", "Provisional merge of crystallize-news at milestone ...".
