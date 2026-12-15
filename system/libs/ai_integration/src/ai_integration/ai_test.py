@@ -24,14 +24,22 @@ from ai_integration.ai_accounts import (
     resolve_ai_account,
     resolve_anthropic_pin_account,
 )
-from ai_integration.data_types import AIBilling, AIProvider, AIResult, AIUsage
+from ai_integration.data_types import (
+    AIBilling,
+    AIFailureKind,
+    AIProvider,
+    AIResult,
+    AIUsage,
+)
 from ai_integration.errors import (
     AccountAndProviderBothNamedError,
     EmptySystemPromptError,
     ModelRequiredError,
     NoUsableAccountError,
+    ProviderAuthError,
     ProviderCallError,
     ProviderTimeoutError,
+    ProviderUsageLimitError,
 )
 from ai_integration.litellm_call import LiteLLMReply, LiteLLMRequest
 from ai_integration.testing import (
@@ -188,8 +196,8 @@ print(json.dumps({
 }))
 """
 
-# Stands in for agy failing: writes STUB_STDOUT and STUB_STDERR, then exits STUB_EXIT.
-_FAILING_STUB_AGY = """
+# Stands in for a CLI failing: writes STUB_STDOUT and STUB_STDERR, then exits STUB_EXIT.
+_FAILING_STUB = """
 import os, sys
 sys.stdout.write(os.environ["STUB_STDOUT"])
 sys.stderr.write(os.environ["STUB_STDERR"])
@@ -1349,15 +1357,16 @@ def test_run_task_runs_agy_through_a_link_for_a_hidden_directory(
     assert Path(observed["cwd"]).resolve() == work_dir.resolve()
 
 
-def _failing_agy(
+def _failing_cli(
     monkeypatch: pytest.MonkeyPatch,
     stub_bin_dir: Path,
+    cli: str,
     *,
     stdout: str,
     stderr: str,
     exit_code: int,
 ) -> None:
-    write_stub_executable(stub_bin_dir, "agy", _FAILING_STUB_AGY)
+    write_stub_executable(stub_bin_dir, cli, _FAILING_STUB)
     monkeypatch.setenv("STUB_STDOUT", stdout)
     monkeypatch.setenv("STUB_STDERR", stderr)
     monkeypatch.setenv("STUB_EXIT", str(exit_code))
@@ -1370,9 +1379,10 @@ def _agy_result_line(**fields: object) -> str:
 def test_agy_reporting_an_error_status_raises_provider_call_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    _failing_agy(
+    _failing_cli(
         monkeypatch,
         stub_bin_dir,
+        "agy",
         stdout=_agy_result_line(
             error="invalid model selection", finished_reason="error"
         ),
@@ -1441,7 +1451,9 @@ def test_agy_exiting_3_is_a_timeout_only_when_its_print_timeout_expired(
 ) -> None:
     """agy exits 3 on its print timeout and on a turn that failed on a model or API error;
     only the result's ``finished_reason``, or the stderr line without a result, tells them apart."""
-    _failing_agy(monkeypatch, stub_bin_dir, stdout=stdout, stderr=stderr, exit_code=3)
+    _failing_cli(
+        monkeypatch, stub_bin_dir, "agy", stdout=stdout, stderr=stderr, exit_code=3
+    )
     _google_root(tmp_path, monkeypatch)
 
     with pytest.raises(raised, match=message):
@@ -1666,3 +1678,223 @@ def test_ai_result_rejects_a_cost_on_subscription_billing() -> None:
             cost_usd=0.1,
             raw={},
         )
+
+
+def _claude_error_result(text: str, **fields: object) -> str:
+    """A ``claude -p`` JSON result for a failed model request: ``is_error`` under ``subtype`` success (2.1.328)."""
+    return (
+        json.dumps(
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": True,
+                "result": text,
+                "total_cost_usd": 0,
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+                **fields,
+            }
+        )
+        + "\n"
+    )
+
+
+def _codex_failed_turn(message: str) -> str:
+    return "".join(
+        json.dumps(event) + "\n"
+        for event in (
+            {"type": "thread.started", "thread_id": "t1"},
+            {"type": "turn.started"},
+            {"type": "turn.failed", "error": {"message": message}},
+        )
+    )
+
+
+def _pi_failed_call(error_message: str) -> str:
+    return "".join(
+        json.dumps(record) + "\n"
+        for record in (
+            {"type": "session", "version": 3, "id": "s1"},
+            {
+                "type": "message_end",
+                "message": {
+                    "role": "assistant",
+                    "content": [],
+                    "stopReason": "error",
+                    "errorMessage": error_message,
+                },
+            },
+        )
+    )
+
+
+_CLAUDE_FIVE_HOUR_LIMIT = _claude_error_result(
+    "You've hit your 5-hour limit · resets 1:50pm (America/Los_Angeles)",
+    api_error_status=429,
+    api_error="usage_limit_reached",
+)
+# codex 0.169.0's wording for a spent ChatGPT plan, as its rollout records it.
+_CODEX_USAGE_LIMIT_MESSAGE = (
+    "You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit "
+    "https://chatgpt.com/settings/usage to purchase more credits or try again at 5:00 PM."
+)
+# pi 0.87.1's message for the ChatGPT backend's usage_limit_reached.
+_PI_CHATGPT_USAGE_LIMIT = _pi_failed_call(
+    "You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min."
+)
+# Measured from pi run against a bogus Anthropic key.
+_PI_REJECTED_KEY = _pi_failed_call(
+    '401 {"type":"error","error":{"type":"authentication_error","message":"API key is invalid."},"request_id":null}'
+)
+
+
+@pytest.mark.parametrize(
+    ("cli", "stdout", "stderr", "exit_code", "raised", "kind", "message"),
+    [
+        pytest.param(
+            "claude",
+            _CLAUDE_FIVE_HOUR_LIMIT,
+            "",
+            1,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "You've hit your 5-hour limit",
+            id="claude-usage-limit",
+        ),
+        pytest.param(
+            "claude",
+            _CLAUDE_FIVE_HOUR_LIMIT,
+            "",
+            0,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "You've hit your 5-hour limit",
+            id="claude-usage-limit-exiting-0",
+        ),
+        pytest.param(
+            "claude",
+            _claude_error_result(
+                "API Error: Request rejected (429) · this may be a temporary capacity issue.",
+                api_error_status=429,
+            ),
+            "",
+            1,
+            ProviderCallError,
+            AIFailureKind.RATE_LIMIT,
+            "Request rejected \\(429\\)",
+            id="claude-transient-throttle",
+        ),
+        pytest.param(
+            "claude",
+            _claude_error_result(
+                "Invalid API key · Fix external API key", api_error_status=401
+            ),
+            "",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "Invalid API key",
+            id="claude-rejected-key",
+        ),
+        pytest.param(
+            "codex",
+            _codex_failed_turn(_CODEX_USAGE_LIMIT_MESSAGE),
+            "",
+            1,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "hit your usage limit",
+            id="codex-usage-limit",
+        ),
+        pytest.param(
+            "codex",
+            _codex_failed_turn("unexpected status 401 Unauthorized"),
+            "",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "401 Unauthorized",
+            id="codex-rejected-sign-in",
+        ),
+        pytest.param(
+            "pi",
+            _PI_CHATGPT_USAGE_LIMIT,
+            "",
+            0,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "hit your ChatGPT usage limit",
+            id="pi-usage-limit",
+        ),
+        pytest.param(
+            "pi",
+            _PI_CHATGPT_USAGE_LIMIT,
+            "",
+            1,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "hit your ChatGPT usage limit",
+            id="pi-usage-limit-exiting-1-with-nothing-on-stderr",
+        ),
+        pytest.param(
+            "pi",
+            _PI_REJECTED_KEY,
+            "",
+            0,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "API key is invalid",
+            id="pi-rejected-key",
+        ),
+        pytest.param(
+            "agy",
+            _agy_result_line(
+                error="You have exhausted your quota on this model.",
+                finished_reason="error",
+            ),
+            "",
+            1,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "exhausted your quota",
+            id="agy-usage-limit",
+        ),
+        pytest.param(
+            "agy",
+            _agy_result_line(error="model call failed", finished_reason="error"),
+            _AGY_API_ERROR_LINE,
+            3,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "API key not valid",
+            id="agy-rejected-key",
+        ),
+    ],
+)
+def test_a_failed_call_raises_the_error_its_cli_names_with_the_providers_words(
+    cli: str,
+    stdout: str,
+    stderr: str,
+    exit_code: int,
+    raised: type[ProviderCallError],
+    kind: AIFailureKind,
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    anthropic_snapshot_path: str,
+    stub_bin_dir: Path,
+) -> None:
+    _failing_cli(
+        monkeypatch,
+        stub_bin_dir,
+        cli,
+        stdout=stdout,
+        stderr=stderr,
+        exit_code=exit_code,
+    )
+
+    with pytest.raises(ProviderCallError, match=message) as error:
+        _complete_through(
+            cli, tmp_path, monkeypatch, anthropic_snapshot_path, timeout_seconds=8.0
+        )
+
+    assert (type(error.value), error.value.kind) == (raised, kind)

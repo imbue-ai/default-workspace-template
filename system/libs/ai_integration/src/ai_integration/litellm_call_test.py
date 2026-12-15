@@ -5,8 +5,12 @@ import openai
 import pytest
 from pydantic import SecretStr
 
-from ai_integration.data_types import AIProvider, AIUsage
-from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.data_types import AIFailureKind, AIProvider, AIUsage
+from ai_integration.errors import (
+    ProviderAuthError,
+    ProviderCallError,
+    ProviderTimeoutError,
+)
 from ai_integration.litellm_call import (
     LiteLLMRequest,
     call_litellm_with,
@@ -180,6 +184,63 @@ def test_call_raises_provider_call_error_on_an_api_error() -> None:
             completion_function=_raising_completion(openai.OpenAIError("bad key")),
             cost_function=_fixed_cost,
         )
+
+
+def _status_error(
+    error_class: type[openai.APIStatusError], status: int, body: str
+) -> openai.APIStatusError:
+    response = httpx.Response(
+        status, request=httpx.Request("POST", "https://api.example.invalid")
+    )
+    return error_class(body, response=response, body=None)
+
+
+@pytest.mark.parametrize(
+    ("error", "raised", "kind"),
+    [
+        pytest.param(
+            _status_error(
+                openai.AuthenticationError,
+                401,
+                '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+            ),
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            id="rejected-key",
+        ),
+        pytest.param(
+            _status_error(
+                openai.BadRequestError,
+                400,
+                '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}',
+            ),
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            id="spent-credit-balance",
+        ),
+        pytest.param(
+            _status_error(
+                openai.RateLimitError,
+                429,
+                '{"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}',
+            ),
+            ProviderCallError,
+            AIFailureKind.RATE_LIMIT,
+            id="throttled",
+        ),
+    ],
+)
+def test_a_failed_call_raises_the_error_the_providers_answer_names(
+    error: openai.APIStatusError, raised: type[ProviderCallError], kind: AIFailureKind
+) -> None:
+    with pytest.raises(ProviderCallError) as failure:
+        call_litellm_with(
+            _REQUEST,
+            completion_function=_raising_completion(error),
+            cost_function=_fixed_cost,
+        )
+
+    assert (type(failure.value), failure.value.kind) == (raised, kind)
 
 
 def test_reply_splits_anthropic_cached_tokens_out_of_the_input() -> None:

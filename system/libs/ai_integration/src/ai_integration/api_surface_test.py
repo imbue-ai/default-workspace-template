@@ -108,6 +108,18 @@ _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
             "API_KEY": "api-key",
         },
         "AIBilling": {"SUBSCRIPTION": "subscription", "API_KEY": "api_key"},
+        "AIFailureKind": {
+            "AUTH": "auth",
+            "USAGE_LIMIT": "usage_limit",
+            "RATE_LIMIT": "rate_limit",
+            "CONTEXT_TOO_LONG": "context_too_long",
+            "INVALID_REQUEST": "invalid_request",
+            "PERMISSION": "permission",
+            "NOT_FOUND": "not_found",
+            "REQUEST_TOO_LARGE": "request_too_large",
+            "API_ERROR": "api_error",
+            "OVERLOADED": "overloaded",
+        },
     },
 }
 
@@ -121,6 +133,8 @@ _FROZEN_ERRORS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
         "EmptySystemPromptError": frozenset({"AICallError", "ValueError"}),
         "ModelRequiredError": frozenset({"AICallError"}),
         "ProviderCallError": frozenset({"AICallError"}),
+        "ProviderUsageLimitError": frozenset({"ProviderCallError", "AICallError"}),
+        "ProviderAuthError": frozenset({"ProviderCallError", "AICallError"}),
         "ProviderTimeoutError": frozenset({"AICallError", "TimeoutError"}),
     },
 }

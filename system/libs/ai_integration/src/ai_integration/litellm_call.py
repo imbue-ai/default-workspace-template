@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from ai_integration.data_types import AIProvider, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.failures import classify_failure_text, provider_call_error
 
 # litellm's prefix for each provider it does not name by the provider's value: it has no google
 # provider, and calls the Gemini API on an API key as gemini
@@ -132,7 +133,7 @@ def call_litellm_with(
 ) -> LiteLLMReply:
     """One completion through ``completion_function``, priced by ``cost_function``."""
     # imported here: openai is large, and only an API-key call needs it
-    from openai import APITimeoutError, OpenAIError
+    from openai import APIStatusError, APITimeoutError, OpenAIError
 
     try:
         response = completion_function(
@@ -150,7 +151,11 @@ def call_litellm_with(
             f"{request.model} did not answer within {request.timeout_seconds:g}s"
         ) from e
     except OpenAIError as e:
-        raise ProviderCallError(f"{request.model} call failed: {e}") from e
+        status = e.status_code if isinstance(e, APIStatusError) else None
+        raise provider_call_error(
+            f"{request.model} call failed: {e}",
+            classify_failure_text(str(e), status=status),
+        ) from e
     return litellm_reply_from_response(
         response, cost_usd=_cost_or_none(cost_function, response)
     )

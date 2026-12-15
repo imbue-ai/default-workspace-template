@@ -1,5 +1,7 @@
 from typing import Final
 
+from ai_integration.data_types import AIFailureKind
+
 SIGN_IN_ADVICE: Final = "sign in to an AI provider to call a model from code."
 
 
@@ -33,6 +35,25 @@ class ModelRequiredError(AICallError):
 
 class ProviderCallError(AICallError):
     """The provider's CLI or API ran and failed, or gave no answer."""
+
+    def __init__(self, message: str, *, kind: AIFailureKind | None = None) -> None:
+        # Why the call failed; None when the provider's answer does not say
+        self.kind = kind
+        super().__init__(message)
+
+
+class ProviderUsageLimitError(ProviderCallError):
+    """The account's plan has run out of usage; another account can answer until it lifts."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, kind=AIFailureKind.USAGE_LIMIT)
+
+
+class ProviderAuthError(ProviderCallError):
+    """The account's credential was refused, or the entitlement behind it is spent."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, kind=AIFailureKind.AUTH)
 
 
 class ProviderTimeoutError(AICallError, TimeoutError):

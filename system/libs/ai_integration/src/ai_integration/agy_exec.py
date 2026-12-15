@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.failures import provider_call_error
+from ai_integration.harnesses.antigravity.failures import classify_agy_failure
 
 _HOME_ENV_VAR: Final = "HOME"
 _PWD_ENV_VAR: Final = "PWD"
@@ -257,8 +259,9 @@ def parse_agy_output(stdout: str) -> AgyRunOutcome:
     if envelope.finished_reason == _PRINT_TIMEOUT_FINISHED_REASON:
         raise ProviderTimeoutError("agy hit its print timeout; its answer is partial")
     if envelope.status != _SUCCESS_STATUS:
-        raise ProviderCallError(
-            f"agy ended with status {envelope.status}: {envelope.error or 'no error reported'}"
+        raise provider_call_error(
+            f"agy ended with status {envelope.status}: {envelope.error or 'no error reported'}",
+            classify_agy_failure(envelope.error),
         )
     if not envelope.response.strip():
         raise ProviderCallError("agy gave no answer")
@@ -346,8 +349,9 @@ def run_agy(
             f"agy hit its print timeout: {_failure_detail(finished.stdout, finished.stderr)}"
         )
     if finished.returncode != 0:
-        raise ProviderCallError(
-            f"agy exited {finished.returncode}: {_failure_detail(finished.stdout, finished.stderr)}"
+        detail = _failure_detail(finished.stdout, finished.stderr)
+        raise provider_call_error(
+            f"agy exited {finished.returncode}: {detail}", classify_agy_failure(detail)
         )
     return parse_agy_output(finished.stdout)
 

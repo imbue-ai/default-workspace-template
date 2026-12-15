@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.failures import provider_call_error
+from ai_integration.harnesses.codex.failures import classify_codex_failure
 
 
 class CodexSandboxMode(StrEnum):
@@ -200,7 +202,10 @@ def parse_codex_exec_output(stdout: str) -> CodexExecOutcome:
     failed = next((event for event in events if event.type == _TURN_FAILED_EVENT), None)
     if failed is not None:
         detail = failed.error.message if failed.error is not None else ""
-        raise ProviderCallError(f"codex exec turn failed: {detail}")
+        raise provider_call_error(
+            f"codex exec turn failed: {detail}",
+            classify_codex_failure(error_tag="", message=detail),
+        )
     completed = [event for event in events if event.type == _TURN_COMPLETED_EVENT]
     if not completed:
         error_messages = [
@@ -208,8 +213,12 @@ def parse_codex_exec_output(stdout: str) -> CodexExecOutcome:
             for event in events
             if event.type == _ERROR_EVENT and event.message
         ]
-        suffix = f": {error_messages[-1]}" if error_messages else ""
-        raise ProviderCallError(f"codex exec ended without completing its turn{suffix}")
+        last_error = error_messages[-1] if error_messages else ""
+        suffix = f": {last_error}" if last_error else ""
+        raise provider_call_error(
+            f"codex exec ended without completing its turn{suffix}",
+            classify_codex_failure(error_tag="", message=last_error),
+        )
 
     # The answer is the last agent message, and the usage the last completed turn's
     answers = [
@@ -239,14 +248,19 @@ def parse_codex_exec_output(stdout: str) -> CodexExecOutcome:
     )
 
 
-def _failure_detail(stdout: str, stderr: str) -> str:
-    """What a failed run said: its failure event's message, then the end of its stderr."""
-    stderr_tail = stderr.strip()[-_STDERR_DETAIL_CHARS:]
+def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
+    """The error a run that exited non-zero raises: its failure event's, then the end of its stderr."""
+    prefix = f"codex exec exited {finished.returncode}"
+    stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]
     try:
-        parse_codex_exec_output(stdout)
+        parse_codex_exec_output(finished.stdout)
     except ProviderCallError as e:
-        return f"{e}; stderr: {stderr_tail}" if stderr_tail else str(e)
-    return stderr_tail or "no output"
+        stderr_suffix = f"; stderr: {stderr_tail}" if stderr_tail else ""
+        return provider_call_error(f"{prefix}: {e}{stderr_suffix}", e.kind)
+    return provider_call_error(
+        f"{prefix}: {stderr_tail or 'no output'}",
+        classify_codex_failure(error_tag="", message=stderr_tail),
+    )
 
 
 def run_codex_exec(
@@ -283,7 +297,5 @@ def run_codex_exec(
     except OSError as e:
         raise ProviderCallError(f"could not start codex: {e}") from e
     if finished.returncode != 0:
-        raise ProviderCallError(
-            f"codex exec exited {finished.returncode}: {_failure_detail(finished.stdout, finished.stderr)}"
-        )
+        raise _exit_error(finished)
     return parse_codex_exec_output(finished.stdout)

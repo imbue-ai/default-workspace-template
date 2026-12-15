@@ -31,6 +31,7 @@ from ai_integration.errors import (
     ProviderCallError,
     ProviderTimeoutError,
 )
+from ai_integration.failures import provider_call_error
 from ai_integration.litellm_call import (
     LiteLLMCaller,
     LiteLLMRequest,
@@ -383,6 +384,6 @@ def _claude_failures_as_ai_errors() -> Generator[None, None, None]:
     except ClaudeCLITimeoutError as e:
         raise ProviderTimeoutError(str(e)) from e
     except ClaudeCLIError as e:
-        raise ProviderCallError(str(e)) from e
+        raise provider_call_error(str(e), e.kind) from e
     except OSError as e:
         raise ProviderCallError(f"could not start claude: {e}") from e
