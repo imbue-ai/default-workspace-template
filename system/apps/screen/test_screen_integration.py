@@ -50,6 +50,7 @@ from screen.cli_sessions import ProcCliSessions
 from screen.connect_info import ConnectInfoAggregator
 from screen.data_types import Lifecycle
 from screen.data_types import XWindow
+from screen.errors import WindowToolError
 from screen.events import EVENTS_RELATIVE_PATH
 from screen.interfaces import ProgramState
 from screen.launch import DetachedProcessLauncher
@@ -474,7 +475,12 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
     assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
 
     def main_windows() -> list[XWindow]:
-        listed = [window for window in tools.list_windows() if window.pid == browser.chromium_pid]
+        # A stack reads as running before its window manager has published the window list.
+        try:
+            windows = tools.list_windows()
+        except WindowToolError:
+            return []
+        listed = [window for window in windows if window.pid == browser.chromium_pid]
         return [window for window in listed if is_browser_main_window(tools.window_hints(window.id))]
 
     def is_filling_a_screen_as_wide_as(width: int) -> bool:
