@@ -204,17 +204,10 @@ export function messagesToSendAgain(
   failed: Pick<AssistantMessageEvent, "event_id">,
   isFailure: FailureFamily = isAuthFailure,
 ): UserMessageEvent[] | null {
-  const turn = refusedTurns(events, isFailure).find(
-    (candidate) => candidate.failures[candidate.failures.length - 1].event_id === failed.event_id,
-  );
-  if (turn === undefined) return null;
-  const lastFailureIndex = events.indexOf(turn.failures[turn.failures.length - 1]);
-  // A later failure is a turn of its own, which offers its own messages.
-  if (events.some((event, index) => index > lastFailureIndex && isFailure(event))) return null;
-  const sentSince = userTurnsSentSince(events, turn);
-  const copies = copiesSentSince(sentSince, turn);
-  if (copies.length < sentSince.length) return null;
-  if (sentSince.length === 0 && !turn.isLast) return null;
+  const unmoved = unmovedTurnOf(events, failed, isFailure);
+  if (unmoved === null) return null;
+  const { turn, copies } = unmoved;
+  if (copies.length === 0 && !turn.isLast) return null;
   // A message typed again after an earlier failure of the turn is one message, offered once.
   const coveredWords = new Set(copies.map(wordsOf));
   const prompts: UserMessageEvent[] = [];
@@ -225,6 +218,42 @@ export function messagesToSendAgain(
     prompts.push(prompt);
   }
   return prompts.length > 0 ? prompts : null;
+}
+
+/** The refused turn `failed` ends and the copies of its messages sent since, while the user has not moved on from
+ *  it: no failure of its family came after it, and everything the user sent since is a copy. Null otherwise. */
+function unmovedTurnOf(
+  events: readonly TranscriptEvent[],
+  failed: Pick<AssistantMessageEvent, "event_id">,
+  isFailure: FailureFamily,
+): { turn: RefusedTurn; copies: UserMessageEvent[] } | null {
+  const turn = refusedTurns(events, isFailure).find(
+    (candidate) => candidate.failures[candidate.failures.length - 1].event_id === failed.event_id,
+  );
+  if (turn === undefined) return null;
+  const lastFailureIndex = events.indexOf(turn.failures[turn.failures.length - 1]);
+  // A later failure is a turn of its own, which offers its own messages.
+  if (events.some((event, index) => index > lastFailureIndex && isFailure(event))) return null;
+  const sentSince = userTurnsSentSince(events, turn);
+  const copies = copiesSentSince(sentSince, turn);
+  return copies.length < sentSince.length ? null : { turn, copies };
+}
+
+/**
+ * Those of `prompts`, messages `failed` refused, that have no copy in the chat yet, while the user has not moved on
+ * from it; none otherwise. Unlike `messagesToSendAgain`, a reply since does not end them: a handoff that carried the
+ * first of them folds it into the successor's opening, which the successor answers, and the rest are still to go.
+ */
+export function refusedStillUnsent(
+  events: readonly TranscriptEvent[],
+  failed: Pick<AssistantMessageEvent, "event_id">,
+  isFailure: FailureFamily,
+  prompts: readonly UserMessageEvent[],
+): UserMessageEvent[] {
+  const unmoved = unmovedTurnOf(events, failed, isFailure);
+  if (unmoved === null) return [];
+  const copiedWords = new Set(unmoved.copies.map(wordsOf));
+  return prompts.filter((prompt) => !copiedWords.has(wordsOf(prompt)));
 }
 
 /** "unconfirmed": mngr typed the message and sent Enter but could not confirm the agent took it, or

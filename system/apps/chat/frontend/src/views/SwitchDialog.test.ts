@@ -825,6 +825,25 @@ describe("the switch dialog", () => {
       expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
     });
 
+    it("sends a later refused message on Try again after the handoff's successor has answered the first", async () => {
+      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
+      state.sendRefusal = serverError();
+      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_AGAIN_CARD);
+      await flush();
+      render();
+      pressButton("Switch this chat");
+      await flush();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      // The handoff folds the first message into the successor's opening, which the switch event carries.
+      state.events = [
+        ...state.events,
+        { type: "agent_switch", event_id: "sw-1", timestamp: "t6", message_id: "m-1", message: "hello" },
+        { type: "assistant_message", event_id: "a-2", timestamp: "t7" },
+      ];
+      await notice.retry?.();
+      expect(state.sends.map((send) => send[1])).toEqual(["and this", "and this"]);
+    });
+
     it("tells the failed turn its message is on its way, so the turn does not offer it a second time", async () => {
       const { switchChat } = await import("../models/Handoffs");
       let accept: (result: { kind: string; phase: string; returned_block: string }) => void = () => undefined;

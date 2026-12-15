@@ -52,7 +52,14 @@ import type { ProviderAccount } from "../models/Providers";
 import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoadSettles } from "../models/Response";
 import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
 import { startChatOnAccount } from "../shell";
-import { messagesToSendAgain, resendStateOf, sendAgain, setResendState, wordsOf } from "./auth-recovery";
+import {
+  messagesToSendAgain,
+  refusedStillUnsent,
+  resendStateOf,
+  sendAgain,
+  setResendState,
+  wordsOf,
+} from "./auth-recovery";
 import type { FailureFamily } from "./auth-recovery";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
@@ -312,10 +319,12 @@ function sendUnsentAfterSwitchAgain(
   failedTurn: FailedTurn,
   unsent: UserMessageEvent[],
 ): Promise<void> {
-  const stillRefusedIds = new Set(refusedMessagesOf(chatId, failedTurn)?.map((prompt) => prompt.event_id));
-  const stillUnsent = unsent.filter((prompt) => stillRefusedIds.has(prompt.event_id));
+  const failed = failedTurn.event;
+  const state = resendStateOf(failed.event_id, unsent);
+  if (state !== null && state !== "failed") return Promise.resolve();
+  const stillUnsent = refusedStillUnsent(getEventsForChat(chatId), failed, failedTurn.isFailure, unsent);
   if (stillUnsent.length === 0) return Promise.resolve();
-  return sendAgain(chatId, failedTurn.event.event_id, stillUnsent, (again, notSent) =>
+  return sendAgain(chatId, failed.event_id, stillUnsent, (again, notSent) =>
     tellUnsentAfterSwitch(chatId, target, failedTurn, again, notSent),
   );
 }
