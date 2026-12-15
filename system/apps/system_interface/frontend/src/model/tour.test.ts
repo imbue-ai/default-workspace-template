@@ -663,6 +663,21 @@ describe("the checklist and the tour while the workspace's first conversation is
     expect(actions).toEqual([]);
   });
 
+  it("puts nothing up when the page that held it loads again while the agent works", async () => {
+    const api = new FakeTourApi();
+    const { tour, scheduled, actions } = controller(api);
+    await tour.load();
+    tour.noteFirstConversationPending(true, true, false);
+    tour.noteAgentWorking(true);
+
+    tour.noteFirstConversationPending(false, false, false);
+    fire(scheduled);
+    await settle();
+
+    expect(actions).toEqual([]);
+    expect(api.writes).toEqual([]);
+  });
+
   it("holds a tour that waits to resume the same way, and resumes it as the conversation ends", async () => {
     const api = new FakeTourApi({ isSeen: true, resumeCardId: "c" });
     const { tour, scheduled } = controller(api);

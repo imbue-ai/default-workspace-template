@@ -327,9 +327,10 @@ export class TourController {
 
   /** Bring up what ``startDue`` finds due: the checklist after ``checklistWaitMs`` more of work, the tour at once.
    *  Nothing when the record is unknown, while the workspace's first conversation is still following its script, or
-   *  while the shell has yet to learn whether it is. */
+   *  while the shell has yet to learn whether it is. No wait starts under that conversation, so a page that loads
+   *  again in the middle of it, its word dropped, has no wait run out before it speaks again. */
   private considerStart(): void {
-    if (this.record === null || !this.isFirstConversationKnown) return;
+    if (this.record === null || !this.isFirstConversationKnown || this.isFirstConversationPending) return;
     if (!isOpenToTour(this.state)) return;
     const due = this.startDue(this.record);
     if (due === null) return;
