@@ -4228,16 +4228,21 @@ def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
     assert compiled_in - stamped_dirs == set()
 
 
+def _unstamp_the_chat_build(repo_root: Path) -> None:
+    """Give the chat frontend a ``postbuild`` that writes no stamp the apply can read."""
+    chat_manifest = repo_root / _CHAT_BUNDLE.frontend_dir / "package.json"
+    manifest = json.loads(chat_manifest.read_text())
+    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
+    chat_manifest.write_text(json.dumps(manifest))
+
+
 def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
     """A merged ``postbuild`` that writes no stamp the apply can read says neither where the
     bundle goes nor what to check the worker's against, so the apply builds live rather than
     install the others and leave that one unserved."""
-    chat_manifest = apply_repo / _CHAT_BUNDLE.frontend_dir / "package.json"
-    manifest = json.loads(chat_manifest.read_text())
-    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
-    chat_manifest.write_text(json.dumps(manifest))
+    _unstamp_the_chat_build(apply_repo)
     runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -4285,10 +4290,7 @@ def test_a_critical_app_whose_bundle_cannot_be_located_is_still_in_the_rollback(
     critical app is restarted and probed on a rollback all the same."""
     _write_openable_app(apply_repo, "chat")
     _write_registry(apply_repo, {"chat": _CHAT_ROW_URL})
-    chat_manifest = apply_repo / _CHAT_BUNDLE.frontend_dir / "package.json"
-    manifest = json.loads(chat_manifest.read_text())
-    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
-    chat_manifest.write_text(json.dumps(manifest))
+    _unstamp_the_chat_build(apply_repo)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     assert _apply_keeping_the_rollback_point(runner, apply_repo) == 0
