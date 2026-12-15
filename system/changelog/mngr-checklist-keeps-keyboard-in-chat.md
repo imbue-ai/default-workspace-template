@@ -1,1 +1,0 @@
-The desktop contract (sections 4.5a and 10) and the desktop interface plan (section 6.4) now say that a window the shell shows by itself, such as the onboarding checklist, comes in front without taking the keyboard from whatever holds it.
