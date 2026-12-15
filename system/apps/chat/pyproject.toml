@@ -76,7 +76,7 @@ dev = [
     "ruff~=0.12.8",
     # Used by check_no_type_errors in test_ratchets.py. Pinned to the version the source was
     # last verified clean against (see the system interface's pyproject).
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 [project.scripts]
