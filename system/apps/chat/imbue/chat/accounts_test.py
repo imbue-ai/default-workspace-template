@@ -736,6 +736,8 @@ def test_an_accounts_credential_kind_is_what_its_sign_in_stamped_and_unknown_oth
     assert read_credential_kind("../elsewhere", tmp_path) is ProviderCredentialKind.UNKNOWN
     (account_dir(stamped_id, tmp_path) / CREDENTIAL_KIND_FILENAME).write_text("oauth", encoding="utf-8")
     assert read_credential_kind(stamped_id, tmp_path) is ProviderCredentialKind.UNKNOWN
+
+
 def test_an_unreadable_index_is_told_apart_from_a_missing_account(tmp_path: Path) -> None:
     index_path(tmp_path).parent.mkdir(parents=True, exist_ok=True)
     index_path(tmp_path).write_text("{not json")
