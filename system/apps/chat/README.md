@@ -2077,7 +2077,13 @@ overloaded or a server error, says to try again in a moment and that it is not
 an Imbue Studio problem, and a rate limit to try again in a moment), and its
 chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
-provider answers again.
+provider answers again. A sign-in or usage-limit card's switch is carried out
+when the account is picked rather than armed for the next send: a rebind, or a
+switch off a signed-out account, goes at once, and any other handoff when its
+dialog's "Switch this chat" is pressed. It names the failure as the switch
+route's `resend_refused_by`, so the chat app sends the messages that failure
+refused, unless the agent has replied since. Any other failure's switch waits
+for the next send, as the composer's does.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It
