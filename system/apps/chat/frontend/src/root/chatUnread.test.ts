@@ -11,11 +11,19 @@ const STORAGE_KEY = "chat-root-unread";
 
 type ChatUnread = typeof import("./chatUnread");
 
+// The storage listeners each loaded copy adds, removed after the test so an earlier copy never answers a later write.
+const storageListeners: EventListenerOrEventListenerObject[] = [];
+
 /** A fresh copy of the module per test: the marks and the last statuses are module-level. */
 async function loadChatUnread(): Promise<ChatUnread> {
   vi.resetModules();
   const chatUnread = await import("./chatUnread");
+  const addEventListener = vi.spyOn(window, "addEventListener");
   chatUnread.initChatUnread();
+  for (const [type, listener] of addEventListener.mock.calls) {
+    if (type === "storage" && listener !== null) storageListeners.push(listener);
+  }
+  addEventListener.mockRestore();
   return chatUnread;
 }
 
@@ -31,6 +39,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  for (const listener of storageListeners.splice(0)) window.removeEventListener("storage", listener);
 });
 
 describe("noteStatuses", () => {
@@ -161,5 +170,41 @@ describe("noteStatuses", () => {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([]));
     window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
     expect(reloaded.isUnread("agent-a")).toBe(false);
+  });
+
+  it("takes off the mark a root not showing the chat puts on a turn this root saw the person there for", async () => {
+    const { noteStatuses, isUnread, noteTouched } = await loadChatUnread();
+    const markedByAnotherRoot = (chatIds: string[]): void => {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(chatIds));
+      window.dispatchEvent(new StorageEvent("storage", { key: STORAGE_KEY }));
+    };
+    const stored = (): unknown => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
+
+    // The other root's mark lands after this root heard the turn end.
+    noteTouched("agent-a");
+    noteStatuses(statuses({ "agent-a": "working", "agent-b": "working" }), "agent-a");
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "working" }), "agent-a");
+    markedByAnotherRoot(["agent-a"]);
+    expect(isUnread("agent-a")).toBe(false);
+    expect(stored()).toEqual([]);
+
+    // And before it: this root's own push takes it off.
+    noteStatuses(statuses({ "agent-a": "working", "agent-b": "working" }), "agent-a");
+    markedByAnotherRoot(["agent-a"]);
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "working" }), "agent-a");
+    expect(isUnread("agent-a")).toBe(false);
+    expect(stored()).toEqual([]);
+
+    // A turn this root did not see the person there for keeps the other root's mark.
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "idle" }), "agent-a");
+    markedByAnotherRoot(["agent-b"]);
+    expect(isUnread("agent-b")).toBe(true);
+
+    // A later turn of the seen chat that ends unseen is marked as ever.
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+    noteStatuses(statuses({ "agent-a": "working", "agent-b": "idle" }), "agent-a");
+    noteStatuses(statuses({ "agent-a": "idle", "agent-b": "idle" }), "agent-a");
+    markedByAnotherRoot(["agent-a", "agent-b"]);
+    expect([isUnread("agent-a"), isUnread("agent-b")]).toEqual([true, true]);
   });
 });

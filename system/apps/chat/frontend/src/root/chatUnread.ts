@@ -12,7 +12,9 @@
  * press while the root shows it, or picking it in the list), or when it is working or waiting on a
  * background task again (a new turn makes the old reply old news). A turn that ends to wait on a
  * background task (working to background) is not done: the task's report starts the next turn.
- * Kept per browser, in storage, so it survives a reload and every root of this browser agrees.
+ * Kept per browser, in storage, so it survives a reload and every root of this browser agrees. A
+ * root that does not show the chat (the hidden frame a pulled-out window leaves behind) marks its
+ * finished turn too, so the root that saw the person there as the turn ended takes that mark off.
  */
 
 const STORAGE_KEY = "chat-root-unread";
@@ -30,6 +32,8 @@ let lastStatusByChatId = new Map<string, string>();
 const busySinceMsByChatId = new Map<string, number>();
 // When the person last clicked or typed while the root showed each chat.
 const touchedAtMsByChatId = new Map<string, number>();
+// The chats whose latest turn this root saw end on screen with the person there, until they are busy again.
+const seenTurnChatIds = new Set<string>();
 
 function load(): Set<string> {
   try {
@@ -52,8 +56,19 @@ function save(): void {
 export function initChatUnread(): void {
   unreadChatIds = load();
   window.addEventListener("storage", (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY) unreadChatIds = load();
+    if (event.key !== STORAGE_KEY) return;
+    unreadChatIds = load();
+    if (dropSeenTurnMarks()) save();
   });
+}
+
+/** Take off the marks another root put on turns this root saw the person there for; answers whether any went. */
+function dropSeenTurnMarks(): boolean {
+  let isChanged = false;
+  for (const chatId of seenTurnChatIds) {
+    if (unreadChatIds.delete(chatId)) isChanged = true;
+  }
+  return isChanged;
 }
 
 function isTouchedDuringTurn(chatId: string): boolean {
@@ -72,15 +87,19 @@ export function noteStatuses(statusByChatId: ReadonlyMap<string, string>, shownC
     const wasBusy = previous !== undefined && BUSY_STATUSES.has(previous);
     if (BUSY_STATUSES.has(status)) {
       if (!wasBusy) busySinceMsByChatId.set(chatId, nowMs);
+      seenTurnChatIds.delete(chatId);
       if (unreadChatIds.delete(chatId)) isChanged = true;
     } else if (wasBusy) {
-      if (chatId !== shownChatId || !isTouchedDuringTurn(chatId)) {
+      if (chatId === shownChatId && isTouchedDuringTurn(chatId)) {
+        seenTurnChatIds.add(chatId);
+      } else {
         unreadChatIds.add(chatId);
         isChanged = true;
       }
       busySinceMsByChatId.delete(chatId);
     }
   }
+  if (dropSeenTurnMarks()) isChanged = true;
   for (const chatId of unreadChatIds) {
     if (!statusByChatId.has(chatId)) {
       unreadChatIds.delete(chatId);
@@ -91,6 +110,9 @@ export function noteStatuses(statusByChatId: ReadonlyMap<string, string>, shownC
     for (const chatId of known.keys()) {
       if (!statusByChatId.has(chatId)) known.delete(chatId);
     }
+  }
+  for (const chatId of seenTurnChatIds) {
+    if (!statusByChatId.has(chatId)) seenTurnChatIds.delete(chatId);
   }
   lastStatusByChatId = new Map(statusByChatId);
   if (isChanged) save();
