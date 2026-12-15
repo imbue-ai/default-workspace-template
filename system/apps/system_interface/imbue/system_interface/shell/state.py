@@ -1328,6 +1328,9 @@ class ShellState(MutableModel):
         for report in reports:
             if report.kind is not WindowInputKind.INPUT:
                 continue
+            # CLEANUP: drop the heartbeat_input_at fallback (and the parameter, here, in record_window_input and in
+            # the server's heartbeat route) once a template release whose shell page sends each window's
+            # input_age_seconds has shipped and no shell page loaded before it is still open.
             input_at = (
                 now - timedelta(seconds=report.input_age_seconds)
                 if report.input_age_seconds is not None
