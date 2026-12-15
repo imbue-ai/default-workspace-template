@@ -41,6 +41,7 @@ from imbue.system_interface.presence import utc_now
 from imbue.system_interface.request_helpers import answer_disk_full
 from imbue.system_interface.shell.api_models import AppRunningState
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
+from imbue.system_interface.shell.api_models import LaunchRefusalResponse
 from imbue.system_interface.shell.api_models import PendingUpdateResponse
 from imbue.system_interface.shell.api_models import UpdateRollbackStarted
 from imbue.system_interface.shell.clients import client_view
@@ -59,6 +60,7 @@ from imbue.system_interface.shell.embedder_messages import deliver_forwarded_mes
 from imbue.system_interface.shell.embedder_messages import forwarded_messages
 from imbue.system_interface.shell.embedder_messages import message_delivery_view
 from imbue.system_interface.shell.embedder_messages import shown_pages
+from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
 from imbue.system_interface.shell.errors import AppLifecycleRefusedError
 from imbue.system_interface.shell.errors import ClientNotFoundError
 from imbue.system_interface.shell.errors import DesktopConflictError
@@ -66,12 +68,14 @@ from imbue.system_interface.shell.errors import DesktopNotFoundError
 from imbue.system_interface.shell.errors import DesktopValueError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import LastDesktopError
+from imbue.system_interface.shell.errors import LaunchFailureError
 from imbue.system_interface.shell.errors import LaunchRefusedError
 from imbue.system_interface.shell.errors import LaunchUnavailableError
 from imbue.system_interface.shell.errors import LayoutOpError
 from imbue.system_interface.shell.errors import NoMessageHandlerError
 from imbue.system_interface.shell.errors import NoTargetClientError
 from imbue.system_interface.shell.errors import PinnedWindowError
+from imbue.system_interface.shell.errors import RefusalKind
 from imbue.system_interface.shell.errors import ShellError
 from imbue.system_interface.shell.errors import StalePlacementsSaveError
 from imbue.system_interface.shell.errors import SupervisorProgramActionError
@@ -109,7 +113,9 @@ from imbue.system_interface.shell.tray_feed import speakers_client_ids
 
 def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
     if is_disk_full_error(error):
-        return answer_disk_full(error)
+        # The shell's frontend words a full disk by its kind (and offers to free up space), so a refusal that names one
+        # keeps it beside the disk-full line every other caller reads.
+        return answer_disk_full(error, error.user_facing_message, None if error.kind is None else error.kind.value)
     match error:
         case (
             UnknownAppError()
@@ -119,7 +125,7 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             | WindowNotFoundError()
             | WallpaperNotFoundError()
         ):
-            return detail_response(str(error), HTTP_NOT_FOUND)
+            status = HTTP_NOT_FOUND
         case (
             DesktopConflictError()
             | LastDesktopError()
@@ -127,10 +133,10 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             | PinnedWindowError()
             | UpdateNoticeRefusedError()
         ):
-            return detail_response(str(error), HTTP_CONFLICT)
+            status = HTTP_CONFLICT
         case UpdateNoticeCommandError():
             logger.opt(exception=error).error("An update-notice verb failed")
-            return detail_response(str(error), HTTP_INTERNAL_ERROR)
+            status = HTTP_INTERNAL_ERROR
         case (
             InvalidShellValueError()
             | AppLifecycleRefusedError()
@@ -138,16 +144,28 @@ def _answer_shell_error(error: ShellError) -> ResponseReturnValue:
             | DesktopValueError()
             | LaunchRefusedError()
         ):
-            return detail_response(str(error), HTTP_BAD_REQUEST)
+            status = HTTP_BAD_REQUEST
         case LaunchUnavailableError():
-            return detail_response(str(error), HTTP_BAD_GATEWAY)
+            status = HTTP_BAD_GATEWAY
         case NoTargetClientError():
-            return detail_response(str(error), HTTP_PRECONDITION_FAILED)
+            status = HTTP_PRECONDITION_FAILED
         case WindowPoppedOutError():
-            return detail_response(str(error), POPPED_OUT_REFUSAL_STATUS)
+            status = POPPED_OUT_REFUSAL_STATUS
         case _:
             logger.opt(exception=error).error("Failed to serve a shell request")
-            return detail_response(str(error), HTTP_INTERNAL_ERROR)
+            status = HTTP_INTERNAL_ERROR
+    if isinstance(error, LaunchFailureError) and error.retry_advice is not None:
+        return model_response(
+            LaunchRefusalResponse(
+                detail=str(error),
+                user_facing_message=error.user_facing_message,
+                routine=error.is_routine,
+                kind=None if error.kind is None else error.kind.value,
+                retry_advice=error.retry_advice,
+            ),
+            status,
+        )
+    return detail_response(str(error), status, error.user_facing_message, is_routine=error.is_routine, kind=error.kind)
 
 
 def _answer_layout_value_error(error: InvalidLayoutValueError | InvalidIdentityValueError) -> ResponseReturnValue:
@@ -170,14 +188,20 @@ PREVIEW_REFUSAL_DETAIL: Final[str] = "This is a preview of a proposed change; it
 
 def _refuse_if_preview() -> ResponseReturnValue | None:
     if get_state().is_preview:
-        return detail_response(PREVIEW_REFUSAL_DETAIL, HTTP_FORBIDDEN)
+        return detail_response(
+            PREVIEW_REFUSAL_DETAIL, HTTP_FORBIDDEN, user_facing_message=PREVIEW_REFUSAL_DETAIL, is_routine=True
+        )
     return None
 
 
 def _entry_or_raise(name: str) -> AppInventoryEntry:
     entry = _shell().inventory.entry(name)
     if entry is None:
-        raise UnknownAppError(f"No registered app named {name!r}")
+        raise UnknownAppError(
+            f"No registered app named {name!r}",
+            user_facing_message=APP_UNAVAILABLE_SENTENCE,
+            kind=RefusalKind.APP_UNAVAILABLE,
+        )
     return entry
 
 

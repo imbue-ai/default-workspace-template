@@ -13,12 +13,15 @@ const state = vi.hoisted(() => {
   };
 });
 vi.mock("../shell", () => ({
-  startChatOnAccount: (_fromChatId: string, accountId: string) => {
+  startChatOnAccount: (accountId: string) => {
     state.started.push(accountId);
     return Promise.resolve(true);
   },
 }));
-vi.mock("../models/Chats", () => ({ getChatById: () => state.chat ?? undefined }));
+vi.mock("../models/Chats", () => ({
+  getChatById: () => state.chat ?? undefined,
+  addHeldSendFailedListener: () => undefined,
+}));
 vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
   getHarnessCatalog: (await import("../models/harnessCatalogFixture")).harnessCatalogFixture,
@@ -29,9 +32,6 @@ vi.mock("../models/Handoffs", () => ({
     state.retries.push([chatId, accountId]);
     return state.retryRejects ? Promise.reject(new Error("no such account")) : Promise.resolve({ phase: "switching" });
   },
-}));
-vi.mock("@imbue/workspace-ui/src/models/request-error", () => ({
-  describeRequestError: (error: unknown) => (error as Error).message,
 }));
 
 import m from "mithril";
@@ -101,8 +101,9 @@ describe("the failed-switch notice", () => {
 
   it("shows the reason and retries on the failed target by default", async () => {
     render();
-    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not start Codex");
-    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toContain("no such template");
+    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Couldn't start Codex");
+    expect(ROOT().querySelector(".handoff-failed-reason")).toBeNull();
+    expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("no such template");
     expect(TRIGGER()?.textContent).toBe("OpenAI (Codex)");
     expect(offeredAccountIds()).toEqual(ACCOUNTS.map((a) => a.id));
 
@@ -116,8 +117,11 @@ describe("the failed-switch notice", () => {
       handoff: handoffStateFixture({ phase: "failed", error: "Unknown model 'gpt-6-astra'", failed_step: "model" }),
     });
     render();
-    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not set the model on Codex");
-    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toContain("Unknown model 'gpt-6-astra'");
+    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Couldn't set the model on Codex");
+    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
+      "Codex is running, on another model than the one you picked.",
+    );
+    expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("Unknown model 'gpt-6-astra'");
     expect(ROOT().querySelector(".handoff-retry-button")).not.toBeNull();
   });
 
@@ -129,7 +133,10 @@ describe("the failed-switch notice", () => {
     await flush();
     render();
     expect(state.retries).toEqual([["agent-1", "acct-google"]]);
-    expect(ROOT().querySelector(".handoff-retry-error")?.textContent).toBe("no such account");
+    expect(ROOT().querySelector(".handoff-retry-error")?.textContent).toBe("Couldn't try the move again.");
+    expect([...ROOT().querySelectorAll(".see-details-text")].map((node) => node.textContent).join("\n")).toContain(
+      "no such account",
+    );
     expect(ROOT().querySelector(".handoff-failed-title")).not.toBeNull();
   });
 
@@ -147,8 +154,10 @@ describe("the failed-switch notice", () => {
       handoff: rebindStateFixture({ phase: "failed", error: "Unknown model 'gpt-6-astra'", failed_step: "model" }),
     });
     render();
-    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not set the model on Claude Code");
-    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toContain("Unknown model 'gpt-6-astra'");
+    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Couldn't set the model on Claude Code");
+    expect(ROOT().querySelector(".handoff-failed-reason")?.textContent).toBe(
+      "Claude Code is running, on another model than the one you picked.",
+    );
   });
 
   it("names the restart and offers only the agent's own harness and lane for a failed rebind", () => {
@@ -157,7 +166,7 @@ describe("the failed-switch notice", () => {
       handoff: rebindStateFixture({ phase: "failed", error: "mngr start exited with code 1" }),
     });
     render();
-    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Could not restart Claude Code");
+    expect(ROOT().querySelector(".handoff-failed-title")?.textContent).toBe("Couldn't restart Claude Code");
     expect(offeredAccountIds()).toEqual(["acct-anthropic", "acct-anthropic-2"]);
     expect(TRIGGER()?.textContent).toBe("Anthropic 2 (Claude Code)");
   });

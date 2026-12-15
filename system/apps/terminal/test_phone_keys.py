@@ -320,6 +320,7 @@ def _open_with_real_client(context: BrowserContext) -> tuple[Page, Frame]:
     return page, frame
 
 
+@pytest.mark.flaky
 def test_the_real_ttyd_client_sends_the_strip_keys_to_the_pty(
     phone_context: BrowserContext,
 ) -> None:
@@ -327,6 +328,8 @@ def test_the_real_ttyd_client_sends_the_strip_keys_to_the_pty(
 
     _key(page, "Esc").tap()
     _key(page, "Up").tap()
+    # The strip posts each key into the pty frame, so the Up can land after the mode switch unless it is awaited.
+    _wait_for(frame, "sent.length >= 2")
     frame.evaluate('new Promise((resolve) => term.write("\\x1b[?1h", resolve))')
     _key(page, "Up").tap()
     _key(page, "Ctrl").tap()

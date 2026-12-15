@@ -140,6 +140,7 @@ describe("readDesignTokens over the shared tokens", () => {
       "layer-content",
       "layer-floating",
       "layer-overlay",
+      "layer-toast",
       "layer-popover",
       "layer-tooltip",
     ]);
