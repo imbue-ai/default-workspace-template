@@ -1098,6 +1098,70 @@ def test_a_skill_run_taking_over_a_paused_one_waits_on_the_turn_it_left_instead_
     assert chat_app.calls == []
 
 
+def test_a_skill_run_taking_over_a_paused_turn_keeps_the_failure_that_turn_reported(
+    runner: Runner,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    chat_app: ScriptedChatApp,
+    clock: FakeClock,
+) -> None:
+    _skill_routine(definitions)
+    waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
+    _record_current_run(states, RunId.generate(), _dead_pid(), clock.now(), wake=waited_on)
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+    runner.resume_after_update()
+    report_chat_failure(runner.paths, SYNC, "The Gmail sign-in has expired.")
+    chat_app.script("agent-digest", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "I could not read the inbox.")
+
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
+
+    assert (event.outcome, event.summary) == (RunOutcome.FAILED, "The Gmail sign-in has expired.")
+    assert chat_app.calls == []
+    assert not runner.paths.failure_report_path(SYNC).exists()
+
+
+def test_a_skill_run_starting_afresh_after_a_pause_drops_the_failure_the_paused_turn_reported(
+    runner: Runner,
+    definitions: FileDefinitionStore,
+    states: FileStateStore,
+    chat_app: ScriptedChatApp,
+    clock: FakeClock,
+) -> None:
+    _skill_routine(definitions)
+    waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
+    _record_current_run(states, RunId.generate(), _dead_pid(), clock.now(), wake=waited_on)
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+    runner.resume_after_update()
+    report_chat_failure(runner.paths, SYNC, "The Gmail sign-in has expired.")
+    chat_app.recurrence_answers = [started_answer("agent-digest", is_chat_created=False)]
+    chat_app.script(
+        "agent-digest", (ChatStatusWord.STOPPED, ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Digest done."
+    )
+
+    event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
+
+    assert (event.outcome, event.summary) == (RunOutcome.SUCCEEDED, "Digest done.")
+    assert len(chat_app.calls) == 1
+
+
+def test_a_run_the_pause_stops_keeps_the_chat_that_started_it(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, clock: FakeClock
+) -> None:
+    _command_routine(definitions, "true")
+    _record_current_run(
+        states, RunId.generate(), _dead_pid(), clock.now(), trigger=RunTrigger.MANUAL, requesting_chat_id="fix-chat"
+    )
+    _start_update_run(runner.paths)
+
+    runner.pause_for_update()
+
+    last_run = states.read(SYNC).last_run
+    assert last_run is not None
+    assert (last_run.outcome, last_run.requesting_chat_id) == (RunOutcome.PAUSED, "fix-chat")
+
+
 def test_a_run_paused_before_it_started_its_work_hands_on_the_run_it_took_over(
     runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, clock: FakeClock
 ) -> None:

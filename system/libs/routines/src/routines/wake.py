@@ -236,6 +236,9 @@ def wake_skill(
     on_turn_waited_on: Callable[[str, str | None], None],
     # The turn of this routine's chat the run a pause stopped was waiting on; None for none.
     resumed_wake: WakeInFlight | None,
+    # Told before a new recurrence is asked for, and not by a wake that waits on the turn a paused run left, so what
+    # an earlier turn left for its wake (a failure report) is dropped only when the turn waited on is a new one.
+    on_new_turn: Callable[[], None],
 ) -> WakeOutcome:
     """Call newRecurrence under the routine's key with its slash command, asking again while the chat is converging
     or the chat app gives no answer, until the deadline; then wait for the turn and summarize. A wake that takes
@@ -251,6 +254,7 @@ def wake_skill(
             )
         except ChatAppError as e:
             return WakeOutcome(outcome=RunOutcome.FAILED, summary=str(e), chat_id=resumed_wake.chat_id, warnings=())
+    on_new_turn()
     # What kept the recurrence from starting, which a wake that runs out of time reports, and how such a wake ends.
     hold_up = NOT_STARTED_IN_TIME_SUMMARY
     hold_up_outcome = RunOutcome.TIMED_OUT

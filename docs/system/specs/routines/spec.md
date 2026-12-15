@@ -296,6 +296,7 @@ A pause is in force only while the update run it names is under way: its record 
 
 The run after a pause is due at once (section 5.1) and takes the paused run over: its `current_run.resumes` holds it, `run_started` names it as `resumes_run_id`, and a command run gets its id as `ROUTINES_RESUMES_RUN_ID`.
 A wake in that run, for the same routine's chat, waits on the turn the paused run was waiting on while the chat is still at it or has answered it since, instead of starting a new recurrence that would interrupt the agent the update brought back; a chat that is neither gets a new recurrence.
+A wake that waits on such a turn keeps the failure report the turn has left (6.4), which it clears only before a recurrence it starts.
 A command that keeps progress of its own can pick up from the run it takes over (the Caretaker goes on with that run's wait for the update); any other starts over, which is why a routine is written to be safe to run again (the `manage-routines` skill).
 
 ## 7. State and run records

@@ -460,8 +460,11 @@ class Runner(MutableModel):
             waited_on = WakeInFlight(routine_id=routine_id, chat_id=chat_id, opening_event_id=opening_event_id)
             self.states.update(run_routine_id, _recording_wake(run_id, waited_on))
 
-        # A report left by an earlier turn says nothing about this one.
-        clear_failure_report(self.paths, routine_id)
+        def on_new_turn() -> None:
+            # A report left by an earlier turn says nothing about a new one; a turn taken over from a paused run
+            # is still the one waited on, so its report is kept for this wake.
+            clear_failure_report(self.paths, routine_id)
+
         outcome = wake_skill(
             routine_id=routine_id,
             title=title,
@@ -475,6 +478,7 @@ class Runner(MutableModel):
             on_chat_known=on_chat_known,
             on_turn_waited_on=on_turn_waited_on,
             resumed_wake=resumed_wake if resumed_wake is not None and resumed_wake.routine_id == routine_id else None,
+            on_new_turn=on_new_turn,
         )
         if outcome.outcome is not RunOutcome.SUCCEEDED:
             return outcome
@@ -657,6 +661,7 @@ class Runner(MutableModel):
         last_run = LastRun(
             run_id=current.run_id,
             trigger=current.trigger,
+            requesting_chat_id=current.requesting_chat_id,
             kind=loaded.definition.kind if loaded.definition is not None else RunKind.COMMAND,
             outcome=RunOutcome.PAUSED,
             summary=PAUSED_SUMMARY,

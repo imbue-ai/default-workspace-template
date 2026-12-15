@@ -49,6 +49,7 @@ def _wake(
         on_chat_known=known.append,
         on_turn_waited_on=lambda chat_id, opening_event_id: None,
         resumed_wake=resumed_wake,
+        on_new_turn=lambda: None,
     )
     return outcome, blocked, known
 
