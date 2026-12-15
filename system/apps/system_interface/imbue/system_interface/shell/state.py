@@ -439,8 +439,12 @@ class ShellState(MutableModel):
 
     def _record_shortcut_names(self, lists: ShortcutLists) -> None:
         """Keep what each shortcut's app and launch path are called while the app is registered, so a window still
-        showing a shortcut whose app has left the app list can name it. A record that cannot be written is logged:
-        the names are a courtesy, and the next reconcile records them again."""
+        showing a shortcut whose app has left the app list can name it. Nothing is recorded while no list stands: the
+        shell reads the registry as it starts, before a read of the desktops makes the lists, and the names on file
+        then are those of the shortcuts the lists are converted from. A record that cannot be written is logged: the
+        names are a courtesy, and the next reconcile records them again."""
+        if not lists:
+            return
         entry_by_name = {str(entry.row.name): entry for entry in self.inventory.entries()}
         known: list[ShortcutNames] = []
         targets = shortcut_targets_on(lists.values())

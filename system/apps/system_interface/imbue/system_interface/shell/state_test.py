@@ -11,6 +11,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
@@ -1260,11 +1261,9 @@ def test_the_conversion_runs_before_the_registry_has_been_read(
     assert shell.shortcuts.list_shortcuts() == {_OWNER: _OLD_HOME_LIST, _ALICE: _OLD_ALICE_LIST}
 
 
-def _record_names_from_before_per_person_shortcuts(state_directory: Path) -> None:
-    """``shortcut_names.json`` as a shell that kept a list on each desktop left it beside the desktops of
-    ``_write_desktops_from_before_per_person_shortcuts``: every desktop's shortcuts named as their apps were called
-    then."""
-    held = (*_OLD_HOME_LIST, *_OLD_ALICE_LIST, *_OLD_WORK_LIST)
+def _record_old_names_of(state_directory: Path, held: Sequence[DesktopShortcut]) -> None:
+    """``shortcut_names.json`` as a shell that kept a list on each desktop left it: each of ``held`` named "Old
+    <app>" and "Old <launch>", which is what no registered app calls it."""
     DesktopStore(state_directory=state_directory).record_shortcut_names(
         [
             ShortcutNames(
@@ -1277,6 +1276,12 @@ def _record_names_from_before_per_person_shortcuts(state_directory: Path) -> Non
         ],
         {shortcut.target for shortcut in held},
     )
+
+
+def _record_names_from_before_per_person_shortcuts(state_directory: Path) -> None:
+    """The names a shell kept beside the desktops of ``_write_desktops_from_before_per_person_shortcuts``: those of
+    every desktop's shortcuts."""
+    _record_old_names_of(state_directory, (*_OLD_HOME_LIST, *_OLD_ALICE_LIST, *_OLD_WORK_LIST))
 
 
 def _names_shown(shell: ShellState) -> dict[str, list[tuple[str, str | None, str | None]]]:
@@ -1346,6 +1351,25 @@ def test_a_conversion_before_the_registry_has_been_read_keeps_the_names_the_shor
         "owner": [("terminal", "Terminal", "Terminal"), ("chat", "Chat", "Chat")],
         "user:user-alice": [("files", "Files", "Files")],
     }
+
+
+def test_the_registry_read_a_shell_starts_with_leaves_the_names_for_the_lists_the_desktops_become(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
+    """A shell reads the registry as it starts, before any read of the desktops converts their lists. No list stands
+    yet to say which names are still held, so the record is left as it is, and a shortcut whose launch path its app
+    no longer declares is still named once it is in its person's list."""
+    state_directory = tmp_path / "state"
+    retired = shortcut_at("terminal", "retired", 0, 0)
+    write_desktops_file_from_before_per_person_shortcuts(state_directory, (default_desktop(), (retired,)))
+    _record_old_names_of(state_directory, (retired,))
+    shell = _shell_with_the_chat_unread(tmp_path, broadcaster)
+
+    shell.inventory.reload_registry()
+    assert shell.shortcuts.list_shortcuts() == {}
+    shell.list_desktops()
+
+    assert _names_shown(shell)["owner"][0] == ("terminal", "Old terminal", "Old retired")
 
 
 def test_a_second_update_after_a_rollback_keeps_the_per_person_lists(
