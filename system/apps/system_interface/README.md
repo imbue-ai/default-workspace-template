@@ -309,8 +309,8 @@ reads). Beside messages and desktop switches the log records every window
 opened and closed and input in a window once a minute, each saying whether its
 client is the owner's (`is_owner`), and what was done with the
 onboarding surfaces: how the show-around tour ran, which entry of the
-onboarding checklist was clicked, which tile or
-catalog entry of Getting Started was used, the first run's provider page shown and left, an AI
+onboarding checklist was clicked, which tile,
+template or app of Getting Started was used, the first run's provider page shown and left, an AI
 provider connected or removed (with the account's number among its lane's and
 whether its credential is a subscription's or an API key), and which
 suggestion of the first conversation was picked, by its fixed id. The shell also writes three facts itself, each
