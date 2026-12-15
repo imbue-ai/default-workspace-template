@@ -196,11 +196,11 @@ function fire(scheduled: { callback: () => void }[]): void {
 describe("TourController", () => {
   it("puts the checklist up on a fresh workspace once the agent has worked for the configured stretch, not the tour", async () => {
     const api = new FakeTourApi();
-    const { tour, scheduled, actions } = controller(api, { checklistWaitMs: 15000 });
+    const { tour, scheduled, actions } = controller(api, { checklistWaitMs: 4000 });
     await tour.load();
     expect(scheduled).toEqual([]);
     tour.noteAgentWorking(true);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([15000]);
+    expect(scheduled.map((entry) => entry.delayMs)).toEqual([4000]);
     fire(scheduled);
     await settle();
 
@@ -231,7 +231,7 @@ describe("TourController", () => {
 
   it("drops a checklist the agent finished before its stretch was up, and puts it up when it works again", async () => {
     const api = new FakeTourApi();
-    const { tour, scheduled, actions } = controller(api, { checklistWaitMs: 15000 });
+    const { tour, scheduled, actions } = controller(api);
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteAgentWorking(false);
@@ -653,7 +653,7 @@ describe("the checklist and the tour while the workspace's first conversation is
   });
 
   it("holds back a checklist that was waiting out its stretch of work when a page says so", async () => {
-    const { tour, scheduled, actions } = controller(new FakeTourApi(), { checklistWaitMs: 15000 });
+    const { tour, scheduled, actions } = controller(new FakeTourApi());
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteFirstConversationPending(true, true, false);
@@ -1455,7 +1455,7 @@ describe("a coach card", () => {
 
   it("gives way to a tour that starts, from the launcher or by itself, and its ring goes with it", async () => {
     const api = new FakeTourApi({ isSeen: true, resumeCardId: "b", isFinished: true });
-    const { tour, scheduled, highlights } = controller(api, { checklistWaitMs: 15000 });
+    const { tour, scheduled, highlights } = controller(api);
     await tour.load();
     tour.noteAgentWorking(true);
     tour.showCoachCard("Your connections live here.", { chromeAnchor: "permissions" });
