@@ -531,17 +531,18 @@ def layout_broadcast() -> ResponseReturnValue:
     op_body = parse_op_body(body)
     started_at = time.monotonic()
     cpu_started_at = time.thread_time()
-    response = dispatch_desktop_op(_shell(), op_body)
-    elapsed = time.monotonic() - started_at
-    if elapsed > SHELL_REQUEST_SLOW_SECONDS:
-        # Little of it on CPU means the op waited (on the state lock, the disk, or a starved process), not computed.
-        logger.warning(
-            "Ran layout op {} slowly, in {:.1f}s, {:.2f}s of it on CPU",
-            op_body.op,
-            elapsed,
-            time.thread_time() - cpu_started_at,
-        )
-    return response
+    try:
+        return dispatch_desktop_op(_shell(), op_body)
+    finally:
+        elapsed = time.monotonic() - started_at
+        if elapsed > SHELL_REQUEST_SLOW_SECONDS:
+            # Little of it on CPU means the op waited (on the state lock, the disk, or a starved process), not computed.
+            logger.warning(
+                "Ran layout op {} slowly, in {:.1f}s, {:.2f}s of it on CPU",
+                op_body.op,
+                elapsed,
+                time.thread_time() - cpu_started_at,
+            )
 
 
 def get_tour() -> ResponseReturnValue:
