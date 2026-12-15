@@ -252,8 +252,12 @@ Sends are reported to the shell's client-activity route so agents can
 attribute a request to a client, each saying whether its sender is the
 workspace's owner, a provider sign-in or removal and the first
 run's provider page shown or left to its provider-activity route (the kind of
-provider and how many accounts are connected, never an account's id or name;
-`client_activity.py`, desktop contracts.md section 5.1), and the app asks the
+provider and how many accounts are connected, and for a sign-in or removal the
+account's number among its lane's and whether its credential is a
+subscription's or an API key, never an account's id or name;
+`client_activity.py`, desktop contracts.md section 5.1), a message that picks a
+suggestion of the first conversation to its first-chat-activity route (the
+suggestion's fixed id, never its words), and the app asks the
 shell for windows,
 through one client of the `workspace_layout` library that asks as the chat app
 (`shell_client.py`), which the send routes, the auto-open reactor, and the

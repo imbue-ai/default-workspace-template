@@ -56,10 +56,14 @@ used, and whether its link to the repository was clicked
 template or app, never what you searched for, the message it starts, or the
 repository's address), when
 the first run's "connect an AI" page was shown and whether it was left with a
-provider connected (`provider_step_shown`, `provider_step_done`), and when an
-AI provider was connected or removed (`provider_connected`,
-`provider_disconnected`: which kind of provider and how many are connected,
-never the account, its name, or its credential). It also takes a reading of
+provider connected (`provider_step_shown`, `provider_step_done`), when an
+AI provider was connected, signed in to again, or removed (`provider_connected`,
+`provider_disconnected`: which kind of provider, how many are connected, the
+account's number among that provider's accounts, and whether its credential is
+a subscription's or an API key, never the account, its name, or its
+credential), and which suggestion of the first conversation was picked
+(`first_chat_suggestion_clicked`: the suggestion's fixed id, and whether the
+pick was yours, never its words or an idea's name). It also takes a reading of
 the workspace's onboarding state on each run: the tour's record, the times the
 onboarding markers were set, whether the first run's provider page was
 finished, how far the first conversation's opening script got and whether it

@@ -76,9 +76,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `/api/browsers/<browser>/arrive` a page posts first, and
   `/api/browsers/<browser>/client`, which a page whose arrival failed asks
   which client it is), client activity
-  (`/api/client-activity`, and the chat app's provider reports and the page's
-  own onboarding reports, `/api/provider-activity` and
-  `/api/onboarding-activity`), the inventory (`/api/inventory`), each client's
+  (`/api/client-activity`, and the chat app's provider and first-conversation
+  reports and the page's own onboarding reports, `/api/provider-activity`,
+  `/api/first-chat-activity` and `/api/onboarding-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
   (`/api/clients/<client>/shown`, which only the phone layout posts, so the
@@ -310,8 +310,10 @@ opened and closed and input in a window once a minute, each saying whether its
 client is the owner's (`is_owner`), and what was done with the
 onboarding surfaces: how the show-around tour ran, which entry of the
 onboarding checklist was clicked, which tile or
-catalog entry of Getting Started was used, the first run's provider page shown and left, and an AI
-provider connected or removed. The shell also writes three facts itself, each
+catalog entry of Getting Started was used, the first run's provider page shown and left, an AI
+provider connected or removed (with the account's number among its lane's and
+whether its credential is a subscription's or an API key), and which
+suggestion of the first conversation was picked, by its fixed id. The shell also writes three facts itself, each
 once per workspace: an onboarding item becoming done (`checklist_item_done`,
 found as the shell starts, on a change of the registry or of the onboarding
 markers, which it watches, and as a client arrives), an app the user built

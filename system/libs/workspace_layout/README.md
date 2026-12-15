@@ -58,7 +58,10 @@ answer shapes live in one place the shell and its callers share.
   is the workspace's owner when the reporter says), and
   `ProviderActivityReport` (`POST
   /api/provider-activity`: an AI provider connected or removed, or the first
-  run's provider page shown or left, as a lane and a count).
+  run's provider page shown or left, as a lane and a count, with the account's
+  seq and its `ProviderCredentialKind` for a sign-in or removal), and
+  `FirstChatSuggestionReport` (`POST /api/first-chat-activity`: a suggestion of
+  the first conversation picked, by its `FirstChatSuggestionId`).
 - `workspace_layout.answers`: every answer the shell gives, which the shell
   builds from these models and a caller parses with them: `DesktopOpAnswer`,
   `OpenAnswer`, `ShowAnswer`, `TransientOpAnswer`, `ContextAnswer`,
@@ -118,11 +121,12 @@ answer shapes live in one place the shell and its callers share.
 - `workspace_layout.interfaces.ShellLayoutInterface`: `show`, `open`, `focus`,
   `navigate`, `place`, `close`, `refresh`, `connected_clients`, `desktops`,
   `roster` (everyone who may be in the workspace, in the shell's order),
-  `record_client_activity`, `record_provider_activity`, `post_bubble`, and
-  `report_chats_activity` (the last four best-effort: an unreachable or failing
+  `record_client_activity`, `record_provider_activity`,
+  `record_first_chat_suggestion`, `post_bubble`, and
+  `report_chats_activity` (the last five best-effort: an unreachable or failing
   shell is a debug log, one that refuses the report a warning, and they never
-  raise; a shell with no provider-activity route, one older than it, is a
-  debug log too).
+  raise; a shell with no provider-activity or first-chat-activity route, one
+  older than it, is a debug log too).
 - `workspace_layout.feed`: `BubblePost` (`POST /api/bubbles`: who said what,
   in which chat, mentioning whom, and whether it is a message or a chat's
   notification, for their tray entry and its speech bubble)
