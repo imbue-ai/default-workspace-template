@@ -7949,9 +7949,7 @@ def test_a_rollback_into_a_tree_from_before_an_apps_frontend_does_not_rebuild_it
     # Counting it as one of the restored tree's bundles sent recovery into a rebuild
     # that cannot write it, and the rollback ended in an emergency over a bundle that
     # tree never had -- where restoring the shell's and chat's copies was the whole job.
-    getting_started = next(
-        bundle for bundle in _LAYOUT.bundles if bundle.app == "getting_started"
-    )
+    getting_started = _layout_bundle("getting_started")
     shutil.rmtree(apply_repo / getting_started.static_dir)
     runner = _apply_runner(
         _FRONTEND_DIFF + f"A\t{getting_started.frontend_dir}/package.json\n", apply_repo
@@ -11031,9 +11029,7 @@ def test_rolling_back_removes_what_the_update_generated_that_the_previous_versio
     bundle its build wrote nor the mngr assets its refresh fetched. A previous version
     with neither the app nor the fetch script tracks or ignores neither, so left
     standing they keep the tree dirty and refuse the next apply."""
-    getting_started = next(
-        bundle for bundle in _LAYOUT.bundles if bundle.app == "getting_started"
-    )
+    getting_started = _layout_bundle("getting_started")
     script = apply_repo / update_layout.MNGR_ASSETS_SCRIPT
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text("")
