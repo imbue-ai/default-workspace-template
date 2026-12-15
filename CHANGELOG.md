@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.8] - 2026-12-15
+
+The workspace side of Imbue Studio 0.11.8. Failures in Chat, Files, the Screen, Routines and the desktop shell read as plain sentences with next steps, and can offer "Ask an agent to fix this". Gemini can be signed in to with an API key. Routines pause while an update applies, so a run is no longer cut off by the restart. The System Monitor can stop workers, test runs and browsers and quit built-in apps. An idle workspace uses less CPU. Dictation on iPhone no longer runs out of memory, and no longer asks to load the speech model again in each chat. A window just restored, moved or resized no longer snaps back to its previous layout. The workspace's machine moves to doorway 0.1.5, whose gateway reads request bodies of up to 64 MiB, and workspaces install latchkey 3.33.2.
+
 ### Added
 
 - Added: Gemini sign-in with a Gemini API key ("Use an API key"), checked with Google when pasted, optionally behind a proxy (`GEMINI_API_KEY=` / `GOOGLE_GEMINI_BASE_URL=` lines). Chats run on `agy` billed per token. `ai_integration` lists it as `api_key`: `complete()` calls the Gemini API through litellm (default `gemini-3.8-flash`), and `run_task()` runs `agy` on the key.
@@ -30,6 +34,8 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: Idle CPU drops: `.claude/settings.json` no longer re-runs the status line every 2 seconds, and the Screen reads its window title over an X connection instead of spawning `xdotool`/`wmctrl` every second.
 - Changed: Workspaces and the sign-in sandbox image install latchkey 3.33.2 (was 3.33.1).
 - Changed: `assist` treats a description starting "Imbue Studio showed the user this failure" as the user's reported failure and does a named task without asking first. `update-self` rollback notices hide the restart command behind "See details".
+- Changed: mngr is pinned to its `minds-v0.11.8` release, the one the 0.11.8 desktop app ships.
+- Changed: The template names doorway 0.1.5 (`system/config/doorway.toml`), so a workspace updated to this release asks its machine for it. On 0.1.5 a machine's gateway reads request bodies of up to 64 MiB (was 32 MiB).
 
 ### Fixed
 
