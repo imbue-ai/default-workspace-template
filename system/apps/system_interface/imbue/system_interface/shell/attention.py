@@ -12,16 +12,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
-from loguru import logger
 from pydantic import AwareDatetime
 from pydantic import Field
-from pydantic import ValidationError
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import WindowId
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
+from imbue.system_interface.shell.state_files import parse_versioned_document
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
@@ -47,18 +46,10 @@ class AttentionWindowStore(MutableModel):
         return self.state_directory / ATTENTION_WINDOWS_FILENAME
 
     def _read_unlocked(self) -> dict[str, dict[str, datetime]]:
-        raw = read_json_object(self._path())
-        if raw is None:
-            return {}
-        try:
-            document = AttentionWindowsDocument.model_validate(raw)
-        except ValidationError as e:
-            logger.warning(
-                "Ignored an unreadable attention windows file at {}: {}", self._path(), e.errors()[0]["msg"]
-            )
-            return {}
-        if document.version != ATTENTION_WINDOWS_FILE_VERSION:
-            logger.warning("Ignored an attention windows file of version {!r} at {}", document.version, self._path())
+        document = parse_versioned_document(
+            read_json_object(self._path()), AttentionWindowsDocument, ATTENTION_WINDOWS_FILE_VERSION, self._path()
+        )
+        if document is None:
             return {}
         return {client_id: dict(shown_at_by_window) for client_id, shown_at_by_window in document.clients.items()}
 
