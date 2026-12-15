@@ -661,15 +661,25 @@ describe("the checklist and the tour while the workspace's first conversation is
     expect(actions).toEqual(["show-onboarding-checklist"]);
   });
 
-  it("holds back a checklist that was waiting out its stretch of work when a page says so", async () => {
+  it("holds back a checklist that was waiting out its stretch of work when a page says so, and waits anew as it ends", async () => {
     const { tour, scheduled, actions } = controller(new FakeTourApi());
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteFirstConversationPending(true, true, false);
+    const heldWait = scheduled.splice(0);
+    fire(heldWait.slice());
+    await settle();
+    expect(actions).toEqual([]);
+
+    tour.noteFirstConversationPending(false, true, false);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    fire(heldWait);
+    await settle();
+    expect(actions).toEqual([]);
+
     fire(scheduled);
     await settle();
-
-    expect(actions).toEqual([]);
+    expect(actions).toEqual(["show-onboarding-checklist"]);
   });
 
   it("puts nothing up when the page that held it loads again while the agent works", async () => {
