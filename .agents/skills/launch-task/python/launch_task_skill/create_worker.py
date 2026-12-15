@@ -712,7 +712,8 @@ class Runner:
     def switch_chat_account(
         self, chat_id: str, account_id: str
     ) -> message_chat.ChatAppAnswer:
-        """Ask the chat app to move the chat to ``account_id``, with nothing to send there, as a switch from the menu.
+        """Ask the chat app to move the chat to ``account_id`` with no message: the note of a move in place, or the
+        prompt of a new agent on another lane, tells the worker to carry on.
 
         Raises ``ChatAppUnreachableError`` when the chat app cannot be reached, and ``OSError`` or
         ``http.client.HTTPException`` when the request was dropped after the connect.
