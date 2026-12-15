@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -13,6 +14,7 @@ from typing import Final
 
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from pydantic import PrivateAttr
 
 from imbue.chat.harnesses.harness_type import DEFAULT_HARNESS
 from imbue.chat.harnesses.harness_type import HarnessType
@@ -20,6 +22,8 @@ from imbue.chat.harnesses.harness_type import parse_harness
 from imbue.concurrency_group.concurrency_group import ConcurrencyGroup
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
+from imbue.imbue_common.model_update import to_update
+from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr.api.find import AgentMatch
 from imbue.mngr.api.find import ensure_agent_started
@@ -34,8 +38,15 @@ from imbue.mngr.api.message import MessageResult
 from imbue.mngr.api.message import send_key_chord_to_agents
 from imbue.mngr.api.message import send_message_to_agents
 from imbue.mngr.api.providers import close_provider_instances_for_context
+from imbue.mngr.config.consts import ROOT_CONFIG_FILENAME
 from imbue.mngr.config.data_types import MngrContext
+from imbue.mngr.config.host_dir import read_default_host_dir
+from imbue.mngr.config.host_dir import read_root_name
 from imbue.mngr.config.loader import load_config
+from imbue.mngr.config.pre_readers import derive_project_config_dir
+from imbue.mngr.config.pre_readers import get_local_config_path
+from imbue.mngr.config.pre_readers import get_project_config_path
+from imbue.mngr.config.pre_readers import get_user_config_path
 from imbue.mngr.errors import AgentNoLongerIdleError
 from imbue.mngr.errors import AgentNotFoundError
 from imbue.mngr.errors import MessageLockTimeoutError
@@ -89,7 +100,7 @@ class AgentInfo(FrozenModel):
     create_time: datetime | None = Field(default=None, description="When the agent was created, if known")
 
 
-def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
+def _load_live_mngr_config(cg: ConcurrencyGroup) -> MngrContext:
     # strict=False: a settings file written for a newer mngr than the one this
     # process imported must degrade to a logged warning, not a parse error. This
     # server re-reads `.mngr/settings.toml` through long-lived in-memory code, so
@@ -97,37 +108,117 @@ def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
     # parse would turn every agent listing and message send into a 500, taking
     # down the very chat channel needed to finish the update. `mngr config set`
     # and the CLI keep strict parsing; only this live read degrades.
+    return load_config(get_or_create_plugin_manager(), cg, is_interactive=False, strict=False)
+
+
+def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
     cg = ConcurrencyGroup(name="chat-app")
     cg.__enter__()
     try:
-        pm = get_or_create_plugin_manager()
-        mngr_ctx = load_config(pm, cg, is_interactive=False, strict=False)
+        mngr_ctx = _load_live_mngr_config(cg)
     except BaseException:
         cg.__exit__(None, None, None)
         raise
     return mngr_ctx, cg
 
 
+class _SettingsFileStamp(FrozenModel):
+    """The stat fields of a settings file that change when it is written or replaced."""
+
+    inode: int = Field(description="st_ino")
+    size: int = Field(description="st_size")
+    mtime_ns: int = Field(description="st_mtime_ns")
+    ctime_ns: int = Field(description="st_ctime_ns")
+
+
+class _ConfigSources(FrozenModel):
+    """What a loaded mngr config was read from."""
+
+    environment: dict[str, str] = Field(description="The process environment")
+    cwd: Path = Field(description="The working directory; its git root is the project")
+    settings_files: dict[Path, _SettingsFileStamp | None] = Field(
+        description="Each settings file mngr reads, with its stamp (None for a missing file)"
+    )
+
+
+def _stat_stamp(path: Path) -> _SettingsFileStamp | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return _SettingsFileStamp(
+        inode=stat.st_ino, size=stat.st_size, mtime_ns=stat.st_mtime_ns, ctime_ns=stat.st_ctime_ns
+    )
+
+
+def _read_config_sources(mngr_ctx: MngrContext) -> _ConfigSources:
+    """The sources ``load_config`` read ``mngr_ctx``'s config from, as they are now."""
+    paths = [read_default_host_dir() / ROOT_CONFIG_FILENAME, get_user_config_path(mngr_ctx.profile_dir)]
+    project_config_dir = derive_project_config_dir(read_root_name(), mngr_ctx.project_root)
+    if project_config_dir is not None:
+        paths.extend((get_project_config_path(project_config_dir), get_local_config_path(project_config_dir)))
+    return _ConfigSources(
+        environment=dict(os.environ),
+        cwd=Path.cwd(),
+        settings_files={path: _stat_stamp(path) for path in paths},
+    )
+
+
+class SweepMngrConfig(MutableModel):
+    """The workspace's mngr config for the idle sweep, loaded again only when one of its sources has changed.
+
+    Loading it is most of a sweep tick's CPU. Every tick compares every source, so an edit (the kill switch
+    included) takes effect at the next tick.
+    """
+
+    model_config = {"extra": "forbid", "frozen": False}
+
+    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    _loaded: MngrContext | None = PrivateAttr(default=None)
+    _loaded_from: _ConfigSources | None = PrivateAttr(default=None)
+
+    def context_on(self, cg: ConcurrencyGroup) -> MngrContext:
+        """A context on ``cg`` holding the config ``load_config`` would read now."""
+        with self._lock:
+            loaded = self._loaded
+            sources_now = None if loaded is None else _read_config_sources(loaded)
+            if loaded is not None and sources_now == self._loaded_from:
+                return loaded.model_copy_update(to_update(loaded.field_ref().concurrency_group, cg))
+            mngr_ctx = _load_live_mngr_config(cg)
+            sources_after = _read_config_sources(mngr_ctx)
+            if loaded is not None:
+                # Its watchdog thread would otherwise outlive it.
+                loaded.suspension_watchdog.shutdown()
+            self._loaded = mngr_ctx
+            # A load whose sources changed while it ran may have read a file mid-edit, so it is not reused.
+            self._loaded_from = sources_after if sources_after == sources_now else None
+            return mngr_ctx
+
+
 CompactByNameFn = Callable[[MngrContext, Sequence[AgentName]], Sequence[AgentName]]
 
 
-def compact_stale_agents_if_enabled(names: Sequence[str], compact_by_name: CompactByNameFn) -> list[str]:
+def compact_stale_agents_if_enabled(
+    names: Sequence[str], compact_by_name: CompactByNameFn, sweep_config: SweepMngrConfig
+) -> list[str]:
     """Compact whichever of the named agents are stale, when the workspace's mngr config has proactive compaction on.
 
-    Returns the names compacted. mngr caches provider instances per context, and this builds a
-    fresh context on every call, so the context's instances are closed before it is dropped.
+    Returns the names compacted. mngr caches provider instances per context, so the call closes its
+    context's instances when it ends.
     """
-    mngr_ctx, cg = _get_mngr_context()
+    cg = ConcurrencyGroup(name="chat-app")
+    cg.__enter__()
     try:
-        config = mngr_ctx.get_plugin_config("autocompact", AutoCompactPluginConfig)
-        if config.mode != ContextCompactionMode.PROACTIVE_TIMER:
-            return []
-        compacted = compact_by_name(mngr_ctx, [AgentName(name) for name in names])
-    finally:
+        mngr_ctx = sweep_config.context_on(cg)
         try:
-            close_provider_instances_for_context(mngr_ctx)
+            config = mngr_ctx.get_plugin_config("autocompact", AutoCompactPluginConfig)
+            if config.mode != ContextCompactionMode.PROACTIVE_TIMER:
+                return []
+            compacted = compact_by_name(mngr_ctx, [AgentName(name) for name in names])
         finally:
-            cg.__exit__(None, None, None)
+            close_provider_instances_for_context(mngr_ctx)
+    finally:
+        cg.__exit__(None, None, None)
     return [str(name) for name in compacted]
 
 
