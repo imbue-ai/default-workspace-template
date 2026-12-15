@@ -3079,6 +3079,37 @@ describe("a window the shell shows by itself", () => {
     await showing;
   });
 
+  it.each(["before", "after"])(
+    "takes the keyboard when a layout brings the shown window in front again after the show settled, answered %s its layout",
+    async (order) => {
+      let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
+      vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      frameOf("win-1").focus();
+      pastThePromptSettle();
+
+      const showing = store.showRegisteredPage(SHOW_TYPE);
+      await settle();
+      if (order === "before") {
+        answer({ deliveries: api.relayDeliveries });
+        await showing;
+        await deliverLayoutWithRaised("win-2");
+      } else {
+        await deliverLayoutWithRaised("win-2");
+        answer({ deliveries: api.relayDeliveries });
+        await showing;
+      }
+      expect(document.activeElement).toBe(frameOf("win-1"));
+
+      // The person raises the first window again, and an agent then shows the same page.
+      store.raiseWindow("win-1");
+      layer.reconcile();
+      pastThePromptSettle();
+      await deliverLayoutWithRaised("win-2");
+      expect(topWindowId()).toBe("win-2");
+      expect(document.activeElement).toBe(host);
+    },
+  );
+
   it("takes the keyboard for a layout that brings the shown window in front only after the show stopped waiting for it", async () => {
     frameOf("win-1").focus();
     pastThePromptSettle();
