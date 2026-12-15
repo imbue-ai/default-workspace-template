@@ -1,9 +1,11 @@
-"""The X window list, the frontmost window and a window's maximizing, through ``wmctrl`` and ``xdotool`` on the
-Screen's display, and a window's hints, read from the display with python-xlib (neither tool prints them, and the
-env.d unit installs no ``xprop``)."""
+"""The X window list, a raise and a window's maximizing, through ``wmctrl`` on the Screen's display, and what is read
+from the display with python-xlib: a window's hints (no tool prints them, and the env.d unit installs no ``xprop``)
+and the frontmost window (asked every second, where a tool would be a process started every second)."""
 
 import contextlib
 import subprocess
+import threading
+from collections.abc import Callable
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
@@ -13,23 +15,55 @@ import Xlib.Xatom
 import Xlib.display
 import Xlib.error
 import Xlib.xobject.drawable
+from loguru import logger
 from pydantic import Field
+from pydantic import PrivateAttr
 
 from imbue.imbue_common.pure import pure
+from screen.data_types import ActiveWindow
 from screen.data_types import XWindow
 from screen.data_types import XWindowHints
+from screen.errors import WindowGoneError
 from screen.errors import WindowToolError
+from screen.interfaces import DisplayConnectionInterface
 from screen.interfaces import WindowToolsInterface
 from screen.primitives import CHROMIUM_MAIN_WINDOW_ROLE
 from screen.primitives import DISPLAY
 from screen.primitives import FILE_MANAGER_COMMAND
+from screen.primitives import XPropertyValue
 from screen.primitives import XWindowId
 
 _TOOL_TIMEOUT_SECONDS: Final[float] = 10.0
 
+# What python-xlib raises when the display cannot be opened, and when an open connection stops answering (the X
+# server ending with the stack) or refuses a request.
+_DISPLAY_OPEN_ERRORS: Final[tuple[type[Exception], ...]] = (
+    Xlib.error.DisplayError,
+    Xlib.error.XauthError,
+    Xlib.error.ConnectionClosedError,
+    OSError,
+)
+_DISPLAY_READ_ERRORS: Final[tuple[type[Exception], ...]] = (
+    Xlib.error.XError,
+    Xlib.error.ConnectionClosedError,
+    OSError,
+)
+
 _ROLE_PROPERTY: Final[str] = "WM_WINDOW_ROLE"
 _WINDOW_TYPE_PROPERTY: Final[str] = "_NET_WM_WINDOW_TYPE"
 _STATE_PROPERTY: Final[str] = "_NET_WM_STATE"
+# Where the window manager names the frontmost window, on the root window (0 for none), and what that window
+# says of itself: its class, and its title under the newer name (UTF-8) or the older one.
+_ACTIVE_WINDOW_PROPERTY: Final[str] = "_NET_ACTIVE_WINDOW"
+_CLASS_PROPERTY: Final[str] = "WM_CLASS"
+_TITLE_PROPERTY: Final[str] = "_NET_WM_NAME"
+_LEGACY_TITLE_PROPERTY: Final[str] = "WM_NAME"
+# The parts of a ``WM_CLASS`` (instance, class) each end with a NUL.
+_PROPERTY_TEXT_SEPARATOR: Final[str] = "\0"
+# How much of a property one request reads, in the 4-byte units the request counts in: 4096 bytes, where a longer
+# title is cut. One request, because python-xlib's ``get_full_property`` asks twice for a property over 40 bytes
+# and raises ``AttributeError`` when the property is deleted in between.
+_PROPERTY_READ_LENGTH: Final[int] = 1024
 NORMAL_WINDOW_TYPE: Final[str] = "_NET_WM_WINDOW_TYPE_NORMAL"
 MAXIMIZED_STATES: Final[frozenset[str]] = frozenset({"_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ"})
 FULLSCREEN_STATE: Final[str] = "_NET_WM_STATE_FULLSCREEN"
@@ -70,13 +104,29 @@ def parse_wmctrl_list(output: str) -> list[XWindow]:
 
 
 @pure
-def window_id_from_tool_output(output: str) -> XWindowId | None:
-    """The id ``xdotool getactivewindow`` printed (decimal), as the window list spells it, or None for an empty or
-    unreadable answer."""
-    text = output.strip()
-    if not text.isdigit():
+def active_window_id_from_property(value: XPropertyValue | None) -> XWindowId | None:
+    """The window a root window's ``_NET_ACTIVE_WINDOW`` names, as the window list spells its id, or None when it
+    names none (an empty desktop) or is not set."""
+    if not isinstance(value, tuple) or not value or value[0] == 0:
         return None
-    return XWindowId(f"0x{int(text):08x}")
+    return XWindowId(f"0x{value[0]:08x}")
+
+
+@pure
+def _text_from_property(value: XPropertyValue | None) -> str:
+    return value.decode(errors="replace") if isinstance(value, bytes) else ""
+
+
+@pure
+def window_class_from_property(value: XPropertyValue | None) -> str:
+    """A ``WM_CLASS`` as the window list spells it (``instance.class``), empty for a window that sets none."""
+    return ".".join(part for part in _text_from_property(value).split(_PROPERTY_TEXT_SEPARATOR) if part)
+
+
+@pure
+def window_title_from_property(value: XPropertyValue | None) -> str:
+    """A window's title from its name property, empty for a window that sets none."""
+    return _text_from_property(value).partition(_PROPERTY_TEXT_SEPARATOR)[0].strip()
 
 
 @pure
@@ -86,13 +136,6 @@ def find_file_manager_window(windows: Sequence[XWindow], folder: Path) -> XWindo
         if FILE_MANAGER_COMMAND in window.window_class.lower() and folder.name.lower() in window.title.lower():
             return window
     return None
-
-
-@pure
-def find_window(windows: list[XWindow], window_id: XWindowId) -> XWindow | None:
-    """The listed window with this id; ids compare by value, since the tools pad them differently."""
-    wanted = int(window_id, 16)
-    return next((window for window in windows if int(window.id, 16) == wanted), None)
 
 
 @pure
@@ -140,10 +183,95 @@ def _read_window_hints(display: Xlib.display.Display, window_id: XWindowId) -> X
     )
 
 
+def _read_active_window_facts(connection: DisplayConnectionInterface, window_id: XWindowId) -> ActiveWindow:
+    window_class = connection.read_window_property(window_id, _CLASS_PROPERTY)
+    title = connection.read_window_property(window_id, _TITLE_PROPERTY)
+    title_to_show = title if title is not None else connection.read_window_property(window_id, _LEGACY_TITLE_PROPERTY)
+    return ActiveWindow(
+        id=window_id,
+        window_class=window_class_from_property(window_class),
+        title=window_title_from_property(title_to_show),
+    )
+
+
+def read_active_window(connection: DisplayConnectionInterface) -> ActiveWindow | None:
+    """The frontmost window with its class and title, or None for an empty desktop, and for a window that closed
+    after the window manager named it."""
+    window_id = active_window_id_from_property(connection.read_root_property(_ACTIVE_WINDOW_PROPERTY))
+    if window_id is None:
+        return None
+    try:
+        return _read_active_window_facts(connection, window_id)
+    except WindowGoneError as e:
+        logger.debug("The active window closed while it was read: {}", e)
+        return None
+
+
+class XlibDisplayConnection(DisplayConnectionInterface):
+    """A python-xlib connection to the Screen's display. It is not thread-safe: whoever keeps one serializes its
+    reads."""
+
+    model_config = {"arbitrary_types_allowed": True}
+
+    xlib_display: Xlib.display.Display = Field(frozen=True, description="The open connection")
+
+    def _read_property(self, window: Xlib.xobject.drawable.Window, property_name: str) -> XPropertyValue | None:
+        found = window.get_property(
+            self.xlib_display.get_atom(property_name), Xlib.X.AnyPropertyType, 0, _PROPERTY_READ_LENGTH
+        )
+        if found is None:
+            return None
+        return found.value if isinstance(found.value, bytes) else tuple(int(item) for item in found.value)
+
+    def _discard_events(self) -> None:
+        # The server tells every client of some changes (a keyboard mapping, as neko makes), and python-xlib queues
+        # what it is sent until it is taken: on a connection kept for days, without bound.
+        for _ in range(self.xlib_display.pending_events()):
+            self.xlib_display.next_event()
+
+    def read_root_property(self, property_name: str) -> XPropertyValue | None:
+        try:
+            self._discard_events()
+            return self._read_property(self.xlib_display.screen().root, property_name)
+        except _DISPLAY_READ_ERRORS as e:
+            raise WindowToolError(f"could not read {property_name} from the display: {e}") from e
+
+    def read_window_property(self, window_id: XWindowId, property_name: str) -> XPropertyValue | None:
+        window = self.xlib_display.create_resource_object("window", int(window_id, 16))
+        try:
+            return self._read_property(window, property_name)
+        except Xlib.error.BadWindow as e:
+            raise WindowGoneError(f"window {window_id} is gone: {e}") from e
+        except _DISPLAY_READ_ERRORS as e:
+            raise WindowToolError(f"could not read {property_name} of {window_id}: {e}") from e
+
+    def close(self) -> None:
+        # Closing flushes, which raises on a connection the server already dropped (the stack ending).
+        with contextlib.suppress(OSError, Xlib.error.ConnectionClosedError):
+            self.xlib_display.close()
+
+
+def open_display_connection(display: str) -> DisplayConnectionInterface:
+    """Raises WindowToolError when the display cannot be opened (no X server while the stack is down)."""
+    try:
+        xlib_display = Xlib.display.Display(display)
+    except _DISPLAY_OPEN_ERRORS as e:
+        raise WindowToolError(f"could not open {display}: {e}") from e
+    return XlibDisplayConnection(xlib_display=xlib_display)
+
+
 class DisplayWindowTools(WindowToolsInterface):
-    """Runs wmctrl and xdotool against the Screen's display, and reads window hints from it."""
+    """Runs wmctrl against the Screen's display, and reads the active window and window hints from it."""
 
     display: str = Field(default=DISPLAY, frozen=True, description="The X display the tools talk to")
+    connect: Callable[[str], DisplayConnectionInterface] = Field(
+        default=open_display_connection,
+        frozen=True,
+        description="Opens the connection the active window is read on",
+    )
+
+    _active_window_connection: DisplayConnectionInterface | None = PrivateAttr(default=None)
+    _active_window_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
 
     def _run(self, command: list[str]) -> subprocess.CompletedProcess[str]:
         try:
@@ -164,15 +292,27 @@ class DisplayWindowTools(WindowToolsInterface):
             raise WindowToolError(f"wmctrl -l failed: {completed.stderr.strip()}")
         return parse_wmctrl_list(completed.stdout)
 
-    def active_window(self) -> XWindow | None:
-        completed = self._run(["xdotool", "getactivewindow"])
-        # xdotool exits non-zero when no window is active (an empty desktop), which is an answer, not an error.
-        if completed.returncode != 0:
-            return None
-        window_id = window_id_from_tool_output(completed.stdout)
-        if window_id is None:
-            return None
-        return find_window(self.list_windows(), window_id)
+    def active_window(self) -> ActiveWindow | None:
+        """Read on a connection kept between calls, one caller at a time (an X connection is not thread-safe). A
+        read that fails drops the connection, so the next call opens another: to the next stack's X server, once
+        there is one."""
+        with self._active_window_lock:
+            kept = self._active_window_connection
+            connection = kept if kept is not None else self.connect(self.display)
+            self._active_window_connection = connection
+            try:
+                return read_active_window(connection)
+            except WindowToolError:
+                self._active_window_connection = None
+                connection.close()
+                raise
+
+    def drop_connection(self) -> None:
+        with self._active_window_lock:
+            connection = self._active_window_connection
+            self._active_window_connection = None
+        if connection is not None:
+            connection.close()
 
     def activate_window(self, window_id: XWindowId) -> None:
         completed = self._run(["wmctrl", "-i", "-a", str(window_id)])
@@ -184,11 +324,11 @@ class DisplayWindowTools(WindowToolsInterface):
         threads."""
         try:
             display = Xlib.display.Display(self.display)
-        except (Xlib.error.DisplayError, Xlib.error.XauthError, Xlib.error.ConnectionClosedError, OSError) as e:
+        except _DISPLAY_OPEN_ERRORS as e:
             raise WindowToolError(f"could not open {self.display} to read the hints of {window_id}: {e}") from e
         try:
             return _read_window_hints(display, window_id)
-        except (Xlib.error.XError, Xlib.error.ConnectionClosedError, OSError) as e:
+        except _DISPLAY_READ_ERRORS as e:
             raise WindowToolError(f"could not read the hints of {window_id}: {e}") from e
         finally:
             # Closing flushes, which raises on a connection the server already dropped (the stack ending).

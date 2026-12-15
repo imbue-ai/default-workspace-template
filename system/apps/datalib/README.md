@@ -117,22 +117,38 @@ there.
 
 `datalib-http`'s app page refuses to be framed unless
 `DATALIB_FRAME_ANCESTORS` names who may frame it, and a proxy's own
-`frame-ancestors` cannot loosen that: the browser enforces both. The launcher
-sets one fixed list (`FRAME_ANCESTORS` in `launch_datalib_http.py`):
+`frame-ancestors` cannot loosen that: the browser enforces both. So the
+launcher sets a list that names no domain (`FRAME_ANCESTORS` in
+`launch_datalib_http.py`): pages on the laptop itself (`http://localhost:*`
+and `http://127.0.0.1:*`, the desktop app's window) and any `https:` page.
 
-- the desktop app: `http://localhost:*`, `http://127.0.0.1:*` and
-  `https://*.localhost:*`, which only pages served from the laptop match;
-- a share: `https://*.<content domain>` for each of Imbue's content domains,
-  and each hosted chrome origin. These also admit other users' shares; the
-  share gateway appends a `frame-ancestors` for this workspace's own share
-  domain, and the browser enforces that too.
+The proxy in front decides which of those really may. Each appends a
+`frame-ancestors` of its own to every response:
 
-A content domain or chrome origin Studio adds needs adding here.
+- `mngr forward`, in the desktop app: the workspace's own origins and the
+  Studio window's;
+- the share gateway: this workspace's share domain and the share's chrome
+  origin.
+
+`datalib-http` listens on the workspace's loopback alone, so a page outside
+the workspace reaches it only through one of them. A new content domain or
+chrome origin changes nothing here.
 
 The session cookie works inside the frame because `datalib-http` sets it twice:
 `SameSite=Lax`, and `SameSite=None; Secure; Partitioned` for a frame on another
 site (imbue-ai/datalib#1318). An older `datalib-http` ignores
 `DATALIB_FRAME_ANCESTORS` and stays unframable.
+
+## The names it answers to
+
+`datalib-http` answers a request only when its `Host` is a loopback name or one
+it knows, and any other gets a `421`. `mngr forward` sends a loopback name; the
+share gateway passes on the share's own. `datalib-http` up to v0.62.0 knows
+`personal-imbue.com` alone of the content domains, so the launcher lists every
+tier's in `DATALIB_ALLOWED_HOSTS` (`ALLOWED_HOSTS` in
+`launch_datalib_http.py`). Until the pin reaches a release that answers any name
+to a request carrying the token, a new content domain needs adding there
+(imbue-ai/mngr-internal#3983).
 
 ## Staying up with no window
 

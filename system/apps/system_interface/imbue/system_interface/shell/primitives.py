@@ -122,6 +122,58 @@ class WindowInputKind(LowerCaseStrEnum):
     FOCUS = auto()
 
 
+class OnboardingActivityKind(LowerCaseStrEnum):
+    """What a shell page reports of the onboarding surfaces (a wire value, and the ``type`` of the client-activity
+    event the shell writes for it)."""
+
+    TOUR_STARTED = auto()
+    TOUR_CARD_SHOWN = auto()
+    TOUR_PAUSED = auto()
+    TOUR_ENDED = auto()
+    CHECKLIST_ITEM_CLICKED = auto()
+    GETTING_STARTED_ACTION = auto()
+
+
+class TourTrigger(LowerCaseStrEnum):
+    """What began a run of the show-around tour (a wire value): the agent going to work, the launcher's "Show me
+    around", the onboarding checklist's tour entry, or a paused tour coming back."""
+
+    AUTO = auto()
+    LAUNCHER = auto()
+    CHECKLIST = auto()
+    RESUME = auto()
+
+
+class TourOutcome(LowerCaseStrEnum):
+    """How a run of the show-around tour ended (a wire value): Done on its last card, or "Exit walkthrough"."""
+
+    COMPLETED = auto()
+    EXITED = auto()
+
+
+class GettingStartedActionKind(LowerCaseStrEnum):
+    """Which part of the Getting Started page was used (a wire value): a "Start something" tile, a template's or an
+    app's detail page opened, one of a detail page's two actions, or its link to the repository the template or app
+    is published from."""
+
+    START_TILE = auto()
+    TEMPLATE_OPENED = auto()
+    TEMPLATE_ADOPTED = auto()
+    TEMPLATE_NEW_WORKSPACE = auto()
+    APP_OPENED = auto()
+    APP_ADDED = auto()
+    APP_NEW_WORKSPACE = auto()
+    TEMPLATE_REPOSITORY_OPENED = auto()
+    APP_REPOSITORY_OPENED = auto()
+
+
+class ProviderStepOutcome(LowerCaseStrEnum):
+    """How the first run's provider page was left (a wire value): with a provider connected, or with none."""
+
+    CONNECTED = auto()
+    SKIPPED = auto()
+
+
 class LaunchTargetKind(LowerCaseStrEnum):
     """Where a launch's page goes (post-launch-paths plan section 3.3): a new window, a window already at that path
     (else a new one), a named window this client points at it, or wherever the ``show`` op's rule puts it (a wire

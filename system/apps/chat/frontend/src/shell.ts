@@ -28,6 +28,7 @@ import {
 import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { PageBox, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
+import { getShellConnection, setShellConnection } from "./shellConnection";
 import {
   currentPresenceState,
   reportFocusChange,
@@ -42,6 +43,7 @@ import { uploadFilesToComposer } from "./models/ComposerAttachments";
 import {
   focusComposerUnasked,
   prependToComposer,
+  raiseFailureNotice,
   setComposerHint,
   stopDictationWhenHidden,
 } from "./views/MessageInput";
@@ -52,7 +54,6 @@ export function subagentViewPath(key: string): string {
   return `/${key}`;
 }
 
-let connection: ShellConnection | null = null;
 let lastHandshake: ShellHandshake | null = null;
 
 /** The shell's last handshake to this page (or the root's, handed down), null before one. */
@@ -101,7 +102,7 @@ let isAgentWorkingReported = false;
 export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
   isAgentWorkingReported = isWorking;
-  connection?.agentWorking(isWorking);
+  getShellConnection()?.agentWorking(isWorking);
 }
 
 // What this page last told the shell of holding the workspace's avatar out of sight. No to begin with, which is what a
@@ -113,7 +114,7 @@ let isAvatarHoldReported = false;
 export function reportAvatarHold(isHeld: boolean): void {
   if (isHeld === isAvatarHoldReported) return;
   isAvatarHoldReported = isHeld;
-  connection?.avatarHold(isHeld);
+  getShellConnection()?.avatarHold(isHeld);
 }
 
 /** How long the page waits for the shell's answer to a flight before it takes no answer for a no: a shell that does
@@ -129,6 +130,7 @@ let takeAvatarFlightAnswer: ((isTaken: boolean) => void) | null = null;
  * time. An answer that comes after that is dropped.
  */
 export function askAvatarFlight(box: PageBox, onAnswer: (isTaken: boolean) => void): void {
+  const connection = getShellConnection();
   if (connection === null || !connection.hasShell()) {
     onAnswer(false);
     return;
@@ -176,7 +178,7 @@ function isShownAndRendered(): boolean {
  * when it is shown, in a visible document.
  */
 export function isChatOnScreen(): boolean {
-  return isShownAndRendered() && (connection?.isFramed === true || document.visibilityState === "visible");
+  return isShownAndRendered() && (getShellConnection()?.isFramed === true || document.visibilityState === "visible");
 }
 
 let isChatOnScreenReported = false;
@@ -258,7 +260,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
   };
   // A chat page wears its desktop's theme: told by the shell when it frames the page itself, read off the chat
   // root when the root frames it (the shell never messages those).
-  connection = connectToShell({
+  const connection = connectToShell({
     onHandshake,
     onShown,
     onHidden,
@@ -267,6 +269,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     onKeybindingsChanged: () => void refreshKeybindings(),
     onAvatarFlightTaken: (isTaken) => takeAvatarFlightAnswer?.(isTaken),
   });
+  setShellConnection(connection);
   void refreshKeybindings();
   mirrorParentTheme();
   setEmbedderMessageHandler(EMBEDDER_CAPABILITIES, (message) => {
@@ -285,6 +288,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
       shown: onShown,
       hidden: onHidden,
       prependDraft: (text) => prependToComposer(chatId, text),
+      tellFailure: (failure) => raiseFailureNotice(chatId, { describe: () => failure, error: null }),
       hintComposer: (hint) => setComposerHint(chatId, hint),
       attachFiles: (files) => uploadFilesToComposer(chatId, files),
       setCompact: (isCompact) => {
@@ -344,7 +348,7 @@ function reportChatLocation(chatId: string, path: string): void {
     if (title === reportedTitle) return;
     reportedTitle = title;
     if (title !== "") document.title = title;
-    connection?.location(path, title);
+    getShellConnection()?.location(path, title);
   };
   report();
   addChatsUpdatedListener(report);
@@ -355,23 +359,22 @@ function reportChatLocation(chatId: string, path: string): void {
  * given and ``pick`` as the model it runs on (null for the harness's default). The switch
  * dialog's "Start a new chat" calls this with the draft and the pick, and the failed-switch
  * notice with neither. The chat is filed in no project: the desktop has none. A person pressed a button for it,
- * so the create names the client it came from, as the New chat button's does.
+ * so the create names the client it came from, as the New chat button's does. Rejects with the create's failure,
+ * for the caller to tell.
  */
 export async function startChatOnAccount(
   accountId: string,
   message: string = "",
   pick: ModelIdentity | null = null,
-): Promise<boolean> {
-  let created: CreatedChat;
-  try {
-    created = await createChat("", accountId, message, pick, getClientId());
-  } catch (e) {
-    alert(`Failed to create chat: ${(e as Error).message}`);
-    return false;
-  }
-  connection?.openPath(rootPathFor(created.chatId), "focus");
+): Promise<void> {
+  const created: CreatedChat = await createChat("", accountId, message, pick, getClientId());
+  getShellConnection()?.openPath(rootPathFor(created.chatId), "focus");
   m.redraw();
-  return true;
+}
+
+/** Bring up the chat page of ``chatId``: a subagent view's way back to the chat it came from. */
+export function openChatPage(chatId: string): void {
+  getShellConnection()?.openPath(rootPathFor(chatId), "focus");
 }
 
 /**
@@ -381,5 +384,5 @@ export async function startChatOnAccount(
  */
 export function openSubagentView(chatId: string, sessionId: string): void {
   const key = `${chatId}.${getChatById(chatId)?.active_agent.agent_id ?? chatId}.${sessionId}`;
-  connection?.openPath(subagentViewPath(key), "focus");
+  getShellConnection()?.openPath(subagentViewPath(key), "focus");
 }

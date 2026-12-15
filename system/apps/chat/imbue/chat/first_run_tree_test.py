@@ -8,9 +8,12 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.first_run_tree import idea_names
 from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import picked_first_run_suggestion
 from imbue.chat.first_run_tree import read_first_run_tree
 from imbue.chat.first_run_tree import write_first_run_tree
+from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
+from imbue.chat.suggestions import SuggestionSource
 
 _IDEAS_REPLY = (
     "Here are some ideas for what you might want to build for **Sales and Money** with your Gmail and Stripe:\n"
@@ -187,3 +190,35 @@ def test_a_reply_at_the_ideas_step_that_names_no_idea_is_left_to_the_general_pro
 @pytest.mark.parametrize("step", [FirstRunTreeStep.START, FirstRunTreeStep.DONE])
 def test_the_tree_has_no_say_outside_its_scripted_steps(step: FirstRunTreeStep) -> None:
     assert fixed_suggestions(step, _IDEAS_REPLY) is None
+
+
+def _offered(*suggestions: Suggestion, source: SuggestionSource = SuggestionSource.FIXED) -> ChatSuggestions:
+    return ChatSuggestions(after_event_id="evt-1", source=source, suggestions=suggestions)
+
+
+_IDEAS_OFFERED = _offered(
+    Suggestion(suggestion_id="idea-1", label="Sales CRM with follow-up reminders"),
+    Suggestion(suggestion_id="more-ideas", label="More ideas"),
+    Suggestion(suggestion_id="something-else", label="Something else"),
+)
+
+
+def test_a_message_that_is_an_offered_suggestions_words_picks_it_by_its_id() -> None:
+    at_ideas = FirstRunTree(step=FirstRunTreeStep.IDEAS)
+
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "Sales CRM with follow-up reminders") == "idea-1"
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "  More ideas\n") == "more-ideas"
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "something else") is None
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "I want a CRM, and More ideas") is None
+    assert picked_first_run_suggestion(at_ideas, None, "More ideas") is None
+
+
+def test_no_suggestion_is_picked_once_the_tree_is_done_nor_one_that_is_not_the_first_conversations_own() -> None:
+    generated = _offered(
+        Suggestion(suggestion_id="generated-1", label="Add a chart"), source=SuggestionSource.GENERATED
+    )
+    new_chat = _offered(Suggestion(suggestion_id="build_app", label="Build an app"))
+
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.DONE), _IDEAS_OFFERED, "More ideas") is None
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.IDEAS), generated, "Add a chart") is None
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.START), new_chat, "Build an app") is None

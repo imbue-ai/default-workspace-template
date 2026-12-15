@@ -38,6 +38,7 @@ const MARK_GLYPH_SIZE = 20;
 const SHEET_APP_GLYPH_SIZE = 32;
 const SHEET_MARK_GLYPH_SIZE = 20;
 const NO_MATCH_MESSAGE = "No apps or windows match";
+export const NOTHING_TO_OPEN_MESSAGE = "Nothing in this workspace can be opened yet.";
 /** How many words of the typed text a free-text row's caption repeats. */
 const PREVIEW_WORD_COUNT = 4;
 
@@ -228,11 +229,7 @@ function launcherSections(attrs: LauncherSectionsAttrs): m.Children {
           textRows.map((row, index) => rowView(row, textFrom + index, attrs)),
         ]),
     rows.length === 0
-      ? m(
-          "p",
-          { class: NO_MATCH_CLASS },
-          isNoMatch ? NO_MATCH_MESSAGE : "No apps are registered in this workspace yet.",
-        )
+      ? m("p", { class: NO_MATCH_CLASS }, isNoMatch ? NO_MATCH_MESSAGE : NOTHING_TO_OPEN_MESSAGE)
       : null,
   ];
 }

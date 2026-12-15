@@ -19,6 +19,7 @@ from ai_integration.account_index import numbered_provider
 from ai_integration.agy_exec import read_agy_gemini_api_key
 from flask import Flask
 from flask import Response
+from flask import request
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import StrictBool
@@ -29,6 +30,8 @@ from imbue.app_sdk.routes import error_response
 from imbue.app_sdk.routes import model_response
 from imbue.app_sdk.routes import parse_request_body
 from imbue.chat import accounts
+from imbue.chat.client_activity import report_provider_disconnected
+from imbue.chat.client_activity import report_provider_step
 from imbue.chat.harnesses.auth_flows import FlowError
 from imbue.chat.harnesses.auth_flows import FlowShape
 from imbue.chat.harnesses.auth_flows import FlowStart
@@ -48,6 +51,7 @@ from imbue.chat.harnesses.registry import list_account_options
 from imbue.chat.identity import forbid_unless_owner
 from imbue.chat.models import ModelOptionsResponse
 from imbue.chat.models import OkResponse
+from imbue.chat.request_helpers import refusal_response
 from imbue.chat.state import get_state
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -271,12 +275,37 @@ def read_first_run_provider_step() -> Response:
     )
 
 
-def finish_first_run_provider_step() -> Response:
-    """``POST /api/first-run/provider-step/done``: the owner pressed Skip or Next on the first run's provider page."""
+# The query parameter the first run's provider page names its client with: the id the shell framed it for.
+FIRST_RUN_CLIENT_PARAM: Final = "client_id"
+
+
+def _report_first_run_provider_step(is_done: bool) -> None:
+    """Tell the shell the provider page was shown or left, on the client the page named."""
+    report_provider_step(get_state().shell, is_done, request.args.get(FIRST_RUN_CLIENT_PARAM, ""))
+
+
+def note_first_run_provider_step_shown() -> Response:
+    """``POST /api/first-run/provider-step/shown``: the first run's provider page is on the owner's screen. Nothing
+    is recorded once the page is no longer owed, so a stale tab reports no page nobody is shown."""
     refusal = forbid_unless_owner()
     if refusal is not None:
         return refusal
-    get_state().agent_manager.finish_first_run_provider_step()
+    if get_state().agent_manager.is_first_run_provider_step_pending():
+        _report_first_run_provider_step(is_done=False)
+    return model_response(OkResponse())
+
+
+def finish_first_run_provider_step() -> Response:
+    """``POST /api/first-run/provider-step/done``: the owner pressed Skip or Next on the first run's provider page.
+    Only the press that ends the page is reported to the shell."""
+    refusal = forbid_unless_owner()
+    if refusal is not None:
+        return refusal
+    agent_manager = get_state().agent_manager
+    was_pending = agent_manager.is_first_run_provider_step_pending()
+    agent_manager.finish_first_run_provider_step()
+    if was_pending:
+        _report_first_run_provider_step(is_done=True)
     return model_response(OkResponse())
 
 
@@ -359,7 +388,8 @@ def start_flow() -> Response:
     except accounts.AccountError as e:
         return _error_response(str(e), status_code=404)
     except FlowError as e:
-        return _error_response(str(e))
+        logger.warning("A sign-in could not be started: {}", e)
+        return refusal_response(str(e), 400, user_facing_message=e.user_facing_message, is_routine=e.is_routine)
     return model_response(started)
 
 
@@ -427,10 +457,12 @@ def abort_flow(flow_id: str) -> Response:
 def delete_account(account_id: str) -> Response:
     """Remove an account. Chats bound to it keep their transcripts and stop taking messages until
     they move to another provider. The confirmation is the client's job."""
+    credential_kind = accounts.read_credential_kind(account_id)
     try:
-        accounts.delete_account(account_id)
+        removed = accounts.delete_account(account_id)
     except accounts.AccountError as e:
         return _error_response(str(e), status_code=404)
+    report_provider_disconnected(get_state().shell, removed.lane, removed.seq, credential_kind)
     return model_response(OkResponse())
 
 
@@ -471,6 +503,7 @@ ROUTE_TABLE: Final[RouteTable] = {
     ),
     ("GET", "/api/accounts/{account_id}/model-options"): RouteModels(response_model=ModelOptionsResponse),
     ("GET", "/api/first-run/provider-step"): RouteModels(response_model=FirstRunProviderStepResponse),
+    ("POST", "/api/first-run/provider-step/shown"): RouteModels(response_model=OkResponse),
     ("POST", "/api/first-run/provider-step/done"): RouteModels(response_model=OkResponse),
 }
 
@@ -494,6 +527,9 @@ def register_routes(application: Flask) -> None:
         "/api/accounts/<account_id>/model-options", view_func=account_model_options, methods=["GET"]
     )
     application.add_url_rule("/api/first-run/provider-step", view_func=read_first_run_provider_step, methods=["GET"])
+    application.add_url_rule(
+        "/api/first-run/provider-step/shown", view_func=note_first_run_provider_step_shown, methods=["POST"]
+    )
     application.add_url_rule(
         "/api/first-run/provider-step/done", view_func=finish_first_run_provider_step, methods=["POST"]
     )

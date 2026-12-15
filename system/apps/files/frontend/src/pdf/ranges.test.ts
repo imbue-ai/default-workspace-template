@@ -77,6 +77,18 @@ describe("opening a PDF", () => {
     );
   });
 
+  it("fails in the sentence a refusal the server answers as JSON gives for people", async () => {
+    const refusal = {
+      detail: "GET /a.pdf: [Errno 13] Permission denied",
+      user_facing_message: "You don't have permission to open this.",
+      kind: "permission_denied",
+    };
+    const { fetch } = fetchAnswering(answer(403, JSON.stringify(refusal), { "Content-Type": "application/json" }));
+    await expect(openRanged("/a.pdf", fetch)).rejects.toThrow(
+      new ServerError("Couldn't read /a.pdf: You don't have permission to open this.", 403),
+    );
+  });
+
   it("fails on a range that does not start at the file's start", async () => {
     const { fetch } = fetchAnswering(answer(206, bytes(1), { "Content-Range": "bytes 5-5/10" }));
     await expect(openRanged("/a.pdf", fetch)).rejects.toThrow(ServerError);

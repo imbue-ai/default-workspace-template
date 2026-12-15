@@ -40,8 +40,19 @@ import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
 import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
-import { failureBody, holdRootNotices, raiseRootNotice } from "./rootNotice";
+import { askRootConfirm } from "./rootConfirm";
+import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
+import {
+  describeDeleteFailure,
+  describeMakeMainFailure,
+  describeRenameFailure,
+  describeRunVerbFailure,
+  isListVerbUnanswered,
+} from "./rootFailures";
+import type { RunVerb } from "./rootFailures";
 import { NameTakenError, destroyChat, makeMainChat, renameChat, restartChat, startChat, stopChat } from "./verbs";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { addChatsUpdatedListener, removeChatsUpdatedListener } from "../models/Chats";
 import { foldOwnerKey, getParticipant, participantName } from "../models/Participants";
 import { participantPicture } from "../views/participant-picture";
 import { isAgentStarted, isRoom, startsWithMainChat } from "./rows";
@@ -133,19 +144,15 @@ const railMenu = createMenu({
   },
 });
 
-// Notices wait while a name field is open: a notice would take the focus from the field, and its blur would save
-// whatever is half typed there.
 function beginRename(row: ChatRow, draft: string = row.title, error: string | null = null): void {
   rename = { chatId: row.chatId, draft, error };
-  holdRootNotices(true);
 }
 
 function endRename(): void {
   rename = null;
-  holdRootNotices(false);
 }
 
-/** A chat list arrived: a chat that left it takes its name field with it, which would otherwise hold notices for good. */
+/** A chat list arrived: a chat that left it takes its name field with it. */
 export function endRenameOfUnlisted(listed: ReadonlySet<string>): void {
   if (rename !== null && !listed.has(rename.chatId)) endRename();
 }
@@ -170,7 +177,7 @@ function takenNameSentence(title: string): string {
 
 /** Keep the typed name: the field closes at once on the new name, and a refusal brings back the old name. A name
  *  another chat has keeps the field open with a line saying so (Enter) or puts the old name back (leaving the field);
- *  any other refusal says why in a notice. */
+ *  any other refusal says why in a toast. */
 function commitRename(row: ChatRow, isLeaving: boolean): void {
   if (rename === null || rename.chatId !== row.chatId) return;
   const title = rename.draft.trim();
@@ -210,42 +217,51 @@ function refuseRename(row: ChatRow, title: string, error: unknown): void {
     m.redraw();
     return;
   }
-  raiseRootNotice({
-    title: isRoom(row) ? "Couldn't rename the room" : "Couldn't rename the chat",
-    body: failureBody(error, {
-      refused: `"${row.title}" was not renamed to "${title}".`,
-      unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" was renamed to "${title}".`,
-    }),
-    retry: { label: "Rename again", run: () => void reopenRename(row, title, null, true) },
+  // Try again opens the name field again on the name typed, which may be what was refused.
+  toastChatFailure(describeRenameFailure(error, row.title, title), {
+    actions: [tryAgainToastAction(() => void reopenRename(row, title, null, true))],
   });
 }
 
 function setRunningFromMenu(row: ChatRow, isRunning: boolean): void {
   const verb = isRunning ? startChat : stopChat;
-  verb(row.chatId).catch((error: unknown) => {
-    alert(
-      `Could not ${isRunning ? "restart" : "stop"} "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`,
-    );
+  verb(row.chatId).catch((error: unknown) =>
+    toastRunVerbFailure(error, row, isRunning ? "start" : "stop", () => setRunningFromMenu(row, isRunning)),
+  );
+}
+
+/** A refused or unanswered run verb. A stop or a start is safe to repeat, so Try again is offered even when nothing
+ *  answered, but not for a chat that is gone. */
+function toastRunVerbFailure(error: unknown, row: ChatRow, verb: RunVerb, again: () => void): void {
+  toastChatFailure(describeRunVerbFailure(error, row.title, verb), {
+    actions: describeRequestFailure(error).kind === "chat_gone" ? [] : [tryAgainToastAction(again)],
   });
 }
 
 /** Restart a running chat's agent, asking first when that would cut short what it is doing. */
 function restartFromMenu(row: ChatRow): void {
-  if (
-    row.status === "working" &&
-    !confirm(`"${row.title}" is in the middle of something. Restarting it stops what it is doing.\n\nRestart anyway?`)
-  ) {
+  const restart = (): void => {
+    restartChat(row.chatId).catch((error: unknown) => toastRunVerbFailure(error, row, "restart", restart));
+  };
+  if (row.status !== "working") {
+    restart();
     return;
   }
-  restartChat(row.chatId).catch((error: unknown) => {
-    alert(`Could not restart "${row.title}".\n\n${error instanceof Error ? error.message : String(error)}`);
+  askRootConfirm({
+    title: "Restart the chat",
+    question: [m("strong", row.title), " is in the middle of something. Restarting it stops what it is doing."],
+    confirmLabel: "Restart",
+    onConfirm: restart,
   });
 }
 
 function makeMainFromMenu(row: ChatRow): void {
-  makeMainChat(row.chatId).catch((error: unknown) => {
-    alert(`Could not make "${row.title}" the main chat.\n\n${error instanceof Error ? error.message : String(error)}`);
-  });
+  const makeMain = (): void => {
+    makeMainChat(row.chatId).catch((error: unknown) =>
+      toastChatFailure(describeMakeMainFailure(error, row.title), { actions: [tryAgainToastAction(makeMain)] }),
+    );
+  };
+  makeMain();
 }
 
 /** What a row's menu needs of the root: the rows, the one shown, how to show another, word of a refused delete, and
@@ -273,42 +289,62 @@ export function referenceRowsFor(
 
 /** Delete from the menu, after asking: the chat leaves the list at once, and when it is the chat the root shows, the
  *  root moves to the next one in the list (to none, for the last chat). A refusal brings the chat back and says why in
- *  a notice, which can try again. */
+ *  a toast, which can try again. */
 function deleteFromMenu(attrs: RowMenuContext, row: ChatRow): void {
-  const isConfirmed = window.confirm(
-    isRoom(row)
-      ? `Delete "${row.title}"?\n\nThis removes the room and its messages. It cannot be undone.`
-      : `Delete "${row.title}"?\n\nThis ends its agent and removes its conversation. It cannot be undone.`,
-  );
-  if (isConfirmed) deleteChat(attrs, row);
+  askRootConfirm({
+    title: isRoom(row) ? "Delete room" : "Delete chat",
+    question: ["Delete ", m("strong", row.title), "?"],
+    details: isRoom(row)
+      ? "This removes the room and its messages. It cannot be undone."
+      : "This ends its agent and removes its conversation. It cannot be undone.",
+    confirmLabel: "Delete",
+    onConfirm: () => deleteChat(attrs, row),
+  });
 }
 
 function deleteChat(attrs: RowMenuContext, row: ChatRow): void {
   const next = attrs.rows.find((candidate) => candidate.chatId !== row.chatId);
+  // Off the list before the selection moves: picking none fills the empty slot from the list, which would otherwise
+  // pick this chat again.
   showPendingDelete(row.chatId);
   if (row.chatId === attrs.selectedChatId) attrs.onPick(next?.chatId ?? null);
   m.redraw();
   destroyChat(row.chatId).catch((error: unknown) => {
-    dropPendingDelete(row.chatId);
-    attrs.onDeleteRefused();
+    const isUnanswered = isListVerbUnanswered(error);
+    if (isUnanswered) {
+      // The delete may have run: the chat stays off the list until the next list says whether it is still there.
+      dropPendingDeleteOnNextUpdate(row.chatId);
+    } else {
+      dropPendingDelete(row.chatId);
+      attrs.onDeleteRefused();
+    }
+    m.redraw();
     console.warn(`[chat-root] could not delete chat ${row.chatId}`, error);
-    raiseRootNotice({
-      title: isRoom(row) ? "Couldn't delete the room" : "Couldn't delete the chat",
-      body: failureBody(error, {
-        refused: `"${row.title}" was not deleted.`,
-        unanswered: `The workspace didn't answer, so it isn't known whether "${row.title}" was deleted.`,
-      }),
-      retry: {
-        label: "Try again",
-        // A chat gone from the list was deleted after all or is being deleted again, so there is nothing to retry.
-        run: () => {
-          const context = latestMenuContext ?? attrs;
-          const listed = context.rows.find((candidate) => candidate.chatId === row.chatId);
-          if (listed !== undefined) deleteChat(context, listed);
-        },
-      },
+    // Nothing answered, so the delete may have run, or the chat app's own sentence says how it was left: Try again
+    // could only meet that again.
+    const isRepeatable = !isUnanswered && describeRequestFailure(error).cause !== "user_facing";
+    toastChatFailure(describeDeleteFailure(error, row.title), {
+      actions: isRepeatable
+        ? [
+            tryAgainToastAction(() => {
+              // A chat gone from the list was deleted after all or is being deleted again, so there is nothing to retry.
+              const context = latestMenuContext ?? attrs;
+              const listed = context.rows.find((candidate) => candidate.chatId === row.chatId);
+              if (listed !== undefined) deleteChat(context, listed);
+            }),
+          ]
+        : [],
     });
   });
+}
+
+function dropPendingDeleteOnNextUpdate(chatId: string): void {
+  const listener = (): void => {
+    removeChatsUpdatedListener(listener);
+    dropPendingDelete(chatId);
+    m.redraw();
+  };
+  addChatsUpdatedListener(listener);
 }
 
 /** The rows a chat's menu offers, ending with ``trailingRows``: the element menu's rows for the element

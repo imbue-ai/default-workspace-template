@@ -1,6 +1,8 @@
 /**
  * Confirmation dialog for an irreversible verb: deleting an instance off the
- * machine, or removing something that cannot simply be put back.
+ * machine, or removing something that cannot simply be put back. Escape and a
+ * backdrop press cancel, and Cancel takes the focus on open, so Enter does not
+ * land on the verb.
  */
 
 import m from "mithril";
@@ -38,9 +40,18 @@ export const DestroyConfirmDialog: m.Component<DestroyConfirmDialogAttrs> = {
       Modal,
       {
         onDismiss: onCancel,
+        onEscape: onCancel,
         title,
         actions: [
-          m(Button, { extra: "destroy-dialog-btn-cancel", onclick: onCancel }, "Cancel"),
+          m(
+            Button,
+            {
+              extra: "destroy-dialog-btn-cancel",
+              oncreate: (buttonVnode) => (buttonVnode.dom as HTMLButtonElement).focus(),
+              onclick: onCancel,
+            },
+            "Cancel",
+          ),
           m(Button, { variant: "destructive", extra: "destroy-dialog-btn-destroy", onclick: onConfirm }, confirmLabel),
         ],
       },

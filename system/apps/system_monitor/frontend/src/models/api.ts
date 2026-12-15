@@ -23,7 +23,7 @@ export interface DiskFigures {
   free: number;
 }
 
-export type StopKind = "chat" | "code-helpers" | "app";
+export type StopKind = "chat" | "worker" | "code-helpers" | "checks" | "app" | "browser";
 
 export interface StopTarget {
   kind: StopKind;
@@ -152,18 +152,23 @@ export async function startDiskScan(): Promise<void> {
   await fetch("/api/disk/scan", { method: "POST" });
 }
 
-/** Stop what a Stop button names: "" once it is stopped, else what went wrong, in words to show. */
-export async function stopTarget(target: StopTarget, verb: string): Promise<string> {
+/** How a stop went: done, refused because it is in use and was not forced (with what it is doing), or refused. */
+export type StopOutcome =
+  { kind: "stopped" } | { kind: "in use"; detail: string } | { kind: "refused"; detail: string };
+
+/** Stop what a Stop button names; ``isForced`` stops it even while it is in use. */
+export async function stopTarget(target: StopTarget, verb: string, isForced: boolean): Promise<StopOutcome> {
   try {
     const response = await fetch("/api/stop", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ kind: target.kind, id: target.id }),
+      body: JSON.stringify({ kind: target.kind, id: target.id, force: isForced }),
     });
-    if (response.ok) return "";
-    const body = (await response.json().catch(() => ({}))) as { detail?: string };
-    return body.detail || `Could not ${verb.toLowerCase()} it (${response.status})`;
+    if (response.ok) return { kind: "stopped" };
+    const body = (await response.json().catch(() => ({}))) as { detail?: string; needs_force?: boolean };
+    const detail = body.detail || `Could not ${verb.toLowerCase()} it (${response.status})`;
+    return body.needs_force === true && !isForced ? { kind: "in use", detail } : { kind: "refused", detail };
   } catch {
-    return `Could not ${verb.toLowerCase()} it: the workspace did not answer`;
+    return { kind: "refused", detail: `Could not ${verb.toLowerCase()} it: the workspace did not answer` };
   }
 }

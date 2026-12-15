@@ -5,14 +5,16 @@
  * stacking order, interactive (inert unless focused on a touch client), hidden when minimized,
  * parked while the windows in front cover them, destroyed when closed; they are greeted after
  * every load, told shown and hidden, and follow their windows' stored paths in place or by
- * reload; their own ``shell:location``, ``shell:focused``, ``shell:open``, and
- * ``shell:start-with-text`` reach the store; they are asked where a control the tour points at is,
- * and their answers are placed on the shell's viewport; and the window whose page the document's
- * focus lands in is raised.
+ * reload; their own ``shell:location``, ``shell:focused``, ``shell:open``,
+ * ``shell:start-with-text``, and ``shell:report-bug`` reach the store; they are asked where a control
+ * the tour points at is, and their answers are placed on the shell's viewport; and the window whose
+ * page the document's focus lands in is raised.
  */
 import "../testing/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  SHELL_ASK_AGENT,
+  SHELL_ASK_AGENT_RESULT,
   SHELL_CAPABILITIES,
   SHELL_ATTACH_FILES,
   SHELL_CLOSE_REQUEST,
@@ -27,6 +29,7 @@ import {
   SHELL_MESSAGE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
+  SHELL_REPORT_BUG,
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
@@ -35,13 +38,17 @@ import {
   SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
   SHELL_CONTENT_HEIGHT,
+  SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
   SHELL_THEME,
   SHELL_START_WITH_TEXT,
+  SHELL_START_WITH_TEXT_RESULT,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { PageBox, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import type { PageBox, ReportedFailure, ShellCoachCardPlace } from "@imbue/workspace-ui/src/app_contract";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import { BOTTOM_RIGHT_QUARTER_FRAME } from "../geometry/frames";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { pendingInputReportsForTesting, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
@@ -52,6 +59,7 @@ import { activeFocusedWindowId, activePlacements } from "../reducers/desktopStat
 import { DesktopStore } from "../store/DesktopStore";
 import { FakeDesktopApi, FakeDesktopSocket, offerApps, settle } from "../testing/fakeShell";
 import {
+  appChatLaunchPathRecord,
   appRecord,
   desktopRecord,
   launchPathRecord,
@@ -75,7 +83,8 @@ import type { LivePagesOptions } from "./livePages";
 const METRICS = themeMetricsRecord();
 const CLIENT = "client-1";
 const NO_LINK = { desktopId: null, open: null, launch: null };
-const docs = appRecord("docs", { url: "http://127.0.0.1:7001" });
+// Docs is built in; Notes is a user's own app, whose pages never offer Report a bug.
+const docs = appRecord("docs", { url: "http://127.0.0.1:7001", system: true });
 const notes = appRecord("notes", { url: "http://127.0.0.1:7002" });
 
 let api: FakeDesktopApi;
@@ -86,6 +95,7 @@ let host: HTMLElement;
 let windows: HTMLElement;
 let overviewTiles: HTMLElement;
 let layer: LivePagesLayer;
+let bugReportsOpened: (ReportedFailure | null)[];
 /** The coach cards the pages asked the layer for, as a text and the place each names. */
 let coachCards: [string, ShellCoachCardPlace][] = [];
 /** What the layers said, each time they said it, of whether any page has an agent working in it. */
@@ -323,7 +333,9 @@ beforeEach(async () => {
     modes: { isPhone: false, isTouch: false },
     redraw: () => undefined,
     reloadInterface: () => undefined,
+    reportBug: (failure) => void bugReportsOpened.push(failure),
   });
+  bugReportsOpened = [];
   store.setBackdropSize({ width: 1000, height: 800 });
   backdrop = document.createElement("div");
   backdrop.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800 }) as DOMRect;
@@ -962,12 +974,14 @@ describe("the contract", () => {
         desktopId: "home",
         app: "docs",
         path: "/?doc=1",
+        canReportBug: false,
         opensLocalFiles: false,
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
         drawsContextMenus: false,
         isViewing: false,
+        shellId: expect.any(String),
       },
       // The theme the page wears follows every handshake (workspace-themes plan section 5.3).
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
@@ -986,12 +1000,14 @@ describe("the contract", () => {
         desktopId: "home",
         app: "docs",
         path: "/?doc=1",
+        canReportBug: false,
         opensLocalFiles: false,
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
         drawsContextMenus: false,
         isViewing: false,
+        shellId: expect.any(String),
       },
       { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
       { type: SHELL_HIDDEN },
@@ -1025,6 +1041,80 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_CAPABILITIES, navigation: false });
     layer.reconcile();
     expect(spy.mock.calls.map((call) => call[0].type)).toEqual([SHELL_HANDSHAKE, SHELL_THEME, SHELL_HIDDEN]);
+  });
+
+  it("hands every loaded page a fresh handshake when the embedder's word on Report a bug changes", () => {
+    const spy = spyOnFrame("win-1");
+    load("win-1");
+    const { shellId } = spy.mock.calls[0][0] as { shellId: string };
+    expect(shellId).toMatch(/^[0-9a-f]{8,}$/);
+    spy.mockClear();
+
+    store.setCanReportBug(true);
+    expect(spy.mock.calls.map((call) => call[0])).toEqual([
+      {
+        type: SHELL_HANDSHAKE,
+        clientId: CLIENT,
+        windowId: "win-1",
+        desktopId: "home",
+        app: "docs",
+        path: "/?doc=1",
+        canReportBug: true,
+        opensLocalFiles: false,
+        opensWorkspaceSettings: false,
+        showsCoachMarks: false,
+        declinesProviderRelay: false,
+        drawsContextMenus: false,
+        isViewing: false,
+        shellId,
+      },
+      { type: SHELL_THEME, theme: "standard", revision: "", isPreview: false, workspaceColor: null },
+    ]);
+    store.setCanReportBug(true);
+    expect(spy).toHaveBeenCalledTimes(2);
+    store.setCanReportBug(false);
+    expect(spy.mock.calls[2][0]).toMatchObject({ type: SHELL_HANDSHAKE, windowId: "win-1", canReportBug: false });
+  });
+
+  it("greets a page that loads after the embedder spoke with its word on Report a bug, and none before it loads", () => {
+    const spy = spyOnFrame("win-1");
+    store.setCanReportBug(true);
+    expect(spy).not.toHaveBeenCalled();
+    load("win-1");
+    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, windowId: "win-1", canReportBug: true });
+  });
+
+  it("opens the bug report about a page's shell:report-bug failure only while the embedder opens one", () => {
+    const failure = { message: "Docs couldn't save. Try again.", details: "HTTP 500" };
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, ...failure });
+    expect(bugReportsOpened).toEqual([]);
+    store.setCanReportBug(true);
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, ...failure });
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: null });
+    expect(bugReportsOpened).toEqual([failure, { message: "Docs couldn't save.", details: null }]);
+  });
+
+  it("tells a user's own app's page it cannot report a bug, and drops a shell:report-bug it sends anyway", () => {
+    store.setCanReportBug(true);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    const spy = spyOnFrame("win-2");
+    load("win-2");
+    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, app: "notes", canReportBug: false });
+    messageFromPage("win-2", { type: SHELL_REPORT_BUG, message: "Notes couldn't save.", details: "HTTP 500" });
+    expect(bugReportsOpened).toEqual([]);
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: "HTTP 500" });
+    expect(bugReportsOpened).toEqual([{ message: "Docs couldn't save.", details: "HTTP 500" }]);
+  });
+
+  it("opens the bug report with nothing attached for a shell:report-bug whose payload holds no failure", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    store.setCanReportBug(true);
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG });
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: 42 });
+    messageFromPage("win-1", { type: SHELL_REPORT_BUG, message: "  ", details: "HTTP 500" });
+    expect(bugReportsOpened).toEqual([null, null, null]);
+    warn.mockRestore();
   });
 
   it("tells a page in its handshake whether the embedder opens its settings for the files shared from the computer", () => {
@@ -1481,13 +1571,200 @@ describe("the contract", () => {
       notes,
     ];
     offerApps(api, socket, textApps);
-    messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "hello there" });
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "hello there", requestId: "req-0" });
     await settle();
     expect(api.calls).toContain(`launch:home:docs:new:{"message":"hello there"}:new`);
     expect(api.calls).toContain("openWindow:home:docs:/new?message=hello+there:new");
+    expect(spy).toHaveBeenCalledWith({ type: SHELL_START_WITH_TEXT_RESULT, requestId: "req-0", isOpened: true }, "*");
     messageFromPage("win-1", { type: SHELL_START_WITH_TEXT });
     await settle();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("shell:start-with-text ignored"));
+    warn.mockRestore();
+  });
+
+  /** The Docs app (``win-1`` is a window of it) beside a chat-like app that declares where an ask about an app
+   *  goes and where a typed text goes. */
+  function offerDocsAndAnAppThatTakesAsks(): void {
+    offerApps(api, socket, [
+      appRecord("docs", { url: "http://127.0.0.1:7001", display_name: "Docs" }),
+      appRecord("chat", {
+        url: "http://127.0.0.1:7003",
+        launch_paths: [
+          launchPathRecord({ id: "main", path: "/main", params: ["message"], text_param: "message" }),
+          appChatLaunchPathRecord(),
+          launchPathRecord({ id: "draft", path: "/draft", params: ["message"], draft_param: "message" }),
+        ],
+      }),
+      notes,
+    ]);
+    api.postLaunchAnswer = "/?chat=agent-docs";
+  }
+
+  it("runs a page's shell:ask-agent as an ask about its window's app, and answers the page once the chat is shown", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-1" });
+    await settle();
+    expect(api.calls.filter((call) => call.startsWith("launch"))).toEqual([
+      `launch:home:chat:app-chat:${JSON.stringify({
+        app: "docs",
+        app_display_name: "Docs",
+        message: "/assist This is about the Docs app (`docs`, window `win-1`).\n\nFix this.",
+      })}:show:beside:win-1`,
+    ]);
+    expect(spy).toHaveBeenCalledWith({ type: SHELL_ASK_AGENT_RESULT, requestId: "req-1", isOpened: true }, "*");
+    expect(store.toasts.current()).toEqual([]);
+
+    // A page that asks for the main chat gets the primary text action; a delivery the shell does not know is the
+    // default one.
+    const launches = (): string[] => api.calls.filter((call) => call.startsWith("launch"));
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2", delivery: "main-chat" });
+    await settle();
+    expect(launches()[1]).toMatch(/^launch:home:chat:main:/);
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-3", delivery: "elsewhere" });
+    await settle();
+    expect(launches()[2]).toMatch(/^launch:home:chat:app-chat:/);
+  });
+
+  it("answers a refused ask with the failure and toasts it", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    api.refusal = "chat refused the launch: no account is signed in";
+    const failure = {
+      message: "Chat couldn't open that.",
+      details: "HTTP 400\nchat refused the launch: no account is signed in",
+      isHelpOwed: false,
+    };
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-2" });
+    await settle();
+    expect(spy).toHaveBeenCalledWith(
+      { type: SHELL_ASK_AGENT_RESULT, requestId: "req-2", isOpened: false, failure },
+      "*",
+    );
+    expect(store.toasts.current()).toMatchObject([
+      { message: failure.message, details: failure.details, isLasting: true, actions: [] },
+    ]);
+  });
+
+  it("toasts a refused ask that owes help with Draft it in a chat and Report a bug, filing what the agent was asked", async () => {
+    offerDocsAndAnAppThatTakesAsks();
+    api.refusal = new HttpError(
+      readFailure({
+        status: 502,
+        body: { detail: "chat answered the launch with 500 instead of a page path" },
+        rawText: null,
+        requestKind: "change",
+      }),
+    );
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-4" });
+    await settle();
+    const [toast] = store.toasts.current();
+    expect(toast).toMatchObject({
+      message: "Chat couldn't open that.",
+      details:
+        "HTTP 502\nchat answered the launch with 500 instead of a page path\n\nWhat the agent was asked:\nFix this.",
+      isLasting: true,
+      isAgentOffered: false,
+      isBugReportOffered: true,
+    });
+    expect(toast.actions.map((action) => action.label)).toEqual(["Draft it in a chat"]);
+
+    // Draft it in a chat leaves the same ask unsent in a chat's message box.
+    api.refusal = null;
+    toast.actions[0].run();
+    await settle();
+    expect(api.calls.filter((call) => call.startsWith("launch")).pop()).toBe(
+      `launch:home:chat:draft:${JSON.stringify({
+        message: "/assist This is about the Docs app (`docs`, window `win-1`).\n\nFix this.",
+      })}:new`,
+    );
+  });
+
+  it("toasts a page's refused start itself, as for Routines' add field", async () => {
+    offerApps(api, socket, [
+      appRecord("docs", {
+        url: "http://127.0.0.1:7001",
+        launch_paths: [launchPathRecord({ id: "new", path: "/new", params: ["message"], text_param: "message" })],
+      }),
+      notes,
+    ]);
+    api.refusal = "docs refused the launch: no account is signed in";
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", {
+      type: SHELL_START_WITH_TEXT,
+      text: "Add a routine: water the plants",
+      requestId: "r-1",
+    });
+    await settle();
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ requestId: "r-1", isOpened: false }), "*");
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "Docs couldn't open that.",
+        details: "HTTP 400\ndocs refused the launch: no account is signed in",
+        isLasting: true,
+      },
+    ]);
+  });
+
+  it("toasts a page's start it has no app for as a plain note", async () => {
+    offerApps(api, socket, [notes]);
+    messageFromPage("win-1", { type: SHELL_START_WITH_TEXT, text: "Build me a page", requestId: "r-2" });
+    await settle();
+    expect(store.toasts.current()).toMatchObject([
+      { message: "No app in this workspace can start a chat.", details: null, isLasting: false },
+    ]);
+  });
+
+  it("answers a page's draft ask that has nowhere to go with the reason, and toasts it once", async () => {
+    offerApps(api, socket, [notes]);
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "d-1", delivery: "draft" });
+    await settle();
+    const failure = { message: "No app in this workspace can take a draft.", details: null, isHelpOwed: false };
+    expect(spy).toHaveBeenCalledWith(
+      { type: SHELL_ASK_AGENT_RESULT, requestId: "d-1", isOpened: false, failure },
+      "*",
+    );
+    expect(store.toasts.current()).toMatchObject([{ message: failure.message, isLasting: false }]);
+  });
+
+  it("answers a page's shell:ask-agent with the fallback failure when the launch throws", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(store, "askAgent").mockRejectedValue(new Error("layout state is gone"));
+    const spy = spyOnFrame("win-1");
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this.", requestId: "req-3" });
+    await settle();
+    expect(spy).toHaveBeenCalledWith(
+      {
+        type: SHELL_ASK_AGENT_RESULT,
+        requestId: "req-3",
+        isOpened: false,
+        failure: {
+          message: "The workspace couldn't do that.",
+          details: "layout state is gone",
+          isHelpOwed: true,
+        },
+      },
+      "*",
+    );
+    // The shell's own toast carries it, owing help (with Report a bug where it can open).
+    expect(store.toasts.current()).toMatchObject([
+      {
+        message: "The workspace couldn't do that.",
+        isLasting: true,
+        isHelpOwed: true,
+      },
+    ]);
+    error.mockRestore();
+  });
+
+  it("ignores a page's shell:ask-agent that carries no request id", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    messageFromPage("win-1", { type: SHELL_ASK_AGENT, text: "Fix this." });
+    await settle();
+    expect(api.calls.some((call) => call.startsWith("launch"))).toBe(false);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("carried no request id"));
     warn.mockRestore();
   });
 
@@ -1822,6 +2099,29 @@ describe("the contract", () => {
     messageFromPage("win-1", { type: SHELL_START_TOUR });
 
     expect(tourStarts).toBe(1);
+  });
+
+  it("reports a page's shell:onboarding-activity under the app of the page's window, and drops what is no report", () => {
+    messageFromPage("win-1", {
+      type: SHELL_ONBOARDING_ACTIVITY,
+      kind: "checklist_item_clicked",
+      itemId: "connect_data",
+      isDone: false,
+      app: "somebody-else",
+    });
+    messageFromPage("win-1", {
+      type: SHELL_ONBOARDING_ACTIVITY,
+      kind: "getting_started_action",
+      actionKind: "app_added",
+      actionKey: "weather-desk",
+    });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "page_scrolled" });
+    messageFromPage("win-1", { type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "tour" });
+
+    expect(api.onboardingActivities).toEqual([
+      { kind: "checklist_item_clicked", app: "docs", itemId: "connect_data", isDone: false },
+      { kind: "getting_started_action", app: "docs", actionKind: "app_added", actionKey: "weather-desk" },
+    ]);
   });
 
   it("asks a page where a control the tour points at is, and passes on what the page says", () => {
