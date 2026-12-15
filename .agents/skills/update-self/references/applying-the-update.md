@@ -50,7 +50,8 @@ them, including behavior the shell depends on from every app page (the
 `shell:input` activity reports its presence reads). An update applied without
 the rebuild leaves every page running the old code while the tree says
 otherwise. The apply command does the rebuild itself: a change under any
-frontend source directory or `workspace_ui` re-emits the bundles. So the rule
+frontend source directory or a library they compile in (`workspace_ui`,
+`workspace_voice`) re-emits the bundles. So the rule
 matters only when landing such an update any other way: never hand-apply one
 without running `npm run build` for every affected frontend.
 
