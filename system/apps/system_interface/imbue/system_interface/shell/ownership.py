@@ -6,6 +6,7 @@ stays a function of the records alone.
 
 from collections.abc import Mapping
 from collections.abc import Sequence
+from typing import Final
 
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import OWNER_PARTICIPANT_KEY
@@ -20,6 +21,9 @@ from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.pure import pure
 from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.errors import DesktopValueError
+
+# How a visiting agent's participant key starts (``participant_key_of``): ``agent:<agent id>``.
+_AGENT_KEY_PREFIX: Final[str] = "agent:"
 
 
 @pure
@@ -74,11 +78,17 @@ def shortcut_holder_of_desktop(desktop: Desktop) -> ParticipantKey:
 
 @pure
 def shortcut_holder_of_client(client: ClientRecord | None) -> ParticipantKey:
-    """Whose shortcuts an op aimed at a client reads and edits: the visiting user the client last arrived as, else
-    the workspace owner (whose clients record no user, as a client from before the record kept one does not)."""
-    if client is None or client.user_id is None:
+    """Whose shortcuts an op aimed at a client reads and edits, the same person ``shortcut_holder_of`` names for a
+    request from that client: the visiting user it last arrived as, else the visiting agent it arrived as, else the
+    workspace owner (whose clients record no user under either of the owner's keys, as a client from before the
+    record kept one does not)."""
+    if client is None:
         return OWNER_PARTICIPANT_KEY
-    return ParticipantKey(f"user:{client.user_id}")
+    if client.user_id is not None:
+        return ParticipantKey(f"user:{client.user_id}")
+    if client.participant is not None and client.participant.startswith(_AGENT_KEY_PREFIX):
+        return client.participant
+    return OWNER_PARTICIPANT_KEY
 
 
 @pure

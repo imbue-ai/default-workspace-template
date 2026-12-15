@@ -675,10 +675,10 @@ def test_a_person_with_no_list_is_edited_from_a_copy_of_the_owners_which_stays_a
     assert edited.is_written is True
     assert edited.shortcuts == (shortcut_at("files", "open", 2, 1),)
     assert store.list_shortcuts() == {_OWNER: _HOME_LIST, _ALICE: edited.shortcuts}
-    # An edit that changes nothing still leaves a person without a list holding one.
+    # An edit that changes nothing gives a person without a list none: they go on following the owner's.
     kept = store.edit(_BOB, lambda held: without_shortcut(held, AppName("nope"), LaunchPathId("new")))
-    assert kept.is_written is True and kept.shortcuts == _HOME_LIST
-    assert store.list_shortcuts() == {_OWNER: _HOME_LIST, _ALICE: edited.shortcuts, _BOB: _HOME_LIST}
+    assert kept.is_written is False and kept.shortcuts == _HOME_LIST
+    assert store.list_shortcuts() == {_OWNER: _HOME_LIST, _ALICE: edited.shortcuts}
 
 
 def test_an_edit_is_refused_while_no_list_stands(tmp_path: Path) -> None:

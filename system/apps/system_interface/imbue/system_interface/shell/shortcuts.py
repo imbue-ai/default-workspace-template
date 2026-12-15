@@ -225,15 +225,16 @@ class ShortcutStore(MutableModel):
         self, person: ParticipantKey, transform: Callable[[tuple[DesktopShortcut, ...]], tuple[DesktopShortcut, ...]]
     ) -> ShortcutsEditOutcome:
         """Apply one edit to a person's list and store it; a person with none on file is edited from a copy of the
-        workspace owner's, which is what their backdrop was drawing. An edit that changes nothing writes nothing.
-        Raises LayoutOpError while no list stands at all (a fresh workspace whose registry has not been read)."""
+        workspace owner's, which is what their backdrop was drawing. An edit that changes nothing writes nothing, so
+        it leaves a person with no list following the workspace owner's. Raises LayoutOpError while no list stands
+        at all (a fresh workspace whose registry has not been read)."""
         with STATE_FILES_LOCK:
             lists = self._read_unlocked()
             if lists is None:
                 raise LayoutOpError("there are no shortcuts to edit yet")
             current = shortcuts_shown_for(lists, person)
             edited = transform(current)
-            if person in lists and edited == current:
+            if edited == current:
                 return ShortcutsEditOutcome(shortcuts=current, is_written=False)
             self._write_unlocked({**lists, person: edited})
         return ShortcutsEditOutcome(shortcuts=edited, is_written=True)

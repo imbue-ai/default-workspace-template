@@ -1969,6 +1969,29 @@ def test_a_shortcut_op_aimed_at_a_visitors_client_edits_that_visitors_list(clien
     assert _op(client, "shortcuts", {"client": "ghost"}, None).status_code == 404
 
 
+def test_a_shortcut_op_names_the_person_a_request_from_that_client_would(client: FlaskClient, app: Flask) -> None:
+    """An op aimed at a client and that client's own request edit the same list: a visiting agent's client is the
+    agent's, not the workspace owner's, and the owner's client is the owner's under either of the owner's keys."""
+    agent = RequestIdentity(owner=False, agent_id="agent-1")
+    signed_in_owner = RequestIdentity(owner=True, user_id="user-owner", email="owner@example.com")
+    agents_client_id = _arrive(client, "agent-browser", agent)["client_id"]
+    owners_client_id = _arrive(client, "owner-laptop", signed_in_owner)["client_id"]
+
+    for identity, client_id, person in (
+        (agent, agents_client_id, "agent:agent-1"),
+        (signed_in_owner, owners_client_id, "owner"),
+    ):
+        assert _own_shortcuts(client, identity)["person"] == person
+        assert _op(client, "shortcuts", {"client": client_id}, None).get_json()["person"] == person
+
+    removed = _op(
+        client, "shortcut_remove", {"app": "terminal", "launch": "new", "client": agents_client_id}, None
+    ).get_json()
+    assert (removed["person"], removed["shortcuts"]) == ("agent:agent-1", [_FILES_SHORTCUT])
+    assert _own_shortcuts(client, agent)["shortcuts"] == [_FILES_SHORTCUT]
+    assert _own_shortcuts(client, None)["shortcuts"] == [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+
+
 @pytest.mark.parametrize(
     ("op", "args"),
     [
