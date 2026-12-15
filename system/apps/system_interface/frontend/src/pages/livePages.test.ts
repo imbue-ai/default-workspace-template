@@ -2942,6 +2942,14 @@ describe("a window the shell shows by itself", () => {
     layer.reconcile();
   }
 
+  /** Hold the shell's answer to the relay back until the returned function is called; it answers with the
+   *  deliveries ``api.relayDeliveries`` holds then. */
+  function answerRelayLater(): () => void {
+    let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
+    vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    return () => answer({ deliveries: api.relayDeliveries });
+  }
+
   beforeEach(() => {
     // Notes shows a page for the message, as the checklist's manifest declares for its own.
     socket.deliver().onAppsUpdated([
@@ -3048,8 +3056,7 @@ describe("a window the shell shows by itself", () => {
   });
 
   it("takes the keyboard for a raise of this client's own while the shell has yet to answer", async () => {
-    let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
-    vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const answer = answerRelayLater();
     frameOf("win-1").focus();
     pastThePromptSettle();
 
@@ -3059,13 +3066,12 @@ describe("a window the shell shows by itself", () => {
     layer.reconcile();
     expect(document.activeElement).toBe(host);
 
-    answer({ deliveries: api.relayDeliveries });
+    answer();
     await showing;
   });
 
   it("takes the keyboard for a window of another app a layout brings in front while the shell has yet to answer", async () => {
-    let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
-    vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const answer = answerRelayLater();
     frameOf("win-1").focus();
     pastThePromptSettle();
 
@@ -3075,27 +3081,26 @@ describe("a window the shell shows by itself", () => {
     await deliverLayoutWithRaised("win-3");
     expect(document.activeElement).toBe(host);
 
-    answer({ deliveries: api.relayDeliveries });
+    answer();
     await showing;
   });
 
   it.each(["before", "after"])(
     "takes the keyboard when a layout brings the shown window in front again after the show settled, answered %s its layout",
     async (order) => {
-      let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
-      vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const answer = answerRelayLater();
       frameOf("win-1").focus();
       pastThePromptSettle();
 
       const showing = store.showRegisteredPage(SHOW_TYPE);
       await settle();
       if (order === "before") {
-        answer({ deliveries: api.relayDeliveries });
+        answer();
         await showing;
         await deliverLayoutWithRaised("win-2");
       } else {
         await deliverLayoutWithRaised("win-2");
-        answer({ deliveries: api.relayDeliveries });
+        answer();
         await showing;
       }
       expect(document.activeElement).toBe(frameOf("win-1"));
