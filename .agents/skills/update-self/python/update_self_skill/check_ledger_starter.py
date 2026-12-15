@@ -25,7 +25,9 @@ REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
 
 
 def main() -> int:
-    argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter).parse_args()
+    argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    ).parse_args()
     shipped = (REPO_ROOT / VERSION_HISTORY_REL).read_text(encoding="utf-8")
     if shipped == VERSION_HISTORY_STARTER:
         return 0
