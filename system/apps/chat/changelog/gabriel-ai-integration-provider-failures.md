@@ -1,0 +1,1 @@
+The rules that decide why a turn failed (a refused credential, a usage limit, an overloaded provider, ...) now come from the `ai_integration` library, which also uses them for calls from code; `harnesses/auth_errors.py` and `harnesses/error_patterns.py` are gone. What a chat shows for a failed turn is unchanged.

@@ -156,12 +156,10 @@ print(result.text, result.billing, result.usage)
   rate limits.
 - **Structured output**: ask for JSON matching a pydantic model, validate it,
   and on a validation error retry once with the error appended to the prompt.
-- **Errors** (`ai_integration.errors`): `AICallError` and its
-  subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an account
-  type code cannot call, or an unknown `provider`), `AccountAndProviderBothNamedError`,
-  `EmptySystemPromptError`, `ModelRequiredError` (a `pi` provider with no
-  default model), `ProviderCallError` and `ProviderTimeoutError`. Let them
-  fail the step loudly.
+- **Errors** (`ai_integration.errors`): every failure is an `AICallError`
+  subclass (billing-and-credentialing.md lists them). Let them fail the step
+  loudly; to try another account, catch `ProviderUsageLimitError` (the plan's
+  limit) or `ProviderAuthError` (a refused credential or spent credit).
 
 ## Scenario 2: one-shot agentic task
 

@@ -152,10 +152,17 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
 - **Older copies of `claude_p.py`** resolve the account themselves:
   `$CLAUDE_CONFIG_DIR` when set (inside an agent, the chat's account), else the
   workspace's default Anthropic account.
-- A call that cannot be made fails with a typed error (`NoUsableAccountError`,
-  `UnsupportedProviderError`, `AccountAndProviderBothNamedError`,
-  `EmptySystemPromptError`, `ModelRequiredError`, `ProviderCallError`,
-  `ProviderTimeoutError`) rather than hanging.
+- A call that cannot be made fails with a typed `AICallError` rather than
+  hanging: `NoUsableAccountError`, `UnsupportedProviderError` (an account type
+  code cannot call, or an unknown `provider`),
+  `AccountAndProviderBothNamedError`, `EmptySystemPromptError`,
+  `ModelRequiredError` (a `pi` provider with no default model),
+  `ProviderTimeoutError`, and `ProviderCallError` for a provider that refused
+  the call. A `ProviderCallError`'s `kind` (an `AIFailureKind`) says why, or is
+  `None` when the provider did not say; its subclasses
+  `ProviderUsageLimitError` (the plan has run out until its limit lifts) and
+  `ProviderAuthError` (the credential was refused, or its credit is spent) are
+  the two a caller that can move to another account catches.
 
 ## The mngr `claude -p` session-hook bug
 
