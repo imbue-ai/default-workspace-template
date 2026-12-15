@@ -61,6 +61,7 @@ vi.mock("../models/Providers", () => ({
 }));
 
 vi.mock("../shell", () => ({ startChatOnAccount: () => undefined, openSubagentView: vi.fn() }));
+vi.mock("./MessageInput", () => ({ raiseFailureNotice: vi.fn() }));
 const begun: string[] = [];
 const begunByAccountId: [string, string][] = [];
 vi.mock("./SwitchDialog", () => ({
