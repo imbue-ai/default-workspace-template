@@ -711,6 +711,13 @@ describe("the switch dialog", () => {
       expect(ROOT().textContent).toBe("");
     });
 
+    it("still rebinds at once when pressed while the transcript's load is in flight", async () => {
+      loadInFlightLanding([WELCOME, TYPED]);
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
+    });
+
     it("says a handoff picks up where it stopped, and carries it out with the model picked", async () => {
       beginSwitchToAccountId("agent-1", CODEX.id, "now");
       await flush();
