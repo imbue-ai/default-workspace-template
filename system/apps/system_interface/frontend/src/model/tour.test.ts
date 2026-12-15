@@ -576,13 +576,16 @@ describe("the checklist's wait, which the tour's own begin and resume do not wai
   });
 
   it("does not start the checklist's wait over when a page says again what it said, or loads again", async () => {
-    const { tour, scheduled } = controller(new FakeTourApi());
+    const { tour, scheduled, actions } = controller(new FakeTourApi());
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteFirstConversationPending(false, true, false);
     tour.noteFirstConversationPending(false, false, false);
     tour.noteFirstConversationPending(false, true, false);
     expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    fire(scheduled);
+    await settle();
+    expect(actions).toEqual(["show-onboarding-checklist"]);
   });
 });
 
