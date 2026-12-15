@@ -752,6 +752,19 @@ describe("the switch dialog", () => {
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
     });
 
+    it("tells a Try again nothing answered afresh, with no further Try again", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat)
+        .mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }))
+        .mockRejectedValueOnce(Object.assign(new Error(""), { code: 0, response: null }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      const [refused] = state.notices as { retry?: () => Promise<void> }[];
+      await refused.retry?.();
+      const [, unanswered] = state.notices as { retry?: () => Promise<void> }[];
+      expect(unanswered.retry).toBeUndefined();
+    });
+
     it("arms the account Try again moves to, even once the refused choice was taken back", async () => {
       const { switchChat } = await import("../models/Handoffs");
       vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));

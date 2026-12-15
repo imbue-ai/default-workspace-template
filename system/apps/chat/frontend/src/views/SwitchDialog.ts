@@ -165,24 +165,16 @@ export function beginSwitchToAccountId(chatId: string, accountId: string, start:
  * Carry the switch to ``target`` out now, with nothing to say: the chat app tells the agent the chat lands on
  * where it runs and to carry on with the work it was doing. The choice is armed as the composer's send arms it,
  * so the page reads the switch as underway while each attempt is out and, should it fail, the next send still
- * carries it out.
+ * carries it out. A failed attempt raises its own notice, so a Try again that fails is told afresh.
  */
 async function switchNow(chatId: string, target: ProviderAccount, pick: PendingPick | null): Promise<void> {
   if (isSwitchSending(chatId)) return;
   const identity = pick?.identity ?? null;
-  const send = async (): Promise<void> => {
-    setPendingSwitch(chatId, target.id, pick);
-    setSwitchSending(chatId, true);
-    m.redraw();
-    try {
-      prependToComposer(chatId, (await switchChat(chatId, target.id, "", mintMessageId(), identity)).returned_block);
-    } finally {
-      setSwitchSending(chatId, false);
-      m.redraw();
-    }
-  };
+  setPendingSwitch(chatId, target.id, pick);
+  setSwitchSending(chatId, true);
+  m.redraw();
   try {
-    await send();
+    prependToComposer(chatId, (await switchChat(chatId, target.id, "", mintMessageId(), identity)).returned_block);
   } catch (error) {
     console.error(`Failed to switch chat ${chatId} to ${target.id}: ${describeRequestError(error)}`);
     raiseFailureNotice(chatId, {
@@ -198,8 +190,11 @@ async function switchNow(chatId: string, target: ProviderAccount, pick: PendingP
           }
         : composerFailureKindOf(error) === "not_answered"
           ? {}
-          : { retry: send }),
+          : { retry: () => switchNow(chatId, target, pick) }),
     });
+  } finally {
+    setSwitchSending(chatId, false);
+    m.redraw();
   }
 }
 
