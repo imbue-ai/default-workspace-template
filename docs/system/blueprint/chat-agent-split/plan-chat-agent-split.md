@@ -446,6 +446,11 @@ As landed in phase 9, which lets a rebind take a model pick (section 6), revisin
 - Armed, the strip names the pick ("Your next message switches this chat to Anthropic 2 (Claude Code), Haiku 4.5 · High"), and the chip and the Model row read the pick, else, for a rebind, the model the agent keeps.
 - The failed page names the step for a rebind as for a handoff: "Could not restart Claude Code" or "Could not set the model on Claude Code".
 
+As revised later, so that a switch from a failed turn does not wait for the user to type something:
+
+- A switch begun from a sign-in or usage-limit failure's card, while that turn still has refused messages to send again (the page's `messagesToSendAgain`), is carried out at once with them rather than armed: the first is the switch's own message, and the rest follow as ordinary sends, which the chat app holds for the agent the chat lands on. A rebind (or a switch off a signed-out account) goes on the press. A handoff still opens the dialog, which then reads "Claude Code hands the conversation to OpenAI (Codex) and sends your message again.", and its "Switch this chat" carries the switch out. A refused switch is told on the composer with Try again, and stays armed for the next send.
+- The card's other failures, and a chat that has moved on since the failure, keep the armed switch above.
+
 ### 5.2 Trigger and preconditions
 
 One switch route (`POST /api/chats/<chat_id>/handoff`, body `account_id`, `message`, `message_id`, the client fields a send carries, and, since phase 8, `model`, the pick the chat runs on after the switch, which a rebind takes too since phase 9) takes the chat id, the target account, and the message, and dispatches on the target account's harness and lane: the active agent's own harness and lane, on a harness listed in `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES`, means a rebind (section 6); anything else means a handoff.
