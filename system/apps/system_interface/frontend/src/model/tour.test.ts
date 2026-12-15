@@ -536,9 +536,14 @@ describe("the checklist's wait, which the tour's own begin and resume do not wai
 
     endFirstConversationAskingForTheTour(tour);
     expect(delays(scheduled)).toEqual([15000, 0]);
+    const checklistWait = scheduled.splice(0, 1);
+    fire(checklistWait);
+    await settle();
+    expect(tour.getState()).toEqual(IDLE_TOUR);
+    expect(api.writes).toEqual([]);
+
     fire(scheduled);
     await settle();
-
     expect(tour.shownCard()?.id).toBe("a");
     expect(actions).toEqual([]);
     expect(api.writes).toEqual([seenRecord(null, false)]);
