@@ -5070,6 +5070,30 @@ def test_a_chat_with_no_agent_yet_wears_its_name_and_a_rename_in_the_window_titl
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_a_refused_new_chat_is_told_in_a_toast_whose_try_again_is_its_only_retry_advice(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """New chat refused with no sentence of the chat app's own: the toast names what failed and offers Try again, so
+    its sentence does not say to try again too."""
+
+    def refuse(route: Route) -> None:
+        route.fulfill(status=500, content_type="application/json", body=json.dumps({"detail": "mngr create failed"}))
+
+    # With an account selected the button creates the chat, without one it asks for the chat awaiting a provider:
+    # either is refused.
+    page.route("**/api/chats/create", refuse)
+    page.route("**/api/chats/awaiting", refuse)
+    page.goto(f"{e2e_server.chat_url}{_FIXTURE_ROOT_PATH}")
+    expect(page.locator(".chat-rail-row")).to_have_count(1, timeout=15000)
+
+    page.locator(".chat-rail-new").first.click()
+
+    toast = page.locator("[data-toast]")
+    expect(toast.locator(".toast-message")).to_have_text("The new chat couldn't be started.")
+    expect(toast.get_by_role("button", name="Try again")).to_be_visible()
+
+
+@pytest.mark.timeout(60, func_only=False)
 def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_the_chat_back(
     e2e_server: RunningWorkspace, page: Page
 ) -> None:
