@@ -872,6 +872,16 @@ def _shell_with_the_chat(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> S
     return _shell_over(tmp_path / "state", registry_path, broadcaster)
 
 
+def _shell_with_the_chat_unread(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> ShellState:
+    """A shell over ``tmp_path / "state"`` whose inventory has not yet read its registry of every built-in app's
+    row."""
+    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
+    inventory = AppInventory(
+        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
+    )
+    return build_shell_state(tmp_path / "state", registry_path, broadcaster, inventory=inventory)
+
+
 def _shell_restarted_after_the_chat_registered(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> ShellState:
     """A shell over the state of one that seeded the owner's shortcuts before the chat registered, its inventory
     having read the chat's row before the shell listened to it (a restart)."""
@@ -1196,22 +1206,23 @@ def _write_desktops_from_before_per_person_shortcuts(state_directory: Path) -> N
     )
 
 
+def _record_every_default_shortcut_as_offered(state_directory: Path, registry_directory: Path) -> None:
+    """The offered record of a shell that had offered every built-in app's default shortcuts, so a reconcile adds
+    none to a list."""
+    _, with_chat = builtin_registry_rows(registry_directory)
+    targets = [{"app": app, "launch": launch} for app, launch in default_target_pairs(with_chat)]
+    (state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME).write_text(json.dumps({"version": 2, "targets": targets}))
+
+
 def test_the_first_read_after_the_update_gives_each_person_their_first_desktops_list_and_re_adds_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     state_directory = tmp_path / "state"
     _write_desktops_from_before_per_person_shortcuts(state_directory)
-    shell = _shell_with_the_chat(tmp_path, broadcaster)
     # The record the older shell kept: every default shortcut was offered, so none the owner took off comes back.
+    _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
+    shell = _shell_with_the_chat(tmp_path, broadcaster)
     offered_path = state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME
-    offered_path.write_text(
-        json.dumps(
-            {
-                "version": 2,
-                "targets": [{"app": app, "launch": launch} for app, launch in _default_targets_of_the_registry(shell)],
-            }
-        )
-    )
     offered_text = offered_path.read_text()
     client_queue = broadcaster.register()
 
@@ -1241,13 +1252,8 @@ def test_the_first_read_after_the_update_gives_each_person_their_first_desktops_
 def test_the_conversion_runs_before_the_registry_has_been_read(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
-    state_directory = tmp_path / "state"
-    _write_desktops_from_before_per_person_shortcuts(state_directory)
-    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
-    inventory = AppInventory(
-        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
-    )
-    shell = build_shell_state(state_directory, registry_path, broadcaster, inventory=inventory)
+    _write_desktops_from_before_per_person_shortcuts(tmp_path / "state")
+    shell = _shell_with_the_chat_unread(tmp_path, broadcaster)
 
     assert [desktop.id for desktop in shell.list_desktops()] == ["home", "alice", "work"]
 
@@ -1271,14 +1277,6 @@ def _record_names_from_before_per_person_shortcuts(state_directory: Path) -> Non
         ],
         {shortcut.target for shortcut in held},
     )
-
-
-def _record_every_default_shortcut_as_offered(state_directory: Path, registry_directory: Path) -> None:
-    """The offered record of a shell that had offered every built-in app's default shortcuts, so a reconcile adds
-    none to a list."""
-    _, with_chat = builtin_registry_rows(registry_directory)
-    targets = [{"app": app, "launch": launch} for app, launch in default_target_pairs(with_chat)]
-    (state_directory / DEFAULT_SHORTCUTS_OFFERED_FILENAME).write_text(json.dumps({"version": 2, "targets": targets}))
 
 
 def _names_shown(shell: ShellState) -> dict[str, list[tuple[str, str | None, str | None]]]:
@@ -1331,11 +1329,7 @@ def test_a_conversion_before_the_registry_has_been_read_keeps_the_names_the_shor
     _write_desktops_from_before_per_person_shortcuts(state_directory)
     _record_names_from_before_per_person_shortcuts(state_directory)
     _record_every_default_shortcut_as_offered(state_directory, tmp_path / "registry")
-    registry_path = write_registry(tmp_path / "apps.toml", *builtin_rows_toml_before_chat(), builtin_chat_row_toml())
-    inventory = AppInventory(
-        registry_path=registry_path, broadcaster=broadcaster, liveness_prober=FakeLivenessProber()
-    )
-    shell = build_shell_state(state_directory, registry_path, broadcaster, inventory=inventory)
+    shell = _shell_with_the_chat_unread(tmp_path, broadcaster)
 
     shell.list_desktops()
 
@@ -1345,7 +1339,7 @@ def test_a_conversion_before_the_registry_has_been_read_keeps_the_names_the_shor
     }
     assert sorted(str(target.app) for target in shell.desktops.read_shortcut_names()) == ["chat", "files", "terminal"]
 
-    inventory.reload_registry()
+    shell.inventory.reload_registry()
     shell.list_desktops()
 
     assert _names_shown(shell) == {
