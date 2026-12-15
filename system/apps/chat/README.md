@@ -1970,6 +1970,32 @@ into each agent it provisions. In a grok chat, `/login` and `/logout` open the
 provider chooser instead of being sent, since grok's own would sign every agent
 on the account in or out.
 
+A Gemini account runs on the Antigravity CLI (agy) and holds one of two
+credentials. "Continue with Google" and "Use a Google Cloud project" drive bare
+`agy`'s own sign-in menu, which writes agy's OAuth token into the account
+folder; the probe that decides them is `agy models`. "Use an API key" writes the
+pasted key to `gemini_api_key` (0600) in the account folder
+(`harnesses/antigravity/account_binding.py`), since agy reads no key file: it
+runs on a key only when `GEMINI_API_KEY` is exported and its `modelProvider`
+setting is `gemini`, so whatever runs agy on the account (the model list, and an
+agent's launch at every start) passes both. agy lists models for any key, so a
+pasted key is checked with Google's API instead (`GET
+generativelanguage.googleapis.com/v1beta/models` with the key in
+`x-goog-api-key`): a 400, 401 or 403 fails the sign-in and puts the account's
+previous credential back, while any other answer, or no answer, keeps the key.
+The same field takes env-file lines for a key behind a proxy: `GEMINI_API_KEY`
+and `GOOGLE_GEMINI_BASE_URL`, the host root the proxy serves the Gemini API
+from. The endpoint is kept beside the key in `gemini_base_url`, agy is started
+with it exported, and the check asks it rather than Google, so a proxy that
+does not serve the model listing (a 404) keeps the key unchecked. A bare key
+pasted over such an account removes the endpoint.
+A sign-in outranks a key, so each way in removes the other's credential: a
+pasted key deletes the token, and a Google sign-in deletes the key and its
+endpoint. An agent's
+token link points at the account's token path either way, and is how its launch
+finds the key, so a changed key reaches a chat when it restarts, which signing
+in again does.
+
 A failed turn (`is_api_error` or `is_auth_error`) renders as a card
 (`provider-error-card.ts`): "Couldn't reply", the chat's provider mark, a
 plain-language title and line chosen by the failure's kind, its ways forward as
@@ -2250,9 +2276,16 @@ and the notice, and `MessageInput.ts` follows the page's speech model, drives
 the dictation, and writes its words. The page's policy admits the model's
 WebAssembly (`'wasm-unsafe-eval'`) and Hugging Face's hosts (see
 `create_application`), the manifest declares `uses_microphone`, and the root's
-inner frames allow the microphone. For a side-by-side evaluation, a browser's
-`localStorage` may name another registered engine under
-`workspace-voice:engine`.
+inner frames allow the microphone. A page the root frames has the root open
+the microphone and create the voice detector for it (`models/dictationRoot.ts`,
+`root/rootDictation.ts`): Safari reuses a microphone grant only for the frame
+that received it, and the root's frame outlives the chat pages it frames, so
+switching chats asks for the microphone once. The detector's model runs in the
+workspace's speech engine worker, on the speech model's own runtime, so a
+workspace starts one WebAssembly runtime for dictation. The root releases a
+page's detectors when that page's frame goes. For a
+side-by-side evaluation, a browser's `localStorage` may name another registered
+engine under `workspace-voice:engine`.
 
 Speech recognition mishears, so a message sent from a draft that dictation wrote
 into tells the model so: it ends with a dictation note, a short paragraph in a

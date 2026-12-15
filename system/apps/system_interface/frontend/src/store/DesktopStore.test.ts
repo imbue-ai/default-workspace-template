@@ -2116,6 +2116,18 @@ describe("a page the shell asks for by a message's type", () => {
     expect(notices()).toEqual([]);
   });
 
+  it("has the shell start a stopped app before the page shows, which a message a page or the chrome sent never does", async () => {
+    const store = await storeWithShowingApp();
+
+    await store.relayEmbedderMessage({ type: SHOW_TYPE }, "docs");
+    await store.relayEmbedderMessage({ type: SHOW_TYPE }, null);
+    expect(api.relayedMessages).toHaveLength(2);
+    expect(api.relayedTypesStartingAppFirst).toEqual([]);
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    expect(api.relayedTypesStartingAppFirst).toEqual([SHOW_TYPE]);
+  });
+
   it("does nothing when no app registered the type, and from a solo shell", async () => {
     const store = await startedStore();
     await store.showRegisteredPage(SHOW_TYPE);

@@ -579,6 +579,14 @@ def _reset_old_caretaker_switch() -> None:
     _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker switch reset")
 
 
+def _restart_caretaker_clock_at_handover() -> None:
+    """Start the Caretaker's clock again on the boot that hands the workspace to whoever created it, since a
+    pool host's routines ran while it was baked; a no-op after the first time."""
+    # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
+    command = ["uv", "run", "--no-sync", "caretaker", "handed-over"]
+    _run_workspace_migration(command, "CARETAKER_LOG_LEVEL", "Caretaker clock restart")
+
+
 def _run_workspace_migration(
     command: list[str], log_level_variable: str, description: str
 ) -> None:
@@ -824,19 +832,24 @@ _INITIAL_DATA_TIMEOUT_SECONDS = 120.0
 INITIAL_DATA_FILE_NAME = "initial_data.json"
 
 
-def _hold_other_programs_on_a_creations_boot(hold_path: Path) -> None:
+def _is_creation_boot() -> bool:
+    """Whether this boot finds the initial data whoever created the workspace left, which makes it the boot
+    they are waiting on. ``_apply_initial_data`` deletes the document, so this is read before it runs. A
+    document that could not be applied is still there at the next boot, which is then one too.
+    """
+    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
+    return bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
+
+
+def _hold_other_programs_on_a_creations_boot(
+    hold_path: Path, is_creation_boot: bool
+) -> None:
     """Mark the boot that finds the creator's initial data as one a first page is waited on, and any other as not.
 
     Whoever created the workspace is waiting for its first page, so on that boot the programs the page does not
-    need start after it (``oom_priority.first_page_hold``). The document is the sign of that boot, as it is for
-    ``_apply_initial_data``, which deletes it: so this runs first. A document that could not be applied is still
-    there at the next boot, which then holds the same programs back again. Best-effort: a mark that cannot be
-    written or removed must not stop the boot.
+    need start after it (``oom_priority.first_page_hold``). Best-effort: a mark that cannot be written or removed
+    must not stop the boot.
     """
-    host_dir = os.environ.get(_HOST_DIR_ENV_VAR, "")
-    is_creation_boot = (
-        bool(host_dir) and (Path(host_dir) / INITIAL_DATA_FILE_NAME).is_file()
-    )
     try:
         if is_creation_boot:
             first_page_hold.begin_hold(hold_path)
@@ -1244,7 +1257,10 @@ def main() -> None:
     # finds it. After the venv converge, which the entry needs, and before the
     # clock is set, so the timezone it carries is the one this boot applies.
     with _bootstrap_step("apply_initial_data", "Applying the workspace's settings"):
-        _hold_other_programs_on_a_creations_boot(first_page_hold.HOLD_PATH)
+        is_creation_boot = _is_creation_boot()
+        _hold_other_programs_on_a_creations_boot(
+            first_page_hold.HOLD_PATH, is_creation_boot
+        )
         _apply_initial_data()
 
     # Set the container clock to the user's timezone so cron schedules run in
@@ -1265,15 +1281,18 @@ def main() -> None:
 
     # Lay down the update-recovery guard, convert any cron entries left from
     # before routines existed, put back the Caretaker's switch from its weekly
-    # days, lay down the routines tick, then reinstall what the migration left
+    # days, start its clock again on the boot that hands the workspace over,
+    # lay down the routines tick, then reinstall what the migration left
     # under data/.state/cron.d so it survives container recreation. All must
     # precede _exec_supervisord so the entries exist before cron starts, and the
-    # switch is settled before the tick can run the routine; the guard goes
-    # first so a deliberate same-named runtime entry still overrides it.
+    # switch and the clock are settled before the tick can run the routine; the
+    # guard goes first so a deliberate same-named runtime entry still overrides it.
     with _bootstrap_step("install_cron", "Installing scheduled jobs"):
         _write_update_recovery_cron_entry()
         _migrate_cron_entries_to_routines()
         _reset_old_caretaker_switch()
+        if is_creation_boot:
+            _restart_caretaker_clock_at_handover()
         _write_routines_tick_cron_entry()
         _write_update_dispatcher_cron_entry()
         _install_runtime_cron_entries()

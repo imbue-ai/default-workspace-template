@@ -62,6 +62,7 @@ from pydantic import Field
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.codex.tool_labels import WAIT_TOOL_NAME
+from imbue.chat.harnesses.codex.tool_labels import action_parts
 from imbue.chat.harnesses.codex.tool_labels import generates_images
 from imbue.chat.harnesses.codex.tool_labels import is_single_delegated_call
 from imbue.chat.harnesses.codex.tool_labels import shell_command
@@ -324,13 +325,17 @@ def _labelled_tool_call(call_id: str, tool_name: str, raw_input: str) -> dict[st
     endpoint on expand.
     """
     header_label, caption_label = tool_labels(tool_name, raw_input)
+    action_verb, action_target = action_parts(tool_name, raw_input)
     tool_call: dict[str, Any] = {
         "tool_call_id": call_id,
         "tool_name": tool_name,
         "input_chars": len(raw_input),
         "header_label": header_label,
         "caption_label": caption_label,
+        "action_verb": action_verb,
     }
+    if action_target:
+        tool_call["action_target"] = action_target
     # The render decision ships with the call (a hidden tk marker, or the permission
     # card), recognised from the UNTRUNCATED input backend-side.
     #
