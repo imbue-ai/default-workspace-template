@@ -684,5 +684,5 @@ can print it without repeating an install or a build:
   tracked file written after the stamp in those trees. The stamp names the
   committed trees even when the build ran over uncommitted edits, so an edit
   reverted after the build shows only in the file's newer write. A workspace
-  package the bundle builds from that its stamp leaves out (the chat's
-  `workspace_voice`) counts the same way.
+  package the bundle builds from that its stamp leaves out counts the same
+  way.
