@@ -1,1 +1,0 @@
-A click on an entry of the onboarding checklist is told to the shell (`shell:onboarding-activity`), which records which entry was clicked and whether it was already done. The app itself still stores nothing.

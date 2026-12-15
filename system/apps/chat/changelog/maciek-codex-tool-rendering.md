@@ -1,1 +1,0 @@
-- Render Codex tool chips in past tense with normalized icons instead of generic wrench icons and present-tense captions: emit `action_verb` and `action_target` for Codex tool calls, and resolve tool chip icons in the chat frontend from the normalized `header_label` noun rather than the raw harness `tool_name`.
