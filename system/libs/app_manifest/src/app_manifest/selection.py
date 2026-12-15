@@ -115,6 +115,7 @@ STUDIO_COMMAND_CONTRACT_PATHS: Final[tuple[str, ...]] = (
     "system/scripts",
     ".agents/skills/update-self",
     ".agents/skills/assist/SKILL.md",
+    ".agents/skills/install-app/SKILL.md",
     "system/libs/workspace_layout",
     "system/libs/app_install",
     "system/libs/routines/with_agent_env.sh",
