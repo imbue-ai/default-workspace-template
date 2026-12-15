@@ -703,8 +703,12 @@ class AuthFlowService:
         self, account: accounts.Account, is_new_account: bool, credential_kind: ProviderCredentialKind
     ) -> None:
         """Keep the kind of credential a sign-in stored in the account's folder, where removing the account reads
-        it, and tell ``on_account_committed``."""
-        accounts.stamp_credential_kind(account.id, credential_kind, self._home)
+        it, and tell ``on_account_committed``. A record that cannot be written is logged and never fails the
+        sign-in it describes."""
+        try:
+            accounts.stamp_credential_kind(account.id, credential_kind, self._home)
+        except OSError as e:
+            logger.warning("Could not record the credential kind of account {}: {}", account.id, e)
         self._on_account_committed(account, is_new_account, credential_kind)
 
     def poll(self, flow_id: str) -> FlowStatus:
