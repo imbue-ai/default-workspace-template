@@ -1621,7 +1621,7 @@ export function App(): m.Component<AppAttrs> {
     }
   }
 
-  /** The tour's card, its exit badge or pause notice, or a page's coach card over the desktop, while one is shown,
+  /** The tour's card, or a page's coach card, over the desktop, while one is shown,
    *  and the ring around the control of the agent's chat a card points at. */
   function tourCardView(current: DesktopStore, shownTour: TourController): m.Children {
     if (shownTour.getState().phase === "idle") return null;
@@ -1650,6 +1650,8 @@ export function App(): m.Component<AppAttrs> {
         pageTargets,
         chrome,
         openLink: (url) => void current.openLink(url, window.location.host, SHELL_APP_NAME),
+        // The desktop's own address on the domain the workspace is shared under, which a phone opens.
+        phoneLink: appByName(current.getState(), SHELL_APP_NAME)?.share_url ?? null,
       }),
     ];
   }
