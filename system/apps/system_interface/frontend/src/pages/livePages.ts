@@ -316,9 +316,11 @@ export interface OverviewPresentation {
   readonly scaleOf: (windowId: string) => number | null;
 }
 
-/** A show the shell is doing by itself: the windows it put on screen once the shell has answered (null until
- *  then), and the last tick a layout putting one of them in front is taken for it (null until the answer). */
+/** A show the shell is doing by itself: the apps whose windows it may show, the windows it put on screen once the
+ *  shell has answered (null until then), and the last tick a layout putting one of them in front is taken for it
+ *  (null until the answer). */
 interface OwnShow {
+  readonly apps: ReadonlySet<string>;
   windowIds: ReadonlySet<string> | null;
   lastTick: number | null;
 }
@@ -518,12 +520,12 @@ export class LivePagesLayer implements PageDriver {
     this.host.focus({ preventScroll: true });
   }
 
-  /** The shell is showing a page by itself, nobody having asked (``shown`` settles with the windows that show it).
-   *  Until the layout that puts one of those windows in front has been reconciled, a change of the focused window
-   *  that arrives with a layout leaves the keyboard where it is when another window's page or a field of the
+  /** The shell is showing a page by itself, nobody having asked, in a window of one of ``apps`` (``shown`` settles
+   *  with the windows that show it). Until the layout that puts one of those windows in front has been reconciled,
+   *  a layout that brings it in front leaves the keyboard where it is when another window's page or a field of the
    *  shell's own holds it: whoever is typing keeps typing, and the window shown stands in front all the same. */
-  leaveKeyboardWhileShowing(shown: Promise<readonly string[]>): void {
-    const show: OwnShow = { windowIds: null, lastTick: null };
+  leaveKeyboardWhileShowing(apps: ReadonlySet<string>, shown: Promise<readonly string[]>): void {
+    const show: OwnShow = { apps, windowIds: null, lastTick: null };
     this.ownShow = show;
     shown.then(
       (windowIds) => {
@@ -972,16 +974,22 @@ export class LivePagesLayer implements PageDriver {
   }
 
   /** Whether the desktop's focused window is ``focused`` because of the show the shell is doing by itself: a layout
-   *  arrived since the last reconcile while that show was out, or put one of the windows it showed in front, which
-   *  settles it. A change a gesture of this client's made comes with no layout. */
+   *  arrived since the last reconcile and put in front a window of an app the show is for while the shell has yet to
+   *  answer, or one of the windows it showed, which settles it. A change a gesture of this client's made comes with
+   *  no layout. */
   private isOwnShowArriving(focused: string | null): boolean {
     const layoutLoadsRevision = this.store.getLayoutLoadsRevision();
     const isLayoutLoaded = layoutLoadsRevision !== this.focusedLayoutLoadsRevision;
     this.focusedLayoutLoadsRevision = layoutLoadsRevision;
     const show = this.ownShow;
-    if (show === null || !isLayoutLoaded || !this.isOnDesktop() || this.overview !== null) return false;
-    if (show.windowIds === null) return true;
-    if (focused === null || !show.windowIds.has(focused)) return false;
+    if (show === null || !isLayoutLoaded || focused === null || !this.isOnDesktop() || this.overview !== null) {
+      return false;
+    }
+    if (show.windowIds === null) {
+      const app = findWindow(this.store.getState(), focused)?.window.app;
+      return app !== undefined && show.apps.has(app);
+    }
+    if (!show.windowIds.has(focused)) return false;
     this.ownShow = null;
     return true;
   }

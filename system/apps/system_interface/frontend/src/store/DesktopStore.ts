@@ -166,6 +166,7 @@ import {
   activeFocusedWindowId,
   activePlacements,
   appByName,
+  appsShowingMessage,
   avatarPinnedEntryOf,
   desktopById,
   detachedWindowsOf,
@@ -527,8 +528,9 @@ export interface PageDriver {
   ownsCloseChord(windowId: string): boolean;
   /** Send every page that has loaded its handshake again, for a change it carries. */
   greetAll(): void;
-  /** The shell is showing a page by itself; ``shown`` settles with the windows that show it. */
-  leaveKeyboardWhileShowing(shown: Promise<readonly string[]>): void;
+  /** The shell is showing a page by itself, in a window of one of ``apps``; ``shown`` settles with the windows that
+   *  show it. */
+  leaveKeyboardWhileShowing(apps: ReadonlySet<string>, shown: Promise<readonly string[]>): void;
 }
 
 /** What the shell asks the embedding chrome for when a window is pulled out (the pull-out-window spec). */
@@ -2924,7 +2926,7 @@ export class DesktopStore {
   async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
     const relay = this.relayMessage({ type }, SHELL_SENDER, true);
-    this.pageDriver?.leaveKeyboardWhileShowing(relay.then(shownWindowIds));
+    this.pageDriver?.leaveKeyboardWhileShowing(appsShowingMessage(this.state, type), relay.then(shownWindowIds));
     try {
       await relay;
     } catch (error) {

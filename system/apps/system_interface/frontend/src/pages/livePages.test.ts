@@ -3063,6 +3063,22 @@ describe("a window the shell shows by itself", () => {
     await showing;
   });
 
+  it("takes the keyboard for a window of another app a layout brings in front while the shell has yet to answer", async () => {
+    let answer: (relay: { deliveries: typeof api.relayDeliveries }) => void = () => undefined;
+    vi.spyOn(api, "relayEmbedderMessage").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    frameOf("win-1").focus();
+    pastThePromptSettle();
+
+    const showing = store.showRegisteredPage(SHOW_TYPE);
+    await settle();
+    // Docs registered no show for the message: an agent's open of its window, say.
+    await deliverLayoutWithRaised("win-3");
+    expect(document.activeElement).toBe(host);
+
+    answer({ deliveries: api.relayDeliveries });
+    await showing;
+  });
+
   it("takes the keyboard for a layout that brings the shown window in front only after the show stopped waiting for it", async () => {
     frameOf("win-1").focus();
     pastThePromptSettle();

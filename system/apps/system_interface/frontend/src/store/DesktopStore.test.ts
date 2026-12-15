@@ -3431,12 +3431,18 @@ describe("a page the shell asks for by a message's type", () => {
   });
 
   it("has the page layer leave the keyboard where it is from before the relay is sent until it settles with the windows shown", async () => {
-    const store = await storeWithShowingApp();
+    // Docs takes the message at a route of its own, and so shows no window for it.
+    api.apps = [
+      appRecord("docs", { message_handlers: [{ type: SHOW_TYPE, path: "/hook", show: null }] }),
+      SHOWING_APP,
+    ];
+    const store = await startedStore();
     api.relayDeliveries = [
       { app: "notes", window_id: "win-2", has_no_desktop_window: false },
       { app: "docs", window_id: null, has_no_desktop_window: false },
     ];
     const relayedWhenAsked: number[] = [];
+    const showingApps: ReadonlySet<string>[] = [];
     const shows: Promise<readonly string[]>[] = [];
     store.setPageDriver({
       reload: () => undefined,
@@ -3446,8 +3452,9 @@ describe("a page the shell asks for by a message's type", () => {
       requestClose: () => undefined,
       ownsCloseChord: () => false,
       greetAll: () => undefined,
-      leaveKeyboardWhileShowing: (shown) => {
+      leaveKeyboardWhileShowing: (apps, shown) => {
         relayedWhenAsked.push(api.relayedMessages.length);
+        showingApps.push(apps);
         shows.push(shown);
       },
     });
@@ -3455,6 +3462,7 @@ describe("a page the shell asks for by a message's type", () => {
     await store.showRegisteredPage(SHOW_TYPE);
 
     expect(relayedWhenAsked).toEqual([0]);
+    expect(showingApps).toEqual([new Set(["notes"])]);
     expect(await shows[0]).toEqual(["win-2"]);
     // A message a page or the chrome sent is somebody asking: it takes the keyboard as any raise does.
     await store.relayEmbedderMessage({ type: SHOW_TYPE }, "docs");
