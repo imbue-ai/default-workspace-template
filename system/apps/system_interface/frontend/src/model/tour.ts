@@ -1,18 +1,17 @@
 /**
- * The show-around tour (the new-onboarding spec, sections 2.6 and 3.4): a pure state machine over the cards, and
- * the controller that runs it in the shell. The first time the workspace's agent goes to work, so the user has
- * something to look at while they wait for a reply (once it has worked for ``checklistWaitMs``, so only on a task
- * that is taking a while), the controller has the onboarding checklist put on screen (``show-onboarding-checklist``),
- * once per workspace. The tour itself begins by itself only after a first conversation that asked to see what Studio
- * can do, in the checklist's place and as soon as the agent works; otherwise it runs from the
- * checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me around". The agent answering
- * interrupts a tour on screen, so that Next then shows a pause notice and the tour resumes from the card that would
- * have come next the next time the agent works. Nothing begins or resumes by itself while a page says the
- * workspace's first conversation is still following its script (``shell:first-conversation-step``), nor before any
- * page has said anything of it, for up to ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller
- * reads and writes the workspace's tour record through ``/api/tour``, tells the Imbue Studio chrome which of its
- * controls to ring while a card is about one, and has the avatar's window put on screen in front as a card about a
- * control in it shows.
+ * The show-around tour (the new-onboarding spec, sections 2.6 and 3.4): a pure state machine over the cards, and the
+ * controller that runs it in the shell. Once the workspace's agent has worked for ``checklistWaitMs`` without a
+ * break, so the user has something to look at while a task takes a while, the controller has the onboarding checklist
+ * put on screen (``show-onboarding-checklist``), once per workspace. The tour itself begins by itself only after a
+ * first conversation that asked to see what Studio can do, in the checklist's place and as soon as the agent works;
+ * otherwise it runs from the checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me
+ * around". The agent answering interrupts a tour on screen, so that Next then shows a pause notice and the tour
+ * resumes from the card that would have come next the next time the agent works. Nothing begins or resumes by itself
+ * while a page says the workspace's first conversation is still following its script
+ * (``shell:first-conversation-step``), nor before any page has said anything of it, for up to
+ * ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller reads and writes the workspace's tour
+ * record through ``/api/tour``, tells the Imbue Studio chrome which of its controls to ring while a card is about
+ * one, and has the avatar's window put on screen in front as a card about a control in it shows.
  *
  * The record also says whether the tour is finished, which the rest of the workspace reads as "nothing of the tour is
  * left to show" (and the checklist as its tour item done): written as the last card shows, when Exit is pressed, and
