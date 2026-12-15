@@ -5,6 +5,7 @@ import pytest
 from supervisord_client.testing import refused_supervisord
 
 from app_error_scan.testing import build_routines_service, write_workspace_program_files
+from routines.mock_chat_app_test import ScriptedChatApp
 from routines.paths import RoutinesPaths
 from routines.service import RoutinesService
 from routines.testing import make_workspace_paths
@@ -24,8 +25,15 @@ def routines_paths(tmp_path: Path) -> RoutinesPaths:
 
 
 @pytest.fixture
-def routines_service(routines_paths: RoutinesPaths) -> RoutinesService:
-    return build_routines_service(routines_paths)
+def routines_chat_app() -> ScriptedChatApp:
+    return ScriptedChatApp()
+
+
+@pytest.fixture
+def routines_service(
+    routines_paths: RoutinesPaths, routines_chat_app: ScriptedChatApp
+) -> RoutinesService:
+    return build_routines_service(routines_paths, routines_chat_app)
 
 
 @pytest.fixture

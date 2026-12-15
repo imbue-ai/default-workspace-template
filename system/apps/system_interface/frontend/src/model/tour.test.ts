@@ -21,6 +21,7 @@ import {
   UNSEEN_TOUR,
 } from "./tour";
 import type { TourRecord } from "./tour";
+import type { TourActivity } from "./onboardingActivity";
 import type { TourAction, TourCard } from "./tourCards";
 import { TOUR_CARDS, isPageTarget } from "./tourCards";
 import { makeAgentWorkingSignal } from "./agentWorking";
@@ -771,6 +772,139 @@ describe("the checklist and the tour before any page has spoken of the workspace
     heard.tour.noteFirstConversationPending(true, true, false);
     await heard.tour.load();
     expect(heard.scheduled).toEqual([]);
+  });
+});
+
+describe("what the tour reports of a run", () => {
+  /** A controller whose reports are collected, over cards ``a``, ``b`` and ``c``. */
+  function reporting(api: FakeTourApi) {
+    const reports: TourActivity[] = [];
+    const scheduled: { callback: () => void; delayMs: number }[] = [];
+    const tour = new TourController({
+      api,
+      highlightChrome: () => undefined,
+      isAutoStartAllowed: () => true,
+      isViewerOwner: () => true,
+      redraw: () => undefined,
+      report: (activity) => reports.push(activity),
+      schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
+      cards: CARDS,
+    });
+    tour.noteFirstConversationPending(false, true, false);
+    return { tour, reports, scheduled };
+  }
+
+  const shown = (cardId: string, cardIndex: number): TourActivity => ({
+    kind: "tour_card_shown",
+    cardId,
+    cardIndex,
+    cardCount: 3,
+  });
+
+  it("says the launcher started it, each card as it shows, a card gone back to, and Done on the last card", async () => {
+    const { tour, reports } = reporting(new FakeTourApi());
+    tour.start();
+    tour.next();
+    tour.back();
+    tour.next();
+    tour.next();
+    expect(reports).toEqual([
+      { kind: "tour_started", trigger: "launcher", cardId: "a" },
+      shown("a", 0),
+      shown("b", 1),
+      shown("a", 0),
+      shown("b", 1),
+      shown("c", 2),
+    ]);
+    tour.next();
+    expect(reports.slice(6)).toEqual([
+      { kind: "tour_ended", outcome: "completed", cardId: "c", cardIndex: 2, cardCount: 3 },
+    ]);
+  });
+
+  it("says a page started it, and Exit on the card it was left from, the last card included", async () => {
+    const { tour, reports } = reporting(new FakeTourApi());
+    tour.start("checklist");
+    tour.next();
+    tour.exit();
+    expect(reports).toEqual([
+      { kind: "tour_started", trigger: "checklist", cardId: "a" },
+      shown("a", 0),
+      shown("b", 1),
+      { kind: "tour_ended", outcome: "exited", cardId: "b", cardIndex: 1, cardCount: 3 },
+    ]);
+    // Got it on the badge the exit leaves is no second end.
+    tour.dismissBadge();
+    tour.exit();
+    expect(reports).toHaveLength(4);
+
+    reports.length = 0;
+    tour.start();
+    tour.next();
+    tour.next();
+    tour.exit();
+    expect(reports[reports.length - 1]).toEqual({
+      kind: "tour_ended",
+      outcome: "exited",
+      cardId: "c",
+      cardIndex: 2,
+      cardCount: 3,
+    });
+  });
+
+  it("says the agent's work started it, the pause once it is acknowledged, and the resume at the card it kept", async () => {
+    const { tour, reports, scheduled } = reporting(new FakeTourApi());
+    await tour.load();
+    endFirstConversationAskingForTheTour(tour);
+    tour.noteAgentWorking(true);
+    fire(scheduled);
+    expect(reports).toEqual([{ kind: "tour_started", trigger: "auto", cardId: "a" }, shown("a", 0)]);
+
+    tour.noteAgentWorking(false);
+    tour.next();
+    // The pause notice is up: nothing is reported until it is acknowledged, and no end, since the tour resumes.
+    expect(reports).toHaveLength(2);
+    tour.dismissPause();
+    expect(reports.slice(2)).toEqual([{ kind: "tour_paused", cardId: "a", resumeCardId: "b" }]);
+    // A second acknowledgement has no notice to acknowledge.
+    tour.dismissPause();
+    expect(reports).toHaveLength(3);
+
+    tour.noteAgentWorking(true);
+    fire(scheduled);
+    expect(reports.slice(3)).toEqual([{ kind: "tour_started", trigger: "resume", cardId: "b" }, shown("b", 1)]);
+  });
+
+  it("says a tour run again from the card already up started again, and showed that card again", () => {
+    const { tour, reports } = reporting(new FakeTourApi());
+    tour.start();
+    tour.start("checklist");
+    expect(reports).toEqual([
+      { kind: "tour_started", trigger: "launcher", cardId: "a" },
+      shown("a", 0),
+      { kind: "tour_started", trigger: "checklist", cardId: "a" },
+      shown("a", 0),
+    ]);
+  });
+
+  it("says Done for a last card a page's coach card closed, and nothing for the coach card itself", () => {
+    const { tour, reports } = reporting(new FakeTourApi());
+    tour.start();
+    tour.next();
+    tour.next();
+    reports.length = 0;
+    tour.showCoachCard("Try this.", { chromeAnchor: "share" });
+    tour.dismissCoach();
+    expect(reports).toEqual([{ kind: "tour_ended", outcome: "completed", cardId: "c", cardIndex: 2, cardCount: 3 }]);
+  });
+
+  it("says nothing of the checklist put on screen, which is no run of the tour", async () => {
+    const { tour, reports, scheduled } = reporting(new FakeTourApi());
+    await tour.load();
+    tour.noteAgentWorking(true);
+    fire(scheduled);
+    await settle();
+    expect(reports).toEqual([]);
   });
 });
 

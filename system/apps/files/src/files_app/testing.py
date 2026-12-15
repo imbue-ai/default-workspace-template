@@ -1,14 +1,22 @@
-"""A gateway that answers in memory, for the Files server's tests."""
+"""A gateway that answers in memory, and the workspace's files with folders that refuse, for the Files server's tests."""
 
+import errno
 import json
+import os
 import re
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from typing import Final
 
 import httpx
+from flask import Response
+from werkzeug.datastructures import Headers
 from werkzeug.test import TestResponse
 
 from files_app.gateway import Gateway
+from files_app.local_files import LocalFiles
+from files_app.sources import PageData
 
 DEVICE: Final[str] = "host-mac"
 
@@ -134,7 +142,7 @@ class FakeComputer:
         if request.method == "PUT":
             self.files[on_computer] = request.read()
             return httpx.Response(201)
-        return httpx.Response(404)
+        return httpx.Response(404, text="Not Found")
 
     def streamed(self, request: httpx.Request) -> httpx.Response:
         """The answer as the network gives it: a body still to be read, which the server relays as it arrives."""
@@ -150,3 +158,69 @@ class FakeComputer:
 
 def json_of(response: TestResponse) -> dict[str, Any]:
     return json.loads(response.get_data())
+
+
+class RefusingLocalFiles(LocalFiles):
+    """The workspace's files, where the folders a test names refuse as a folder without write permission does, and
+    the paths it names refuse to be read, as they would to anyone but root. Real modes cannot show that where the
+    tests run as root (CI), since root passes any mode.
+
+    Both sets are read at each request, so a test can add to them after the app is built; a path is a folder's
+    (``/reports/``) or a file's (``/notes.txt``), as the server is asked for it. A refused read fails with
+    ``read_error_number`` (a permission refusal unless a test names another, such as an I/O error).
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        unwritable_folders: set[str],
+        unreadable_paths: set[str],
+        read_error_number: int = errno.EACCES,
+    ) -> None:
+        super().__init__(root)
+        self._unwritable_folders = unwritable_folders
+        self._unreadable_paths = unreadable_paths
+        self._read_error_number = read_error_number
+
+    def _refused(self, path: str, error_number: int = errno.EACCES) -> OSError:
+        return OSError(error_number, os.strerror(error_number), str(self._on_disk(path)))
+
+    def _is_in_unwritable_folder(self, path: str) -> bool:
+        return not self.is_folder_writable(self._on_disk(path.rstrip("/")).parent)
+
+    def is_folder_writable(self, folder: Path) -> bool:
+        if any(folder == self._on_disk(unwritable.rstrip("/")) for unwritable in self._unwritable_folders):
+            return False
+        return super().is_folder_writable(folder)
+
+    def _check_readable(self, path: str) -> None:
+        if path in self._unreadable_paths:
+            raise self._refused(path, self._read_error_number)
+
+    def describe(self, path: str) -> PageData:
+        self._check_readable(path)
+        return super().describe(path)
+
+    def read(self, path: str, headers: Headers) -> Response | None:
+        self._check_readable(path)
+        return super().read(path, headers)
+
+    def write(self, path: str, body: Iterator[bytes], length: int | None) -> None:
+        if self._is_in_unwritable_folder(path):
+            raise self._refused(path)
+        super().write(path, body, length)
+
+    def make_folder(self, path: str) -> None:
+        if self._is_in_unwritable_folder(path):
+            raise self._refused(path)
+        super().make_folder(path)
+
+    def delete(self, path: str) -> None:
+        if self._is_in_unwritable_folder(path):
+            raise self._refused(path)
+        super().delete(path)
+
+    def move(self, path: str, destination: str) -> None:
+        if self._is_in_unwritable_folder(path) or self._is_in_unwritable_folder(destination):
+            raise self._refused(destination)
+        super().move(path, destination)
