@@ -418,9 +418,12 @@ def relay_embedder_message() -> ResponseReturnValue:
 
 def _show_relayed_page(shown: ShownPage, relayed: EmbedderMessageRelayRequest) -> MessageDelivery:
     """Run the ``show`` op for one ``show`` handler's page, as the declaring app, for the client whose page received
-    the message; a page that cannot be built or shown is that app's failed delivery, reported with the op's reason."""
+    the message, starting the app first when the relay asks for that; a page that cannot be built or shown is that
+    app's failed delivery, reported with the op's reason."""
     if shown.page is None:
         return MessageDelivery(app=shown.app, status=None, detail=shown.refusal, is_delivered=False)
+    if relayed.is_app_started_first:
+        _shell().bring_up_stopped_app(shown.app)
     requester = OpRequester(app=shown.app, marker="")
     try:
         result = show_page_for_client(

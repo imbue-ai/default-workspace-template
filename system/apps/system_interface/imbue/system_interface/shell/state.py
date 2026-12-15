@@ -2,6 +2,7 @@
 
 import os
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -525,6 +526,28 @@ class ShellState(MutableModel):
         return resolve_launch_destination(
             entry, launch_path, params, client_id, desktop_id, window_path, self.launch_poster
         )
+
+    def bring_up_stopped_app(self, app: AppName) -> None:
+        """Start a stoppable app that is stopped and wait for it to answer, so a window opened on it next loads the
+        app and not the loading page its parked port answers with (the stop-when-no-windows spec, section 5.6).
+        Nothing for an app that is running or that the workspace cannot start, nor when the lifecycle manager does
+        not own the live workspace's apps (a preview's). An app that does not come up in time is left as the wake
+        left it, started and not answering yet or still stopped: a window opened on it reloads until the app
+        answers, as a window of any stopped app does."""
+        entry = self.inventory.entry(str(app))
+        if entry is None or entry.is_running or not self.lifecycle.is_enabled:
+            return
+        if stoppable_program_of(entry, self.inventory.entries()) is None:
+            return
+        started_at = time.monotonic()
+        is_up = self.lifecycle.wake_and_wait(entry)
+        waited_seconds = time.monotonic() - started_at
+        if is_up:
+            logger.info("Brought up {} before a window of it was shown, in {:.1f}s", app, waited_seconds)
+        else:
+            logger.warning(
+                "Gave up waiting for {} to answer before a window of it was shown, after {:.1f}s", app, waited_seconds
+            )
 
     def _client_desktop_view(self, desktop: Desktop, client_id: ClientId) -> ClientDesktopView:
         """The desktop as one client sees it: its layout, and the windows at the client's own paths."""

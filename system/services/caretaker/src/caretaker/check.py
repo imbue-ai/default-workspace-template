@@ -205,6 +205,22 @@ def give_consent(state: CaretakerState) -> CaretakerState:
 
 
 @pure
+def restart_clock_at_handover(state: CaretakerState, now: datetime) -> CaretakerState:
+    """The state once the workspace is handed to whoever created it, which counts once per workspace.
+
+    A pool host boots while it is baked, before it has an owner, and the check that runs then starts the clock.
+    The check the routine catches up on once the host is handed over would then be the introduction, in the
+    middle of the user's first minutes. So a Caretaker that has not introduced itself starts its clock again.
+    """
+    if state.handed_over_at is not None:
+        return state
+    return state.model_copy_update(
+        to_update(state.field_ref().handed_over_at, now),
+        to_update(state.field_ref().first_check_at, None if state.introduced_at is None else state.first_check_at),
+    )
+
+
+@pure
 def decide(
     state: CaretakerState,
     findings: Sequence[Finding],
@@ -226,8 +242,10 @@ def decide(
     pass starts or is resumed.
     """
     # A routine that never ran is due at once, which for a new workspace is the minute it is created and for
-    # an updated one the minute the update lands. That run only starts the clock, so the Caretaker's first
-    # message comes with a nightly check and not in the middle of whatever the user is doing.
+    # an updated one the minute the update lands; a pool host's ran at its bake, so it is overdue the minute the
+    # host is handed over, which ``restart_clock_at_handover`` has made a first run again. That run only starts
+    # the clock, so the Caretaker's first message comes with a nightly check and not in the middle of whatever
+    # the user is doing.
     if state.first_check_at is None:
         return CheckDecision(
             is_waking=False,
