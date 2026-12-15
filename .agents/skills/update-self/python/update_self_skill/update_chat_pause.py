@@ -428,7 +428,9 @@ def _is_the_leads_own(
     seen: set[str] = set()
     current = agent
     while current.is_worker and current.lead_agent and current.lead_agent not in seen:
-        # A launch names its lead's chat, or the lead's own id when it runs in no chat.
+        # A launch names its lead's chat.
+        # CLEANUP: ``lead.agent_id`` matches a label from before launches stamped the chat, which names the launching
+        # agent; drop it once no workspace keeps a worker from before those stamps.
         if current.lead_agent in (lead.agent_id, lead.chat_id):
             return True
         seen.add(current.lead_agent)
