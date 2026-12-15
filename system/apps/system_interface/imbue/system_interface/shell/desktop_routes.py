@@ -1363,7 +1363,11 @@ def dispatch_desktop_op(shell: ShellState, body: OpBody) -> ResponseReturnValue:
             return _applied(shell, body, target, None, _PopOutNotes())
         case ShowBody(args=arguments):
             return _show(
-                shell, arguments, _resolve_target(shell, arguments, requester), requester, is_for_attention=True
+                shell,
+                arguments,
+                _resolve_target(shell, arguments, requester),
+                requester,
+                is_for_attention=not arguments.is_asked_by_person,
             )
         case WindowOpBody(args=arguments):
             target = _resolve_target(shell, arguments, requester)

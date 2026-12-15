@@ -47,6 +47,7 @@ def test_the_ask_points_a_chat_root_window_at_the_path_that_asks_the_root_for_it
             showing=(),
             repoint=(WindowPage("/"),),
             client_id=ClientId("client-1"),
+            is_asked_by_person=True,
         )
     ]
 

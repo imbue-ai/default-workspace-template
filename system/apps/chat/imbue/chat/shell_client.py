@@ -33,7 +33,24 @@ def build_live_chat_shell_client() -> ShellLayoutClient:
 
 
 def chat_show_args(
-    path: WindowPath, showing: Sequence[WindowPath], repoint: Sequence[WindowPage], client_id: ClientId
+    path: WindowPath,
+    showing: Sequence[WindowPath],
+    repoint: Sequence[WindowPage],
+    client_id: ClientId,
+    is_asked_by_person: bool,
 ) -> ShowArgs:
-    """A ``show`` of one of this app's paths on one client's screen."""
-    return ShowArgs(app=CHAT_APP_NAME, path=path, showing=tuple(showing), repoint=tuple(repoint), client=client_id)
+    """A ``show`` of one of this app's paths on one client's screen; ``is_asked_by_person`` when the person's own click
+    asked for it, so the shell counts what it puts up as seen."""
+    shown = ShowArgs(app=CHAT_APP_NAME, path=path, showing=tuple(showing), repoint=tuple(repoint), client=client_id)
+    # CLEANUP: always pass ``is_asked_by_person`` to ``ShowArgs`` once no workspace runs a shell from before the flag:
+    # the op route refuses an argument it does not know, and only the arguments a caller set are sent.
+    if not is_asked_by_person:
+        return shown
+    return ShowArgs(
+        app=CHAT_APP_NAME,
+        path=path,
+        showing=tuple(showing),
+        repoint=tuple(repoint),
+        client=client_id,
+        is_asked_by_person=True,
+    )

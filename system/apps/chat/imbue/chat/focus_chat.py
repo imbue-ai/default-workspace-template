@@ -78,7 +78,11 @@ def show_chat_args(chat_id: ChatId, client_id: ClientId) -> ShowArgs:
     """The ``show`` that puts the chat on the client's screen: the chat root with the chat selected, the chat's own
     page counting as already showing it, and a chat root window on another chat moved to it."""
     return chat_show_args(
-        chat_root_path(chat_id), showing=(chat_page_path(chat_id),), repoint=(CHAT_ROOT_PAGE,), client_id=client_id
+        chat_root_path(chat_id),
+        showing=(chat_page_path(chat_id),),
+        repoint=(CHAT_ROOT_PAGE,),
+        client_id=client_id,
+        is_asked_by_person=True,
     )
 
 
@@ -92,6 +96,7 @@ def show_chat_root_args(known_chat_ids: Iterable[ChatId], client_id: ClientId) -
         showing=tuple(chat_root_path(chat_id) for chat_id in sorted(set(known_chat_ids))),
         repoint=(),
         client_id=client_id,
+        is_asked_by_person=True,
     )
 
 

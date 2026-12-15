@@ -2872,21 +2872,31 @@ def test_a_raise_for_an_app_holds_the_window_too_and_the_hold_outlives_a_restart
     assert later["layout"]["window_paths"][pinned_id]["path"] == _SHOW_PATH
 
 
-def test_a_show_the_person_asked_for_from_their_own_page_holds_no_window(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster
+@pytest.mark.parametrize("asked_by", ["own_page", "app_for_the_person"])
+def test_a_show_the_person_asked_for_holds_no_window(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster, asked_by: str
 ) -> None:
-    """A shell page's show is the person's own click, so what it puts in the pinned window counts as seen: an app's
-    show right after it takes the pinned window as before."""
+    """A shell page's show is the person's own click, and so is an app's show that says the person asked for it (the
+    chat app's, for a notification they opened): what it puts in the pinned window counts as seen, and an app's show
+    right after it takes the pinned window as before."""
     app = _pinned_shell(tmp_path, broadcaster, pin=("/", "plain", "independent", "bar"))
     client = app.test_client()
     _register_client(app, "c1", "home")
     pinned_id = next(window["id"] for window in _desktop_windows(client) if window["is_pinned"])
-    asked = client.post(
-        "/api/clients/c1/show",
-        json={"app": "buddy", "path": _SHOW_PATH},
-        headers=_PAGE_HEADERS,
-        environ_base=_NOT_LOOPBACK,
-    )
+    if asked_by == "own_page":
+        asked = client.post(
+            "/api/clients/c1/show",
+            json={"app": "buddy", "path": _SHOW_PATH},
+            headers=_PAGE_HEADERS,
+            environ_base=_NOT_LOOPBACK,
+        )
+    else:
+        asked = _op(
+            client,
+            "show",
+            {"app": "buddy", "path": _SHOW_PATH, "client": "c1", "is_asked_by_person": True},
+            _BUDDY_REQUESTER,
+        )
     assert asked.get_json()["shown"] == "pinned"
 
     later = _show_path(client, _LATER_SHOW_PATH).get_json()
