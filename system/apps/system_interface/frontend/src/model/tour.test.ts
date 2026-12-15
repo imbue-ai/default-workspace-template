@@ -674,18 +674,22 @@ describe("the checklist and the tour while the workspace's first conversation is
   });
 
   it("puts nothing up when the page that held it loads again while the agent works", async () => {
-    const api = new FakeTourApi();
-    const { tour, scheduled, actions } = controller(api);
-    await tour.load();
-    tour.noteFirstConversationPending(true, true, false);
-    tour.noteAgentWorking(true);
+    for (const isWorkFirst of [false, true]) {
+      const api = new FakeTourApi();
+      const { tour, scheduled, actions } = controller(api);
+      await tour.load();
+      // With the work first, the checklist's wait is under way before the page holds it.
+      if (isWorkFirst) tour.noteAgentWorking(true);
+      tour.noteFirstConversationPending(true, true, false);
+      tour.noteAgentWorking(true);
 
-    tour.noteFirstConversationPending(false, false, false);
-    fire(scheduled);
-    await settle();
+      tour.noteFirstConversationPending(false, false, false);
+      fire(scheduled);
+      await settle();
 
-    expect(actions).toEqual([]);
-    expect(api.writes).toEqual([]);
+      expect(actions).toEqual([]);
+      expect(api.writes).toEqual([]);
+    }
   });
 
   it("holds a tour that waits to resume the same way, and resumes it as the conversation ends", async () => {

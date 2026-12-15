@@ -313,7 +313,11 @@ export class TourController {
     if (isSaidByPage) this.isFirstConversationKnown = true;
     this.isFirstConversationPending = isPending;
     this.isTourAskedByFirstConversation = isTourAsked;
-    if (isPending || !isSaidByPage || !this.isAgentWorking) return;
+    if (isPending) {
+      this.startGeneration += 1;
+      return;
+    }
+    if (!isSaidByPage || !this.isAgentWorking) return;
     if (wasHeld || this.dueNow() !== dueBefore) this.considerStart();
   }
 
@@ -327,8 +331,8 @@ export class TourController {
 
   /** Bring up what ``startDue`` finds due: the checklist after ``checklistWaitMs`` more of work, the tour at once.
    *  Nothing when the record is unknown, while the workspace's first conversation is still following its script, or
-   *  while the shell has yet to learn whether it is. No wait starts under that conversation, so a page that loads
-   *  again in the middle of it, its word dropped, has no wait run out before it speaks again. */
+   *  while the shell has yet to learn whether it is. No wait starts or lasts under that conversation, so a page that
+   *  loads again in the middle of it, its word dropped, has no wait run out before it speaks again. */
   private considerStart(): void {
     if (this.record === null || !this.isFirstConversationKnown || this.isFirstConversationPending) return;
     if (!isOpenToTour(this.state)) return;
@@ -339,7 +343,7 @@ export class TourController {
     this.schedule(
       () => {
         if (generation !== this.startGeneration || !this.isAgentWorking || !isOpenToTour(this.state)) return;
-        if (this.isFirstConversationPending || !this.deps.isAutoStartAllowed() || this.record === null) return;
+        if (!this.deps.isAutoStartAllowed() || this.record === null) return;
         const dueAtEnd = this.startDue(this.record);
         if (dueAtEnd === "checklist") {
           // What was due when this was scheduled may have been the tour, which waits for nothing.
