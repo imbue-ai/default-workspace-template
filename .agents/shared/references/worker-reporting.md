@@ -27,8 +27,8 @@ eval "$(uv run --no-sync .agents/shared/scripts/agents_shared/parse_task_frontma
 launcher stamps this task file's own path there before sending it, so you always
 hold an exact path, and `TASK_FILE` is that path. `LEAD_AGENT` is the chat id of
 the lead that dispatched you (an `agent-<hex>` value, the id of the chat's first
-agent; older launchers stamped its name, which a rename of the lead's chat
-invalidates mid-task, so never resolve or copy it as a name). `LEAD_AGENT_ID` is
+agent; older launchers stamped the lead's name, which a rename of the lead's
+chat invalidates mid-task, so never resolve or copy it as a name). `LEAD_AGENT_ID` is
 the agent of that chat that dispatched you, whose transcript holds the dispatch:
 read it with `mngr transcript "${LEAD_AGENT_ID:-$LEAD_AGENT}"`. `LEAD_WORK_DIR`
 is the lead's own checkout, where your report must land, and
