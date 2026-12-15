@@ -543,18 +543,23 @@ def _read_postbuild(frontend_dir: Path) -> str | None:
     return postbuild if isinstance(postbuild, str) else None
 
 
-def _expected_frontend_tree_hash(
-    repo_root: Path, runner: Runner, bundle: FrontendBundle
+def merged_stamped_paths(
+    repo_root: Path, bundle: FrontendBundle
+) -> tuple[str, ...] | None:
+    """The paths the merged tree's build of one bundle stamps, relative to its frontend directory;
+    ``None`` when its ``postbuild`` writes no stamp this apply can read."""
+    postbuild = _read_postbuild(repo_root / bundle.frontend_dir)
+    return None if postbuild is None else stamped_paths(postbuild)
+
+
+def expected_frontend_tree_hash(
+    repo_root: Path, runner: Runner, bundle: FrontendBundle, paths: Sequence[str]
 ) -> str | None:
     """The stamp the merged tree's own build of one bundle writes: the hashes of the trees its
-    ``postbuild`` names, resolved as that ``postbuild`` resolves them. ``None`` when the merged
-    ``postbuild`` writes no stamp or git cannot answer (verification then degrades to the
-    index-only check with a warning rather than blocking an apply over a read failure)."""
+    ``postbuild`` names (``paths``), resolved as that ``postbuild`` resolves them. ``None`` when
+    git cannot answer (verification then degrades to the index-only check with a warning rather
+    than blocking an apply over a read failure)."""
     frontend_dir = repo_root / bundle.frontend_dir
-    postbuild = _read_postbuild(frontend_dir)
-    paths = None if postbuild is None else stamped_paths(postbuild)
-    if paths is None:
-        return None
     result = runner.run(
         ["git", "rev-parse", *(f"HEAD:{path}" for path in paths)],
         cwd=str(frontend_dir),
@@ -575,7 +580,7 @@ def _read_bundle_stamp(bundle_dir: Path) -> str | None:
 
 
 def _worker_bundle_reject_reason(
-    source: Path, expected_hash: str | None, bundle: FrontendBundle
+    source: Path, is_stamped: bool, expected_hash: str | None, bundle: FrontendBundle
 ) -> str | None:
     """Why the worker tree's bundle for one app (``source``) cannot be installed as-is, or
     ``None``.
@@ -590,6 +595,11 @@ def _worker_bundle_reject_reason(
     index_name = Path(bundle.index_path).name
     if not (source / index_name).exists():
         return f"holds no built bundle ({index_name} missing)"
+    if not is_stamped:
+        return (
+            "cannot be verified against the merged source, whose build of it writes no stamp "
+            "this apply can read"
+        )
     if expected_hash is None:
         # Cannot verify (git could not resolve the merged frontend tree); the
         # index-only acceptance is all there is.
@@ -1418,12 +1428,23 @@ def apply_update(
     expected_bundle_hashes: dict[str, str | None] | None = None
     usable_worker_tree: Path | None = None
     if plan.frontend:
-        expected_bundle_hashes = {
-            bundle.app: _expected_frontend_tree_hash(repo_root, runner, bundle)
-            for bundle in FRONTEND_BUNDLES
-        }
+        stamped: dict[str, tuple[str, ...] | None] = {}
+        expected_bundle_hashes = {}
         for bundle in FRONTEND_BUNDLES:
-            if expected_bundle_hashes[bundle.app] is None:
+            paths = merged_stamped_paths(repo_root, bundle)
+            stamped[bundle.app] = paths
+            expected_bundle_hashes[bundle.app] = (
+                None
+                if paths is None
+                else expected_frontend_tree_hash(repo_root, runner, bundle, paths)
+            )
+            if paths is None:
+                sys.stderr.write(
+                    f"note: the merged {bundle.frontend_dir}/package.json's postbuild writes "
+                    f"no stamp this apply can read, so the {bundle.app} bundle cannot be "
+                    "verified against the merged source.\n"
+                )
+            elif expected_bundle_hashes[bundle.app] is None:
                 sys.stderr.write(
                     f"note: could not resolve the merged tree's {bundle.frontend_dir} hash, so "
                     f"the {bundle.app} bundle cannot be verified against the merged source; "
@@ -1437,6 +1458,7 @@ def apply_update(
             rejections = {
                 bundle: _worker_bundle_reject_reason(
                     worker_tree / bundle.static_dir,
+                    stamped[bundle.app] is not None,
                     expected_bundle_hashes[bundle.app],
                     bundle,
                 )

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 import pytest
+from app_manifest import frontends as app_manifest_frontends
 from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
@@ -2241,6 +2242,51 @@ def test_the_apply_takes_the_critical_app_leases_for_any_frontend_it_rebuilds() 
     ] == []
 
 
+def _passage(text: str, start: str, end: str) -> str:
+    """``text`` from ``start`` up to the next ``end`` after it."""
+    begin = text.index(start)
+    return text[begin : text.index(end, begin + len(start))]
+
+
+@pytest.mark.parametrize(
+    ("document", "start", "end"),
+    [
+        (
+            "update-app/SKILL.md",
+            "- **A critical app, or a library the critical apps share",
+            "\n- ",
+        ),
+        ("update-app/references/critical-app.md", "## The hard rule", "\n## "),
+        (
+            "update-app/references/critical-app.md",
+            "- **One lease per critical app the pass touches",
+            "\n- ",
+        ),
+        (
+            "update-app/references/critical-app.md",
+            'git diff --name-only "$BASE" HEAD --',
+            "```",
+        ),
+    ],
+    ids=["routing", "hard-rule", "leases", "freshness"],
+)
+def test_the_critical_app_flow_covers_every_library_the_frontends_compile_in(
+    document: str, start: str, end: str
+) -> None:
+    """A library the careful flow does not name is edited in the served tree, takes no lease, and
+    is missed by the go-live freshness check, which then lands a pass built before it changed."""
+    passage = _passage(
+        (_WORKSPACE_ROOT / ".agents/skills" / document).read_text(encoding="utf-8"),
+        start,
+        end,
+    )
+    assert [
+        directory
+        for directory in update_layout.FRONTEND_LIB_DIRS
+        if f"{directory}/" not in passage
+    ] == []
+
+
 def _run_prose(repo: Path, script: str) -> str:
     """Run commands lifted from the skill's prose in ``repo``; their stdout."""
     return subprocess.run(
@@ -4163,6 +4209,49 @@ def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
     assert compiled_in - stamped_dirs == set()
 
 
+@pytest.mark.parametrize(
+    "bundle", update_layout.FRONTEND_BUNDLES, ids=lambda bundle: bundle.app
+)
+def test_the_apply_reads_a_postbuilds_stamp_as_ensure_frontends_does(
+    bundle: update_layout.FrontendBundle,
+) -> None:
+    """update-self keeps its own copy of the pattern app_manifest reads stamps with, since its
+    staged copy can import nothing; the two must agree on what every build stamps."""
+    postbuild = _frontend_manifest(bundle)["scripts"]["postbuild"]
+    match = app_manifest_frontends._STAMPING_POSTBUILD_PATTERN.search(postbuild)
+    assert match is not None
+    assert update_apply.stamped_paths(postbuild) == tuple(
+        ref.removeprefix("HEAD:") for ref in match.group("refs").split()
+    )
+
+
+def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
+    apply_repo: Path, tmp_path: Path, capsys
+) -> None:
+    """A merged ``postbuild`` that writes no stamp the apply can read leaves nothing to check the
+    worker's bundle against, so the apply builds live rather than install it on its index alone."""
+    chat_manifest = apply_repo / update_layout.CHAT_FRONTEND_DIR / "package.json"
+    manifest = json.loads(chat_manifest.read_text())
+    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
+    chat_manifest.write_text(json.dumps(manifest))
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=_make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH),
+    )
+
+    assert code == 0
+    assert runner.ran("npm", "run", "build")
+    err = capsys.readouterr().err
+    assert "the worker's chat bundle at" in err
+    assert "writes no stamp" in err
+    assert "the worker's system_interface bundle" not in err
+
+
 def _commit_all(repo: Path, message: str) -> None:
     _git_in(repo, "add", "-A")
     _git_in(
@@ -4196,12 +4285,14 @@ def _stamps_the_builds_write(repo: Path) -> dict[str, str]:
 
 
 def _expected_stamps(repo: Path) -> dict[str, str | None]:
-    return {
-        bundle.app: update_apply._expected_frontend_tree_hash(
-            repo, update_runtime.Runner(), bundle
+    expected: dict[str, str | None] = {}
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        paths = update_apply.merged_stamped_paths(repo, bundle)
+        assert paths is not None
+        expected[bundle.app] = update_apply.expected_frontend_tree_hash(
+            repo, update_runtime.Runner(), bundle, paths
         )
-        for bundle in update_layout.FRONTEND_BUNDLES
-    }
+    return expected
 
 
 def test_the_apply_expects_the_stamp_each_build_writes_and_sees_a_library_change(
