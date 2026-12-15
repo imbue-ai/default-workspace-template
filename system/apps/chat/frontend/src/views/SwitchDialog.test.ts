@@ -718,6 +718,15 @@ describe("the switch dialog", () => {
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
     });
 
+    it("moves a chat whose account was signed out to another harness at once, with no dialog", async () => {
+      state.accounts = [CODEX, OTHER_CLAUDE];
+      beginSwitchToAccountId("agent-1", CODEX.id, "now");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", CODEX.id, "", "m-1", null]]);
+      render();
+      expect(ROOT().textContent).toBe("");
+    });
+
     it("says a handoff picks up where it stopped, and carries it out with the model picked", async () => {
       beginSwitchToAccountId("agent-1", CODEX.id, "now");
       await flush();
