@@ -393,8 +393,8 @@ def plan_apply(
         ):
             # Everything under a frontend counts, not just src/: the entry
             # document, the vite and TypeScript configs and the public assets
-            # all change the emitted bundle; so does the shared library, which
-            # every bundle compiles in, and the tooling every build reads.
+            # all change the emitted bundle; so does each library the bundles
+            # compile in, and the tooling every build reads.
             frontend_src = True
         elif _is_backend_manifest(path):
             backend_manifest = True

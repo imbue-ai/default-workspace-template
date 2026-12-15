@@ -105,7 +105,7 @@ from update_self_skill.update_layout import (
     ENV_WORKSPACE_URL,
     FRONTEND_BUNDLES,
     FRONTEND_DIR,
-    FRONTEND_LIB_DIR,
+    FRONTEND_UI_LIB_DIR,
     MANIFEST_FILENAME,
     MNGR_ASSETS_DIR,
     MNGR_ASSETS_SCRIPT,
@@ -530,7 +530,7 @@ def _expected_frontend_tree_hash(
     repo_root: Path, runner: Runner, bundle: FrontendBundle
 ) -> str | None:
     """The merged tree's source hashes for one bundle (its frontend directory,
-    the shared library, the npm lockfile: what its postbuild stamps), or
+    the shared UI library, the npm lockfile: what its postbuild stamps), or
     ``None`` when git cannot answer (verification then degrades to the
     index-only check with a warning rather than blocking an apply over a read
     failure)."""
@@ -539,7 +539,7 @@ def _expected_frontend_tree_hash(
             "git",
             "rev-parse",
             f"HEAD:{bundle.frontend_dir}",
-            f"HEAD:{FRONTEND_LIB_DIR}",
+            f"HEAD:{FRONTEND_UI_LIB_DIR}",
             f"HEAD:{NPM_LOCKFILE}",
         ],
         cwd=str(repo_root),

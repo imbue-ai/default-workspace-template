@@ -70,11 +70,11 @@ SYSTEM_MONITOR_FRONTEND_DIR = f"{SYSTEM_MONITOR_DIR}/frontend"
 
 # The frontends' shared libraries (source only: each app's build compiles what it imports) and
 # the npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
-FRONTEND_LIB_DIR = "system/libs/workspace_ui"
+FRONTEND_UI_LIB_DIR = "system/libs/workspace_ui"
 
 FRONTEND_VOICE_LIB_DIR = "system/libs/workspace_voice"
 
-FRONTEND_LIB_DIRS = (FRONTEND_LIB_DIR, FRONTEND_VOICE_LIB_DIR)
+FRONTEND_LIB_DIRS = (FRONTEND_UI_LIB_DIR, FRONTEND_VOICE_LIB_DIR)
 
 NPM_ROOT_DIR = "system"
 
@@ -265,7 +265,7 @@ NPM_MANIFEST_PATHS = frozenset(
 )
 
 # The identity stamp each frontend build writes into its bundle: the git tree
-# hashes, one per line, of the app's frontend directory, the shared library
+# hashes, one per line, of the app's frontend directory, the shared UI library
 # and the npm lockfile at the checkout's HEAD commit (an npm `postbuild` step
 # in the app's package.json running `git rev-parse` on the three; best-effort,
 # absent when the build ran with no git repo). It names the committed trees,
