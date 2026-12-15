@@ -880,6 +880,20 @@ def _wait_for_command_group(states: FileStateStore, timeout_seconds: float) -> C
     raise AssertionError(f"the spawned run of {SYNC} never started its command within {timeout_seconds} seconds")
 
 
+def _pause_a_skill_run_whose_turn_reported_a_failure(
+    runner: Runner, definitions: FileDefinitionStore, states: FileStateStore, clock: FakeClock, why: str
+) -> None:
+    """A skill run that a pause for an update stopped while it waited on a turn of the chat ``agent-digest``, the
+    pause lifted since, and the turn's agent having reported that its work failed."""
+    _skill_routine(definitions)
+    waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
+    _record_current_run(states, RunId.generate(), _dead_pid(), clock.now(), wake=waited_on)
+    _start_update_run(runner.paths)
+    runner.pause_for_update()
+    runner.resume_after_update()
+    report_chat_failure(runner.paths, SYNC, why)
+
+
 def test_a_pause_for_an_update_stops_a_command_run_in_flight_and_keeps_it_for_the_next_run(
     runner: Runner,
     definitions: FileDefinitionStore,
@@ -1105,13 +1119,9 @@ def test_a_skill_run_taking_over_a_paused_turn_keeps_the_failure_that_turn_repor
     chat_app: ScriptedChatApp,
     clock: FakeClock,
 ) -> None:
-    _skill_routine(definitions)
-    waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
-    _record_current_run(states, RunId.generate(), _dead_pid(), clock.now(), wake=waited_on)
-    _start_update_run(runner.paths)
-    runner.pause_for_update()
-    runner.resume_after_update()
-    report_chat_failure(runner.paths, SYNC, "The Gmail sign-in has expired.")
+    _pause_a_skill_run_whose_turn_reported_a_failure(
+        runner, definitions, states, clock, "The Gmail sign-in has expired."
+    )
     chat_app.script("agent-digest", (ChatStatusWord.WORKING, ChatStatusWord.IDLE), "I could not read the inbox.")
 
     event = runner.run(SYNC, RunTrigger.SCHEDULED, None, None)
@@ -1128,13 +1138,9 @@ def test_a_skill_run_starting_afresh_after_a_pause_drops_the_failure_the_paused_
     chat_app: ScriptedChatApp,
     clock: FakeClock,
 ) -> None:
-    _skill_routine(definitions)
-    waited_on = WakeInFlight(routine_id=SYNC, chat_id="agent-digest", opening_event_id="agent-digest:switch:3")
-    _record_current_run(states, RunId.generate(), _dead_pid(), clock.now(), wake=waited_on)
-    _start_update_run(runner.paths)
-    runner.pause_for_update()
-    runner.resume_after_update()
-    report_chat_failure(runner.paths, SYNC, "The Gmail sign-in has expired.")
+    _pause_a_skill_run_whose_turn_reported_a_failure(
+        runner, definitions, states, clock, "The Gmail sign-in has expired."
+    )
     chat_app.recurrence_answers = [started_answer("agent-digest", is_chat_created=False)]
     chat_app.script(
         "agent-digest", (ChatStatusWord.STOPPED, ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Digest done."
