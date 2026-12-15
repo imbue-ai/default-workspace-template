@@ -51,8 +51,8 @@ dev = [
 # sandbox image installs this library. The mngr packages are held to the root's pin
 # (set_mngr_pin.py moves both), and the workspace's test plugins come from their directories.
 [tool.uv.sources]
-imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "e2d97bc76fdd6cdaa23cde4de2c5777518653e8c", subdirectory = "libs/imbue_common" }
-imbue-mngr-latchkey = { git = "https://github.com/imbue-ai/mngr", rev = "e2d97bc76fdd6cdaa23cde4de2c5777518653e8c", subdirectory = "libs/mngr_latchkey" }
+imbue-common = { git = "https://github.com/imbue-ai/mngr", rev = "7f2851773d02795bcaf475bd609566678ae37239", subdirectory = "libs/imbue_common" }
+imbue-mngr-latchkey = { git = "https://github.com/imbue-ai/mngr", rev = "7f2851773d02795bcaf475bd609566678ae37239", subdirectory = "libs/mngr_latchkey" }
 pytest-workspace-env = { path = "../pytest_workspace_env", editable = true }
 pytest-executable-tmp = { path = "../pytest_executable_tmp", editable = true }
 
