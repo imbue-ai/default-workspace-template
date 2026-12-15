@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+from migrate_workspace_skill.agent_recreation import RECREATE_LEDGER
 from migrate_workspace_skill.checkpoints import (
     checkpoint_dir_value,
     emit,
@@ -90,7 +91,7 @@ def find_files_naming(
 def cmd_scan_old_ids(args: argparse.Namespace) -> int:
     checkpoint_dir = checkpoint_dir_value(args)
     inventory = json.loads((checkpoint_dir / "agents.json").read_text(encoding="utf-8"))
-    ledger = checkpoint_dir / "recreated-agents.jsonl"
+    ledger = checkpoint_dir / RECREATE_LEDGER
     old_ids = read_old_ids(
         [agent["agent_id"] for agent in inventory["agents"]],
         ledger.read_text(encoding="utf-8").splitlines() if ledger.is_file() else (),

@@ -100,8 +100,6 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from app_manifest.errors import AppManifestError
-
 from migrate_workspace_skill.agent_recreation import cmd_recreate_agents
 from migrate_workspace_skill.app_ports import cmd_list_ports
 from migrate_workspace_skill.audit_scan import AUDIT_PATTERNS, cmd_audit_scan
@@ -385,7 +383,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    except (HardeningCarryError, AppManifestError) as exc:
+    except HardeningCarryError as exc:
         print(
             json.dumps({"error": "hardening_carry_failed", "detail": str(exc)}),
             file=sys.stderr,

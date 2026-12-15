@@ -3,9 +3,10 @@
 A harden pass marks what it covered under ``data/.state/hardening/``, naming a
 commit of its workspace's history, which this workspace does not share, so the
 data copy leaves the markers behind. Instead, the old workspace's standing is
-read from a scratch clone of its history (with its markers, and the tickets and
-done reports the backfill of passes from before markers reads), and each
-creation that was hardened there and came over is marked here at the commit the
+read from a scratch clone of its history, with its unsaved work and the records
+the hardening library reads beside the history (its markers, and the tickets and
+done reports the backfill of passes from before markers reads). Each creation
+that was hardened there and came over is marked here at the commit the
 migration landed. Anything else is left for a harden pass here.
 
 Holds the ``carry-hardening`` subcommand.
@@ -17,36 +18,19 @@ import argparse
 import os
 import subprocess
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 from app_manifest.errors import AppManifestError
 
 from migrate_workspace_skill.checkpoints import emit, local_repo_root_value
 from migrate_workspace_skill.data_copy import DataCopyError, run_data_rsync
-from migrate_workspace_skill.source_layout import SOURCE_DATA_DIR
 from migrate_workspace_skill.source_ssh import (
     SshTarget,
     run_remote,
     shell_quote,
     ssh_command_prefix,
     ssh_target,
-)
-
-# What of the source's data tree its standing is read from, as rsync filter
-# rules anchored at its data root: the markers, every ticket, and each harden
-# pass's task file and done report.
-_STANDING_RECORDS_FILTER = (
-    "--include=/.state/",
-    "--include=/.state/hardening/***",
-    "--include=/.tickets/***",
-    "--include=/.tasks/",
-    "--include=/.tasks/harden/",
-    "--include=/.tasks/harden/*/",
-    "--include=/.tasks/harden/*/task.md",
-    "--include=/.tasks/harden/*/reports/",
-    "--include=/.tasks/harden/*/reports/consumed/",
-    "--include=/.tasks/harden/*/reports/consumed/*-status-done.md",
-    "--exclude=*",
 )
 
 
@@ -90,29 +74,68 @@ def _clone_source(
         )
 
 
-def _copy_standing_records(
-    target: SshTarget, source_repo_root: str, source_clone: Path
+def _list_unsaved_work(
+    target: SshTarget, source_repo_root: str
+) -> tuple[list[str], list[str]]:
+    """The source's unsaved work: the paths it changed or added since its last commit, and the ones it deleted.
+
+    The migration brings its working tree, unsaved work included, so its standing has to count that work too."""
+    git = f"git -C {shell_quote(source_repo_root)}"
+    changed = run_remote(
+        target,
+        f"{git} diff --name-only -z --no-renames --diff-filter=d HEAD"
+        f" && {git} ls-files -z --others --exclude-standard",
+        is_checked=True,
+    )
+    deleted = run_remote(
+        target,
+        f"{git} diff --name-only -z --no-renames --diff-filter=D HEAD",
+        is_checked=True,
+    )
+    return (
+        [path for path in changed.split("\0") if path],
+        [path for path in deleted.split("\0") if path],
+    )
+
+
+def _copy_into_clone(
+    target: SshTarget,
+    source_repo_root: str,
+    source_clone: Path,
+    standing_records: Sequence[str],
 ) -> None:
+    """Bring into the clone what the source's standing is read from beside its history: its unsaved work, and the
+    directories of ``standing_records``."""
+    changed, deleted = _list_unsaved_work(target, source_repo_root)
     try:
         run_data_rsync(
             target,
             [
                 "--archive",
+                # --files-from turns off the recursion --archive implies.
+                "--recursive",
+                # An unsaved file can match its checked-out copy in size and time to the second.
+                "--ignore-times",
                 "--rsh",
                 " ".join(
                     shell_quote(part)
                     for part in ssh_command_prefix(target.port, target.key_path)
                 ),
-                *_STANDING_RECORDS_FILTER,
-                f"{target.user}@{target.host}:{source_repo_root.rstrip('/')}/{SOURCE_DATA_DIR}/",
-                f"{source_clone / SOURCE_DATA_DIR}/",
+                f"{target.user}@{target.host}:{source_repo_root.rstrip('/')}/",
+                f"{source_clone}/",
             ],
+            [*standing_records, *changed],
         )
     except DataCopyError as e:
-        raise HardeningCarryError(f"the harden records could not be copied: {e}") from e
+        raise HardeningCarryError(
+            f"the unsaved work and harden records could not be copied: {e}"
+        ) from e
+    for path in deleted:
+        (source_clone / path).unlink(missing_ok=True)
 
 
 def cmd_carry_hardening(args: argparse.Namespace) -> int:
+    from app_manifest.hardening import STANDING_RECORD_DIRECTORIES
     from app_manifest.scope import find_commit
 
     from migrate_workspace_skill.hardening_standing import (
@@ -132,7 +155,9 @@ def cmd_carry_hardening(args: argparse.Namespace) -> int:
     ) as scratch:
         source_clone = Path(scratch) / "workspace"
         _clone_source(target, args.repo_root, local_repo_root, source_clone)
-        _copy_standing_records(target, args.repo_root, source_clone)
+        _copy_into_clone(
+            target, args.repo_root, source_clone, STANDING_RECORD_DIRECTORIES
+        )
         try:
             source_status = read_source_standing(source_clone)
         except AppManifestError as e:
@@ -149,7 +174,10 @@ def cmd_carry_hardening(args: argparse.Namespace) -> int:
                     ),
                 },
             )
-    carried = mark_carried(local_repo_root, source_status, commit)
+    try:
+        carried = mark_carried(local_repo_root, source_status, commit)
+    except AppManifestError as e:
+        raise HardeningCarryError(f"the markers could not be written here: {e}") from e
     return emit(
         args,
         "hardening.json",

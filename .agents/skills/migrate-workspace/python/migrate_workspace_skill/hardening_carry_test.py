@@ -59,9 +59,10 @@ def _mark(repo_root: Path, creation: str) -> None:
 
 def _build_source(repo_root: Path) -> None:
     """The old workspace: news hardened with a marker; weather built before records existed and hardened by a pass
-    from before markers; notes hardened and then changed; draft never hardened; archive hardened, and left behind."""
+    from before markers; notes hardened and then changed; inbox hardened and then changed in unsaved work; draft
+    never hardened; archive hardened, and left behind."""
     _start_workspace(repo_root)
-    for name in ("news", "notes", "archive"):
+    for name in ("news", "notes", "inbox", "archive"):
         _write_app(repo_root, name, is_recorded=True)
         commit_everything(repo_root, f"Build {name}")
         _mark(repo_root, f"app:{name}")
@@ -77,12 +78,13 @@ def _build_source(repo_root: Path) -> None:
     commit_everything(repo_root, "Sort notes by date")
     _write_app(repo_root, "draft", is_recorded=True)
     commit_everything(repo_root, "Build draft")
+    write_repo_file(repo_root, "system/apps/inbox/server.py", "PORT = 3\n")
 
 
 def _build_migrated_workspace(repo_root: Path) -> str:
     """This workspace once the migration landed: every app of the old one but archive, each converted to a record."""
     _start_workspace(repo_root)
-    for name in ("news", "notes", "weather", "draft"):
+    for name in ("news", "notes", "inbox", "weather", "draft"):
         _write_app(repo_root, name, is_recorded=True)
     return commit_everything(repo_root, "Merge mngr/migrate-workspace")
 
@@ -115,6 +117,7 @@ def test_what_the_old_workspace_had_hardened_and_kept_unchanged_comes_over_harde
     put_a_local_ssh_on_path(tmp_path, monkeypatch)
     source = tmp_path / "source" / "workspace"
     _build_source(source)
+    source_status_before = run_git(source, ("status", "--porcelain"))
     checkout = tmp_path / "workspace"
     landed = _build_migrated_workspace(checkout)
     (tmp_path / "scratch").mkdir()
@@ -124,7 +127,7 @@ def test_what_the_old_workspace_had_hardened_and_kept_unchanged_comes_over_harde
     result = json.loads(capfd.readouterr().out)
     assert result["commit"] == landed
     assert result["marked"] == ["app:news", "app:weather"]
-    assert result["owed_on_source"] == ["app:draft", "app:notes"]
+    assert result["owed_on_source"] == ["app:draft", "app:inbox", "app:notes"]
     assert result["not_here"] == ["app:archive"]
     # The Caretaker's own reading of this workspace now owes a pass only for what the old one did not harden.
     status = compute_hardening_status(checkout)
@@ -134,14 +137,14 @@ def test_what_the_old_workspace_had_hardened_and_kept_unchanged_comes_over_harde
         for harden_pass in status.passes
         for creation in harden_pass.creations
     )
-    assert owed == ["app:draft", "app:notes"]
+    assert owed == ["app:draft", "app:inbox", "app:notes"]
     marker = read_marker(checkout, parse_creation_spec("app:weather"))
     assert marker is not None
     assert marker.commit == landed
     assert marker.operation is HardenOperation.MIGRATE
     # The scratch clone is gone, and the old workspace was only read.
     assert list((tmp_path / "scratch").iterdir()) == []
-    assert run_git(source, ("status", "--porcelain")) == ""
+    assert run_git(source, ("status", "--porcelain")) == source_status_before
     assert read_marker(source, parse_creation_spec("app:weather")) is None
 
 

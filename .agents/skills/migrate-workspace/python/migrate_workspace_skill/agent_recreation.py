@@ -23,6 +23,9 @@ from migrate_workspace_skill.source_agents import (
 from migrate_workspace_skill.source_ssh import shell_quote
 
 # The creation labels, which drive the OOM shedding bands.
+# The ledger of the agents recreated so far, one JSON record per line, under the checkpoint dir.
+RECREATE_LEDGER = "recreated-agents.jsonl"
+
 _USER_CREATED_LABEL = "user_created"
 _AGENT_CREATED_LABEL = "agent_created"
 
@@ -259,7 +262,7 @@ def cmd_recreate_agents(args: argparse.Namespace) -> int:
     )
 
     inventory = json.loads(Path(args.agents_json).read_text(encoding="utf-8"))
-    ledger_path = checkpoint_path(args, "recreated-agents.jsonl")
+    ledger_path = checkpoint_path(args, RECREATE_LEDGER)
     already: dict[str, str] = {}
     if ledger_path.is_file():
         for line in ledger_path.read_text(encoding="utf-8").splitlines():

@@ -64,6 +64,11 @@ from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
 
 MARKERS_DIRECTORY: Final[str] = "data/.state/hardening"
+_TICKETS_DIRECTORY: Final[str] = "data/.tickets"
+_HARDEN_TASKS_DIRECTORY: Final[str] = "data/.tasks/harden"
+# What under a workspace's repo root its hardening standing is read from, besides its history: the markers, and the
+# tickets and harden task records the backfill of passes from before markers reads.
+STANDING_RECORD_DIRECTORIES: Final[tuple[str, ...]] = (MARKERS_DIRECTORY, _TICKETS_DIRECTORY, _HARDEN_TASKS_DIRECTORY)
 
 _APPS_DIRECTORY: Final[str] = "/".join(APPS_DIRECTORY_PARTS)
 _SERVICES_DIRECTORY: Final[str] = "system/services"
@@ -682,13 +687,11 @@ def describe_hardening_status(status: HardeningStatus) -> str:
 
 
 # CLEANUP: remove backfill_markers and everything below it, its call in the Caretaker's check
-# (caretaker.cli.backfill_markers_once), its call in the migrate-workspace skill (hardening_carry.py) and
-# CaretakerState.markers_backfilled_at, once workspaces whose harden passes ran before markers existed no longer
-# matter, as workspaces to migrate from too. A workspace that has not run the backfill by then gets a
-# full pass again for each creation those passes covered. Keep HardenOperation.BACKFILL: the markers the backfill
+# (caretaker.cli.backfill_markers_once), its call in the migrate-workspace skill (hardening_standing.py), the two
+# directories it reads from STANDING_RECORD_DIRECTORIES, and CaretakerState.markers_backfilled_at, once
+# workspaces whose harden passes ran before markers existed no longer matter, as workspaces to migrate from too.
+# A workspace that has not run the backfill by then gets a full pass again for each creation those passes covered. Keep HardenOperation.BACKFILL: the markers the backfill
 # wrote name it, and a marker that fails to read is no marker.
-_TICKETS_DIRECTORY: Final[str] = "data/.tickets"
-_HARDEN_TASKS_DIRECTORY: Final[str] = "data/.tasks/harden"
 _PASS_TICKET_TITLE: Final[re.Pattern[str]] = re.compile(r"(crystallize|update|heal) (.+)")
 # A lead words its own merge message, so only the worker's name is looked for in it: "Merge branch
 # 'mngr/update-news'", "Merge update-news: tested", "Provisional merge of crystallize-news at milestone ...".
