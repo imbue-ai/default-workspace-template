@@ -57,11 +57,10 @@ from a named constant at the top of the file, so the account it calls is
 chosen on purpose and in plain sight.
 
 With neither `account` nor `provider`, a call runs on the workspace's default
-account: the pinned default, else the oldest. Unlike a new chat, it never runs
-on an account for having been used last. The chat's own account and any
+account, which can be a Grok one: the pinned default, else the oldest. Unlike a
+new chat, it never picks the account used last. The chat's own account and any
 credential in the process environment are ignored, so a call can run on
-another account than its chat. A Grok account can be the default, so a call
-that names neither can run on grok. Accounts are read on every call.
+another account than its chat. Accounts are read on every call.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
 `google` for Gemini, `grok`, `opencode-go`, `openrouter`, `api-key`) runs on the pinned
