@@ -756,6 +756,7 @@ describe("the failed-turn card's switch button", () => {
   }
 
   beforeEach(() => {
+    transcript.events = [];
     closeProviderChooser();
     switching.beginSwitchToAccountId.mockClear();
     vi.mocked(startChatOnAccount).mockClear();
@@ -833,6 +834,23 @@ describe("the failed-turn card's switch button", () => {
     expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
     expect(startChatOnAccount).not.toHaveBeenCalled();
     expect(isProviderChooserOpen()).toBe(false);
+  });
+
+  it("begins an ordinary switch from a sign-in failure the agent has replied since, with nothing to send again", () => {
+    const failure = authErrorEvent();
+    const answer = {
+      ...apiErrorEvent("Done.", null, false),
+      event_id: "answer",
+      timestamp: "2026-08-06T01:00:00.000Z",
+    };
+    transcript.events = [PROMPT, failure];
+    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    findButton(children, "Switch to another provider")!.attrs.onclick();
+    // The reply lands while the chooser is open: the pick reads the chat as it is then.
+    transcript.events = [PROMPT, failure, answer];
+    pickAccount(ANTHROPIC_ID);
+
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
   });
 
   it("offers a chat whose plan ran out the switch alone, refusing its own account as at its limit", () => {
