@@ -1796,6 +1796,16 @@ _PI_REJECTED_KEY = _pi_failed_call(
             id="claude-rejected-key",
         ),
         pytest.param(
+            "claude",
+            "",
+            "Prompt is too long",
+            1,
+            ProviderCallError,
+            AIFailureKind.CONTEXT_TOO_LONG,
+            "Prompt is too long",
+            id="claude-context-too-long-on-stderr",
+        ),
+        pytest.param(
             "codex",
             _codex_failed_turn(_CODEX_USAGE_LIMIT_MESSAGE),
             "",

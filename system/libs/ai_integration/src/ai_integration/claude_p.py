@@ -70,7 +70,6 @@ from ai_integration.account_index import (
     read_account_index,
 )
 from ai_integration.data_types import AIFailureKind
-from ai_integration.failures import classify_failure_text
 from ai_integration.harnesses.claude.failures import classify_claude_failure
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
@@ -657,7 +656,9 @@ def _exit_error(proc: subprocess.CompletedProcess[str]) -> ClaudeCLIError:
     )
     return ClaudeCLIError(
         f"claude -p exited {proc.returncode}: {detail or 'no output'}",
-        kind=classify_failure_text(detail),
+        kind=classify_claude_failure(
+            error_kind="", status=None, api_error=None, text=detail
+        ),
     )
 
 
