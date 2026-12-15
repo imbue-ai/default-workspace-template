@@ -13,8 +13,8 @@
  * provider to stay on. The rebind's variant of the dialog is what "Change" opens for it: the same
  * picker, starting from "Keep the current model".
  *
- * A switch begun from a failed turn's card is carried out at once rather than armed: the next send it
- * would wait for is the message the failure refused, which the chat app sends with the switch.
+ * A switch begun from a sign-in or usage-limit failure's card is carried out at once rather than armed: the
+ * next send it would wait for is the message the failure refused, which the chat app sends with the switch.
  */
 
 import m from "mithril";
