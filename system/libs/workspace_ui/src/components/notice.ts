@@ -1,6 +1,8 @@
 /* Banner (docs/system/design-system.md). Radius lg, sides 12, body text, on its tone's pair: the subtle one, or
  * the inverse surface for `neutral-bold`. It sits in the page with no edge and no shadow; `floating` lifts it onto
- * the overlay shadow, and a toast is that: a floating neutral-bold banner (components/toasts.ts stacks them).
+ * the overlay shadow, and a toast is that: a floating neutral-bold banner (components/toasts.ts stacks them), which
+ * also takes a hairline edge in the inverse surface's subtle text colour, so it stands off a dark surface under it
+ * (the Screen's cover), where its shadow does not show.
  * The marker is a bare class (like `btn`) so tests can find each banner. Keep every utility name a contiguous
  * literal. */
 
@@ -34,6 +36,11 @@ export interface BannerOptions {
 /** A banner on its tone's pair: in the page, or floating over it. */
 export function bannerClass(marker: string, tone: NoticeTone, options: BannerOptions = {}): string {
   const shape = options.block === true ? BLOCK_BANNER : options.compact === true ? COMPACT_BANNER : NOTICE_BASE;
-  const lift = options.floating === true ? " shadow-overlay" : "";
+  const lift =
+    options.floating !== true
+      ? ""
+      : tone === "neutral-bold"
+        ? " shadow-overlay ring-1 ring-content-inverse-subtle"
+        : " shadow-overlay";
   return `${marker} ${shape} ${BANNER_TONES[tone]}${lift}`;
 }

@@ -24,7 +24,7 @@ function render(
   showsCoachMarks = true,
 ): { root: HTMLElement; picked: string[] } {
   const picked: string[] = [];
-  const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks, onPick: (itemId) => picked.push(itemId) }));
+  const root = mountView(() => m(ChecklistPage, { items, showsCoachMarks, onPick: (item) => picked.push(item.id) }));
   return { root, picked };
 }
 

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ConnectablePort, WorkerScopeLike } from "./engineWorker";
 
 vi.mock("./transformersEngine", () => ({ loadTransformersEngine: vi.fn() }));
+vi.mock("./sileroModel", () => ({ loadSileroModel: vi.fn() }));
 
 function fakePort(): ConnectablePort & { start: () => void } {
   return { postMessage: vi.fn(), onmessage: null, start: vi.fn<() => void>() };

@@ -4,10 +4,12 @@ import pytest
 
 from ai_integration.codex_exec import (
     CODEX_TASK_SANDBOX,
+    CodexConfigError,
     CodexSandboxMode,
     codex_exec_argv,
     codex_exec_environment,
     parse_codex_exec_output,
+    read_codex_base_url,
 )
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError
@@ -89,6 +91,98 @@ def test_argv_sets_no_reasoning_effort_unless_given() -> None:
     argv = codex_exec_argv(model="gpt-x", sandbox_mode=CodexSandboxMode.READ_ONLY)
 
     assert "-c" not in argv
+
+
+def test_argv_names_the_endpoint_ahead_of_the_flag_that_drops_the_accounts_config() -> (
+    None
+):
+    argv = codex_exec_argv(
+        model="gpt-6-luna",
+        sandbox_mode=CodexSandboxMode.READ_ONLY,
+        reasoning_effort="low",
+        base_url="http://127.0.0.1:4000/v1",
+    )
+
+    assert argv[:8] == [
+        "codex",
+        "exec",
+        "--model",
+        "gpt-6-luna",
+        "-c",
+        'model_reasoning_effort="low"',
+        "-c",
+        'openai_base_url="http://127.0.0.1:4000/v1"',
+    ]
+    assert argv[8] == "--ignore-user-config"
+
+
+def test_argv_names_no_endpoint_unless_given() -> None:
+    argv = codex_exec_argv(model=None, sandbox_mode=CodexSandboxMode.READ_ONLY)
+
+    assert not any(arg.startswith("openai_base_url=") for arg in argv)
+
+
+@pytest.mark.parametrize(
+    ("config_text", "expected"),
+    [
+        pytest.param(
+            'cli_auth_credentials_store = "file"\nopenai_base_url = "http://127.0.0.1:4000/v1"\n',
+            "http://127.0.0.1:4000/v1",
+            id="named",
+        ),
+        pytest.param(
+            'openai_base_url = " https://proxy.example/v1/ "\n',
+            "https://proxy.example/v1",
+            id="trailing-slash",
+        ),
+        pytest.param('cli_auth_credentials_store = "file"\n', None, id="not-named"),
+        pytest.param(None, None, id="no-config"),
+    ],
+)
+def test_the_endpoint_is_the_one_the_accounts_codex_config_names(
+    tmp_path: Path, config_text: str | None, expected: str | None
+) -> None:
+    if config_text is not None:
+        (tmp_path / "config.toml").write_text(config_text)
+
+    assert read_codex_base_url(tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    "config_bytes",
+    [
+        pytest.param(b"openai_base_url = \n", id="not-toml"),
+        pytest.param(b'openai_base_url = "\xff"\n', id="not-utf8"),
+    ],
+)
+def test_a_codex_config_that_cannot_be_read_raises(
+    tmp_path: Path, config_bytes: bytes
+) -> None:
+    (tmp_path / "config.toml").write_bytes(config_bytes)
+
+    with pytest.raises(CodexConfigError, match="cannot be read"):
+        read_codex_base_url(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '""',
+        '"127.0.0.1:4000/v1"',
+        '"ftp://proxy.example"',
+        "4000",
+        '"http://:4000/v1"',
+        '"http://[proxy]/v1"',
+        '"http://[::1:4000/v1"',
+    ],
+)
+def test_a_codex_config_naming_an_endpoint_that_is_not_an_http_url_raises(
+    tmp_path: Path, value: str
+) -> None:
+    (tmp_path / "config.toml").write_text(f"openai_base_url = {value}\n")
+
+    with pytest.raises(CodexConfigError, match="not an http\\(s\\) URL"):
+        read_codex_base_url(tmp_path)
 
 
 def test_task_sandbox_is_full_access() -> None:

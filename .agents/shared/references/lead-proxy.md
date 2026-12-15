@@ -226,7 +226,8 @@ On `type: status`:
   selector missed it): add them to the pass's single report per
   `report-built-in-issues.md`. If it lists
   `Flaky tests:`, the worker left them unfixed: a test of a built-in suite is
-  a built-in defect and goes in that same report; a test of a creation the
+  a built-in defect and goes in that same report, unless
+  `report-built-in-issues.md` leaves it out; a test of a creation the
   workspace built goes in a regular ticket (`tk create`), so it is fixed later
   rather than lost with the report. If its `Phone:` or `Sharing:` line names
   something the worker could not fix, that goes in a regular ticket the same
