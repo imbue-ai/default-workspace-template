@@ -3,20 +3,20 @@
 Pins the required schema so workers can't silently consume a task file
 whose `finish_report_path` was missing, misspelled, or the wrong type.
 `lead_agent` is the dispatching agent's chat id (an `agent-<hex>` value, its
-chat's first agent's id; older launchers stamped the dispatching agent's own id,
-or before that the lead's name, which a rename invalidates), normally
-stamped by `create_worker.py launch`; it is deliberately OPTIONAL here (absent
--> warn on stderr, emit no line) because a task file can be authored by a
-*newer* flow than the launcher that provisioned the worker (update-self stages
-the target version's prose for an older lead), and a worker that finished its
-task must never be structurally unable to say so -- the delivery in
-`worker-reporting.md` is a write into the lead's work dir, which the launcher
-also stamps as `lead_work_dir` and which reaches the worker here as
-`LEAD_WORK_DIR`. `task_file` -- the task file's own path, stamped by the same
-launch -- is optional on the same terms and for the same reason. Beyond those,
-any additional top-level string fields the lead sets are passed through to the
-worker -- so leads can attach flow-specific context (a ticket id, a feature
-flag, a list of staged inputs) without each new key requiring a parser change.
+chat's first agent's id; older launchers stamped the lead's name, which a
+rename invalidates), normally stamped by `create_worker.py launch`; it is
+deliberately OPTIONAL here (absent -> warn on stderr, emit no line) because a
+task file can be authored by a *newer* flow than the launcher that provisioned
+the worker (update-self stages the target version's prose for an older lead),
+and a worker that finished its task must never be structurally unable to say
+so -- the delivery in `worker-reporting.md` is a write into the lead's work
+dir, which the launcher also stamps as `lead_work_dir` and which reaches the
+worker here as `LEAD_WORK_DIR`. `task_file` -- the task file's own path,
+stamped by the same launch -- is optional on the same terms and for the same
+reason. Beyond those, any additional top-level string fields the lead sets are
+passed through to the worker -- so leads can attach flow-specific context (a
+ticket id, a feature flag, a list of staged inputs) without each new key
+requiring a parser change.
 
 The positional argument is an exact path to one task file -- no globs,
 no searching. A worker is handed its task file's exact path in the

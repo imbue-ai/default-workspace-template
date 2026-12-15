@@ -8,10 +8,9 @@ turns.
 `$LEAD_AGENT_ID` comes from the task frontmatter (parsed per
 `.agents/shared/references/worker-reporting.md`); it is the agent that
 dispatched you, which `mngr transcript` takes directly and which a rename of
-the lead's chat does not change. A task file from a launcher that predates it
-has only `$LEAD_AGENT`, which then names that agent. If the anchors are not
-there, they predate a switch to another account that handed the lead's chat to
-that agent: the chat's earlier agents are `$LEAD_AGENT` (its first) and those
+the lead's chat does not change. If the anchors are not there, they predate a
+switch to another account that handed the lead's chat to that agent: the
+chat's earlier agents are `$LEAD_AGENT` (its first) and those
 `mngr list --include "labels.chat_id == \"$LEAD_AGENT\""` lists. To explore:
 
 1. Run `mngr transcript "${LEAD_AGENT_ID:-$LEAD_AGENT}" --role user --role agent`

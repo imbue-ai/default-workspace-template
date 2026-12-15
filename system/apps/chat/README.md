@@ -930,17 +930,16 @@ no open steps while a switch inside one keeps them, and the update's run record
 and lease carry it. Nothing else of one recurrence's work reaches the next:
 the chat's background-task runners are ended before the previous agent stops
 (above), the workers any of the chat's agents but the new one launched (their
-`lead_agent_id` label, or `lead_agent` on a worker from before that label), and
-every worker below them, are stopped after the commit, deepest first, and the
-permission and secret requests the previous recurrence left pending are noted
-on the key, so a message that later announces the answer to one is dropped and
-its sender told it was delivered. Which requests those are is decided when the
-previous agent is stopped: the pending permission requests of every agent of
-its recurrence, and the chat's pending secret requests, are written into the
-call in flight right after the stop (a write that fails fails the call, which
-is undone), and the commit notes that set and nothing else, a commit finished
-after a restart included, so a request the next agent files before the commit
-is answered as usual.
+`lead_agent_id` label), and every worker below them, are stopped after the
+commit, deepest first, and the permission and secret requests the previous
+recurrence left pending are noted on the key, so a message that later
+announces the answer to one is dropped and its sender told it was delivered.
+Which requests those are is decided when the previous agent is stopped: the
+pending permission requests of every agent of its recurrence, and the chat's
+pending secret requests, are written into the call in flight right after the
+stop (a write that fails fails the call, which is undone), and the commit notes
+that set and nothing else, a commit finished after a restart included, so a
+request the next agent files before the commit is answered as usual.
 
 The keys live in `data/.apps/chat/recurring_chats.json`, beside
 `main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,
