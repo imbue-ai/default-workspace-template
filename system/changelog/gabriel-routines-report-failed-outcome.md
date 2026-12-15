@@ -1,1 +1,0 @@
-The `automation` create template's prompt tells a routine's agent to run `routines report-failure "<why>"` before its last message when the skill's work could not be done. The routines spec describes the report, the `FAILED` outcome a command's result file may carry after an exit of 0, a run's requesting chat, and when the Caretaker reports its own run failed.

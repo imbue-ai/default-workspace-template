@@ -1,1 +1,0 @@
-The browser test of the tour's last card is no longer marked flaky. The ring around the model picker it waited for went missing when the shell minimized the chat's window again right after the tour restored it, which is fixed in the shell; the same fault failed the checklist's tour tests in CI at the same wait.

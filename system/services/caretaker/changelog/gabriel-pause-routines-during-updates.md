@@ -1,1 +1,0 @@
-A nightly check that the update's pause stops is taken over after the update by a check that goes on with the same wait for the update. The time the update took still counts from when the night's wait began, so it does not cut short that night's harden passes.

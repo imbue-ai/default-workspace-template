@@ -1,1 +1,0 @@
-The Showcase page tells the shell (`shell:onboarding-activity`) which app's pop-over was opened, when "Add to my workspace" was taken (in the pop-over or under a reel), and whether the pop-over's link to the repository was clicked, by the app's slug. The message an action starts and the repository's address are never reported.

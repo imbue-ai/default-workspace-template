@@ -1,1 +1,0 @@
-The stop-when-no-windows spec (section 5.6) and the desktop interface contract (sections 4.5a and 5.6) describe `is_app_started_first`: a relayed message that sets it has the shell start a stopped app, and wait for it, before a `show` handler's page of it is shown.
