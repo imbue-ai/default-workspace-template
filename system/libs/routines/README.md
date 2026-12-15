@@ -154,7 +154,9 @@ tick. The run after a pause goes as soon as the pause lifts and takes the
 paused run over: a command gets its id in `ROUTINES_RESUMES_RUN_ID`, and a
 wake (a skill run's, or a command's `routines wake`) waits on the chat's turn
 the paused run was waiting on while the chat is still at it, rather than
-starting another recurrence that would interrupt it.
+starting another recurrence that would interrupt it. Such a wake keeps the
+failure report that turn has left, which a wake clears only before a
+recurrence it starts.
 
 The due moment is the last success plus the cadence, moved to `at` on that day
 (the day the successful run started, so a run that crosses midnight claims no
