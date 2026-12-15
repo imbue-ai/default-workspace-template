@@ -16,13 +16,14 @@ import json
 import os
 import subprocess
 import threading
+import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
 
-from build_app_skill import app_build, build_record
+from build_app_skill import app_build, build_record, scaffold_flask_lib
 
 _APP = "inbox-status"
 _WORKER = "build-inbox-status"
@@ -39,6 +40,10 @@ _RESTART = "restart"
 _OPEN_WINDOW = "open-window"
 _ASSETS = Path("system/apps/inbox_status/src/inbox_status/assets")
 _RUNNER_PY = Path("system/apps/inbox_status/src/inbox_status/runner.py")
+_MANIFEST = Path("system/apps/inbox_status/app.toml")
+_SCAFFOLDED_MANIFEST = scaffold_flask_lib._lib_manifest(
+    _APP, "inbox_status", "inbox", "Inbox", None, []
+)
 
 
 def _git_env() -> dict[str, str]:
@@ -172,6 +177,7 @@ class _BuildRunner(app_build.Runner):
             assets = self.repo / _ASSETS
             assets.mkdir(parents=True)
             (self.repo / _RUNNER_PY).write_text("ROUTES = ['/']\n")
+            (self.repo / _MANIFEST).write_text(_SCAFFOLDED_MANIFEST)
             (assets / "page.html").write_text("<h1>inbox</h1>\n")
             (assets / "sketch.js").write_text("answerRoutes({});\n")
             (assets / "sketch_routes.js").write_text(
@@ -290,6 +296,11 @@ def _lead_commits(repo: Path, path: Path, text: str) -> None:
     (repo / path).write_text(text)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", f"sketch: {path.name}")
+
+
+def _is_hidden(repo: Path) -> bool:
+    """Whether the app's manifest keeps it off every launcher, desktop and share surface."""
+    return tomllib.loads((repo / _MANIFEST).read_text()).get("internal", False)
 
 
 def _branches(repo: Path) -> list[str]:
@@ -906,6 +917,7 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     sample = repo / "data" / ".apps" / _APP / "sketch-data" / "sample.json"
     sample.parent.mkdir(parents=True)
     sample.write_text("{}")
+    assert _is_hidden(repo)
     runner.calls.clear()
 
     code = app_build.go_real(_APP, repo, marker="Inbox", runner=runner)
@@ -923,6 +935,12 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     assert (repo / _ASSETS / "page.html").read_text().startswith("<h1>Inbox</h1>")
     assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
     assert not sample.parent.exists()
+    # The app restarts on a manifest that no longer hides it, and nothing else in the manifest moved.
+    assert (repo / _MANIFEST).read_text() == "".join(
+        line
+        for line in _SCAFFOLDED_MANIFEST.splitlines(keepends=True)
+        if not line.startswith("internal =")
+    )
     assert _git(repo, "status", "--porcelain") == ""
     # Nothing of the build is left: no record, so a change from here on is only recorded, and no branch.
     assert build_record.read_record(_APP, repo) is None
@@ -965,6 +983,7 @@ def test_an_app_the_lead_built_itself_behind_its_sketch_goes_real_the_same_way(
         [_OPEN_WINDOW, _APP],
     ]
     assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
+    assert not _is_hidden(repo)
     assert _git(repo, "status", "--porcelain") == ""
 
     assert app_build.go_real(_APP, repo, runner=runner) == 2
@@ -1020,6 +1039,7 @@ def test_a_real_app_that_does_not_load_cleanly_gets_its_sketch_back_until_it_is_
     ]
     assert (repo / _ASSETS / "sketch.js").is_file()
     assert (repo / _ASSETS / "sketch_routes.js").is_file()
+    assert _is_hidden(repo)
     assert _git(repo, "status", "--porcelain") == ""
     assert _is_finished(repo)
     assert "run `go-real` again" in capsys.readouterr().err
@@ -1030,6 +1050,7 @@ def test_a_real_app_that_does_not_load_cleanly_gets_its_sketch_back_until_it_is_
     assert app_build.go_real(_APP, repo, marker="Inbox", runner=runner) == 0
     assert (repo / _RUNNER_PY).read_text() == "ROUTES = ['/api/items']\n"
     assert not (repo / _ASSETS / "sketch.js").exists()
+    assert not _is_hidden(repo)
     assert len(_git(repo, "log", "--merges", "--format=%H").splitlines()) == 1
 
 
@@ -1160,4 +1181,6 @@ def test_stop_leaves_no_worker_branch_or_record_behind(repo: Path) -> None:
     assert build_record.read_record(_APP, repo) is None
     assert not (repo / app_build.changed_requirements_path(_APP)).exists()
     assert not (repo / build_record.build_directory(_APP)).exists()
+    # The app it leaves behind was never made real, so it stays off every launcher and share surface.
+    assert _is_hidden(repo)
     assert app_build.stop(_APP, repo, runner=runner) == 2

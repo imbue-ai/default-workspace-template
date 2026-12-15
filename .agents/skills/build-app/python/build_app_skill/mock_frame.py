@@ -9,17 +9,20 @@ forward. The chat is the caller's (``MINDS_CHAT_ID``, else ``MNGR_AGENT_ID``) wh
 frame first comes up, and stays the recorded one until the frame comes down. ``up``
 frames the app's live program as the internal ``<name>-sketch`` app (nothing else is
 booted: the frame shows the app the agent is editing), and re-registers the app itself
-from its manifest as internal and never stopped for want of a window. Internal keeps
-both off the launcher, the desktop (the shell draws no shortcut of an internal app) and
-every share surface, so a sketch is only ever seen in the window this script opens; and
-since only the frame has a window, the shell would otherwise stop the app a minute after
-its own window count reached zero. Both overrides on the app's own row last until its
-next registration from its manifest alone, which its program makes on every start.
-``status`` says whether a frame is up, since no app list shows a framed app.
+as never stopped for want of a window: since only the frame has a window, the shell would
+otherwise stop the app a minute after its own window count reached zero. That override on
+the app's own row lasts until its next registration from its manifest alone, which its
+program makes on every start. Internal keeps both off the launcher, the desktop (the shell
+draws no shortcut of an internal app) and every share surface, so a sketch is only ever
+seen in the window this script opens; the app itself is internal by its own manifest,
+which the scaffold wrote that way and ``app_build.py go-real`` changes once the real app
+takes the sketch's place. ``status`` says whether a frame is up, since no app list shows
+a framed app.
 
 The frame records its page and chat, so ``refresh`` needs only the app's name: while a
 frame is up it frames the app again as recorded (booting the frame again only when it
-is not still up and answering), hides the app again, and reloads the mock window, which
+is not still up and answering), keeps the app running without a window again, and
+reloads the mock window, which
 is what puts everything back after the app restarts (run it after every
 ``verify_app.py --restart``, in the same call) or the workspace reboots; with no frame
 up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
@@ -36,8 +39,8 @@ sketch's chat, in place of its buttons: for a real app that is ready but must no
 replace the sketch without the user's word. ``up`` ends either, as it ends a rebuild.
 ``down`` closes the mock window, removes the frame and the sketch's copy of the
 user's own data (a fetched sample), and registers the
-app from its manifest again, so it is an ordinary app the user can open; for an app
-that has since been removed it takes the frame down and leaves the registry alone.
+app from its manifest again, which keeps an app that never went real internal; for an
+app that has since been removed it takes the frame down and leaves the registry alone.
 
 Run from the repo root via ``uv run --no-sync``:
 
@@ -84,10 +87,9 @@ from build_app_skill import scaffold_flask_lib
 from build_app_skill.build_record import worker_agent_id
 
 FRAME_SUFFIX = "-sketch"
-# What the app's own registry row says while the frame is up: not an app to open (the
-# frame is), and not stopped when no window shows it (the frame's window does).
+# What the app's own registry row says while the frame is up: not stopped when no window
+# shows it (the frame's window does).
 FRAMED_APP_OVERRIDES: forward_port.ManifestOverrides = {
-    "internal": True,
     "stop_when_no_windows": False,
 }
 # The phases whose window shows a loading animation in the sketch's place, so a reload of it would show nothing new.
@@ -361,8 +363,8 @@ def refresh(app_name: str, repo_root: Path, *, frames: Frames, layout: Layout) -
     """Reload what the user sees of the app: its mock frame while one is up, else its own windows.
 
     With a frame up, the app is framed again with its recorded page and chat (the frame
-    booted again only when it is not still up and answering) and hidden again, so this
-    is also what puts both back after the app restarts or the workspace reboots. A
+    booted again only when it is not still up and answering) and kept running without a
+    window again, so this is also what puts both back after the app restarts or the workspace reboots. A
     rebuild or a finalizing stays on screen and its window is not reloaded: the window
     loads the sketch again once ``up`` ends it.
     """
@@ -479,8 +481,8 @@ def remove_sketch_data(app_name: str, repo_root: Path) -> None:
 
 
 def down(app_name: str, repo_root: Path, *, frames: Frames) -> int:
-    """Close the mock window, remove the frame and the sketch's copy of the user's data, and make the app an
-    ordinary app again.
+    """Close the mock window, remove the frame and the sketch's copy of the user's data, and register the app
+    from its manifest again.
 
     The frame comes down even when the app itself is gone (removed while still a mock);
     its registration is then left alone, since registering it would add it back. A
@@ -582,7 +584,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     down_parser = subparsers.add_parser(
         "down",
-        help="Close the mock window and remove the frame, leaving the app an ordinary one.",
+        help="Close the mock window and remove the frame, registering the app from its manifest again.",
     )
     down_parser.add_argument("--app", required=True, help="The app's registered name.")
 

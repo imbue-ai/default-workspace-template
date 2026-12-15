@@ -47,17 +47,20 @@ itself. The sketch stays on screen meanwhile, since its script still answers the
 ``go-real`` swaps the real app in, once the worker has reported everything it was sent
 as built or the lead has taken the build over: it shows the sketch's window as
 finalizing, merges the worker's branch into the live checkout, deletes the sketch's
-scripts, restarts the app and checks that its page loads cleanly on the real routes,
+scripts and takes ``internal`` off the app's manifest (which kept the app on no launcher,
+desktop or share surface while it was a sketch), restarts the app and checks that its
+page loads cleanly on the real routes,
 takes the sketch's frame down, opens the app's own window, and removes the worker and
-its branches. When the check fails it puts the sketch's scripts back and restarts the
-app on them, so the user is never left on a page that does not work. With no build
+its branches. When the check fails it puts the sketch's scripts and the manifest's
+``internal`` back and restarts the app on them, so the user is never left on a page
+that does not work. With no build
 under way it does the same for an app the lead built itself behind its sketch, which
 has no worker's build to merge or remove.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
 their work, and the record of changed requirements and the build's own directory (the
 task, the contract, the worker's reports) go with them. The app itself and its sketch
-are left for the lead to remove.
+are left for the lead to remove, the app still internal, since it never went real.
 
 Run from the repo root via ``uv run --no-sync``:
 
@@ -100,6 +103,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Final
 
+import tomlkit
 from agents_shared.parse_task_frontmatter import parse
 from launch_task_skill import create_worker
 from workspace_bare_scripts import run_in_background
@@ -401,6 +405,23 @@ def _app_paths(app_name: str) -> list[str]:
         f"system/config/apps/{app_name}.toml",
         f"system/supervisord.conf.d/{app_name}.conf",
     ]
+
+
+def _manifest_path(app_name: str) -> Path:
+    """The app's manifest, relative to the repo root."""
+    return Path(f"system/apps/{package_of(app_name)}/app.toml")
+
+
+def _make_manifest_openable(app_name: str, repo_root: Path) -> bool:
+    """Take ``internal`` off the app's manifest, which the scaffold declared so that no launcher, desktop or share
+    surface shows the app while it is a sketch; True when the manifest declared it."""
+    path = repo_root / _manifest_path(app_name)
+    document = tomlkit.parse(path.read_text())
+    if "internal" not in document:
+        return False
+    del document["internal"]
+    path.write_text(tomlkit.dumps(document))
+    return True
 
 
 def _uncommitted_app_changes(runner: Runner, app_name: str, checkout: Path) -> str:
@@ -1084,8 +1105,8 @@ def _files_marking_a_control_not_built(
 def _report_failed_swap(
     app_name: str, repo_root: Path, removal: str | None, runner: Runner
 ) -> None:
-    """After the real app failed its check: put back the sketch's scripts that ``removal`` deleted, restart the
-    app on them, and tell the lead where that leaves the app."""
+    """After the real app failed its check: put back what ``removal`` took away (the sketch's scripts, and the
+    manifest's ``internal``), restart the app on them, and tell the lead where that leaves the app."""
     if removal is None:
         restored = "there were no sketch's scripts to put back"
     elif (
@@ -1114,9 +1135,10 @@ def _report_failed_swap(
 def go_real(
     app_name: str, repo_root: Path, *, marker: str | None = None, runner: Runner
 ) -> int:
-    """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, restart the
-    app and check its page, take the sketch's frame down, open the app's window and remove the worker. A page
-    that does not load cleanly on the real routes gets the sketch's scripts back. With no build under way the
+    """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, take
+    ``internal`` off the app's manifest, restart the app and check its page, take the sketch's frame down, open
+    the app's window and remove the worker. A page that does not load cleanly on the real routes gets the
+    sketch's scripts and the manifest's ``internal`` back. With no build under way the
     app is one the lead built itself behind its sketch, and there is no worker's build to merge or remove."""
     record = read_record(app_name, repo_root)
     sketch_scripts = [
@@ -1160,6 +1182,10 @@ def go_real(
         code = _run(runner, ["git", "rm", "--quiet", "--", *sketch_scripts], repo_root)
         if code != 0:
             return code
+    swapped = [*sketch_scripts]
+    if _make_manifest_openable(app_name, repo_root):
+        swapped.append(str(_manifest_path(app_name)))
+    if swapped:
         code = _run(
             runner,
             [
@@ -1169,13 +1195,13 @@ def go_real(
                 "-m",
                 f"{app_name}: the real routes take the sketch's place",
                 "--",
-                *sketch_scripts,
+                *swapped,
             ],
             repo_root,
         )
         if code != 0:
             # The running app loads the sketch's script only while the file is there, so it goes back at once.
-            _run(runner, ["git", "checkout", "HEAD", "--", *sketch_scripts], repo_root)
+            _run(runner, ["git", "checkout", "HEAD", "--", *swapped], repo_root)
             return code
         _, removal = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
     code = runner.restart_and_check(app_name, marker)
