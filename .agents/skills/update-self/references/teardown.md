@@ -134,5 +134,5 @@ uv run --no-sync workspace-layout show chat --path "/?chat=$CHAT_ID" --showing "
 
 `show` raises a window already on this chat, else points a chat window on
 screen at it, and opens one when there is none it may take (a window still
-holding another show the user has not clicked in is left as it is). If the command fails,
-carry on: the app's update row still leads the user here.
+holding another show the user has not clicked in is left as it is). If the
+command fails, carry on: the app's update row still leads the user here.
