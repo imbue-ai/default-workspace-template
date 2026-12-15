@@ -164,7 +164,7 @@ export function beginSwitchToAccountId(chatId: string, accountId: string, start:
 
 /**
  * Carry the switch to ``target`` out now, with nothing to say: the chat app tells the agent the chat lands on
- * where it runs and to carry on with the work it was doing. The choice is armed as the composer's send arms it,
+ * where it runs and to carry on with the work it was doing. The choice is armed as it is for the next send,
  * so the page reads the switch as underway while each attempt is out and, should it fail, the next send still
  * carries it out. A failed attempt raises its own notice, so a Try again that fails is told afresh.
  */
