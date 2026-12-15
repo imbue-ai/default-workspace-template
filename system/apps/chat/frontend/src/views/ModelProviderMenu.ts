@@ -110,6 +110,8 @@ import {
   type MenuRow,
 } from "@imbue/workspace-ui/src/components/menu";
 import { slidersGlyph } from "../glyphs";
+import { postJson } from "@imbue/workspace-ui/src/models/http";
+import { describeMenuStopFailure } from "./composer-failures";
 import { raiseFailureNotice } from "./MessageInput";
 import { accountRow, emptyAccountRowState } from "./accountRow";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
@@ -168,7 +170,7 @@ function notConnectedChip(intent: ProviderChooserIntent = {}): m.Vnode {
       ...hoverTooltipAttrs("Connect a model provider", "above"),
       onclick: () => openProviderChooser(intent),
     },
-    "Not connected",
+    "Add a provider",
   );
 }
 
@@ -792,21 +794,16 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
    *  start brings back. No confirmation -- it is one message away from undone. The agent list
    *  catches up through the observe stream. */
   function stopAgent(targetChatId: string): void {
-    requestStop(targetChatId).catch((error: Error) => {
+    const stop = (): Promise<void> => postJson(apiUrl(`/api/chats/${encodeURIComponent(targetChatId)}/stop`), {});
+    stop().catch((error: unknown) => {
+      // Told on the composer's notice. A stop is safe to repeat, so Try again is offered even when nothing
+      // answered and the first one may have run.
       raiseFailureNotice(targetChatId, {
-        title: "Couldn't stop the agent",
-        detail: error.message,
-        retry: () => requestStop(targetChatId),
+        describe: describeMenuStopFailure,
+        error,
+        retry: stop,
       });
     });
-  }
-
-  /** Ask the chat app to stop the chat's agent; rejects with the chat app's reason when it refuses. */
-  async function requestStop(targetChatId: string): Promise<void> {
-    const response = await fetch(apiUrl(`/api/chats/${encodeURIComponent(targetChatId)}/stop`), { method: "POST" });
-    if (response.ok) return;
-    const data = (await response.json().catch(() => ({}))) as { detail?: string };
-    throw new Error(data.detail ?? `HTTP ${response.status}`);
   }
 
   /** A row of the submenu that is still fetching its contents. */

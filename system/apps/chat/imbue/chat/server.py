@@ -6,6 +6,7 @@ knows the chat only as an app with pages, and reaches it only through the browse
 this app's manifest registers for (``focus_chat.py``).
 """
 
+import html
 import json
 import queue
 import re
@@ -29,6 +30,8 @@ from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.manifest import describe_validation_error
 from app_manifest.primitives import AppName
+from app_manifest.registry import APP_CONTRACT_ROUTE
+from app_manifest.registry import SHELL_APP_CONTRACT_PATH
 from app_manifest.registry import read_origin_label
 from app_manifest.registry_location import registry_path
 from disk_headroom.full import is_disk_full_error
@@ -82,7 +85,9 @@ from imbue.chat.accounts import account_exists
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.activity_state import CompactionCause
 from imbue.chat.activity_state import is_lifecycle_dead
+from imbue.chat.agent_discovery import AGENT_START_FAILED_SEND_FAILURE_KIND
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.agent_discovery import AgentStartFailedError
 from imbue.chat.agent_discovery import COMPACT_UNAVAILABLE_SEND_FAILURE_KIND
 from imbue.chat.agent_discovery import COMPACT_WHILE_BUSY_DETAIL
 from imbue.chat.agent_discovery import SendDelivery
@@ -144,6 +149,7 @@ from imbue.chat.compaction_status import is_context_compacted_event
 from imbue.chat.config import Config
 from imbue.chat.dictation_note import without_dictation_notes
 from imbue.chat.documents import document_response
+from imbue.chat.documents import html_response
 from imbue.chat.documents import inject_base_path_meta_tag
 from imbue.chat.documents import inject_chat_identity_meta_tags
 from imbue.chat.documents import inject_chat_kind_meta_tag
@@ -202,6 +208,7 @@ from imbue.chat.models import AutocompactStateResponse
 from imbue.chat.models import ChatConvergingError
 from imbue.chat.models import ChatListResponse
 from imbue.chat.models import ChatNotificationRequest
+from imbue.chat.models import ChatPartlyDestroyedError
 from imbue.chat.models import ChatSegmentInfo
 from imbue.chat.models import ChatSettingsResponse
 from imbue.chat.models import ChatSnapshot
@@ -228,8 +235,10 @@ from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import HeldSendResponse
 from imbue.chat.models import IntakeApplyRequest
 from imbue.chat.models import IntakeApplyResponse
+from imbue.chat.models import IntakeRefusalResponse
 from imbue.chat.models import IntakeRequest
 from imbue.chat.models import IntakeResponse
+from imbue.chat.models import IntakeRetryAdvice
 from imbue.chat.models import IntakeTarget
 from imbue.chat.models import InterruptAgentRequest
 from imbue.chat.models import InterruptAgentResponse
@@ -288,6 +297,8 @@ from imbue.chat.request_helpers import answer_chat_app_error
 from imbue.chat.request_helpers import answer_disk_full
 from imbue.chat.request_helpers import handle_unhandled_exception
 from imbue.chat.request_helpers import json_response
+from imbue.chat.request_helpers import refusal_answer
+from imbue.chat.request_helpers import refusal_response
 from imbue.chat.request_helpers import require_loopback
 from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.secret_requests import ChatLookup
@@ -300,6 +311,7 @@ from imbue.chat.state import attach_state
 from imbue.chat.state import get_state
 from imbue.chat.suggestions import SuggestionPlacement
 from imbue.chat.ws_broadcaster import chats_updated_message
+from imbue.chat.ws_broadcaster import provisional_chat_completed_message
 from imbue.chat.ws_broadcaster import provisional_chat_created_message
 from imbue.chat.wsgi import build_sock
 from imbue.concurrency_group.subprocess_utils import run_local_command_modern_version
@@ -319,12 +331,79 @@ CHAT_DOCUMENT_FILENAME: Final[str] = "chat.html"
 # The chat root (the chat list beside an inner chat frame), the vite build's second page.
 ROOT_DOCUMENT_FILENAME: Final[str] = "root.html"
 
-# What the chat origin answers when the bundle is missing: the shell's placeholder carries the
-# repair story, and a chat frame is never the page a reader is looking at on its own.
-_CHAT_NOT_BUILT_HTML: Final[str] = (
-    '<!doctype html><html><head><meta charset="utf-8"><title>Chat</title></head>'
-    "<body><p>This workspace's chat interface is not built yet.</p></body></html>"
-)
+
+# The page kit's stylesheet (docs/system/design-system.md), which the shell builds beside the app contract.
+PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
+PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
+
+# What the chat origin's page says when its bundle is missing.
+CHAT_NOT_BUILT_SENTENCE: Final[str] = "Chat isn't available in this workspace right now."
+
+
+def _chat_not_built_page() -> Response:
+    """What the chat origin answers when its bundle is missing: the shared in-page failure state, drawn by the shell's
+    built app contract and styled by its page kit, both of which this origin serves. It offers "Report a bug" once the
+    shell's handshake says Imbue Studio opens a bug report here. No agent is offered: starting one opens this same
+    chat page."""
+    failure = {"message": CHAT_NOT_BUILT_SENTENCE, "details": None, "isHelpOwed": True}
+    return document_response(
+        _failure_state_page(failure, action_script="null", is_agent_withheld=True), is_frontend_built=False
+    )
+
+
+def _failure_state_page(failure: dict[str, object], action_script: str, is_agent_withheld: bool) -> str:
+    """A whole page that is the in-page failure state for ``failure`` (a ``ShownFailure``), with ``action_script``,
+    a JavaScript expression for its own action (or ``null``)."""
+    root_path = (request.script_root or "").rstrip("/")
+    contract_url = json.dumps(f"{root_path}{APP_CONTRACT_ROUTE}").replace("<", "\\u003c")
+    stylesheet_href = html.escape(f"{root_path}{PAGE_KIT_STYLESHEET_ROUTE}", quote=True)
+    state = json.dumps(failure).replace("<", "\\u003c")
+    withheld = "true" if is_agent_withheld else "false"
+    return (
+        '<!doctype html><html><head><meta charset="utf-8"><title>Chat</title>'
+        f'<link rel="stylesheet" href="{stylesheet_href}"></head>'
+        '<body><div id="failed"></div>'
+        # A static import, so the module runs before the frame's load event, which is when the shell greets it.
+        '<script type="module">'
+        f"import {{ connectToShell, mountFailureState }} from {contract_url};"
+        "let failed = null;"
+        "const connection = connectToShell({ onHandshake: () => failed?.redraw() });"
+        'failed = mountFailureState(document.getElementById("failed"), connection, '
+        # The state is the page's only content, so it is centred in the window.
+        f"{{ failure: {state}, action: {action_script}, isAgentWithheld: {withheld}, fillsWindow: true }});"
+        "</script>"
+        "</body></html>"
+    )
+
+
+def _serve_page_kit_stylesheet() -> Response:
+    """The page kit's stylesheet, which the shell builds beside the app contract, for the pages this app writes whole;
+    404 when the shell is not built."""
+    stylesheet_path = SHELL_APP_CONTRACT_PATH.parent / PAGE_KIT_STYLESHEET_NAME
+    if not stylesheet_path.is_file():
+        error = ErrorResponse(detail=f"the workspace shell's frontend is not built: {stylesheet_path} is missing")
+        return json_response(error.model_dump(), status_code=404)
+    return send_file(stylesheet_path.absolute(), mimetype="text/css")
+
+
+def _serve_app_contract() -> Response:
+    """The shell's built app contract module, served from this origin for the not-built page (a module import
+    across origins is a fetch without cookies, which the forwarder refuses); 404 when the shell is not built either."""
+    if not SHELL_APP_CONTRACT_PATH.is_file():
+        error = ErrorResponse(
+            detail=f"the workspace shell's frontend is not built: {SHELL_APP_CONTRACT_PATH} is missing"
+        )
+        return json_response(error.model_dump(), status_code=404)
+    return send_file(SHELL_APP_CONTRACT_PATH.absolute(), mimetype="text/javascript")
+
+
+def _not_part_of_chat_page() -> Response:
+    """What a saved or restored address the chat no longer serves gets: a page, not a data body, with a way back."""
+    root_path = (request.script_root or "").rstrip("/")
+    back = json.dumps(f"{root_path}/").replace("<", "\\u003c")
+    failure = {"message": "This page isn't part of chat.", "details": None, "isHelpOwed": False}
+    action = f'{{ label: "Back to the chat", onclick: () => location.assign({back}) }}'
+    return html_response(_failure_state_page(failure, action_script=action, is_agent_withheld=False), status_code=404)
 
 
 def _find_active_agent(chat_id: str) -> AgentInfo | None:
@@ -336,21 +415,95 @@ def _find_active_agent(chat_id: str) -> AgentInfo | None:
     return agent_manager.get_active_agent_info(parsed)
 
 
+# What a refused create says when its reason has no wording of its own.
+CHAT_NOT_STARTED_SENTENCE: Final[str] = "This chat couldn't be started."
+# The kind a refusal for a chat the app does not know carries, so a page can offer a new chat in place of a retry.
+CHAT_GONE_KIND: Final[str] = "chat_gone"
+# What an intake (text sent from outside a chat page) says for a chat the app does not know.
+INTAKE_CHAT_GONE_SENTENCE: Final[str] = "That chat is no longer here. Pick another chat, or start a new one."
+# What an intake says for text its chat would not take, and before the chat app has read its agent list. Neither says
+# when to send it again: the answer's ``retry_advice`` does, for a caller with no Try again of its own beside it.
+INTAKE_NOT_TAKEN_SENTENCE: Final[str] = "Chat couldn't take this."
+INTAKE_CHAT_STARTING_SENTENCE: Final[str] = "Chat is still starting in this workspace."
+# The kinds of the refusal before the agent list is read: still starting, or the list could not be read at all.
+CHAT_STARTING_KIND: Final[str] = "chat_starting"
+AGENT_LIST_UNREADABLE_KIND: Final[str] = "agent_list_unreadable"
+# The composer's sentence while the chat app has not read its agent list yet.
+WORKSPACE_STARTING_SENTENCE: Final[str] = "This workspace is still starting up."
+AGENT_LIST_UNREADABLE_SENTENCE: Final[str] = "Chat couldn't load this workspace's chats."
+
+
 def _chat_not_found_error(chat_id: str) -> ErrorResponse:
-    return ErrorResponse(detail=f"Chat '{chat_id}' not found")
+    return refusal_answer(
+        f"Chat '{chat_id}' not found",
+        user_facing_message="This chat is no longer here.",
+        kind=CHAT_GONE_KIND,
+        is_routine=True,
+    )
 
 
 def _chat_not_found_response(chat_id: str) -> Response:
     return model_response(_chat_not_found_error(chat_id), 404)
 
 
-def _agent_list_not_known_response() -> Response:
-    return error_response("The chat app has not read its agent list from mngr yet; try again shortly.", 503)
+# A send's sentence for a chat the app does not know: the message went back into the composer it was typed in.
+SEND_TO_GONE_CHAT_SENTENCE: Final[str] = (
+    "This chat is no longer here. It was deleted. Your message is still in the box, so you can paste it into a "
+    "new chat."
+)
+
+
+def _send_to_gone_chat_error(chat_id: str) -> ErrorResponse:
+    return refusal_answer(
+        f"Chat '{chat_id}' not found",
+        user_facing_message=SEND_TO_GONE_CHAT_SENTENCE,
+        kind=CHAT_GONE_KIND,
+        is_routine=True,
+    )
+
+
+def _send_to_gone_chat_response(chat_id: str) -> Response:
+    return model_response(_send_to_gone_chat_error(chat_id), 404)
+
+
+def _agent_list_not_known_answer(starting_sentence: str = WORKSPACE_STARTING_SENTENCE) -> ErrorResponse:
+    """What a route answers (a 503) before the agent list is read: a wait while the chat app starts, or, once its first
+    listing failed and the agent observer is down too, a list nothing is going to bring."""
+    if get_state().agent_manager.is_agent_list_unreadable():
+        return refusal_answer(
+            "The chat app could not list its agents from mngr, and the agent observer is not running.",
+            user_facing_message=AGENT_LIST_UNREADABLE_SENTENCE,
+            kind=AGENT_LIST_UNREADABLE_KIND,
+        )
+    return refusal_answer(
+        "The chat app has not read its agent list from mngr yet; try again shortly.",
+        user_facing_message=starting_sentence,
+        kind=CHAT_STARTING_KIND,
+        is_routine=True,
+    )
+
+
+def _agent_list_not_known_response(starting_sentence: str = WORKSPACE_STARTING_SENTENCE) -> Response:
+    return model_response(_agent_list_not_known_answer(starting_sentence), 503)
 
 
 def _converging_response(handoff: HandoffState) -> Response:
     detail = converging_detail(handoff.phase, handoff.target_label)
-    return model_response(ConvergingResponse(detail=detail, phase=handoff.phase), 409)
+    return model_response(
+        ConvergingResponse(detail=detail, user_facing_message=detail, routine=True, phase=handoff.phase), 409
+    )
+
+
+def _converging_refusal(error: ChatConvergingError) -> Response:
+    """A verb refused while the chat is in the middle of a switch: the chat is working as it should, and the sentence
+    says what to wait for."""
+    return refusal_response(str(error), 409, user_facing_message=str(error), is_routine=True)
+
+
+def _handoff_refusal(error: HandoffError) -> Response:
+    return refusal_response(
+        str(error), 400, user_facing_message=error.user_facing_message, kind=error.kind, is_routine=error.is_routine
+    )
 
 
 def _wait_for_landed_switch(chat_id: str) -> None:
@@ -715,13 +868,14 @@ def _revive_and_retry_send(
     in its session, a no-op when it is already running), then retry while the agent comes up.
     Returns the final outcome -- a daemon still unreachable at the deadline keeps the honest
     NOT_READY -> 503, a send Stop took back meanwhile is WITHDRAWN, and a ``SendFailedError``
-    from a retry propagates to the caller's handler like a first-attempt one.
+    from a retry propagates to the caller's handler like a first-attempt one. A start that fails
+    raises ``AgentStartFailedError``: nothing is starting, so it is not "not ready".
     """
     try:
         start_agent_for_send(agent_info.name)
     except MngrError as e:
         logger.warning("Could not revive agent {} for a send: {}", agent_info.name, e)
-        return SendOutcome.NOT_READY
+        raise AgentStartFailedError(agent_info.name, e) from e
     # The observe stream will not see the revival for minutes (no pid to watch while the
     # agent was stopped); reflect it now so the UI's liveness unblocks with the send.
     agent_manager.note_agent_alive(agent_info.id)
@@ -1043,6 +1197,34 @@ def _advance_first_run_tree(
 # list has not caught up with the sign-out sends and meets this.
 ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND: Final[str] = "account_signed_out"
 
+# What a refused send says for each of mngr's kinds and the chat app's ``agent_start_failed``, in place of mngr's
+# reason, which is written for its own command line and goes behind the page's details. An unclassified refusal
+# (``unknown``) has no sentence of its own, and an unconfirmed one is worded by the page, which offers Send again.
+_SEND_FAILURE_SENTENCES: Final[dict[str, str]] = {
+    SendFailureKind.INPUT_BLOCKED: "The agent is waiting on something in its terminal. Answer it there.",
+    SendFailureKind.AGENT_UNREACHABLE: "The agent isn't running and didn't start.",
+    SendFailureKind.NOT_READY: "The agent isn't ready for messages yet.",
+    SendFailureKind.STATE_UNKNOWN: "Couldn't reach the agent just now.",
+    SendFailureKind.AGENT_NOT_FOUND: "Couldn't find the agent.",
+    SendFailureKind.NOT_SUBMITTED: "The agent didn't take your message.",
+    AGENT_START_FAILED_SEND_FAILURE_KIND: "This chat's agent couldn't be started.",
+}
+
+
+# The refused sends that are the chat working as it should, which their sentences fully explain: a /compact the chat
+# declines, an agent waiting on an answer in its terminal, and one still starting.
+_ROUTINE_SEND_FAILURE_KINDS: Final[frozenset[str]] = _DECLINED_SEND_FAILURE_KINDS | frozenset(
+    {SendFailureKind.INPUT_BLOCKED.value, SendFailureKind.NOT_READY.value}
+)
+
+
+def _send_failure_sentence(send_failure: SendFailedError) -> str | None:
+    """The sentence a refused send shows; a declined /compact's reason is already the chat's sentence for people."""
+    if send_failure.kind in _DECLINED_SEND_FAILURE_KINDS:
+        return send_failure.detail
+    return _SEND_FAILURE_SENTENCES.get(send_failure.kind)
+
+
 # The kind of a create refused because nothing is signed in: the caller opens the chat awaiting its first send, whose
 # page asks for a provider, rather than showing the refusal. A create naming a signed-out account answers
 # ``ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND``, like a send to a chat on one.
@@ -1100,11 +1282,14 @@ def _send_to_chat(
         # is archived by then and must receive nothing.
         agent_info = _find_active_agent(str(chat_id))
         if agent_info is None:
-            return _SendRefused(answer=_chat_not_found_error(str(chat_id)), status=404)
+            return _SendRefused(answer=_send_to_gone_chat_error(str(chat_id)), status=404)
         if is_refused_on_signed_out_account and _is_account_signed_out(agent_info):
             detail = "You signed out of the account this chat runs on. Choose a provider to continue it on."
             return _SendRefused(
-                answer=SendFailureResponse(detail=detail, kind=ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND), status=409
+                answer=SendFailureResponse(
+                    detail=detail, kind=ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND, user_facing_message=detail, routine=True
+                ),
+                status=409,
             )
         try:
             # A seeded chat whose agent was launched as the user signed in has its conversation to deliver
@@ -1120,32 +1305,39 @@ def _send_to_chat(
         except AgentNotFoundError as e:
             # Destroyed while the send was in flight: the chat is gone, not refusing.
             logger.info("Agent {} was destroyed while a message to it was in flight: {}", agent_info.name, e)
-            return _SendRefused(answer=_chat_not_found_error(str(chat_id)), status=404)
+            return _SendRefused(answer=_send_to_gone_chat_error(str(chat_id)), status=404)
         except SendFailedError as send_failure:
-            # The harness said why it refused, in words written for the person who has to fix it
-            # ("the agent is in shell mode with an unsubmitted command"). Pass that through rather
-            # than the generic failure below -- it is the only thing here the user can act on.
-            # The kind travels beside the detail so the chat can decide what to offer: trying again
-            # can clear a blocked input, where only a restart is left for an agent that would not start.
-            # A /compact the chat declines is its own refusal, not a failure.
+            # The sentence comes from here, the only side that knows which case it met; the page picks what to offer
+            # by the kind. A /compact the chat declines is a refusal, not a failure.
             logger.info("Send to chat {} failed: {}", chat_id, send_failure.kind)
-            status_code = 409 if send_failure.kind in _DECLINED_SEND_FAILURE_KINDS else 500
+            is_declined = send_failure.kind in _DECLINED_SEND_FAILURE_KINDS
+            status_code = 409 if is_declined else 500
             return _SendRefused(
-                answer=SendFailureResponse(detail=send_failure.detail, kind=send_failure.kind), status=status_code
+                answer=refusal_answer(
+                    send_failure.detail,
+                    user_facing_message=_send_failure_sentence(send_failure),
+                    kind=send_failure.kind,
+                    is_routine=send_failure.kind in _ROUTINE_SEND_FAILURE_KINDS,
+                ),
+                status=status_code,
             )
         if outcome is SendOutcome.WITHDRAWN:
             return _SendAccepted(held_phase=None, is_withdrawn=True)
         if outcome is SendOutcome.NOT_READY:
             return _SendRefused(
-                answer=ErrorResponse(
-                    detail=f"Agent '{agent_info.name}' is not ready to receive messages yet (its daemon is starting)."
+                answer=refusal_answer(
+                    f"Agent '{agent_info.name}' is not ready to receive messages yet (its daemon is starting).",
+                    user_facing_message="This chat is still waking up.",
+                    kind=str(SendFailureKind.NOT_READY),
+                    is_routine=True,
                 ),
                 status=503,
             )
         if outcome is SendOutcome.FAILED:
             return _SendRefused(
-                answer=ErrorResponse(
-                    detail=f"Failed to send message to agent '{agent_info.name}' (0 successful agents)"
+                answer=refusal_answer(
+                    f"Failed to send message to agent '{agent_info.name}' (0 successful agents)",
+                    user_facing_message=("Your message wasn't delivered. Your text is back in the box."),
                 ),
                 status=500,
             )
@@ -1424,7 +1616,7 @@ def _send_message_endpoint(chat_id: str) -> Response:
         return _agent_list_not_known_response()
     parsed = parse_chat_ref(chat_id)
     if parsed is None:
-        return _chat_not_found_response(chat_id)
+        return _send_to_gone_chat_response(chat_id)
     send_message_request = parse_request_body(SendMessageRequest)
     if not send_message_request.message_id:
         return _send_message(state, chat_id, parsed, send_message_request, uuid4().hex)
@@ -1439,7 +1631,10 @@ def _send_message_endpoint(chat_id: str) -> Response:
             send_message_request.is_repeat,
         )
     except SendStillUnderWayError:
-        return error_response("The message is still on its way.", 503)
+        # The first send may still deliver the message, so this one is unconfirmed rather than refused.
+        return refusal_response(
+            "The message is still on its way.", 503, kind=SendFailureKind.SUBMISSION_UNCONFIRMED.value
+        )
     except RepeatedSendOutcomeUnknownError:
         return model_response(
             SendFailureResponse(
@@ -1470,7 +1665,7 @@ def _send_message(
     # the chat's folder, which a send must not leave behind for a chat that is not there (nor write beside the
     # chats' folders for an id that is no chat's, such as ``..``).
     if _find_active_agent(chat_id) is None and not _is_chat_being_created(agent_manager, parsed):
-        return _chat_not_found_response(chat_id)
+        return _send_to_gone_chat_response(chat_id)
     attributed = _attribution_for_chat(state, parsed, send_message_request.message, message_id, request_identity())
     # A late answer to a request a previous recurrence left pending reaches no chat, so it has no effect on one: no
     # annotation is recorded, and no chat is named from it.
@@ -1484,7 +1679,7 @@ def _send_message(
             return model_response(HeldSendResponse(status="held", phase=None), 202)
         # The create may have landed between the lookup and the hold, which then refuses.
         if _find_active_agent(chat_id) is None:
-            return _chat_not_found_response(chat_id)
+            return _send_to_gone_chat_response(chat_id)
 
     # Alongside the delivery rather than after it, which can take seconds: the name should land
     # while the agent is still answering.
@@ -1960,7 +2155,11 @@ def _interrupt_agent(chat_id: str, agent_info: AgentInfo) -> Response:
             else _restart_agent_process(agent_info.id)
         )
     if not is_restarted:
-        return error_response(f"Failed to interrupt agent '{agent_name}': {output}", 500)
+        return refusal_response(
+            f"Failed to interrupt agent '{agent_name}': {output}",
+            500,
+            user_facing_message=("This chat's agent couldn't be restarted, so your message wasn't resent."),
+        )
 
     _settle_after_interrupt(agent_info)
 
@@ -2275,8 +2474,25 @@ def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
         ),
     )
     if outcome.error_detail is not None:
-        return error_response(outcome.error_detail, outcome.error_status_code)
+        return refusal_response(
+            outcome.error_detail,
+            outcome.error_status_code,
+            user_facing_message=_TAP_FAILURE_SENTENCES.get(outcome.status, _TAP_NOT_SENT_SENTENCE),
+            kind=outcome.status,
+            is_routine=outcome.status in _ROUTINE_TAP_FAILURE_STATUSES,
+        )
     return model_response(ShoulderTapAtomicResponse(status=outcome.status, block=outcome.block))
+
+
+_TAP_NOT_SENT_SENTENCE: Final[str] = "Your queued messages weren't sent. They're still queued."
+# What a refused shoulder tap says, by the harness's tap status: the cases differ in whether the messages went at all.
+_TAP_FAILURE_SENTENCES: Final[Mapping[str, str]] = {
+    "permissions_waiting": "This chat is waiting on a permission request. Answer it first.",
+    "binding_not_active": "This chat's agent has to restart before queued messages can be sent this way.",
+    "recovery_send_failed": "Your queued messages went through, but the agent may not have noticed them.",
+}
+# The refused taps that are the chat working as it should, which their sentences fully explain.
+_ROUTINE_TAP_FAILURE_STATUSES: Final[frozenset[str]] = frozenset({"permissions_waiting", "binding_not_active"})
 
 
 def _drain_to_composer_endpoint(chat_id: str) -> Response:
@@ -2405,9 +2621,9 @@ def _switch_chat_endpoint(chat_id: str) -> Response:
             on_begun=None if annotation is None else lambda: state.authors.record(ChatId(chat_id), annotation),
         )
     except ChatConvergingError as e:
-        return error_response(str(e), 409)
+        return _converging_refusal(e)
     except HandoffError as e:
-        return error_response(str(e), 400)
+        return _handoff_refusal(e)
     record_client_message_activity(
         state.shell, ChatId(chat_id), switch_request, state.is_secondary, is_owner_participant(request_identity())
     )
@@ -2428,9 +2644,9 @@ def _cancel_handoff_endpoint(chat_id: str) -> Response:
     try:
         returned_block = get_state().agent_manager.cancel_handoff(parsed)
     except ChatConvergingError as e:
-        return error_response(str(e), 409)
+        return _converging_refusal(e)
     except HandoffError as e:
-        return error_response(str(e), 400)
+        return _handoff_refusal(e)
     return model_response(HandoffCancelResponse(status="cancelled", returned_block=returned_block))
 
 
@@ -2447,7 +2663,7 @@ def _retry_handoff_endpoint(chat_id: str) -> Response:
     try:
         phase = get_state().agent_manager.retry_handoff(parsed, retry_request.account_id, retry_request.kind)
     except HandoffError as e:
-        return error_response(str(e), 400)
+        return _handoff_refusal(e)
     return model_response(HandoffRetryResponse(status="converging", phase=phase), 202)
 
 
@@ -2475,7 +2691,13 @@ def _disarm_limit_retry_endpoint(chat_id: str) -> Response:
 
 
 def _chat_agent_not_found_response(chat_id: str, agent_id: str) -> Response:
-    return error_response(f"Chat '{chat_id}' has no agent '{agent_id}'", 404)
+    return refusal_response(
+        f"Chat '{chat_id}' has no agent '{agent_id}'",
+        404,
+        user_facing_message="This side conversation is no longer available.",
+        kind="side_conversation_gone",
+        is_routine=True,
+    )
 
 
 def _find_chat_agent(chat_id: str, agent_id: str) -> ChatSegmentInfo | Response:
@@ -2566,11 +2788,19 @@ def _created_or_refusal(create: Callable[[], _CreatedT]) -> _CreatedT | Response
     except AgentNameConflictError as e:
         return error_response(str(e), 409)
     except NoProviderAccountError as e:
-        return model_response(SendFailureResponse(detail=str(e), kind=NO_PROVIDER_ACCOUNT_CREATE_REFUSAL_KIND), 400)
+        return refusal_response(
+            str(e), 400, user_facing_message=str(e), kind=NO_PROVIDER_ACCOUNT_CREATE_REFUSAL_KIND, is_routine=True
+        )
     except SignedOutAccountError as e:
-        return model_response(SendFailureResponse(detail=str(e), kind=ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND), 400)
-    except (AgentCreationError, OSError, ValueError) as e:
-        return error_response(str(e), 400)
+        return refusal_response(
+            str(e), 400, user_facing_message=str(e), kind=ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND, is_routine=True
+        )
+    except AgentCreationError as e:
+        if e.user_facing_message is None:
+            return refusal_response(str(e), 400, user_facing_message=CHAT_NOT_STARTED_SENTENCE)
+        return refusal_response(str(e), 400, user_facing_message=e.user_facing_message, is_routine=e.is_routine)
+    except (OSError, ValueError) as e:
+        return refusal_response(str(e), 400, user_facing_message=CHAT_NOT_STARTED_SENTENCE)
 
 
 def _run_create_chat() -> CreatedChat | Response:
@@ -2784,6 +3014,10 @@ class _ResolvedIntakeChat(FrozenModel):
 
     chat_id: ChatId | None = Field(description="The receiving chat; None for a pick or a create")
     needs_pick: bool = Field(default=False, description="Whether several chats qualify and the user chooses")
+    is_sent_with_create: bool = Field(
+        default=False,
+        description="Whether the chat was created for the text, as its first message: nothing is left to send or hold",
+    )
     is_agent_chat_made_for_it: bool = Field(
         default=False,
         description="Whether reading the target made the receiving chat, as an agent's, rather than found it",
@@ -2814,30 +3048,38 @@ def _lounge_or_refusal(state: ChatAppState) -> _ResolvedIntakeChat | Response:
     return _ResolvedIntakeChat(chat_id=lounge_id)
 
 
-def _app_chat_or_refusal(state: ChatAppState, intake: IntakeRequest) -> _ResolvedIntakeChat | Response:
+def _find_chat_about_app(agent_manager: AgentManager, app: str, title: str) -> ChatId | None:
     """The chat about an app (the multiplayer spec, section 9.2): the chat labelled ``app_chat`` with the app's
-    registered name (so a renamed app keeps its chat), else the one titled "<display name> Chat" by the rule the
-    create refuses a taken name by (``is_name_conflict``: canonical forms compared case-insensitively, so "docs chat"
-    is found rather than refused), of either kind or still being made; else one created with that title and label on
-    the default account (never auto-named, since the title is not a "Chat N"); with nothing signed in, a chat
-    awaiting its first send under them, whose page asks for a provider. The refusals are the create route's."""
+    registered name (so a renamed app keeps its chat), else the one titled ``title`` by the rule the create refuses a
+    taken name by (``is_name_conflict``: canonical forms compared case-insensitively, so "docs chat" is found rather
+    than refused), of either kind or still being made; None when there is none."""
+    snapshots = agent_manager.get_chat_snapshots()
+    provisional = agent_manager.get_provisional_chats()
+    for is_match in (
+        lambda chat_labels, chat_title: chat_labels.get(APP_CHAT_LABEL) == app,
+        lambda chat_labels, chat_title: is_name_conflict(title, (chat_title,)),
+    ):
+        for snapshot in snapshots:
+            if is_match(snapshot.labels, snapshot.title):
+                return snapshot.chat_id
+        for chat in provisional:
+            if is_match(chat.labels, chat.name):
+                return chat.chat_id
+    return None
+
+
+def _app_chat_or_refusal(state: ChatAppState, intake: IntakeRequest) -> _ResolvedIntakeChat | Response:
+    """The chat about an app (``_find_chat_about_app``); else one created with its title and label on the default
+    account (never auto-named, since the title is not a "Chat N"); with nothing signed in, a chat awaiting its first
+    send under them, whose page asks for a provider. The refusals are the create route's."""
     if not intake.app or not intake.app_display_name:
         return error_response("A chat about an app names the app and its display name", 400)
     title = app_chat_title(intake.app_display_name)
     labels = {APP_CHAT_LABEL: intake.app}
     agent_manager = state.agent_manager
-    snapshots = agent_manager.get_chat_snapshots()
-    provisional = agent_manager.get_provisional_chats()
-    for is_match in (
-        lambda chat_labels, chat_title: chat_labels.get(APP_CHAT_LABEL) == intake.app,
-        lambda chat_labels, chat_title: is_name_conflict(title, (chat_title,)),
-    ):
-        for snapshot in snapshots:
-            if is_match(snapshot.labels, snapshot.title):
-                return _ResolvedIntakeChat(chat_id=snapshot.chat_id)
-        for chat in provisional:
-            if is_match(chat.labels, chat.name):
-                return _ResolvedIntakeChat(chat_id=chat.chat_id)
+    found = _find_chat_about_app(agent_manager, intake.app, title)
+    if found is not None:
+        return _ResolvedIntakeChat(chat_id=found)
     account = _resolve_intake_account(intake)
     if isinstance(account, Response):
         return account
@@ -2852,12 +3094,63 @@ def _app_chat_or_refusal(state: ChatAppState, intake: IntakeRequest) -> _Resolve
     return _ResolvedIntakeChat(chat_id=created.chat_id, is_agent_chat_made_for_it=True)
 
 
+def _can_chat_take_an_ask(agent_manager: AgentManager, chat_id: ChatId) -> bool:
+    """Whether an ask goes to the chat: it is an agent chat, which takes the ask as a message, or one whose create is
+    running, for which the ask is held like any send to a chat that is not yet an agent (the root that applies it
+    sends it when the agent is up by then, else leaves it in that chat's composer). A room has no agent to do the
+    work, and a chat awaiting its first send or left by a failed create is launched by its own page, not by a
+    message from elsewhere."""
+    snapshot = _agent_chat_snapshot(agent_manager, chat_id)
+    if snapshot is not None:
+        return snapshot.kind is ChatKind.AGENT
+    provisional = agent_manager.get_provisional_chat(str(chat_id))
+    return (
+        provisional is not None
+        and provisional.kind is ChatKind.AGENT
+        and provisional.phase is ProvisionalChatPhase.CREATING
+    )
+
+
+def _app_ask_chat_or_refusal(state: ChatAppState, intake: IntakeRequest) -> _ResolvedIntakeChat | Response:
+    """The chat an ask from a page of an app (an ``app_chat`` intake with a text) goes to: the chat about the app
+    (``_find_chat_about_app``) when it can take a message; with none, one created with the app chat's title and label
+    on the default account, the ask its first message (never auto-named). The ``main_chat`` rules apply wherever that
+    cannot be: the chat about the app cannot take a message, nothing is signed in, the text is a draft (a chat is
+    created by its first message, which a draft is not), or the create is refused."""
+    if not intake.app or not intake.app_display_name:
+        return error_response("An ask about an app names the app and its display name", 400)
+    agent_manager = state.agent_manager
+    title = app_chat_title(intake.app_display_name)
+    found = _find_chat_about_app(agent_manager, intake.app, title)
+    if found is not None:
+        # A chat about the app that cannot take a message is left as it is, with no second one made beside it.
+        if _can_chat_take_an_ask(agent_manager, found):
+            return _ResolvedIntakeChat(chat_id=found)
+        return _main_or_most_recent_intake_chat(agent_manager, agent_manager.get_chat_snapshots())
+    account = _resolve_intake_account(intake)
+    if isinstance(account, Response):
+        return account
+    if account is None or intake.is_draft:
+        return _main_or_most_recent_intake_chat(agent_manager, agent_manager.get_chat_snapshots())
+    created = _create_chat_with_intake_text(state, intake, account, name=title, labels={APP_CHAT_LABEL: intake.app})
+    if isinstance(created, Response):
+        logger.warning(
+            "Failed to create the chat about {} for an ask ({}); it follows the main chat's rules: {}",
+            intake.app,
+            created.status_code,
+            created.get_data(as_text=True),
+        )
+        return _main_or_most_recent_intake_chat(agent_manager, agent_manager.get_chat_snapshots())
+    return _ResolvedIntakeChat(chat_id=created.chat_id, is_sent_with_create=True, is_agent_chat_made_for_it=True)
+
+
 def _resolve_intake_chat(state: ChatAppState, intake: IntakeRequest) -> _ResolvedIntakeChat | Response:
     """The chat an intake's target names (spec 3.5), or the 404 for an explicit chat the app does not list.
 
     ``new_chat`` answers no chat: the caller creates or mints one. ``current_chat``,
     ``main_chat`` and ``chat_selector`` fall back to that when nothing qualifies; ``lounge`` is the Lounge, made
-    when there is none, and ``app_chat`` the chat about the named app, made when there is none.
+    when there is none, and ``app_chat`` the chat about the named app: with no text, made when there is none; with
+    a text (an ask), that chat when it can take a message, else what ``main_chat`` answers.
     """
     agent_manager = state.agent_manager
     snapshots = agent_manager.get_chat_snapshots()
@@ -2865,11 +3158,19 @@ def _resolve_intake_chat(state: ChatAppState, intake: IntakeRequest) -> _Resolve
         case IntakeTarget.LOUNGE:
             return _lounge_or_refusal(state)
         case IntakeTarget.APP_CHAT:
+            if intake.message:
+                return _app_ask_chat_or_refusal(state, intake)
             return _app_chat_or_refusal(state, intake)
         case IntakeTarget.CHAT:
             parsed = parse_chat_ref(intake.chat_id)
             if parsed is None or not agent_manager.knows_chat(parsed):
-                return _chat_not_found_response(intake.chat_id)
+                return refusal_response(
+                    f"Chat '{intake.chat_id}' not found",
+                    404,
+                    user_facing_message=INTAKE_CHAT_GONE_SENTENCE,
+                    kind=CHAT_GONE_KIND,
+                    is_routine=True,
+                )
             return _ResolvedIntakeChat(chat_id=parsed)
         case IntakeTarget.CURRENT_CHAT:
             selected = chat_id_selected_by_window_path(intake.window_path)
@@ -2895,7 +3196,7 @@ def _resolve_intake_account(intake: IntakeRequest) -> str | Response | None:
         return resolve_binding(intake.account_id).id
     except (AccountError, BindingError) as e:
         if intake.account_id:
-            return error_response(str(e), 400)
+            return refusal_response(str(e), 400, user_facing_message=e.user_facing_message, is_routine=e.is_routine)
         logger.debug("No account for a new chat's intake; the chat waits for its first send: {}", e)
         return None
 
@@ -2974,12 +3275,11 @@ def _deliver_intake_send_in_background(
     ).start()
 
 
-def _finish_intake_send(state: ChatAppState, chat_id: ChatId, intake: IntakeRequest) -> Response | None:
+def _finish_intake_send(state: ChatAppState, chat_id: ChatId, intake: IntakeRequest) -> _SendRefused | None:
     """Deliver an intake's send to a chat that is an agent, awaited or not; None when nothing failed here."""
     identity = request_identity()
     if intake.is_delivery_awaited:
-        refused = _deliver_intake_send(state, chat_id, intake, identity)
-        return model_response(refused.answer, refused.status) if refused is not None else None
+        return _deliver_intake_send(state, chat_id, intake, identity)
     _deliver_intake_send_in_background(state, chat_id, intake, identity)
     return None
 
@@ -2994,7 +3294,15 @@ def _intake_chat() -> Response:
     state = get_state()
     agent_manager = state.agent_manager
     if not agent_manager.is_agent_list_known():
-        return _agent_list_not_known_response()
+        not_known = _agent_list_not_known_answer(INTAKE_CHAT_STARTING_SENTENCE)
+        return model_response(
+            IntakeRefusalResponse(
+                **not_known.model_dump(),
+                retry_advice=IntakeRetryAdvice.SOON if not_known.kind == CHAT_STARTING_KIND else None,
+            ),
+            503,
+        )
+    # Named before the chat is resolved: resolving an ask may create its chat with the text as the first message.
     intake = parse_request_body(IntakeRequest)
     resolved = _resolve_intake_chat(state, intake)
     if isinstance(resolved, Response):
@@ -3009,7 +3317,9 @@ def _intake_chat() -> Response:
         return _intake_into_new_chat(state, intake)
     if resolved.is_agent_chat_made_for_it:
         _note_chat_started_by_a_person(state, resolved.chat_id, ChatKind.AGENT, intake.client_id)
-    if intake.target is IntakeTarget.APP_CHAT:
+    if resolved.is_sent_with_create:
+        return model_response(IntakeResponse(path=intake_path(resolved.chat_id, None)))
+    if intake.target is IntakeTarget.APP_CHAT and not intake.message:
         # Held even with nothing sent: the root applies it to prefill the composer with the lead-in that names
         # the app (the agent otherwise cannot tell what "make it blue" is about), set its hint, and focus it.
         prefilled = intake.model_copy_update(
@@ -3022,6 +3332,32 @@ def _intake_chat() -> Response:
     return _intake_into_listed_chat(state, resolved.chat_id, intake)
 
 
+def _create_chat_with_intake_text(
+    state: ChatAppState,
+    intake: IntakeRequest,
+    account: str,
+    # The chat's title; empty mints the first free "Chat N".
+    name: str,
+    labels: Mapping[str, str],
+) -> CreatedChat | Response:
+    """Create a chat on ``account`` whose first message is the intake's text, attributed to the sender the request
+    vouches for and raising the bubble a new chat's first message is due; the refusals are the create route's."""
+    identity = request_identity()
+    message_id = uuid4().hex
+    attributed = _attributed_send(state, intake.message, message_id, identity, is_prefixed=True)
+    created = _created_or_refusal(
+        lambda: state.agent_manager.create_chat(
+            name, account_id=account, message=attributed.delivered_text, labels=labels, message_id=message_id
+        )
+    )
+    if isinstance(created, Response):
+        return created
+    if attributed.annotation is not None:
+        state.authors.record(created.chat_id, attributed.annotation)
+    _bubble_new_chats_first_message(state, created, intake.message, identity, message_id)
+    return created
+
+
 def _intake_into_new_chat(state: ChatAppState, intake: IntakeRequest) -> Response:
     """The ``new_chat`` rules (spec 3.5): with an account and a send, the chat is created with the text as its
     first message; otherwise a chat awaiting its first send is minted and the intake held for it."""
@@ -3030,20 +3366,11 @@ def _intake_into_new_chat(state: ChatAppState, intake: IntakeRequest) -> Respons
     if isinstance(account, Response):
         return account
     if account is not None and not intake.is_draft:
-        message_id = uuid4().hex
-        attributed = _attributed_send(state, intake.message, message_id, request_identity(), is_prefixed=True)
-        created = _created_or_refusal(
-            lambda: agent_manager.create_chat(
-                "", account_id=account, message=attributed.delivered_text, message_id=message_id
-            )
-        )
+        created = _create_chat_with_intake_text(state, intake, account, name="", labels={})
         if isinstance(created, Response):
             return created
-        if attributed.annotation is not None:
-            state.authors.record(created.chat_id, attributed.annotation)
         _note_chat_started_by_a_person(state, created.chat_id, ChatKind.AGENT, intake.client_id)
         _consider_naming_chat(state, created.chat_id, intake.message)
-        _bubble_new_chats_first_message(state, created, intake.message, request_identity(), message_id)
         return model_response(IntakeResponse(path=intake_path(created.chat_id, None)))
     minted = agent_manager.mint_awaiting_chat(account or "")
     _note_chat_started_by_a_person(state, minted.chat_id, ChatKind.AGENT, intake.client_id)
@@ -3065,8 +3392,36 @@ def _intake_into_listed_chat(state: ChatAppState, chat_id: ChatId, intake: Intak
         return model_response(IntakeResponse(path=intake_path(chat_id, token)))
     failure = _finish_intake_send(state, chat_id, intake)
     if failure is not None:
-        return failure
+        return _as_intake_refusal(failure)
     return model_response(IntakeResponse(path=intake_path(chat_id, None)))
+
+
+def _as_intake_refusal(send_refusal: _SendRefused) -> Response:
+    """A refused send as the intake answers it: the send path's sentences talk about the composer, which a text sent
+    from outside a chat page never sat in, so they give way to the intake's own, except for a signed-out account, whose
+    sentence names no composer."""
+    answer = send_refusal.answer
+    retry_advice: IntakeRetryAdvice | None = None
+    if answer.kind == CHAT_GONE_KIND:
+        sentence = INTAKE_CHAT_GONE_SENTENCE
+        is_routine = True
+    elif answer.kind == ACCOUNT_SIGNED_OUT_SEND_FAILURE_KIND and answer.user_facing_message:
+        sentence = answer.user_facing_message
+        is_routine = True
+    else:
+        sentence = INTAKE_NOT_TAKEN_SENTENCE
+        is_routine = False
+        retry_advice = IntakeRetryAdvice.NOW
+    return model_response(
+        IntakeRefusalResponse(
+            detail=answer.detail,
+            user_facing_message=sentence,
+            routine=True if is_routine else None,
+            kind=answer.kind,
+            retry_advice=retry_advice,
+        ),
+        send_refusal.status,
+    )
 
 
 def _pending_intake_not_found_response(token: str) -> Response:
@@ -3235,8 +3590,8 @@ def _refuse_primary_agent(agent_state_name: str, labels: dict[str, str], verb: s
 def _destroy_chat(chat_id: str) -> Response:
     """Destroy a chat by running ``mngr destroy --force`` on every agent of it.
 
-    A chat that is not an agent yet is discarded, its seed with it; one still being created leaves every page
-    at once and loses its agent as the create lands.
+    A chat that is not an agent yet (its create failed, or it awaits its first send) is discarded, its seed with it;
+    one still being created leaves every page at once and loses its agent as the create lands.
     """
     state = get_state()
     agent_manager: AgentManager = state.agent_manager
@@ -3250,6 +3605,16 @@ def _destroy_chat(chat_id: str) -> Response:
         return refusal
     try:
         agent_manager.destroy_chat(ChatId(chat_id))
+    except ChatPartlyDestroyedError as e:
+        return refusal_response(
+            str(e),
+            500,
+            user_facing_message=(
+                "This chat was only partly deleted: its agent is gone, but its conversation could not be removed. "
+                "If the chat comes back later, delete it again."
+            ),
+            kind="partly_deleted",
+        )
     except AgentDestroyError as e:
         return error_response(str(e), 500)
     # Nobody is left to look at what mentioned them there (section 7.4).
@@ -3327,7 +3692,7 @@ def _stop_chat(chat_id: str) -> Response:
     try:
         agent_manager.stop_chat(ChatId(chat_id))
     except ChatConvergingError as e:
-        return error_response(str(e), 409)
+        return _converging_refusal(e)
     except AgentStopError as e:
         return error_response(str(e), 500)
     return model_response(StopAgentResponse(status="ok"))
@@ -3563,7 +3928,7 @@ def _root_document() -> Response:
     document_path = get_state().static_directory / ROOT_DOCUMENT_FILENAME
     if not document_path.exists():
         _loguru_logger.warning("Served the chat not-built placeholder: no chat root bundle at {}", document_path)
-        return document_response(_CHAT_NOT_BUILT_HTML, is_frontend_built=False)
+        return _chat_not_built_page()
     root_path = (request.script_root or "").rstrip("/")
     html_content = _inject_workspace_meta_tags(document_path.read_text(), root_path)
     return document_response(html_content, is_frontend_built=True)
@@ -3577,11 +3942,11 @@ def _chat_document(key: str) -> Response:
     elif AGENT_ID_PATTERN.fullmatch(key):
         chat_id, agent_id, session_id = key, "", ""
     else:
-        return _chat_not_found_response(key)
+        return _not_part_of_chat_page()
     document_path = get_state().static_directory / CHAT_DOCUMENT_FILENAME
     if not document_path.exists():
         _loguru_logger.warning("Served the chat not-built placeholder: no chat bundle at {}", document_path)
-        return document_response(_CHAT_NOT_BUILT_HTML, is_frontend_built=False)
+        return _chat_not_built_page()
     config: Config = get_state().config
     root_path = (request.script_root or "").rstrip("/")
     with_workspace_tags = _inject_workspace_meta_tags(document_path.read_text(), root_path)
@@ -3609,8 +3974,10 @@ def _serve_file_or_document(path: str) -> Response:
     file_response = try_serve_file(path, is_download="download" in request.args)
     if file_response is not None:
         return file_response
-    if "/" in path:
+    if path.startswith("api/"):
         return error_response(f"Nothing is served at '/{path}'", 404)
+    if "/" in path:
+        return _not_part_of_chat_page()
     return _chat_document(path)
 
 
@@ -3685,14 +4052,20 @@ def _run_ws_broadcast_loop(websocket: Any, agent_manager: AgentManager) -> None:
     _loguru_logger.info("WS /api/ws connection opened (conn {})", id(client_queue))
     disconnect_reason = "handler exited"
     try:
-        # The connect-time replay: every provisional chat this process holds, then the chat
-        # list. The list comes last on purpose -- it is how a page knows the replay is over,
-        # so a record it still holds that this process did not replay (a create the previous
-        # process was running) can be dropped rather than waited on forever. Before the first
-        # read of the agent list there is no list to send: an empty one would tell the page every
-        # chat is gone, so the page waits for the push that follows that read instead.
-        for provisional in agent_manager.get_provisional_chats_as_shown():
+        # The connect-time replay: every provisional chat this process holds, the chats deleted lately with the
+        # messages dropped with them (a page whose socket was down then puts its own back), then the chat list.
+        # A discard comes after the records, so one read between the two drops the record it follows. The list
+        # comes last on purpose -- it is how a page knows the replay is over, so a record it still holds that
+        # this process did not replay (a create the previous process was running) can be dropped rather than
+        # waited on forever. Before the first read of the agent list there is no list to send: an empty one
+        # would tell the page every chat is gone, so the page waits for the push that follows that read instead.
+        replay = agent_manager.get_connect_replay()
+        for provisional in replay.provisional_chats:
             websocket.send(json.dumps(provisional_chat_created_message(provisional)))
+        for discarded in replay.discarded_chats:
+            websocket.send(
+                json.dumps(provisional_chat_completed_message(discarded.chat_id, False, None, discarded.held_sends))
+            )
         if agent_manager.is_agent_list_known():
             websocket.send(
                 json.dumps(
@@ -3790,6 +4163,12 @@ _LOOSE_EVENTS_REASON: Final[str] = (
 _ROUTE_TABLE: Final[RouteTable] = {
     ("GET", "/"): SchemalessRoute(reason="The chat root page"),
     ("GET", "/favicon.ico"): SchemalessRoute(reason="The page's icon"),
+    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(
+        reason="The shell's built app contract module, for the pages this app writes whole"
+    ),
+    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(
+        reason="The page kit's stylesheet, a CSS file, for the pages this app writes whole"
+    ),
     ("GET", "/assets/{filename}"): SchemalessRoute(reason="The chat page's built bundle"),
     ("GET", "/plugins/{basename}"): SchemalessRoute(reason="A configured JavaScript plugin or static file"),
     ("GET", "/{path}"): SchemalessRoute(reason="An agent-authored file by its absolute path, or a chat's page"),
@@ -3814,7 +4193,12 @@ _ROUTE_TABLE: Final[RouteTable] = {
     ("POST", "/api/chats/intake"): RouteModels(
         request_model=IntakeRequest,
         response_model=IntakeResponse,
-        alternate_responses=(*_SEND_FAILURES, _CREATE_REFUSAL),
+        alternate_responses=(
+            AlternateResponse(status=409, model=IntakeRefusalResponse),
+            AlternateResponse(status=500, model=IntakeRefusalResponse),
+            AlternateResponse(status=503, model=IntakeRefusalResponse),
+            _CREATE_REFUSAL,
+        ),
     ),
     ("GET", "/api/chats/intakes/{token}"): RouteModels(response_model=PendingIntakeView),
     ("POST", "/api/chats/intakes/{token}/apply"): RouteModels(
@@ -4015,6 +4399,8 @@ def create_application(state: ChatAppState) -> Flask:
     application.add_url_rule("/favicon.ico", view_func=_favicon, methods=["GET"])
     application.add_url_rule("/assets/<path:filename>", view_func=_serve_asset, methods=["GET"])
     application.add_url_rule("/api/health", view_func=_health_endpoint, methods=["GET"])
+    application.add_url_rule(APP_CONTRACT_ROUTE, view_func=_serve_app_contract, methods=["GET"])
+    application.add_url_rule(PAGE_KIT_STYLESHEET_ROUTE, view_func=_serve_page_kit_stylesheet, methods=["GET"])
     register_api_schema_route(
         application,
         DEFAULT_API_SCHEMA_PATH,

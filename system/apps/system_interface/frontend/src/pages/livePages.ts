@@ -14,19 +14,20 @@
  * reaches the shell, so the shell raises that window when the document's focus lands in its frame
  * (``raiseWindowOfActiveFrame``).
  *
- * The shell side of the app contract lives here too: the handshake after every load and on a
- * desktop change, ``shell:theme`` after every handshake and on every change of the theme the shell
- * wears, ``shell:shown`` and ``shell:hidden`` as visibility changes, the following rule
+ * The shell side of the app contract lives here too: the handshake after every load, in answer to
+ * a page's ``shell:capabilities``, on a desktop change, and to every page when the embedder's word
+ * on Report a bug changes, ``shell:theme`` after every handshake and on every change of the theme the
+ * shell wears, ``shell:shown`` and ``shell:hidden`` as visibility changes, the following rule
  * of plan section 4.6 after every desktops update and every layout load (``shell:navigate`` for a
  * page that declared navigation, a ``src`` reassignment otherwise; an independent window's page follows
  * this client's own stored path, which arrives with the layout), and the pages' own
  * ``shell:capabilities``, ``shell:location``, ``shell:focused``, ``shell:open``, ``shell:start-with-text``,
- * ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``, ``shell:avatar-hold``,
- * ``shell:avatar-flight`` (answered with ``shell:avatar-flight-taken``), ``shell:onboarding-activity``, and
- * ``shell:content-height``, which the
- * store draws a window whose app fits it to its page by, together with the chrome height every reconcile measures
- * around that window; and the tour's question of where a page's control is (``shell:locate-tour-target``) and the
- * page's answer (``shell:tour-target``). Messages cross through ``relay.ts``.
+ * ``shell:ask-agent``, ``shell:message``, ``shell:open-link``, ``shell:show-coach-card``, ``shell:agent-working``,
+ * ``shell:avatar-hold``, ``shell:avatar-flight`` (answered with ``shell:avatar-flight-taken``), ``shell:report-bug``,
+ * ``shell:onboarding-activity``, and ``shell:content-height``, which the store draws a window whose app fits it to
+ * its page by, together with the chrome height every reconcile measures around that window; and the tour's question
+ * of where a page's control is (``shell:locate-tour-target``) and the page's answer (``shell:tour-target``). Messages
+ * cross through ``relay.ts``.
  *
  * The phone layout mounts differently (plan-phone-interface.md): under the ``shown`` policy only the shown
  * window's page lives, laid over the whole host, plus the pages it keeps (the pinned chat window's, created
@@ -48,6 +49,8 @@ import {
   SHELL_AVATAR_HOLD,
   SHELL_FILES_ATTACHED,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_ASK_AGENT,
+  SHELL_ASK_AGENT_RESULT,
   SHELL_CAPABILITIES,
   SHELL_CLOSE_REQUEST,
   SHELL_CONTENT_HEIGHT,
@@ -61,6 +64,7 @@ import {
   SHELL_NAVIGATE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
+  SHELL_REPORT_BUG,
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_KEYBINDINGS_CHANGED,
@@ -68,14 +72,24 @@ import {
   SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_START_WITH_TEXT,
+  SHELL_START_WITH_TEXT_RESULT,
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
   SHELL_TOUR_TARGETS,
   boxInFramingViewport,
   coachCardPlaceOf,
   pageBoxOf,
+  reportedFailureOf,
 } from "@imbue/workspace-ui/src/app_contract";
-import type { PageBox, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
+import type {
+  AskDelivery,
+  PageBox,
+  ShellCoachCardPlace,
+  ShellTourTarget,
+  ShownFailure,
+  StartOutcome,
+} from "@imbue/workspace-ui/src/app_contract";
+import { DEFAULT_WHAT_FAILED, fallbackSentence, type RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { viewportRect } from "../geometry/frames";
 import type { PixelRect } from "../geometry/frames";
@@ -336,6 +350,11 @@ export class LivePagesLayer implements PageDriver {
   private mountPolicy: MountPolicy = { kind: "all" };
   /** The overview's tiles while it is up, else null. */
   private overview: OverviewPresentation | null = null;
+  /** This load of the shell, in every handshake: a page settles the requests it is still waiting on only when a
+   *  handshake names another load (the shell started again and forgot them). */
+  private readonly shellId = Array.from(crypto.getRandomValues(new Uint32Array(2)), (part) =>
+    part.toString(16).padStart(8, "0"),
+  ).join("");
 
   constructor(
     private readonly host: HTMLElement,
@@ -353,9 +372,11 @@ export class LivePagesLayer implements PageDriver {
     setChildFrameMessageHandler(SHELL_INPUT, (frame) => this.takeInput(frame));
     setChildFrameMessageHandler(SHELL_OPEN, (frame, payload) => this.takeOpen(frame, payload));
     setChildFrameMessageHandler(SHELL_START_WITH_TEXT, (frame, payload) => this.takeStartWithText(frame, payload));
+    setChildFrameMessageHandler(SHELL_ASK_AGENT, (frame, payload) => this.takeAskAgent(frame, payload));
     setChildFrameMessageHandler(SHELL_DRAFT_TEXT, (frame, payload) => this.takeDraftText(frame, payload));
     setChildFrameMessageHandler(SHELL_MESSAGE, (frame, payload) => this.takeMessage(frame, payload));
     setChildFrameMessageHandler(SHELL_OPEN_LINK, (frame, payload) => this.takeOpenLink(frame, payload));
+    setChildFrameMessageHandler(SHELL_REPORT_BUG, (frame, payload) => this.takeReportBug(frame, payload));
     setChildFrameMessageHandler(SHELL_SHOW_COACH_CARD, (frame, payload) => this.takeShowCoachCard(frame, payload));
     setChildFrameMessageHandler(SHELL_AGENT_WORKING, (frame, payload) => this.takeAgentWorking(frame, payload));
     setChildFrameMessageHandler(SHELL_AVATAR_HOLD, (frame, payload) => this.takeAvatarHold(frame, payload));
@@ -561,6 +582,12 @@ export class LivePagesLayer implements PageDriver {
   private pointPageAt(page: LivePage, app: AppRecord, path: string): void {
     page.lastReportedPath = path;
     page.frame.setAttribute("src", windowPageUrl(app, path, this.options.host, this.options.protocol));
+  }
+
+  greetAll(): void {
+    for (const page of this.pages.values()) {
+      if (page.greetedDesktopId !== null) this.greet(page);
+    }
   }
 
   /**
@@ -1231,11 +1258,13 @@ export class LivePagesLayer implements PageDriver {
       desktopId,
       app: page.app,
       path,
+      canReportBug: this.store.canReportBugFor(page.app),
       opensLocalFiles: this.store.getOpensLocalFiles(),
       opensWorkspaceSettings: this.store.getOpensWorkspaceSettings(),
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
       isViewing,
+      shellId: this.shellId,
     });
     page.greetedDesktopId = desktopId;
     page.greetedIsViewing = isViewing;
@@ -1350,11 +1379,79 @@ export class LivePagesLayer implements PageDriver {
     this.store.raiseWindow(page.windowId);
   }
 
-  /** ``shell:start-with-text {text}`` from a page: the launcher's primary text action runs with it, on the active
-   *  desktop (a page can only be pressed there); the frame has to be one the shell created. */
+  /** ``shell:start-with-text {text, requestId}`` from a page: the launcher's primary text action runs with it, on the
+   *  active desktop (a page can only be pressed there), and the page is answered with
+   *  ``shell:start-with-text-result``; the frame has to be one the shell created. */
   private takeStartWithText(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
-    const text = this.textFromPage(frame, payload, SHELL_START_WITH_TEXT);
-    if (text !== null) void this.store.startWithText(text);
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_START_WITH_TEXT,
+      SHELL_START_WITH_TEXT_RESULT,
+      (text) => this.store.startWithText(text),
+      (failure) => this.store.showStartFailure(failure),
+      "redo",
+    );
+  }
+
+  /** ``shell:ask-agent {text, requestId, delivery?}`` from a page ("Ask an agent to fix this"): the text is sent to
+   *  the chat about the app of the page's window, shown beside that window (or where ``delivery`` says), and the page
+   *  is answered with ``shell:ask-agent-result``. A refused ask is toasted with its own remedies
+   *  (``showAskFailure``); a draft that could not be made is told as it is. */
+  private takeAskAgent(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const windowId = this.pageOfFrame(frame)?.windowId ?? null;
+    const delivery: AskDelivery =
+      payload.delivery === "main-chat" || payload.delivery === "draft" ? payload.delivery : "app-chat";
+    this.startAndAnswer(
+      frame,
+      payload,
+      SHELL_ASK_AGENT,
+      SHELL_ASK_AGENT_RESULT,
+      (text) => this.store.askAgent(text, windowId, delivery),
+      (failure, text) =>
+        delivery === "draft"
+          ? this.store.showStartFailure(failure)
+          : this.store.showAskFailure(failure, text, windowId),
+      "none",
+    );
+  }
+
+  /** Run ``start`` with a page's text and answer the page with ``resultType`` once the window opened or the start
+   *  failed; a start that throws is answered with the fallback, so the page's button never stays pending, worded for
+   *  how it is asked again (``retry``: an ask's failure offers no second ask). A failure is the shell's to tell
+   *  (``tell``): no page draws it. */
+  private startAndAnswer(
+    frame: HTMLIFrameElement,
+    payload: Record<string, unknown>,
+    type: string,
+    resultType: string,
+    start: (text: string) => Promise<StartOutcome>,
+    tell: (failure: ShownFailure, text: string) => void,
+    retry: RetryMeans,
+  ): void {
+    const text = this.textFromPage(frame, payload, type);
+    if (text === null) return;
+    const requestId = payload.requestId;
+    if (typeof requestId !== "string" || requestId === "") {
+      console.warn(`[si] ${type} ignored: it carried no request id (${JSON.stringify(payload)})`);
+      return;
+    }
+    void start(text)
+      .catch((error: unknown): StartOutcome => {
+        console.error(`[si] ${type} failed`, error);
+        return {
+          isOpened: false,
+          failure: {
+            message: fallbackSentence(DEFAULT_WHAT_FAILED, { retry }),
+            details: error instanceof Error ? error.message : String(error),
+            isHelpOwed: true,
+          },
+        };
+      })
+      .then((outcome) => {
+        sendToChildFrame(frame, resultType, { requestId, ...outcome });
+        if (!outcome.isOpened) tell(outcome.failure, text);
+      });
   }
 
   /** ``shell:draft-text {text}`` from a page (element-reference-menu plan section 5): the text is drafted into the
@@ -1402,6 +1499,18 @@ export class LivePagesLayer implements PageDriver {
       return;
     }
     void this.store.openLink(url, window.location.host, page.app);
+  }
+
+  /** ``shell:report-bug {message, details}`` from a page: the bug report about that failure opens, where the
+   *  embedder opens one and the page's app is built in (a user's own app's handshake says ``canReportBug: false``,
+   *  and its report is dropped here too); the frame has to be one the shell created. A payload that holds no failure
+   *  (an older page, a malformed one) still opens the report, with nothing attached. */
+  private takeReportBug(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
+    const page = this.pageOfFrame(frame);
+    if (page === undefined) return;
+    const failure = reportedFailureOf(payload);
+    if (failure === null) console.warn(`[si] shell:report-bug carried no failure (${JSON.stringify(payload)})`);
+    this.store.reportBugFromPage(page.app, failure);
   }
 
   /** ``shell:show-coach-card {text, chromeAnchor}`` or ``{text, target}`` from a page: the page's words as a

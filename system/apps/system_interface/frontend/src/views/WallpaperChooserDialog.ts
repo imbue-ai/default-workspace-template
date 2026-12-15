@@ -8,17 +8,29 @@
 
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
-import { FIELD_ERROR_CLASS } from "@imbue/workspace-ui/src/components/Input";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import type { Desktop, Wallpaper, WallpaperListing } from "../model/records";
+import type { FailureConnection } from "../store/DesktopStore";
+
+const WALLPAPER_NOT_SAVED = "The wallpaper couldn't be saved";
 
 export interface WallpaperChooserDialogAttrs {
   readonly desktop: Desktop;
   /** The wallpapers on offer, bundled first; null while they load. */
   readonly wallpapers: readonly WallpaperListing[] | null;
+  /** Why the wallpapers could not be read, in place of them; null while they load or once they have. */
+  readonly loadError: ShownFailure | null;
+  /** What that failure's remedies ask through (the store's ``failureConnection``). */
+  readonly failureConnection: FailureConnection;
+  /** Read the wallpapers again. */
+  readonly onRetry: () => void;
+  /** Tell a pick the shell refused, named by what failed (a sentence stem): the shell toasts it. */
+  readonly onFailure: (whatFailed: string, error: unknown) => void;
   /** A wallpaper was picked: make it the desktop's. Rejects when the shell refuses it. */
   readonly onPick: (wallpaper: Wallpaper | null) => Promise<void>;
   /** Draft the request to add a wallpaper into the chat; null when no window on this desktop takes a draft. */
@@ -57,7 +69,6 @@ export function isSameWallpaper(first: Wallpaper | null, second: Wallpaper | nul
 export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttrs> {
   /** The pick on its way to the shell, lit at once; cleared when the shell has answered. */
   let pending: { readonly wallpaper: Wallpaper | null } | null = null;
-  let error: string | null = null;
   /** Whether a wallpaper has been pressed since the dialog opened: from then on the desktop behind is left undimmed. */
   let hasPicked = false;
 
@@ -65,11 +76,11 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
     hasPicked = true;
     const mine = { wallpaper };
     pending = mine;
-    error = null;
     try {
       await attrs.onPick(wallpaper);
     } catch (e) {
-      if (pending === mine) error = (e as Error).message;
+      // The latest pick's refusal is toasted, and the picker goes back to the desktop's own wallpaper.
+      if (pending === mine) attrs.onFailure(WALLPAPER_NOT_SAVED, e);
     }
     if (pending === mine) pending = null;
     m.redraw();
@@ -146,6 +157,15 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
   }
 
   function wallpaperPicker(attrs: WallpaperChooserDialogAttrs): m.Children {
+    if (attrs.loadError !== null) {
+      return m(FailureState, {
+        connection: attrs.failureConnection,
+        failure: attrs.loadError,
+        action: { label: "Try again", onclick: attrs.onRetry },
+        inline: true,
+        extra: "wallpapers-failure",
+      });
+    }
     if (attrs.wallpapers === null)
       return m("p", { class: "type-caption text-content-subtlest" }, "Loading wallpapers…");
     const selected = shownWallpaper(attrs);
@@ -177,10 +197,7 @@ export function WallpaperChooserDialog(): m.Component<WallpaperChooserDialogAttr
             m(Button, { variant: "primary", extra: "wallpaper-chooser-done", onclick: attrs.onClose }, "Done"),
           ],
         },
-        m("div", { class: "mb-6" }, [
-          m("div", { class: "@container" }, wallpaperPicker(attrs)),
-          error ? m("p", { class: FIELD_ERROR_CLASS, role: "alert" }, error) : null,
-        ]),
+        m("div", { class: "mb-6" }, m("div", { class: "@container" }, wallpaperPicker(attrs))),
       );
     },
   };

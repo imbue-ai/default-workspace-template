@@ -225,11 +225,13 @@ nothing: it exits non-zero once it is done, or runs
 before it exits 0, which also gives the run that line. That command adds to
 `result.json`, so a command that writes that file writes it first.
 
-`$ROUTINES_TRIGGER` says what started a command's run: `scheduled` or
-`manual` (Run now in the app, or `routines run`), so a job can behave
-differently when the user runs it by hand. A skill run finds the same in
-`uv run --no-sync routines runs <id> --limit 1 --format json`, whose newest
-record is its own run (`outcome` null, `trigger` `SCHEDULED` or `MANUAL`).
+### Write every run to be safe to run again
+
+A run can stop partway and run again from the start: after a failure, a
+timeout, a restart, or the pause while the workspace's update applies (no run
+starts, and Run now is refused). Before you write a routine's command or
+skill, read `references/safe-to-run-again.md`: what to record, and what a run
+is told about how it started.
 
 Full reference: `system/libs/routines/README.md`.
 

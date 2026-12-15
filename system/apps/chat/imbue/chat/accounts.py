@@ -96,13 +96,30 @@ def _index_lock(home: Path | None = None) -> Generator[None, None, None]:
 class AccountError(RuntimeError):
     """An account could not be created, resolved, or removed."""
 
+    # The sentence a page shows for this refusal, beside the developer's reason; None where the case has none.
+    user_facing_message: str | None = None
+    # Whether the refusal is ordinary operation the sentence fully explains, so it owes the person no more help.
+    is_routine: bool = False
+
 
 class NoAccountsError(AccountError):
     """No provider account is signed in, so there is nothing to bind an agent to."""
 
+    user_facing_message = "No providers are signed in yet. Sign in to start this chat."
+    is_routine = True
 
-class UnknownAccountError(AccountError):
-    """An id names no account in the index: it was signed out (deleted), or never existed."""
+
+class AccountSignedOutError(AccountError):
+    """The named account is no longer signed in: its row or its folder is gone."""
+
+    user_facing_message = "That account is signed out. Sign in to it again, or pick another one."
+    is_routine = True
+
+
+class AccountIndexUnreadableError(AccountError):
+    """The account index could not be read, so nothing can be said about any account."""
+
+    user_facing_message = "Imbue Studio couldn't read this workspace's accounts."
 
 
 def accounts_root(home: Path | None = None) -> Path:
@@ -177,7 +194,7 @@ def read_index(home: Path | None = None) -> AccountIndex:
     try:
         return read_account_index(accounts_root(home))
     except UnreadableAccountIndexError as e:
-        raise AccountError(str(e)) from e
+        raise AccountIndexUnreadableError(str(e)) from e
 
 
 def parse_index(text: str, path: Path) -> AccountIndex:
@@ -185,7 +202,7 @@ def parse_index(text: str, path: Path) -> AccountIndex:
     try:
         return parse_account_index(text, path)
     except UnreadableAccountIndexError as e:
-        raise AccountError(str(e)) from e
+        raise AccountIndexUnreadableError(str(e)) from e
 
 
 def _write_index(index: AccountIndex, home: Path | None = None) -> None:
@@ -496,7 +513,7 @@ def account_label_for(account_id: str, home: Path | None = None) -> str:
     for numbered in number_accounts(read_index(home).accounts):
         if numbered.account.id == account_id:
             return numbered.label
-    raise AccountError(f"no such account: {account_id}")
+    raise AccountSignedOutError(f"no such account: {account_id}")
 
 
 def set_mru(account_id: str, home: Path | None = None) -> None:
@@ -553,9 +570,9 @@ def resolve_account(account_id: str, home: Path | None = None) -> Account:
             # there, and the harness fails every call rather than reporting signed-out.
             # Refusing here is what turns that into something the user can act on.
             if not account_dir(account.id, home).is_dir():
-                raise AccountError(f"account {account_id} has no folder on disk; sign in to it again")
+                raise AccountSignedOutError(f"account {account_id} has no folder on disk; sign in to it again")
             return account
-    raise UnknownAccountError(f"no such account: {account_id}")
+    raise AccountSignedOutError(f"no such account: {account_id}")
 
 
 def reconcile(home: Path | None = None) -> tuple[tuple[str, ...], tuple[str, ...]]:

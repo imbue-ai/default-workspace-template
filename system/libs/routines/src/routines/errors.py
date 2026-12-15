@@ -66,6 +66,14 @@ class RunInFlightError(RoutinesError, RuntimeError):
     """A run of the routine is already going."""
 
 
+class RoutinesPausedError(RoutinesError, RuntimeError):
+    """Routines are paused while the workspace's update applies, so no run may start."""
+
+
+class UpdateNotInFlightError(RoutinesError, RuntimeError):
+    """A pause for the workspace's update was asked for while no update run is under way."""
+
+
 class DefinitionCommitError(RoutinesError, RuntimeError):
     """A definition was written but could not be committed."""
 

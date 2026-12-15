@@ -89,6 +89,7 @@ function assistantWithAgentToolCall(
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -811,11 +812,12 @@ describe("snapshot load state", () => {
     return Object.assign(new Error(String(null)), { code: 503, response: null });
   }
 
-  it("records a message naming the status when the body carries no detail", async () => {
+  it("records the no-answer sentence when a gateway status carries no detail", async () => {
     const agent = freshChat();
     mockRequest.mockRejectedValueOnce(proxyUnavailableError());
     await expect(fetchEvents(agent)).rejects.toThrow();
-    expect(getConversationLoadState(agent)).toEqual({ phase: "error", error: "request failed (HTTP 503)" });
+    expect(getConversationLoadState(agent).phase).toBe("error");
+    expect(getConversationLoadState(agent).error?.cause).toBe("not_answered");
   });
 
   it("prefers the server's own detail when the body has one", async () => {
@@ -824,7 +826,7 @@ describe("snapshot load state", () => {
       Object.assign(new Error("{}"), { code: 404, response: { detail: "Agent 'x' not found" } }),
     );
     await expect(fetchEvents(agent)).rejects.toThrow();
-    expect(getConversationLoadState(agent).error).toBe("Agent 'x' not found");
+    expect(getConversationLoadState(agent).error).toMatchObject({ cause: "reason", reason: "Agent 'x' not found" });
   });
 
   it("reads as loading while the fetch is in flight, so nothing reports an empty transcript", async () => {

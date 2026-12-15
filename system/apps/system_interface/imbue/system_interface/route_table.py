@@ -62,6 +62,7 @@ from imbue.system_interface.shell.api_models import BrowserClientResponse
 from imbue.system_interface.shell.api_models import ClientArrivalResponse
 from imbue.system_interface.shell.api_models import DesktopDeletedResponse
 from imbue.system_interface.shell.api_models import EmbedderMessageRelayResponse
+from imbue.system_interface.shell.api_models import LaunchRefusalResponse
 from imbue.system_interface.shell.api_models import LaunchResponse
 from imbue.system_interface.shell.api_models import LayoutOpRequest
 from imbue.system_interface.shell.api_models import OwnerLayoutView
@@ -105,6 +106,7 @@ from imbue.system_interface.shell.resource_gauge import ResourceGaugeSettings
 from imbue.system_interface.shell.resource_gauge import ResourceGaugeView
 from imbue.system_interface.shell.route_helpers import HTTP_ACCEPTED
 from imbue.system_interface.shell.route_helpers import HTTP_BAD_GATEWAY
+from imbue.system_interface.shell.route_helpers import HTTP_BAD_REQUEST
 from imbue.system_interface.shell.route_helpers import HTTP_CREATED
 from imbue.system_interface.shell.route_helpers import HTTP_NO_CONTENT
 from imbue.system_interface.shell.theme_routes import AppThemingRequest
@@ -197,7 +199,12 @@ SHELL_ROUTE_TABLE: RouteTable = {
     ("POST", "/api/desktops/{desktop_id}/launch"): RouteModels(
         request_model=LaunchRequest,
         response_model=LaunchResponse,
-        alternate_responses=(AlternateResponse(status=HTTP_CREATED, model=LaunchResponse),),
+        alternate_responses=(
+            AlternateResponse(status=HTTP_CREATED, model=LaunchResponse),
+            # A launch the app refused or could not take, with the app's word on when to ask again.
+            AlternateResponse(status=HTTP_BAD_REQUEST, model=LaunchRefusalResponse),
+            AlternateResponse(status=HTTP_BAD_GATEWAY, model=LaunchRefusalResponse),
+        ),
     ),
     # The view reads the body itself: a caller that names no client posts an empty one, or none.
     ("POST", "/api/desktops/{desktop_id}/windows/{window_id}/close"): RouteModels(

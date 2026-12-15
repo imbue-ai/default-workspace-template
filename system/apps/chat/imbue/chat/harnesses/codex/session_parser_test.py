@@ -610,6 +610,21 @@ def test_a_failed_turn_classifies_off_the_structured_tag() -> None:
     assert failure["is_provider_fault"] is True
 
 
+def test_a_turn_past_the_context_window_is_a_conversation_too_long() -> None:
+    events = parse_lines(
+        _task_complete(
+            {
+                "message": "Codex ran out of room in the model's context window.",
+                "codex_error_info": "context_window_exceeded",
+            }
+        ),
+        {},
+    )
+    failure = events[0]
+    assert failure["api_error_kind"] == "context_too_long"
+    assert failure["is_provider_fault"] is False
+
+
 def test_a_spent_plan_is_a_usage_limit_not_an_auth_failure() -> None:
     """codex's own wording for a spent ChatGPT plan (0.169.0), under its own tag: the plan lifts
     on its own, so it offers a switch of provider rather than a sign-in."""
