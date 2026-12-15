@@ -205,7 +205,7 @@ def converging_detail(phase: HandoffPhase, target_label: str) -> str:
 def cancel_refused_detail(target_harness: HarnessType) -> str:
     """What a cancel refused past the point of no return tells the user (the 409's ``detail``, shown as is)."""
     return (
-        "The switch couldn't be called off -- it's already too far along, so this chat is moving to "
+        "The switch couldn't be called off. It's already too far along, so this chat is moving to "
         f"{HARNESS_LABEL[target_harness]}."
     )
 

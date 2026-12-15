@@ -320,7 +320,7 @@ def test_the_relabel_and_start_argv_are_accepted_by_the_live_cli() -> None:
 
 def test_a_rebind_cancel_refusal_names_the_account() -> None:
     assert rebind_cancel_refused_detail("Anthropic 2 (Claude Code)") == (
-        "The switch couldn't be called off -- this chat is already moving to Anthropic 2 (Claude Code)."
+        "The switch couldn't be called off. This chat is already moving to Anthropic 2 (Claude Code)."
     )
 
 

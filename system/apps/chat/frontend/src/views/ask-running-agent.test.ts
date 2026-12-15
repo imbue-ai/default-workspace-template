@@ -173,7 +173,7 @@ describe("an ask sent to a running chat", () => {
       refusal(404, {
         detail: "Chat 'chat-main' not found",
         user_facing_message:
-          "This chat is no longer here -- it was deleted. Your message is still in the box, so you can paste it " +
+          "This chat is no longer here. It was deleted. Your message is still in the box, so you can paste it " +
           "into a new chat.",
         kind: "chat_gone",
         routine: true,

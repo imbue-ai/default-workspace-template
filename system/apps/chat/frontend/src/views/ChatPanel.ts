@@ -850,7 +850,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
           message: isGone
             ? "This chat is no longer here."
             : isStopped
-              ? "This chat has nothing to show yet -- its agent isn't running."
+              ? "This chat has nothing to show yet. Its agent isn't running."
               : "This chat has nothing to show yet.",
           details: screenDetails,
           isHelpOwed: false,
@@ -960,7 +960,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 m(
                   "span",
                   { class: "min-w-0 flex-1" },
-                  "Couldn't refresh this conversation -- what you see may be out of date.",
+                  "Couldn't refresh this conversation. What you see may be out of date.",
                 ),
                 m(
                   Button,

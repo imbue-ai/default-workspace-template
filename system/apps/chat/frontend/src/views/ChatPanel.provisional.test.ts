@@ -854,7 +854,7 @@ describe("ChatPanel over a transcript that 404'd", () => {
 
     const tree = render();
 
-    expect(failureState(tree)?.failure.message).toBe("This chat has nothing to show yet -- its agent isn't running.");
+    expect(failureState(tree)?.failure.message).toBe("This chat has nothing to show yet. Its agent isn't running.");
     click(pageAction(tree, "Start this chat"));
     await flushAsync();
     expect(mocks.startChat).toHaveBeenCalledWith(AGENT_ID);

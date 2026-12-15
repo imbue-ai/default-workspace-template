@@ -1993,7 +1993,7 @@ describe("MessageInput send failure notice", () => {
     const after = await typeAndSend(MessageInput(), "agent-1", "here you go");
     mocks.getComposerAttachments.mockReturnValue([]);
     const text = renderedText(after);
-    expect(text).toContain("could not be uploaded");
+    expect(text).toContain("couldn't be uploaded");
     expect(text).toContain("notes.pdf");
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
@@ -2051,7 +2051,7 @@ describe("MessageInput send failure notice", () => {
     for (const [kind, sentence] of [
       ["not_ready", "This chat is still waking up."],
       ["agent_start_failed", "This chat's agent couldn't be started."],
-      ["chat_gone", "This chat is no longer here -- it was deleted."],
+      ["chat_gone", "This chat is no longer here. It was deleted."],
     ]) {
       mocks.sendMessage.mockRejectedValueOnce(
         refusal(kind === "not_ready" ? 503 : 500, { detail: "mngr's own words", user_facing_message: sentence, kind }),
@@ -2854,7 +2854,7 @@ describe("MessageInput switching harness", () => {
     expect(localStorage.getItem("message-text:agent-1")).toBe("moving house");
     expect(mocks.clearComposerAttachments).not.toHaveBeenCalled();
     const text = renderedText(component.view!({ attrs: { chatId: "agent-1" } } as never));
-    expect(text).toContain("could not be uploaded");
+    expect(text).toContain("couldn't be uploaded");
     expect(text).toContain("notes.pdf");
   });
 
@@ -5233,7 +5233,7 @@ describe("MessageInput tells each way a send can fail", () => {
       refusal(404, {
         detail: "Chat 'agent-1' not found",
         user_facing_message:
-          "This chat is no longer here -- it was deleted. Your message is still in the box, so you can paste it " +
+          "This chat is no longer here. It was deleted. Your message is still in the box, so you can paste it " +
           "into a new chat.",
         kind: "chat_gone",
         routine: true,
@@ -5244,7 +5244,7 @@ describe("MessageInput tells each way a send can fail", () => {
 
     const after = await typeAndSend(MessageInput(), "agent-1", "hello");
 
-    expect(renderedText(after)).toContain("This chat is no longer here -- it was deleted.");
+    expect(renderedText(after)).toContain("This chat is no longer here. It was deleted.");
     expectNoHelpOffered(after);
     expect(findButton(after, "Try again")).toBeUndefined();
     expect(findButton(after, "Restart")).toBeUndefined();
@@ -5272,7 +5272,7 @@ describe("MessageInput tells each way a send can fail", () => {
 
   it("does not call a switch that already finished a failure to cancel it", async () => {
     mocks.switching.handoff = handoffStateFixture({ phase: "summarizing" });
-    const sentence = "This chat has already finished moving -- there's nothing to cancel.";
+    const sentence = "This chat has already finished moving. There's nothing to cancel.";
     mocks.cancelHandoff.mockRejectedValueOnce(
       refusal(400, {
         detail: "not moving",

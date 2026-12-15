@@ -8025,7 +8025,7 @@ def test_a_send_to_a_chat_that_is_gone_says_so_and_names_the_case() -> None:
     assert response.get_json() == {
         "detail": f"Chat '{chat_id}' not found",
         "user_facing_message": (
-            "This chat is no longer here -- it was deleted. Your message is still in the box, so you can paste it into "
+            "This chat is no longer here. It was deleted. Your message is still in the box, so you can paste it into "
             "a new chat."
         ),
         "routine": True,

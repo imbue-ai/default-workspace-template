@@ -114,8 +114,7 @@ import type { SlotFill } from "./selection";
 import { prependToComposer, setComposerHint } from "../views/MessageInput";
 import { plainFailureLines } from "../views/failure-lines";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { ChatToasts, toastChatFailure, tryAgainToastAction } from "../chatToasts";
-import { describeNewChatFailure } from "../views/composer-failures";
+import { ChatToasts, toastChatFailure, toastNewChatFailure, tryAgainToastAction } from "../chatToasts";
 import { describeIntakeApplyFailure } from "./rootFailures";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
 
@@ -252,11 +251,7 @@ function openChatForEmptyList(): void {
 async function openNewChat(): Promise<void> {
   const outcome = await startNewChat();
   if (outcome.kind === "refused") {
-    // A create nothing answered may have made the chat, so it is not offered again.
-    const isRepeatable = describeRequestFailure(outcome.error).cause !== "not_answered";
-    toastChatFailure(describeNewChatFailure(outcome.error), {
-      actions: isRepeatable ? [tryAgainToastAction(() => void openNewChat())] : [],
-    });
+    toastNewChatFailure(outcome.error, openNewChat);
     return;
   }
   if (outcome.kind === "created") startedHere.add(outcome.chatId);

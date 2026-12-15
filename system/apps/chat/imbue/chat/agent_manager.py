@@ -400,7 +400,7 @@ CANNOT_MOVE_TO_ACCOUNT_SENTENCE: Final[str] = (
 )
 CANNOT_MOVE_TO_ACCOUNT_KIND: Final[str] = "cannot_move_to_account"
 # A cancel of a switch that already finished or was called off: nothing failed.
-NOTHING_TO_CANCEL_SENTENCE: Final[str] = "This chat has already finished moving -- there's nothing to cancel."
+NOTHING_TO_CANCEL_SENTENCE: Final[str] = "This chat has already finished moving. There's nothing to cancel."
 NOTHING_TO_CANCEL_KIND: Final[str] = "nothing_to_cancel"
 
 _DEFAULT_MNGR_BINARY = "mngr"
@@ -4241,7 +4241,7 @@ class AgentManager:
                     raise HandoffError(
                         f"Chat '{chat_id}' has already moved to its new agent; its switch can only be "
                         "retried on the account it moved to",
-                        "This chat has already moved -- try again on the account it moved to.",
+                        "This chat has already moved. Try again on the account it moved to.",
                         is_routine=True,
                     )
                 # A successor an earlier attempt created (a pick that failed leaves one running)
