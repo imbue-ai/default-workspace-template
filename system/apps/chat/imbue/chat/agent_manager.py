@@ -1110,19 +1110,11 @@ def last_unanswered_failure_id(
 
 
 @pure
-def user_turns_refused_by_usage_limit(events: list[dict[str, Any]], failed_event_id: str) -> tuple[str, ...]:
-    """``user_turns_refused`` for a usage limit, while the failure ``failed_event_id`` is still the latest one: once
-    a later usage-limit failure answered something the user sent since, that one's retry is the user's to arm."""
-    if last_unanswered_failure_id(events, is_usage_limit_failure) != failed_event_id:
-        return ()
-    return user_turns_refused(events, is_usage_limit_failure)
-
-
-@pure
 def user_turns_refused_by(events: list[dict[str, Any]], failed_event_id: str) -> tuple[str, ...]:
     """``user_turns_refused`` for the sign-in or usage-limit failure ``failed_event_id``, while it is still the latest
-    failure of its family: what a switch begun from that failure's card sends. Empty for any other event, and once
-    the chat has moved on from the failure."""
+    failure of its family: what a usage-limit retry or a switch begun from the failure's card sends. Once a later
+    failure of the family answered something the user sent since, that one is the user's to act on. Empty for any
+    other event, and once the chat has moved on from the failure."""
     failure = next((event for event in events if event.get("event_id") == failed_event_id), None)
     if failure is None:
         return ()
@@ -3415,7 +3407,7 @@ class AgentManager:
         resets_at = parse_iso_timestamp_to_epoch(failure.get("limit_resets_at"))
         if resets_at is None or resets_at <= time.time():
             raise LimitRetryRefusedError("The usage limit does not say when it resets, or has reset already")
-        if not user_turns_refused_by_usage_limit(events, failed_event_id):
+        if not user_turns_refused_by(events, failed_event_id):
             raise LimitRetryRefusedError("The chat has moved on from that failure: there is nothing left to retry")
         retry = ArmedLimitRetry(
             agent_id=agent_info.id,
@@ -3448,7 +3440,7 @@ class AgentManager:
         with resend_lock:
             self._resend_refused_turn(
                 retry.agent_id,
-                lambda events: user_turns_refused_by_usage_limit(events, retry.failed_event_id),
+                lambda events: user_turns_refused_by(events, retry.failed_event_id),
                 "after its usage limit reset",
             )
 
