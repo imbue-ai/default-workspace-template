@@ -3053,6 +3053,22 @@ def _plant_snapshotted_marker(repo_root: Path, **kwargs) -> list:
     return snapshots
 
 
+def _named_as_an_older_apply(
+    snapshots: Sequence[update_apply_contract.SnapshotRecord],
+) -> list[update_apply_contract.SnapshotRecord]:
+    """``snapshots`` with the shell's copy renamed ``bundle``, as an older apply named it."""
+    renamed = []
+    for record in snapshots:
+        if record.name == _SHELL_BUNDLE.snapshot_name:
+            older_copy = Path(record.copy).with_name("bundle")
+            Path(record.copy).rename(older_copy)
+            record = update_apply_contract.SnapshotRecord(
+                name="bundle", source=record.source, copy=str(older_copy)
+            )
+        renamed.append(record)
+    return renamed
+
+
 def _read_emergency(repo_root: Path) -> dict:
     return json.loads(update_apply_contract.emergency_path(repo_root).read_text())
 
@@ -7642,6 +7658,28 @@ def test_existing_snapshot_copies_are_reused_not_overwritten(tmp_path: Path) -> 
     assert "wrecked" not in copy_index.read_text()
 
 
+def test_a_copy_an_older_apply_named_its_own_way_is_reused_not_retaken(
+    tmp_path: Path,
+) -> None:
+    """A marker an older apply wrote names the shell's copy ``bundle``. A resume that took the
+    shell's part-destroyed bundle again under its own name would restore that over the good
+    copy."""
+    repo_root = _make_apply_repo(tmp_path)
+    _write_bundle(repo_root)
+    plan = _plan(["system/apps/system_interface/frontend/src/App.ts"])
+    destinations = update_environment.resolve_tool_destinations(
+        plan, _RecordingRunner()
+    )
+    older = _named_as_an_older_apply(
+        update_environment.take_snapshots(plan, repo_root, destinations, [])
+    )
+    (repo_root / _SHELL_PAGE).write_text("wrecked mid-apply")
+
+    resumed = update_environment.take_snapshots(plan, repo_root, destinations, older)
+
+    assert resumed == older
+
+
 def test_a_missing_snapshot_target_degrades_to_a_note(tmp_path: Path, capsys) -> None:
     repo_root = _make_apply_repo(tmp_path)  # no bundle was ever built
     plan = _plan(["system/apps/system_interface/frontend/src/App.ts"])
@@ -9414,16 +9452,7 @@ def test_recover_restores_a_copy_an_older_apply_named_its_own_way(
     where it came from, so it rebuilds nothing, rather than reading the shell's bundle as having
     no copy and running npm on the way out of a failed apply."""
     snapshots = _plant_snapshotted_marker(apply_repo)
-    renamed = []
-    for record in snapshots:
-        if record.name == _SHELL_BUNDLE.snapshot_name:
-            older_copy = Path(record.copy).with_name("bundle")
-            Path(record.copy).rename(older_copy)
-            record = update_apply_contract.SnapshotRecord(
-                name="bundle", source=record.source, copy=str(older_copy)
-            )
-        renamed.append(record)
-    _plant_marker(apply_repo, snapshots=renamed)
+    _plant_marker(apply_repo, snapshots=_named_as_an_older_apply(snapshots))
     (apply_repo / _SHELL_PAGE).write_text("<!doctype html>the update's build")
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 

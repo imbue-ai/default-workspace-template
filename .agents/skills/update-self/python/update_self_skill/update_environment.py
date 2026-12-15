@@ -167,9 +167,12 @@ def take_snapshots(
         record for record in existing if Path(record.copy).exists()
     ]
     already = {record.name for record in kept}
+    # By where each copy came from too: a marker an older apply wrote names its copies
+    # its own way.
+    already_sources = {Path(record.source).resolve() for record in kept}
     root = snapshots_root(repo_root)
     for name, source in snapshot_targets(plan, repo_root, destinations):
-        if name in already:
+        if name in already or source.resolve() in already_sources:
             continue
         if not source.exists():
             sys.stderr.write(
