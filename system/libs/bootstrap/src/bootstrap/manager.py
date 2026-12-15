@@ -588,7 +588,7 @@ def _restart_caretaker_clock_at_handover() -> None:
 
     Unlike the migrations, a failed run is tried again only by a boot that still finds the creator's document, as
     one that could not be applied is left for the next boot. Otherwise a pool host's Caretaker introduces itself
-    at the first check after handover, as before this step existed.
+    at the first check after handover.
     """
     # own-process: other-tree -- the boot re-syncs the venv after this process started, so an import would load the venv as it was at start
     command = ["uv", "run", "--no-sync", "caretaker", "handed-over"]
