@@ -150,13 +150,12 @@ function decideSwitchTo(chatId: string, target: ProviderAccount, failedTurn: Fai
     return;
   }
   if (switchKind(chat, target) === "rebind" || isAccountSignedOut(chat.active_agent.account_id)) {
-    const pick = getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null;
-    const refused = refusedMessagesOf(chatId, failedTurn);
-    if (failedTurn !== null && refused !== null) {
-      void switchAndSendAgain(chatId, target, pick, failedTurn.event, refused);
-      return;
-    }
-    setPendingSwitch(chatId, target.id, pick);
+    carryOutOrArmSwitch(
+      chatId,
+      target,
+      getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null,
+      failedTurn,
+    );
     m.redraw();
     return;
   }
@@ -168,6 +167,22 @@ function decideSwitchTo(chatId: string, target: ProviderAccount, failedTurn: Fai
 export function beginSwitchToAccountId(chatId: string, accountId: string, failedTurn: FailedTurn | null = null): void {
   const account = accountForAgent(accountId);
   if (account !== null) beginSwitchTo(chatId, account, failedTurn);
+}
+
+/** Carry the switch to ``target`` out now with the messages ``failedTurn`` refused, while it has any to send again;
+ *  otherwise arm it for the next send. */
+function carryOutOrArmSwitch(
+  chatId: string,
+  target: ProviderAccount,
+  pick: PendingPick | null,
+  failedTurn: FailedTurn | null,
+): void {
+  const refused = refusedMessagesOf(chatId, failedTurn);
+  if (failedTurn !== null && refused !== null) {
+    void switchAndSendAgain(chatId, target, pick, failedTurn.event, refused);
+  } else {
+    setPendingSwitch(chatId, target.id, pick);
+  }
 }
 
 /** The messages ``failedTurn`` refused that are still to be sent again; null for none, or for no failed turn. */
@@ -540,12 +555,7 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
                   : `Your next message moves this chat to ${target.label}`,
               isDisabled: current.isBusy,
               run: () => {
-                const toSend = refusedMessagesOf(current.chatId, current.failedTurn);
-                if (current.failedTurn !== null && toSend !== null) {
-                  void switchAndSendAgain(current.chatId, target, pickOf(current), current.failedTurn.event, toSend);
-                } else {
-                  setPendingSwitch(current.chatId, target.id, pickOf(current));
-                }
+                carryOutOrArmSwitch(current.chatId, target, pickOf(current), current.failedTurn);
                 closeSwitchDialog();
               },
             },
