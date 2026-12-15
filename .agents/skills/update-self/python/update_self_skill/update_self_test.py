@@ -3163,17 +3163,9 @@ def test_plan_apply_counts_every_frontend_file_not_just_src(path: str) -> None:
     [
         "system/package.json",
         "system/package-lock.json",
-        "system/apps/chat/frontend/package.json",
-        "system/apps/getting_started/frontend/package.json",
-        "system/apps/files/frontend/package.json",
-        "system/apps/routines/frontend/package.json",
-        "system/apps/style_guide/frontend/package.json",
-        "system/apps/onboarding_checklist/frontend/package.json",
-        "system/apps/system_monitor/frontend/package.json",
-        "system/libs/workspace_ui/package.json",
     ],
 )
-def test_plan_apply_reads_every_npm_manifest_of_the_workspace(path: str) -> None:
+def test_plan_apply_reads_the_npm_root_manifest_and_lockfile(path: str) -> None:
     plan = _plan([path])
     assert plan.frontend_manifest and not plan.frontend_src
 
@@ -3195,7 +3187,8 @@ def test_plan_apply_rebuilds_on_a_change_to_any_package_the_build_compiles(
     """A package of the npm workspace the plan does not know is one whose change lands without a
     rebuild, leaving every page on the bundle built before it."""
     assert _plan([f"{package}/src/index.ts"]).frontend_src
-    assert _plan([f"{package}/package.json"]).frontend_manifest
+    manifest_plan = _plan([f"{package}/package.json"])
+    assert manifest_plan.frontend_manifest and not manifest_plan.frontend_src
 
 
 def test_every_app_the_npm_build_emits_has_a_bundle_the_apply_installs() -> None:
