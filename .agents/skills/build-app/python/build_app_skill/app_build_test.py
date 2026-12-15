@@ -44,6 +44,12 @@ _MANIFEST = Path("system/apps/inbox_status/app.toml")
 _SCAFFOLDED_MANIFEST = scaffold_flask_lib._lib_manifest(
     _APP, "inbox_status", "inbox", "Inbox", None, []
 )
+# The same manifest with no ``internal`` line: what go-real leaves, and what an older scaffold wrote.
+_OPENABLE_MANIFEST = "".join(
+    line
+    for line in _SCAFFOLDED_MANIFEST.splitlines(keepends=True)
+    if not line.startswith("internal =")
+)
 
 
 def _git_env() -> dict[str, str]:
@@ -936,11 +942,7 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
     assert not sample.parent.exists()
     # The app restarts on a manifest that no longer hides it, and nothing else in the manifest moved.
-    assert (repo / _MANIFEST).read_text() == "".join(
-        line
-        for line in _SCAFFOLDED_MANIFEST.splitlines(keepends=True)
-        if not line.startswith("internal =")
-    )
+    assert (repo / _MANIFEST).read_text() == _OPENABLE_MANIFEST
     assert _git(repo, "status", "--porcelain") == ""
     # Nothing of the build is left: no record, so a change from here on is only recorded, and no branch.
     assert build_record.read_record(_APP, repo) is None
@@ -988,6 +990,24 @@ def test_an_app_the_lead_built_itself_behind_its_sketch_goes_real_the_same_way(
 
     assert app_build.go_real(_APP, repo, runner=runner) == 2
     assert "not a sketch" in capsys.readouterr().err
+
+
+def test_a_sketch_scaffolded_before_its_manifest_declared_it_internal_still_goes_real(
+    repo: Path,
+) -> None:
+    """A sketch from an older scaffold, whose manifest never declared ``internal``, loses only its scripts."""
+    runner = _BuildRunner(repo)
+    assert runner.scaffold(["--name", _APP]) == 0
+    _lead_commits(repo, _MANIFEST, _OPENABLE_MANIFEST)
+
+    assert app_build.go_real(_APP, repo, marker="inbox", runner=runner) == 0
+
+    assert (repo / _MANIFEST).read_text() == _OPENABLE_MANIFEST
+    assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
+    assert _git(repo, "status", "--porcelain") == ""
+    assert sorted(
+        _git(repo, "show", "--name-only", "--format=", "HEAD").splitlines()
+    ) == sorted(str(path) for path in scaffold_flask_lib.sketch_script_paths(_APP))
 
 
 def test_go_real_refuses_before_the_worker_is_done_a_page_not_committed_and_a_control_still_not_built(
