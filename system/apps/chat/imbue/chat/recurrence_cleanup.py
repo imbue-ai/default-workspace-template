@@ -109,6 +109,8 @@ def _append_worker_deepest_first(
     if worker_id in seen_ids:
         return
     seen_ids.add(worker_id)
+    # CLEANUP: the worker's own id, where it is not its chat's, matches a label from before launches stamped the chat,
+    # which names the launching agent; drop it once no workspace keeps a worker from before those stamps.
     for lead_key in dict.fromkeys((worker_id, chat_id_by_agent_id.get(worker_id, worker_id))):
         for child_id in worker_ids_by_lead_id.get(lead_key, ()):
             _append_worker_deepest_first(child_id, worker_ids_by_lead_id, chat_id_by_agent_id, seen_ids, ordered_ids)
