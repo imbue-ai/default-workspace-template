@@ -794,6 +794,19 @@ describe("the switch dialog", () => {
       expect(resendStateOf(LIMITED.event_id, null)).toBe("sent");
     });
 
+    it("arms a second switch from the card while the first one's message has not landed, rather than sending it twice", async () => {
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      await flush();
+      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_CARD);
+      await flush();
+      render();
+      expect(ROOT().textContent).toContain("starting with your next message");
+      pressButton("Switch this chat");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
+      expect(getPendingAccountId("agent-1")).toBe(CODEX.id);
+    });
+
     it("arms the switch as before once the user has moved on from the failure", () => {
       state.events = [
         ...state.events,

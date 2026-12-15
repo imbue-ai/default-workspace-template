@@ -52,7 +52,7 @@ import type { ProviderAccount } from "../models/Providers";
 import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoadSettles } from "../models/Response";
 import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
 import { startChatOnAccount } from "../shell";
-import { messagesToSendAgain, sendAgain, setResendState, wordsOf } from "./auth-recovery";
+import { messagesToSendAgain, resendStateOf, sendAgain, setResendState, wordsOf } from "./auth-recovery";
 import type { FailureFamily } from "./auth-recovery";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
@@ -185,10 +185,13 @@ function carryOutOrArmSwitch(
   }
 }
 
-/** The messages ``failedTurn`` refused that are still to be sent again; null for none, or for no failed turn. */
+/** The messages ``failedTurn`` refused that are still to be sent again; null for none, for no failed turn, and while
+ *  a send of them is out, went through, or may have reached the agent, since sending them again would repeat them. */
 function refusedMessagesOf(chatId: string, failedTurn: FailedTurn | null): UserMessageEvent[] | null {
   if (failedTurn === null) return null;
-  return messagesToSendAgain(getEventsForChat(chatId), failedTurn.event, failedTurn.isFailure);
+  const refused = messagesToSendAgain(getEventsForChat(chatId), failedTurn.event, failedTurn.isFailure);
+  const state = resendStateOf(failedTurn.event.event_id, refused);
+  return state === null || state === "failed" ? refused : null;
 }
 
 /**
