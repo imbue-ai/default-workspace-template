@@ -1,3 +1,7 @@
+The integration test for the browser launch path starts a fresh service life with no saved browsers, so a browser an earlier test in the module left behind (stopped, remembering its tabs) no longer lands its tab in this test's checkpoint when CI runs the tests in a different order.
+
+The live integration tests are marked flaky (MIND-957): whichever runs first in a CI sandbox starts the stack, and neko can fail to bind its fixed media port 59000 when another process in the sandbox holds it.
+
 The Screen says what happened in plain words when it cannot run, with the service's own text behind "See details", instead of showing internal reasons like "screen-neko exited unexpectedly" on the window. Each failure is the workspace's shared in-page failure state, drawn on the Screen's dark cover.
 
 - While the Screen is first installed it says "The Screen is still being set up in this workspace." and starts on its own once ready. If the install failed in this boot, it says "The Screen couldn't be set up in this workspace. Setup runs again the next time the workspace starts." with "Ask an agent to fix this", carrying the install step's exit code and error output; before, it said "Installing the screen" forever.
