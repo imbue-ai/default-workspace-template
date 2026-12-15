@@ -1,1 +1,0 @@
-A workspace's first boot now also writes `data/.state/system_interface/log_owner_arrival`, which tells the system interface to log the owner's first arrival (`owner_arrived`). A workspace that already carries a first-boot signal never gets it, so a workspace updated from an earlier release never logs that arrival.

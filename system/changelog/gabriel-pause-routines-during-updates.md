@@ -1,1 +1,0 @@
-The routines spec describes the pause around an update's apply (section 6.6), and the routines library depends on workspace-update-control, which tells it whether the update run that took a pause is still under way.
