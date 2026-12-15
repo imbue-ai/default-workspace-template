@@ -237,6 +237,20 @@ async function refuseNextSwitch(error: Error): Promise<void> {
   vi.mocked(switchChat).mockRejectedValueOnce(error);
 }
 
+/** A failure notice the switch code raised on the composer. */
+interface RaisedNotice {
+  describe: (error: unknown, retry: RetryMeans) => FailureLines;
+  error: unknown;
+  retry?: () => Promise<void>;
+  action?: { label: string; onclick: () => void };
+}
+
+/** The first failure notice raised on the composer. */
+function firstNotice(): RaisedNotice {
+  const [notice] = state.notices as RaisedNotice[];
+  return notice;
+}
+
 function pressButton(label: string): void {
   const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
   if (button === undefined) throw new Error(`no button labelled ${label}`);
@@ -280,7 +294,7 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    const notice = firstNotice();
     expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
@@ -383,7 +397,7 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    const notice = firstNotice();
     expect(notice.describe(notice.error, "button").body).toEqual([
       "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
       sentence,
@@ -538,7 +552,7 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const [notice] = state.notices as { retry?: unknown; action?: { label: string } }[];
+    const notice = firstNotice();
     expect(notice.retry).toBeUndefined();
     expect(notice.action?.label).toBe("Start a new chat");
   });
@@ -797,11 +811,7 @@ describe("the switch dialog", () => {
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
       await flush();
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
-      const [notice] = state.notices as {
-        describe: (error: unknown, retry: string) => FailureLines;
-        error: unknown;
-        retry?: () => Promise<void>;
-      }[];
+      const notice = firstNotice();
       expect(notice.describe(notice.error, "button").body.join(" ")).toContain(
         "This chat moved to Anthropic 2 (Claude Code), but your other message wasn't sent again",
       );
@@ -815,7 +825,7 @@ describe("the switch dialog", () => {
       state.sendRefusal = serverError();
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
       await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      const notice = firstNotice();
       state.events = [
         ...state.events,
         { type: "user_message", event_id: "u-3", content: "hello", timestamp: "t6" },
@@ -833,7 +843,7 @@ describe("the switch dialog", () => {
       render();
       pressButton("Switch this chat");
       await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      const notice = firstNotice();
       // The handoff folds the first message into the successor's opening, which the switch event carries.
       state.events = [
         ...state.events,
@@ -888,7 +898,7 @@ describe("the switch dialog", () => {
       await refuseNextSwitch(serverError());
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      const notice = firstNotice();
       expect(notice.retry).toBeDefined();
       expect(resendStateOf(LIMITED.event_id, null)).toBe("failed");
       // Still armed, so the composer's next send would carry the switch out too.
@@ -902,7 +912,7 @@ describe("the switch dialog", () => {
       await refuseNextSwitch(serverError());
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
-      const [stale] = state.notices as { retry?: () => Promise<void> }[];
+      const stale = firstNotice();
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
       expect(state.switches).toHaveLength(1);
@@ -923,7 +933,7 @@ describe("the switch dialog", () => {
       state.draft = "also this";
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
-      const [notice] = state.notices as { action?: { label: string; onclick: () => void } }[];
+      const notice = firstNotice();
       notice.action?.onclick();
       await flush();
       expect(state.started).toEqual([[OTHER_CLAUDE.id, "hello\n\nalso this", null]]);
@@ -935,7 +945,7 @@ describe("the switch dialog", () => {
       await refuseNextSwitch(Object.assign(new Error(""), { code: 0, response: null }));
       beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
       await flush();
-      const [notice] = state.notices as { retry?: () => Promise<void> }[];
+      const notice = firstNotice();
       expect(notice.retry).toBeUndefined();
       expect(resendStateOf(LIMITED.event_id, [TYPED as UserMessageEvent])).toBe("unconfirmed");
     });
