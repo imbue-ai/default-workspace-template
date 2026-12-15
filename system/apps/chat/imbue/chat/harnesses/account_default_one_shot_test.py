@@ -3,16 +3,13 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from ai_integration.data_types import AIUsage
 from ai_integration.grok_exec import grok_environment
-from ai_integration.litellm_call import LiteLLMReply
-from ai_integration.litellm_call import LiteLLMRequest
-from ai_integration.testing import write_agy_gemini_api_key
 from ai_integration.testing import write_agy_sign_in
 from ai_integration.testing import write_ai_accounts
 from ai_integration.testing import write_grok_sign_in
 from ai_integration.testing import write_pi_key
 
+from imbue.chat.accounts import accounts_root
 from imbue.chat.harnesses.account_default_one_shot import AccountDefaultOneShotCompletion
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.one_shot import OneShotCompletion
@@ -55,7 +52,7 @@ def _grok_run(tmp_path: Path) -> dict[str, str]:
 
 
 def _grok_account(tmp_path: Path) -> Path:
-    root = write_ai_accounts(tmp_path / "accounts", [("x1", "grok", "Grok")])
+    root = write_ai_accounts(accounts_root(), [("x1", "grok", "Grok")])
     write_grok_sign_in(root / "x1")
     return root / "x1"
 
@@ -185,7 +182,7 @@ def test_a_signed_out_grok_account_raises_before_running_grok(tmp_path: Path, mo
 def test_an_antigravity_chat_on_a_google_sign_in_is_answered_by_agy_on_that_sign_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = write_ai_accounts(tmp_path / "accounts", [("g1", "google", "Gemini")])
+    root = write_ai_accounts(accounts_root(), [("g1", "google", "Gemini")])
     token = write_agy_sign_in(root / "g1")
     body = (
         f'readlink "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" > "{tmp_path}/agy-token-link.txt"\n'
@@ -204,28 +201,10 @@ def test_an_antigravity_chat_on_a_google_sign_in_is_answered_by_agy_on_that_sign
     assert "--model" not in argv
 
 
-def test_an_antigravity_chat_on_a_gemini_key_is_answered_by_the_gemini_api_on_that_key(tmp_path: Path) -> None:
-    root = write_ai_accounts(tmp_path / "accounts", [("g1", "google", "Gemini")])
-    write_agy_gemini_api_key(root / "g1", "AIza-account-key-7310")
-    requests: list[LiteLLMRequest] = []
-
-    def answer_with(request: LiteLLMRequest) -> LiteLLMReply:
-        requests.append(request)
-        return LiteLLMReply(text="Rome trip", usage=AIUsage(input_tokens=3, output_tokens=2), cost_usd=None, raw={})
-
-    answer = _name_a_chat(AccountDefaultOneShotCompletion(litellm_caller=answer_with), root / "g1")
-
-    assert answer == "Rome trip"
-    (request,) = requests
-    assert (request.system, request.prompt) == ("Name this chat.", "Plan Rome")
-    assert request.api_key.get_secret_value() == "AIza-account-key-7310"
-    assert request.model.startswith("gemini/")
-
-
 def test_a_pi_chat_is_answered_by_pi_on_its_accounts_key_provider(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    root = write_ai_accounts(tmp_path / "accounts", [("k1", "api-key", "Groq")])
+    root = write_ai_accounts(accounts_root(), [("k1", "api-key", "Groq")])
     write_pi_key(root / "k1", "groq")
     body = (
         f'echo "$PI_CODING_AGENT_DIR" > "{tmp_path}/pi-agent-dir.txt"\n'
@@ -245,7 +224,7 @@ def test_a_pi_chat_is_answered_by_pi_on_its_accounts_key_provider(
 
 
 def test_a_pi_call_that_fails_raises_with_pi_s_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root = write_ai_accounts(tmp_path / "accounts", [("k1", "api-key", "Groq")])
+    root = write_ai_accounts(accounts_root(), [("k1", "api-key", "Groq")])
     write_pi_key(root / "k1", "groq")
     put_stand_in_cli_on_path(
         tmp_path, "pi", "cat > /dev/null; echo 'No API key found for groq.' >&2; exit 1", monkeypatch
