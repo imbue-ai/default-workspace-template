@@ -4282,6 +4282,29 @@ def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
     assert _installed_stamp(apply_repo) == _FRONTEND_TREE_HASH
 
 
+def test_a_worker_tree_that_is_the_served_checkout_is_built_live_not_copied_over_itself(
+    apply_repo: Path, capsys
+) -> None:
+    """The served bundles can still match the merged source (a change to the shared tooling
+    leaves every stamped tree as it was), and installing them from where they already are
+    would delete each before copying it."""
+    _write_bundle(apply_repo, _FRONTEND_TREE_HASH)
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=apply_repo,
+    )
+
+    assert code == 0
+    assert runner.ran("npm", "run", "build")
+    assert "is the served checkout itself" in capsys.readouterr().err
+    assert _bundle_exists(apply_repo)
+
+
 def test_a_critical_app_whose_bundle_cannot_be_located_is_still_in_the_rollback(
     apply_repo: Path,
 ) -> None:

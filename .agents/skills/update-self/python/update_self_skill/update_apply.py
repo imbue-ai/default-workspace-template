@@ -1453,7 +1453,18 @@ def apply_update(
                 "writes no stamp this apply can read, so the bundle cannot be found, verified "
                 "or installed from the worker's tree; building live instead.\n"
             )
-        if marker.worker_tree is not None and not plan.frontend_layout.unlocated:
+        is_served_tree = (
+            marker.worker_tree is not None
+            and Path(marker.worker_tree).resolve() == repo_root.resolve()
+        )
+        if is_served_tree:
+            # Its bundles are the ones the install replaces: copying them over themselves
+            # deletes them before the copy reads them.
+            sys.stderr.write(
+                f"note: --worker-tree {marker.worker_tree} is the served checkout itself, "
+                "not a worker's; building live instead.\n"
+            )
+        elif marker.worker_tree is not None and not plan.frontend_layout.unlocated:
             # All or nothing: the bundles are built together from one tree, and a
             # live build emits them all, so one that cannot be installed means a
             # live build for all of them.
