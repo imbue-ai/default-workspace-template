@@ -483,9 +483,11 @@ the pages whose windows it may point at the path, and picks the window itself:
 one already showing it (switching desktops if it must), else the frontmost
 window on screen at one of those pages (pointed at the path), else the app's
 pinned window, else a new one. It never points a window at the path while that
-window holds an earlier show nobody has clicked or typed in since
+window holds an earlier app's or agent's show nobody has clicked or typed in since
 (`attention_windows.json`, contracts section 4.4a), so a second show cannot
 replace what the first put up unseen: it opens a window of its own instead. A
+show flagged `is_asked_by_person` (the person's own click, such as a
+notification they opened) holds nothing. A
 pulled-out window it settles on stays out, and
 the client stays on its desktop: the shell asks that client's pages to have the
 Imbue Studio app raise the window's own desktop window (the window's own solo

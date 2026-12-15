@@ -196,7 +196,9 @@ observe`, its own supervised service) writes, and serves:
   and a chat root window (`/`) on screen allowed to be moved to it. With no `chatId` (the Imbue Studio app
   entering a new workspace) it shows the chat root as it stands: a chat root window at `/` or on any chat
   the app lists or holds provisionally counts as already showing it, no window is moved, and with none the
-  pinned window comes up at `/`. The shell picks the window. It
+  pinned window comes up at `/`. The shell picks the window, never moving one that still holds an app's or
+  agent's earlier show nobody has touched (desktop contracts.md section 4.4a). The show says the person asked
+  for it (`is_asked_by_person`), so the window it lands in is not held in turn. It
   answers the shell's `shown` and window id; `400` for a chat or client id of the wrong shape, `403` in a
   secondary chat, and `502` when the shell cannot be reached, refuses, or answers something else.
 - `POST /api/show-new-chat-pointer`: what the shell posts for `onboarding:show-new-chat-pointer`, which
@@ -204,8 +206,8 @@ observe`, its own supervised service) writes, and serves:
   checklist's first entry). It takes the `client_id` the shell adds and asks the shell's `show` op
   (`new_chat_pointer.py`) to put the chat root on that client's screen at `/?open=new-chat-pointer`: a
   chat root window on screen is pointed at it and comes forward, else the pinned window comes up. The
-  root draws its coach mark at the button and keeps the chat it shows. It answers as `/api/focus-chat`
-  does, with the same refusals.
+  root draws its coach mark at the button and keeps the chat it shows. Like `/api/focus-chat`'s, the show
+  says the person asked for it, and it answers as `/api/focus-chat` does, with the same refusals.
 - `/api/health`: `{"status", "is_frontend_built", "agent_events"}`, the probe
   the update apply polls on the `--preflight` boot and on every critical app
   after the restart. `agent_events` (`{"is_stream_healthy", "detail"}`) says
@@ -2141,8 +2143,11 @@ A chat created from outside the workspace with an `auto_open` or `assist` label
 (`auto_open.py`): when the agent appears, the app asks the shell's `show` op for
 the chat root on the chat in every connected client, allowing no other window to
 be moved to it, so the shell raises a window already showing the chat, else
-points this app's pinned window (the avatar's chat) at it, else opens a chat root
-window. It holds the request until a client is connected if none is, and keeps
+points this app's pinned window (the avatar's chat) at it unless that window still
+holds an earlier show nobody has touched, else opens a chat root window. The
+window it lands in is held in turn until the person clicks or types in it, so a
+later chat's show cannot replace it unseen (desktop contracts.md section 4.4a).
+It holds the request until a client is connected if none is, and keeps
 both the chats still owed a window and the ones already shown in
 `data/.apps/chat/auto_opened_chats.json`, so a restart neither re-pops a window
 nor loses one still owed. The open is held for as long as the chat exists, so a
