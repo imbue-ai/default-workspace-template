@@ -532,7 +532,7 @@ def _refuse_a_merge_that_leaves_an_update_rolled_back(
     )
 
 
-def expected_frontend_tree_hash(
+def _expected_frontend_tree_hash(
     repo_root: Path, runner: Runner, bundle: FrontendBundle
 ) -> str | None:
     """The stamp the merged tree's own build of one bundle writes: the hashes of the trees its
@@ -1410,7 +1410,7 @@ def apply_update(
     if plan.frontend:
         expected_bundle_hashes = {}
         for bundle in bundles:
-            expected_bundle_hashes[bundle.app] = expected_frontend_tree_hash(
+            expected_bundle_hashes[bundle.app] = _expected_frontend_tree_hash(
                 repo_root, runner, bundle
             )
             if expected_bundle_hashes[bundle.app] is None:

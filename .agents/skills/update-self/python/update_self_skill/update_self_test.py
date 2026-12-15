@@ -4344,7 +4344,7 @@ def _stamps_the_builds_write(repo: Path) -> dict[str, str]:
 def _expected_stamps(repo: Path) -> dict[str, str | None]:
     expected: dict[str, str | None] = {}
     for bundle in update_frontend_layout.read_frontend_layout(repo).bundles:
-        expected[bundle.app] = update_apply.expected_frontend_tree_hash(
+        expected[bundle.app] = update_apply._expected_frontend_tree_hash(
             repo, update_runtime.Runner(), bundle
         )
     return expected
