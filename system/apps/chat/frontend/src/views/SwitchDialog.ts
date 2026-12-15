@@ -233,11 +233,14 @@ async function switchAndSendAgain(
         ? {
             action: {
               label: "Start a new chat",
-              // The refused messages were never in the composer, so they join the draft the new chat starts with.
-              onclick: () => {
-                prependToComposer(chatId, refused.map(wordsOf).join("\n\n"));
-                void startNewChatWithDraft(chatId, target.id, pick?.identity ?? null);
-              },
+              // The refused messages were never in the composer, so they go above the draft the new chat starts with.
+              onclick: () =>
+                void startNewChatWithDraft(
+                  chatId,
+                  target.id,
+                  pick?.identity ?? null,
+                  refused.map(wordsOf).join("\n\n"),
+                ),
             },
           }
         : isNotAnswered
@@ -482,16 +485,18 @@ async function startNewChat(dialog: OpenDialog): Promise<void> {
   m.redraw();
 }
 
-/** Open a new chat on ``accountId`` beside ``chatId`` with ``chatId``'s draft moved over; a failure puts the draft
- *  back and is told on ``chatId``'s composer. False when the composer would not give up its draft (its own notice
- *  says why), so nothing was started. */
+/** Open a new chat on ``accountId`` beside ``chatId`` with ``chatId``'s draft moved over, below ``opening`` when
+ *  given; a failure puts the draft (with the opening) back and is told on ``chatId``'s composer. False when the
+ *  composer would not give up its draft (its own notice says why), so nothing was started. */
 export async function startNewChatWithDraft(
   chatId: string,
   accountId: string,
   pick: ModelIdentity | null,
+  opening: string = "",
 ): Promise<boolean> {
-  const draft = await takeComposerDraft(chatId);
-  if (draft === null) return false;
+  const taken = await takeComposerDraft(chatId);
+  if (taken === null) return false;
+  const draft = opening === "" ? taken : withOpening(taken, opening);
   setPendingAccount(chatId, null);
   const startWith = async (taken: TakenComposerDraft): Promise<void> => {
     try {
@@ -510,6 +515,11 @@ export async function startNewChatWithDraft(
     });
   }
   return true;
+}
+
+function withOpening(taken: TakenComposerDraft, opening: string): TakenComposerDraft {
+  const above = (text: string): string => (text.trim() === "" ? opening : `${opening}\n\n${text}`);
+  return { ...taken, text: above(taken.text), finalText: above(taken.finalText) };
 }
 
 /** A switch refusal whose way forward is a new chat on the target, not another try. */

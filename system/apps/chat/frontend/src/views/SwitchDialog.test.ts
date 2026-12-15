@@ -26,6 +26,8 @@ const state = vi.hoisted(() => {
     // load that fails (or none at all).
     loadLands: null as unknown[] | null,
     restored: [] as unknown[],
+    // Every block handed back to the composer.
+    prepended: [] as string[],
     // Every launch of a chat awaiting its first send, and why the next one is refused (null for none).
     launches: [] as unknown[][],
     launchRefusal: null as string | null,
@@ -94,6 +96,7 @@ vi.mock("./MessageInput", () => ({
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
   prependToComposer: (_chatId: string, block: string) => {
+    state.prepended.push(block);
     if (block) state.draft = state.draft === "" ? block : `${block}\n\n${state.draft}`;
   },
 }));
@@ -235,6 +238,7 @@ describe("the switch dialog", () => {
     state.started.length = 0;
     state.notices.length = 0;
     state.restored.length = 0;
+    state.prepended.length = 0;
     state.draft = "";
     state.draftAttachments = [];
     state.isStartAccepted = true;
@@ -833,6 +837,8 @@ describe("the switch dialog", () => {
       notice.action?.onclick();
       await flush();
       expect(state.started).toEqual([[OTHER_CLAUDE.id, "hello\n\nalso this", null]]);
+      // The composer refills from what it is handed on its next pass, so the moved text must not be handed to it.
+      expect(state.prepended).toEqual([]);
     });
 
     it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
