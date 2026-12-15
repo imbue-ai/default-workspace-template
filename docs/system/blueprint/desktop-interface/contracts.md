@@ -809,9 +809,9 @@ The bodies, the answers, and the records they carry are the models of `system/li
 1. `raised`: a window of `app` at `path` or a `showing` path, on the client's active desktop before any other and nearest the top of the client's stack first, minimized or not, is restored and raised; one on another desktop is raised there and the client switched to that desktop.
 2. `navigated`: the on-screen window of `app` (one not minimized, or one pulled out, whose own desktop window is on screen whether or not it is also minimized) on the active desktop nearest the top of the stack whose page (its path before any `?` or `#`) is in `repoint` is set to `path` as `navigate` sets it (a linked window moves for every client, an independent one for this client) and raised; a window of the app on any other page is never repointed.
 3. `pinned`: the app's pinned window on the active desktop is set to `path` the same way and restored.
-
-Neither step repoints a window that holds an earlier show nobody has touched yet (section 4.4a): what that show put up stays, and the later one goes on to the next step, opening a window of its own when nothing else applies.
 4. `opened`: a window of `app` at `path` is opened on the active desktop for the client, shown and on top.
+
+Neither step 2 nor step 3 repoints a window that holds an earlier show nobody has touched yet (section 4.4a): what that show put up stays, and the later one goes on to the next step, opening a window of its own when nothing else applies.
 
 A window the first three settle on that is pulled out for the client stays out: its placement is left as it stands, and the client is not switched to its desktop.
 Whichever of the four it is, once its edit is written the client's windows are sent a `show` `layout_op` naming the window and whether it is pulled out (`{"window", "is_detached"}`): for a pulled-out one the desktop's page asks the embedder to raise the window's own desktop window, as the taskbar entry's "Show" does, and so does the solo page of that very window (section 9), so the raise works with the desktop's window closed; a phone layout shows the window (`plan-phone-interface.md`).
