@@ -217,8 +217,15 @@ class XlibDisplayConnection(DisplayConnectionInterface):
             return None
         return found.value if isinstance(found.value, bytes) else tuple(int(item) for item in found.value)
 
+    def _discard_events(self) -> None:
+        # The server tells every client of some changes (a keyboard mapping, as neko makes), and python-xlib queues
+        # what it is sent until it is taken: on a connection kept for days, without bound.
+        for _ in range(self.xlib_display.pending_events()):
+            self.xlib_display.next_event()
+
     def read_root_property(self, property_name: str) -> XPropertyValue | None:
         try:
+            self._discard_events()
             return self._read_property(self.xlib_display.screen().root, property_name)
         except _DISPLAY_READ_ERRORS as e:
             raise WindowToolError(f"could not read {property_name} from the display: {e}") from e

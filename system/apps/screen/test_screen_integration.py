@@ -276,31 +276,34 @@ def test_a_session_is_minted_and_a_screenshot_is_a_png(running: _LiveService) ->
         assert image.size == (1920, 1080)
 
 
+def _window_of(client: FlaskClient, class_fragment: str) -> dict | None:
+    windows = client.get("/api/windows").get_json().get("windows", [])
+    return next((window for window in windows if class_fragment in window["window_class"].lower()), None)
+
+
+def _raise_a_terminal_and_see_it_title_the_screen(client: FlaskClient, title: str) -> None:
+    """A terminal of its own process (the image has no xmessage) with a fixed title is raised, titles the Screen
+    within the time a few title polls take, and is closed."""
+    terminal = client.post("/api/run", json={"command": ["xfce4-terminal", "--disable-server", "-T", title]})
+    assert terminal.status_code == 200, terminal.get_json()
+    assert wait_until(lambda: _window_of(client, "xfce4-terminal") is not None, 30.0)
+    terminal_window = _window_of(client, "xfce4-terminal")
+    assert terminal_window is not None
+    assert client.post(f"/api/windows/{terminal_window['id']}/activate").status_code == 200
+    assert wait_until(lambda: client.get("/api/state").get_json()["title"] == title, 10.0)
+    os.kill(terminal.get_json()["pid"], signal.SIGTERM)
+    assert wait_until(lambda: _window_of(client, "xfce4-terminal") is None, 10.0)
+
+
 def test_xeyes_appears_in_the_window_list_and_a_raised_window_titles_the_screen(running: _LiveService) -> None:
     client = running.client
     started = client.post("/api/run", json={"command": ["xeyes"]})
     assert started.status_code == 200, started.get_json()
     xeyes_pid = started.get_json()["pid"]
-
-    def window_of(class_fragment: str) -> dict | None:
-        windows = client.get("/api/windows").get_json().get("windows", [])
-        return next((window for window in windows if class_fragment in window["window_class"].lower()), None)
-
-    assert wait_until(lambda: window_of("xeyes") is not None, 30.0)
-    # xeyes takes no input focus, so a focusable window is what the title follows: a terminal of its own process
-    # (the image has no xmessage) with a fixed title.
-    terminal = client.post(
-        "/api/run", json={"command": ["xfce4-terminal", "--disable-server", "-T", "screen-test-window"]}
-    )
-    assert terminal.status_code == 200, terminal.get_json()
-    assert wait_until(lambda: window_of("xfce4-terminal") is not None, 30.0)
-    terminal_window = window_of("xfce4-terminal")
-    assert terminal_window is not None
-    assert client.post(f"/api/windows/{terminal_window['id']}/activate").status_code == 200
-    assert wait_until(lambda: client.get("/api/state").get_json()["title"] == "screen-test-window", 10.0)
+    assert wait_until(lambda: _window_of(client, "xeyes") is not None, 30.0)
+    # xeyes takes no input focus, so a focusable window is what the title follows.
+    _raise_a_terminal_and_see_it_title_the_screen(client, "screen-test-window")
     os.kill(xeyes_pid, signal.SIGTERM)
-    os.kill(terminal.get_json()["pid"], signal.SIGTERM)
-    assert wait_until(lambda: window_of("xfce4-terminal") is None, 10.0)
 
 
 def test_a_dropped_file_lands_in_the_desktop_folder(running: _LiveService) -> None:
@@ -645,6 +648,8 @@ def test_a_members_death_ends_the_group_and_records_the_event(running: _LiveServ
 
 def test_a_second_start_brings_the_stack_back(running: _LiveService) -> None:
     service, client = running.service, running.client
+    # The title is read on a connection to the first life's X server, which ends with it.
+    service.poll_title()
     service.stack.stop("the test ended the first life of the stack")
     assert service.stack.lifecycle == Lifecycle.STOPPED
     assert not service.stack.is_any_member_running()
@@ -652,6 +657,7 @@ def test_a_second_start_brings_the_stack_back(running: _LiveService) -> None:
     running.wait_until_running()
     assert service.neko.is_healthy()
     assert NEKO_BINARY_PATH.is_file()
+    _raise_a_terminal_and_see_it_title_the_screen(client, "screen-second-life-window")
 
 
 def test_quit_ends_every_member_and_the_next_open_starts_a_fresh_stack(
