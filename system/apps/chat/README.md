@@ -2083,8 +2083,9 @@ when the account is picked rather than armed for the next send: a rebind, or a
 switch off a signed-out account, goes at once, and any other handoff when its
 dialog's "Switch this chat" is pressed. It names the failure as the switch
 route's `resend_refused_by`, so the chat app sends the messages that failure
-refused, unless the agent has replied since. Any other failure's switch waits
-for the next send, as the composer's does.
+refused. Once the chat has moved on from the failure (a reply, a later failure
+of its kind, or a message of the user's since), its switch waits for the next
+send, as any other failure's does and as the composer's does.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It

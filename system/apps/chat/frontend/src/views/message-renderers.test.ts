@@ -799,6 +799,7 @@ describe("the failed-turn card's switch button", () => {
     // names the old one.
     switching.signedInAccountIds = new Set([ANTHROPIC_ID]);
     const failure = authErrorEvent();
+    transcript.events = [PROMPT, failure];
     const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
     findButton(children, "Sign in again")!.attrs.onclick();
 
@@ -822,6 +823,7 @@ describe("the failed-turn card's switch button", () => {
 
   it("switches the failed chat to the account picked, rather than starting a new chat", () => {
     const failure = authErrorEvent();
+    transcript.events = [PROMPT, failure];
     const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
     findButton(children, "Switch to another provider")!.attrs.onclick();
 
@@ -853,9 +855,22 @@ describe("the failed-turn card's switch button", () => {
     expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
   });
 
+  it("begins an ordinary switch from a sign-in failure a later one superseded, whose card the chat app would send nothing for", () => {
+    const failure = authErrorEvent();
+    const retyped = { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:30:00.000Z", content: "Try again" };
+    const later = { ...authErrorEvent(), event_id: "err-2", timestamp: "2026-08-06T00:31:00.000Z" };
+    transcript.events = [PROMPT, failure, retyped, later];
+    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    findButton(children, "Switch to another provider")!.attrs.onclick();
+    pickAccount(ANTHROPIC_ID);
+
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
+  });
+
   it("offers a chat whose plan ran out the switch alone, refusing its own account as at its limit", () => {
     const limitText = "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)";
     const failure = apiErrorEvent(limitText, "usage_limit", false);
+    transcript.events = [PROMPT, failure];
     const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
 
     expect(findButton(children, "Sign in again")).toBeNull();

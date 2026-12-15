@@ -24,7 +24,7 @@ import {
   isLimitRetryRequestInFlight,
   limitRetryRequestError,
 } from "../models/LimitRetry";
-import { hasRepliedSince, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
+import { hasRepliedSince, isAuthFailure, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
@@ -169,10 +169,12 @@ function refusedRequestDetail(providerMessage: string | null): string {
 }
 
 /** The failed turn a switch begun from its card has the chat app send the refused messages of, read when the account
- *  is picked: none once the agent has replied since, as the chat has moved on and the switch waits for the next send
- *  like any other. */
+ *  is picked: none once the chat has moved on from it (a reply, a later failure of its family, or a message of the
+ *  user's since), as the chat app would then send nothing and the switch waits for the next send like any other. */
 function resendRefusedByAtPick(chatId: string, failed: AssistantMessageEvent | null): string | null {
-  return failed === null || hasRepliedSince(getEventsForChat(chatId), failed) ? null : failed.event_id;
+  if (failed === null) return null;
+  const family = failed.is_auth_error ? isAuthFailure : isUsageLimitFailure;
+  return messagesToSendAgain(getEventsForChat(chatId), failed, family) === null ? null : failed.event_id;
 }
 
 /** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
