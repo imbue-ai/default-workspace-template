@@ -251,6 +251,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   says its windows first open (the desktop's bottom-left corner), and one
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
+  It comes in front without taking the keyboard from another window's page
+  or a field of the shell's own, so somebody typing in the chat keeps typing
+  there; with nothing holding the keyboard, its page takes it as any raised
+  window's does (the page layer's `leaveKeyboardWhileShowing`).
   The last card and the exit badge stand above the launcher field, their
   arrow at it, which puts them over the checklist window while they are up.
   The shell holds the message's type, never an app's name, nothing happens
