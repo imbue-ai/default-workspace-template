@@ -235,10 +235,10 @@ check resumes it. Otherwise:
    pass over as it says: read what the worker last said, act on it, and arm
    the poll. Every run is a new agent under your chat's name, so the ticket
    usually reads as yours already: then skip its `tk assign` and note, but
-   still label the worker as yours, since its `lead_agent` names an earlier
-   run's agent. The run that started you also stopped the earlier runs'
-   workers, so the worker is usually stopped: the takeover's reply, or
-   `continue`, brings it back.
+   still label the worker as yours, since its `lead_agent_id` (or, on an older
+   worker, its `lead_agent`) names an earlier run's agent. The run that started
+   you also stopped the earlier runs' workers, so the worker is usually
+   stopped: the takeover's reply, or `continue`, brings it back.
 3. From there it is your pass: everything above holds.
 
 If the worker is gone (no agent has its name), there is nothing to resume:

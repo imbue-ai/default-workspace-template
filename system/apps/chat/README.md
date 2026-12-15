@@ -458,7 +458,14 @@ refuses -- leaves the chat in the `failed` phase with the reason and the step
 (`failed_step`), and `POST .../handoff/retry` with an `account_id` runs that
 step again, keeping the pre-minted id so a successor an earlier attempt made is
 adopted rather than made twice. A retry may name another account until the
-successor is the chat's own agent; after that only the account it moved to. The
+successor is the chat's own agent; after that only the account it moved to. A
+worker's handoff (an agent labelled `agent_created=true`) keeps it a worker: its
+successor is built from the `worker` template, runs in place in the retiring
+worker's worktree (`--transfer none --source :<worktree>`), carries its
+`agent_created`, `lead_agent`, `lead_agent_id` and `runtime_dir` labels, and is
+not `user_created`. The prompt also names the account the chat left and the
+workers the chat launched that still run on it (`account_switch_note.py`), with
+the launch-task command that moves each. The
 event fan-out and the SSE streams are keyed by chat id, so an open page follows
 the chat through the switch and sees the node live. A successor's events reach
 the stream only once the record lists it: the switch's marker, then what the
@@ -474,8 +481,10 @@ the `CLAUDE_CONFIG_DIR` line of its env file for claude, after moving the chat's
 session files into the new account's folder so `claude --resume` and the
 watcher still find them; the credential symlink for codex, pi, and antigravity),
 rewrites its `account` label, starts it again with `mngr start --no-resume`,
-applies the model picked for it if one was, and delivers the held messages once
-it is up. The agent, its transcript, its tk steps, and, unless another model was
+applies the model picked for it if one was, and once it is up tells it where it
+runs now before delivering the held messages: an `<account-switch-note>` naming
+both accounts and the chat's workers still on the one it left, which the page
+shows as a notice (`account_switch_note.py`). The agent, its transcript, its tk steps, and, unless another model was
 picked, its model settings stay; the record's `rebind` entry carries the state
 through a restart of the app, and a rebind on a one-agent chat drops the record
 again when it completes. There is no cancel (the agent restarts as soon as the
@@ -923,17 +932,18 @@ scopes a step by it (`system/vendor/tk/ticket`), so each recurrence starts with
 no open steps while a switch inside one keeps them, and the update's run record
 and lease carry it. Nothing else of one recurrence's work reaches the next:
 the chat's background-task runners are ended before the previous agent stops
-(above), the workers whose `lead_agent` chain reaches any of the chat's
-archived agents are stopped after the commit, deepest first, and the permission and secret
-requests the previous recurrence left pending are noted on the key, so a
-message that later announces the answer to one is dropped and its sender told
-it was delivered. Which requests those are is decided when the previous agent
-is stopped: the pending permission requests of every agent of its recurrence,
-and the chat's pending secret requests, are written into the call in flight
-right after the stop (a write that fails fails the call, which is undone), and
-the commit notes that set and nothing else, a commit finished after a restart
-included, so a request the next agent files before the commit is answered as
-usual.
+(above), the workers any of the chat's agents but the new one launched (their
+`lead_agent_id` label, or `lead_agent` on a worker from before that label), and
+every worker below them, are stopped after the commit, deepest first, and the
+permission and secret requests the previous recurrence left pending are noted
+on the key, so a message that later announces the answer to one is dropped and
+its sender told it was delivered. Which requests those are is decided when the
+previous agent is stopped: the pending permission requests of every agent of
+its recurrence, and the chat's pending secret requests, are written into the
+call in flight right after the stop (a write that fails fails the call, which
+is undone), and the commit notes that set and nothing else, a commit finished
+after a restart included, so a request the next agent files before the commit
+is answered as usual.
 
 The keys live in `data/.apps/chat/recurring_chats.json`, beside
 `main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,

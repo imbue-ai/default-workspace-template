@@ -89,8 +89,8 @@ workspace runs a system Python older than 3.12.
 ## Sending the worker a message without `message_chat.py`
 
 `applying-the-update.md` ("Messaging the worker") sends through the chat
-app's `system/scripts/message_chat.py`, addressed by the `worker_agent_id`
-the launcher stamps into the task file, and `question-gates.md` answers a
+app's `system/scripts/message_chat.py`, addressed by the worker id the
+launcher stamps into the task file, and `question-gates.md` answers a
 gate with `create_worker.py reply`. A workspace from before minds-v0.6.1 has
 none of the three. Send with `mngr message`, which also starts a worker that
 stopped, with `MESSAGE` set to the message or to the reply:

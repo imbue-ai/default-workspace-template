@@ -3,7 +3,9 @@ import shlex
 import threading
 import time
 from collections.abc import Callable
+from collections.abc import Collection
 from collections.abc import Generator
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import FIRST_COMPLETED
@@ -332,6 +334,10 @@ from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_TITLE
 from imbue.chat.sign_in_notices import SignInFailureNotices
 from imbue.chat.suggestion_store import ChatSuggestionStore
 from imbue.chat.suggestions import ChatSuggestions
+from imbue.chat.worker_labels import AGENT_CREATED_LABEL_KEY
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
+from imbue.chat.worker_labels import LEAD_AGENT_LABEL
+from imbue.chat.worker_labels import WORKER_LAUNCH_LABEL_KEYS
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.concurrency_group.concurrency_group import ConcurrencyGroup
 from imbue.concurrency_group.errors import ConcurrencyGroupError
@@ -381,7 +387,7 @@ APP_OWNED_LABEL_KEYS: Final[frozenset[str]] = frozenset(
         "display_name",
         ACCOUNT_LABEL_KEY,
         "project",
-        "chat_id",
+        CHAT_ID_LABEL_KEY,
         "chat_seq",
         "autocompact",
         RECURRENCE_ID_LABEL_KEY,
@@ -428,6 +434,10 @@ _MAIN_CHAT_WAKE_TIMEOUT_SECONDS: Final[float] = 60.0
 # host), so they are short local operations -- but they run inside a request the
 # user is waiting on, so they are bounded rather than left to hang.
 _RENAME_TIMEOUT_SECONDS: Final[float] = 30.0
+# What the note of a switch calls the account the chat moved off when the account store no longer lists it.
+_UNLISTED_ACCOUNT_LABEL: Final[str] = "an account no longer signed in"
+# What it calls the account of an agent that ran on none (a room).
+_NO_ACCOUNT_LABEL: Final[str] = "no account"
 
 # How far back a resend looks for the turn a failure refused: the user's message and the failure
 # answering it sit at the very end of the transcript, a few events at most.
@@ -603,6 +613,7 @@ def _build_chat_create_command(
     extra_labels: Sequence[str] = (),
     create_template: CreateTemplate = CHAT_ROLE_TEMPLATE,
     recurrence: RecurrenceMembership | None = None,
+    work_dir: Path | None = None,
 ) -> list[str]:
     """Build the ``mngr create`` argv for a chat's agent on a given harness.
 
@@ -616,7 +627,8 @@ def _build_chat_create_command(
     ``MINDS_CHAT_ID`` names the chat the agent belongs to in its env file, so the agent and
     every skill it runs can address the chat rather than themselves. An agent of a recurrence carries
     ``recurrence_id`` beside it, as a label and a variable, and the recurrence's number as the label
-    ``recurrence_seq``.
+    ``recurrence_seq``. A worker's successor (``create_template`` ``worker``) runs in place in ``work_dir``, the
+    retiring worker's worktree, and is not ``user_created``.
 
     Pure: argv assembly only, so the repo<->mngr CLI contract is testable against the
     live CLI without constructing an ``AgentManager`` or running a subprocess (see
@@ -648,8 +660,8 @@ def _build_chat_create_command(
         ),
         # Tags this as a user-created agent so the OOM launch wrapper puts it in the
         # dynamic chat band (re-tagged from live UI engagement), not the worker band.
-        "--label",
-        "user_created=true",
+        *(() if create_template is CreateTemplate.WORKER else ("--label", "user_created=true")),
+        *(() if work_dir is None else ("--source", f":{work_dir}")),
         # The name the user sees. Its canonical form is the agent name above --
         # the pairing newer mngr enforces -- and it is what ``mngr list`` and
         # the workspace's own surfaces show.
@@ -1110,31 +1122,12 @@ def last_unanswered_failure_id(
 
 
 @pure
-def user_turns_refused_by(events: list[dict[str, Any]], failed_event_id: str) -> tuple[str, ...]:
-    """``user_turns_refused`` for the sign-in or usage-limit failure ``failed_event_id``, while it is still the latest
-    failure of its family: what a usage-limit retry or a switch begun from the failure's card sends. Once a later
-    failure of the family answered something the user sent since, that one is the user's to act on. Empty for any
-    other event, and once the chat has moved on from the failure."""
-    failure = next((event for event in events if event.get("event_id") == failed_event_id), None)
-    if failure is None:
+def user_turns_refused_by_usage_limit(events: list[dict[str, Any]], failed_event_id: str) -> tuple[str, ...]:
+    """``user_turns_refused`` for a usage limit, while the failure ``failed_event_id`` is still the latest one: once
+    a later usage-limit failure answered something the user sent since, that one's retry is the user's to arm."""
+    if last_unanswered_failure_id(events, is_usage_limit_failure) != failed_event_id:
         return ()
-    for is_failure in (is_sign_in_failure, is_usage_limit_failure):
-        if is_failure(failure):
-            if last_unanswered_failure_id(events, is_failure) != failed_event_id:
-                return ()
-            return user_turns_refused(events, is_failure)
-    return ()
-
-
-def _switch_held_sends(
-    message: str, message_id: str, follow_ups: tuple[str, ...], origin: HeldSendOrigin, now: datetime
-) -> tuple[HeldSend, ...]:
-    """A switch's held sends as it is written: its trigger message, when it has one, then ``follow_ups``."""
-    trigger = (HeldSend(message_id=message_id, text=message, origin=origin, received_at=now),) if message else ()
-    return (
-        *trigger,
-        *(HeldSend(message_id=uuid4().hex, text=text, origin=origin, received_at=now) for text in follow_ups),
-    )
+    return user_turns_refused(events, is_usage_limit_failure)
 
 
 @pure
@@ -1209,7 +1202,7 @@ def _filed_permission_request_id(event: Mapping[str, Any]) -> str | None:
 def _is_person_agent_chat(agent: AgentStateItem) -> bool:
     """Whether a listed chat on ``agent`` is one a person talks to an agent in: no agent started it, and it is
     not a room."""
-    return agent.labels.get("agent_created") != "true" and agent.harness is not HarnessType.ROOM
+    return agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true" and agent.harness is not HarnessType.ROOM
 
 
 @pure
@@ -1434,6 +1427,64 @@ def _converging_detail_of(transition: ChatHandoffRecord | ChatRebindRecord) -> s
     return converging_detail(transition.phase, _target_label_of(transition))
 
 
+@pure
+def workers_on_account(
+    agents: Iterable[AgentStateItem], lead_ids: Collection[str], account_id: str
+) -> tuple[str, ...]:
+    """The sorted names of the workers whose ``lead_agent`` is one of ``lead_ids`` and that run on ``account_id``.
+
+    A label names its lead's chat by any of the chat's agents: the chat id since launches stamped it, the
+    launching agent's own id before. A worker stopped on purpose, or an archived member of its own chat (each
+    carries ``archived_at``), is left out: neither is expected to run again.
+    """
+    if not account_id:
+        return ()
+    return tuple(
+        sorted(
+            agent.name
+            for agent in agents
+            if agent.labels.get(AGENT_CREATED_LABEL_KEY) == "true"
+            and agent.labels.get(LEAD_AGENT_LABEL) in lead_ids
+            and not agent.labels.get(ARCHIVED_AT_LABEL_KEY)
+            and account_id_of(agent.harness, agent.labels) == account_id
+        )
+    )
+
+
+def switch_account_label(account_id: str) -> str:
+    """The label the picker shows for the account a chat moved off, a plain stand-in for an account it no longer
+    lists (signed out since), or "no account" for an agent that ran on none (a room)."""
+    if not account_id:
+        return _NO_ACCOUNT_LABEL
+    try:
+        return account_label_for(account_id)
+    except AccountError:
+        return _UNLISTED_ACCOUNT_LABEL
+
+
+class _SuccessorShape(FrozenModel):
+    """What a handoff's successor takes from the agent it replaces beyond the chat itself."""
+
+    create_template: CreateTemplate = Field(description="The role template the successor is built from")
+    labels: tuple[str, ...] = Field(description="``KEY=VALUE`` labels of the retiring agent it carries over")
+    work_dir: str | None = Field(description="Where it runs in place; None for the shared work dir")
+
+
+@pure
+def _successor_shape_of(agent_state: AgentStateItem) -> _SuccessorShape:
+    """A chat's successor is a chat; a worker's is built from the worker template, with the worker's launch labels,
+    in the worker's own worktree, so it stays the same lead's worker on the same branch."""
+    if agent_state.labels.get(AGENT_CREATED_LABEL_KEY) != "true":
+        return _SuccessorShape(create_template=CreateTemplate.CHAT, labels=(), work_dir=None)
+    return _SuccessorShape(
+        create_template=CreateTemplate.WORKER,
+        labels=tuple(
+            f"{key}={agent_state.labels[key]}" for key in WORKER_LAUNCH_LABEL_KEYS if key in agent_state.labels
+        ),
+        work_dir=agent_state.work_dir,
+    )
+
+
 def is_rebind_target(agent_state: AgentStateItem, target: _SwitchTarget) -> bool:
     """Whether a switch to ``target`` keeps the agent (a rebind, spec 6) rather than replacing it (a handoff).
 
@@ -1578,7 +1629,7 @@ def agent_kind(labels: Mapping[str, str], harness: HarnessType) -> AgentKind:
     """What an agent is, from its labels and harness: the services agent, a worker, a room's reader, or a chat's."""
     if labels.get("is_primary") == "true":
         return AgentKind.PRIMARY
-    if labels.get("agent_created") == "true":
+    if labels.get(AGENT_CREATED_LABEL_KEY) == "true":
         return AgentKind.WORKER
     if harness is HarnessType.ROOM:
         return AgentKind.ROOM
@@ -3194,7 +3245,7 @@ class AgentManager:
             return [
                 chat.chat_id
                 for agent, chat in self._listed_chats_locked()
-                if agent.labels.get("agent_created") != "true"
+                if agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true"
             ]
 
     def restart_agents_on_account_in_background(self, account_id: str) -> None:
@@ -3407,7 +3458,7 @@ class AgentManager:
         resets_at = parse_iso_timestamp_to_epoch(failure.get("limit_resets_at"))
         if resets_at is None or resets_at <= time.time():
             raise LimitRetryRefusedError("The usage limit does not say when it resets, or has reset already")
-        if not user_turns_refused_by(events, failed_event_id):
+        if not user_turns_refused_by_usage_limit(events, failed_event_id):
             raise LimitRetryRefusedError("The chat has moved on from that failure: there is nothing left to retry")
         retry = ArmedLimitRetry(
             agent_id=agent_info.id,
@@ -3440,7 +3491,7 @@ class AgentManager:
         with resend_lock:
             self._resend_refused_turn(
                 retry.agent_id,
-                lambda events: user_turns_refused_by(events, retry.failed_event_id),
+                lambda events: user_turns_refused_by_usage_limit(events, retry.failed_event_id),
                 "after its usage limit reset",
             )
 
@@ -3729,7 +3780,7 @@ class AgentManager:
             chat_id_by_agent_name = {
                 agent.name: self._chat_id_of_agent_locked(agent.id)
                 for agent in self._agents.values()
-                if agent.labels.get("agent_created") != "true"
+                if agent.labels.get(AGENT_CREATED_LABEL_KEY) != "true"
                 and agent.labels.get("is_primary") != "true"
                 and not is_lifecycle_dead(agent.state)
                 and get_harness_spec(agent.harness).supports_compaction
@@ -3842,7 +3893,6 @@ class AgentManager:
         model_pick: ModelPick | None = None,
         kind: ChatKind = ChatKind.AGENT,
         on_begun: Callable[[], None] | None = None,
-        resend_refused_by: str | None = None,
     ) -> tuple[TransitionKind, HandoffPhase, str]:
         """Continue a chat on ``account_id``, or as a room when ``kind`` says so: a rebind when the account is on
         the chat's own harness and lane and that harness can be rebound, else a handoff.
@@ -3855,46 +3905,19 @@ class AgentManager:
         of it. Raises ``ChatConvergingError`` for a chat already converging, or one a recurrence is
         starting on, and ``HandoffError`` for a chat with no active agent, an unknown account, or the
         chat's own account.
-
-        ``resend_refused_by`` names a failure of the chat's active agent whose refused messages the switch
-        carries, as they were first sent, in place of ``message`` (which must then be empty): the first is
-        the switch's own message and the rest its ``follow_ups`` (``user_turns_refused_by``). A failure the
-        chat has moved on from leaves nothing to carry, and the switch goes ahead with no message.
         """
-        assert not (message and resend_refused_by), "a switch carries either a message or a failure's refused ones"
         target = _resolve_switch_target(account_id, kind)
         with self._lock:
             agent_state = self._movable_agent_locked(chat_id, target)
-        refused = self._user_turns_refused_by(chat_id, resend_refused_by) if resend_refused_by else ()
-        if refused:
-            message = refused[0]
-        follow_ups = refused[1:]
         if is_rebind_target(agent_state, target):
             phase, returned_block = self.begin_rebind(
-                chat_id, account_id, message, message_id, origin, model_pick, on_begun=on_begun, follow_ups=follow_ups
+                chat_id, account_id, message, message_id, origin, model_pick, on_begun=on_begun
             )
             return TransitionKind.REBIND, phase, returned_block
         phase, returned_block = self.begin_handoff(
-            chat_id,
-            account_id,
-            message,
-            message_id,
-            origin,
-            model_pick,
-            kind,
-            on_begun=on_begun,
-            follow_ups=follow_ups,
+            chat_id, account_id, message, message_id, origin, model_pick, kind, on_begun=on_begun
         )
         return TransitionKind.HANDOFF, phase, returned_block
-
-    def _user_turns_refused_by(self, chat_id: ChatId, failed_event_id: str) -> tuple[str, ...]:
-        """``user_turns_refused_by`` over the transcript of the chat's active agent; empty when there is none."""
-        capabilities = self._handoff_capabilities
-        agent_info = self.get_active_agent_info(chat_id)
-        if capabilities is None or agent_info is None:
-            return ()
-        events = capabilities.ensure_watcher(agent_info).get_tail_events(_REFUSAL_TAIL_EVENTS)
-        return user_turns_refused_by(events, failed_event_id)
 
     def begin_handoff(
         self,
@@ -3906,7 +3929,6 @@ class AgentManager:
         model_pick: ModelPick | None = None,
         kind: ChatKind = ChatKind.AGENT,
         on_begun: Callable[[], None] | None = None,
-        follow_ups: tuple[str, ...] = (),
     ) -> tuple[HandoffPhase, str]:
         """Start moving a chat to ``account_id`` on a new agent, or to a room when ``kind`` says so: write the
         handoff, drain the retiring agent, and run the rest.
@@ -3937,7 +3959,7 @@ class AgentManager:
         with self._lock:
             agent_state = self._movable_agent_locked(chat_id, target)
             handoff = self._open_handoff_locked(
-                chat_id, agent_state, target, message, message_id, origin, now, model_pick, is_fresh_start, follow_ups
+                chat_id, agent_state, target, message, message_id, origin, now, model_pick, is_fresh_start
             )
         if on_begun is not None:
             on_begun()
@@ -3971,7 +3993,6 @@ class AgentManager:
         origin: HeldSendOrigin,
         model_pick: ModelPick | None = None,
         on_begun: Callable[[], None] | None = None,
-        follow_ups: tuple[str, ...] = (),
     ) -> tuple[HandoffPhase, str]:
         """Start moving a chat's agent to ``account_id`` in place (spec 6): write the rebind, drain the agent,
         and restart it on its own thread.
@@ -3998,7 +4019,7 @@ class AgentManager:
                     is_routine=True,
                 )
             rebind = self._open_rebind_locked(
-                chat_id, agent_state, target, message, message_id, origin, now, model_pick, follow_ups
+                chat_id, agent_state, target, message, message_id, origin, now, model_pick
             )
         if on_begun is not None:
             on_begun()
@@ -4074,15 +4095,16 @@ class AgentManager:
         now: datetime,
         model_pick: ModelPick | None,
         is_fresh_start: bool,
-        follow_ups: tuple[str, ...],
     ) -> ChatHandoffRecord:
         """Write the chat's handoff entry in the draining phase, with the trigger message (when there is one)
-        as its first held send and ``follow_ups`` behind it; a chat that is still its one agent gets its record
-        here. Lock held."""
+        as its first held send; a chat that is still its one agent gets its record here. Lock held."""
         existing = self._chat_record_by_id.get(chat_id)
         record = existing if existing is not None else self._first_record_locked(chat_id, agent_state, now)
         retiring = record.agents[-1]
-        held_sends = _switch_held_sends(message, message_id, follow_ups, origin, now)
+        successor_shape = _successor_shape_of(agent_state)
+        held_sends = (
+            (HeldSend(message_id=message_id, text=message, origin=origin, received_at=now),) if message else ()
+        )
         handoff = ChatHandoffRecord(
             handoff_id=uuid4().hex,
             phase=HandoffPhase.DRAINING,
@@ -4101,6 +4123,9 @@ class AgentManager:
             held_sends=held_sends,
             model_pick=model_pick,
             is_fresh_start=is_fresh_start,
+            successor_create_template=successor_shape.create_template,
+            successor_labels=successor_shape.labels,
+            successor_work_dir=successor_shape.work_dir,
         )
         self._write_record_locked(record.with_converging(handoff))
         return handoff
@@ -4115,11 +4140,9 @@ class AgentManager:
         origin: HeldSendOrigin,
         now: datetime,
         model_pick: ModelPick | None,
-        follow_ups: tuple[str, ...],
     ) -> ChatRebindRecord:
         """Write the chat's rebind entry in the draining phase, with the trigger message (when there is one) as its
-        first held send and ``follow_ups`` behind it; a chat that is still its one agent gets its record here. Lock
-        held."""
+        first held send; a chat that is still its one agent gets its record here. Lock held."""
         existing = self._chat_record_by_id.get(chat_id)
         record = existing if existing is not None else self._first_record_locked(chat_id, agent_state, now)
         previous_account_id = account_id_of(agent_state.harness, agent_state.labels) or ""
@@ -4136,7 +4159,9 @@ class AgentManager:
             previous_lane=_lane_of_account_label(previous_account_id),
             trigger_message_id=message_id,
             trigger_text=message,
-            held_sends=_switch_held_sends(message, message_id, follow_ups, origin, now),
+            held_sends=(
+                (HeldSend(message_id=message_id, text=message, origin=origin, received_at=now),) if message else ()
+            ),
             model_pick=model_pick,
         )
         self._write_record_locked(record.with_converging(rebind))
@@ -4488,6 +4513,8 @@ class AgentManager:
             get_agent_state=self.get_agent_by_id,
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
+            account_label=switch_account_label,
+            workers_left_behind=self.workers_left_behind,
             deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
@@ -4520,6 +4547,8 @@ class AgentManager:
             get_agent_info=self.get_agent_info_by_id,
             resolve_account=resolve_account,
             account_dir=account_dir,
+            account_label=switch_account_label,
+            workers_left_behind=self.workers_left_behind,
             deliver=self._deliver_unless_late_answer,
             report_undelivered=self._report_undelivered_held_send,
             apply_model=self.apply_model_pick,
@@ -4532,6 +4561,14 @@ class AgentManager:
             sleep=self._pause,
         )
         return RebindRunner.build(deps)
+
+    def workers_left_behind(self, chat_id: ChatId, account_id: str) -> tuple[str, ...]:
+        """The names of the workers the chat's agents launched that still run on ``account_id`` (``workers_on_account``)."""
+        with self._lock:
+            chat = self._resolve_chat_locked(chat_id)
+            lead_ids = {str(chat_id), *(chat.member_agent_ids if chat is not None else ())}
+            agents = tuple(self._agents.values())
+        return workers_on_account(agents, lead_ids, account_id)
 
     def _refuse_switch_in_secondary(self, chat_id: ChatId) -> None:
         """Refuse every switch verb in a secondary chat: a switch writes the chat's record, and a
@@ -4649,7 +4686,7 @@ class AgentManager:
             close_replacement_started=self._close_replacement_started,
             leave_commit_unfinished=self._leave_recurrence_commit_unfinished,
             request_window=self._request_recurrence_window,
-            stop_workers=self._stop_workers_of_archived_agents,
+            stop_workers=self._stop_workers_of_ended_recurrences,
             prune=self._prune_recurrences,
             pending_permission_requests_before=self._pending_permission_requests_before,
             pending_secret_requests=self._pending_secret_request_ids,
@@ -4854,20 +4891,20 @@ class AgentManager:
             self._evict_watcher(agent_id)
         return pending
 
-    def _stop_workers_of_archived_agents(self, chat_id: ChatId) -> None:
-        """Stop every worker whose ``lead_agent`` chain reaches an agent of the chat's record other than its active
-        one, each after the workers it launched. Run after a commit, so that no worker of the chat's ended recurrences
-        runs on. A stop that fails is logged, a stop mngr could not even be started included, and the next is still
-        tried. Lock not held."""
+    def _stop_workers_of_ended_recurrences(self, chat_id: ChatId) -> None:
+        """Stop every worker an ended recurrence of the chat launched, each after the workers it launched: the workers
+        of every agent of the chat's record but its active one (``workers_to_stop``). Run after a commit, so that no
+        worker of the chat's ended recurrences runs on. A stop that fails is logged, a stop mngr could not even be
+        started included, and the next is still tried. Lock not held."""
         with self._lock:
             record = self._chat_record_by_id.get(chat_id)
             agents = list(self._agents.values())
         if record is None:
             return
         active_id = record.agents[-1].agent_id
-        lead_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
+        ended_agent_ids = tuple(agent_id for agent_id in record.mngr_agent_ids if agent_id != active_id)
         names_by_id = {agent.id: agent.name for agent in agents}
-        for worker_id in workers_to_stop(agents, lead_ids):
+        for worker_id in workers_to_stop(agents, ended_agent_ids):
             try:
                 self._run_mngr_stop(names_by_id[worker_id])
             except (AgentStopError, ConcurrencyGroupError) as e:
@@ -6534,6 +6571,7 @@ class AgentManager:
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
             recurrence=spec.recurrence,
+            work_dir=spec.work_dir,
         )
 
     def _publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
@@ -8017,7 +8055,7 @@ class AgentManager:
             else RecurrenceMembership(recurrence_id=recurrence_id_of_first_agent(recurring_chat_id), recurrence_seq=1)
         )
         membership_labels = (
-            () if record_entry is None else (f"chat_id={launched_chat_id}", f"chat_seq={record_entry.seq}")
+            () if record_entry is None else (f"{CHAT_ID_LABEL_KEY}={launched_chat_id}", f"chat_seq={record_entry.seq}")
         )
 
         # Launching on an account makes it the most recently used one, which is what the
@@ -9640,7 +9678,7 @@ class AgentManager:
         with self._lock:
             agent = self._agents.get(agent_id)
             record = self._record_naming_locked(agent_id)
-            chat_id = record.chat_id if record is not None else ChatId(labels.get("chat_id") or agent_id)
+            chat_id = record.chat_id if record is not None else ChatId(labels.get(CHAT_ID_LABEL_KEY) or agent_id)
             active_chat_id = self._chat_id_of_agent_if_active_locked(agent_id)
             tasks = () if active_chat_id is None else self._background_tasks_by_chat.get(active_chat_id, ())
         is_turn_running = agent is not None and (is_turn_in_flight(agent.activity_state) or agent.is_turn_closing)
