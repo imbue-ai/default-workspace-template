@@ -284,8 +284,8 @@ export class TourController {
   }
 
   /** Whether an agent is at work, as the shell hears it from the avatar's status or a page it frames
-   *  (``model/agentWorking.ts``): one went to work (the checklist may come up, or the tour begin or resume) or none
-   *  is working any more (a card on screen is interrupted, and a start not yet begun is dropped). */
+   *  (``model/agentWorking.ts``): one went to work (the checklist's wait starts, or the tour begins or resumes) or
+   *  none is working any more (a card on screen is interrupted, and a start not yet begun is dropped). */
   noteAgentWorking(isWorking: boolean): void {
     if (isWorking === this.isAgentWorking) return;
     this.isAgentWorking = isWorking;
