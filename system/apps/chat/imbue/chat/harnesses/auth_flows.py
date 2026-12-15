@@ -48,6 +48,7 @@ from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
 from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
 from loguru import logger as _loguru_logger
 from pydantic import Field
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat import accounts
 from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
@@ -80,6 +81,7 @@ from imbue.chat.harnesses.lanes import Scrape
 from imbue.chat.harnesses.lanes import SignInMethod
 from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.lanes import get_method
+from imbue.chat.harnesses.lanes import method_credential_kind
 from imbue.chat.harnesses.pty_auth import PtyAuthError
 from imbue.chat.harnesses.pty_auth import drain_pty_stream
 from imbue.chat.harnesses.pty_auth import drain_pty_stream_until_quiet
@@ -263,6 +265,9 @@ class _Session:
     # A failure's text behind See details, beside ``detail``.
     failure_details: str | None
     timer: threading.Timer | None
+    # What the sign-in leaves the account holding, for the shell's activity log: the method's kind, which a
+    # claude paste refines by what was pasted.
+    credential_kind: ProviderCredentialKind
     # Whether the user's code has been handed to the CLI. Only then is it worth asking the
     # harness whether it worked -- the probe is a network call, and before the browser round
     # trip its answer is a foregone "no".
@@ -306,6 +311,7 @@ def _new_session(lane: Lane, method: SignInMethod, account_id: str, minted: bool
     session.method = method
     session.account_id = account_id
     session.minted = minted
+    session.credential_kind = method_credential_kind(method)
     session.process = None
     session.output = ""
     session.state = FlowState.PENDING
@@ -338,6 +344,10 @@ class AuthFlowService:
     # Told of every account a flow signs in, new or signed in again, once its row is committed.
     # Injected for the same reasons, and must return at once: it is called under this service's lock.
     _on_signed_in: Callable[[accounts.Account], None]
+    # Told of every account row a sign-in commits, with whether the commit added the account (false for a sign-in
+    # again to one already connected) and the kind of credential it stored. Injected, and must return at once, for
+    # the same reasons.
+    _on_account_committed: Callable[[accounts.Account, bool, ProviderCredentialKind], None]
     # Whether the first run's provider page is still owed: a sign-in made while it is pins its
     # account as the default when nothing is pinned. Injected for the same reason as the restart.
     _is_first_run_provider_step_pending: Callable[[], bool]
@@ -358,6 +368,7 @@ class AuthFlowService:
         probe: Callable[[HarnessType, Path], SignedIn] | None = None,
         restart_bound_agents: Callable[[str], None] | None = None,
         on_signed_in: Callable[[accounts.Account], None] | None = None,
+        on_account_committed: Callable[[accounts.Account, bool, ProviderCredentialKind], None] | None = None,
         is_first_run_provider_step_pending: Callable[[], bool] | None = None,
         fetch_callback: CallbackFetcher | None = None,
         clock: Callable[[], float] | None = None,
@@ -379,6 +390,7 @@ class AuthFlowService:
         service._probe = probe or is_signed_in
         service._restart_bound_agents = restart_bound_agents or (lambda _account_id: None)
         service._on_signed_in = on_signed_in or (lambda _account: None)
+        service._on_account_committed = on_account_committed or (lambda _account, _is_new_account, _kind: None)
         service._is_first_run_provider_step_pending = is_first_run_provider_step_pending or (lambda: False)
         service._fetch_callback = fetch_callback or fetch_loopback_callback
         service._clock = clock or time.monotonic
@@ -672,6 +684,8 @@ class AuthFlowService:
             # quietly break every agent bound to it until each one's next turn.
             with _credentials_restored_on_error(_credential_paths(method.sink, path)) as before:
                 display = _write_paste(method.sink, path, api_key, key_provider, session.lane)
+                if method.sink is PasteSink.CLAUDE_ENV:
+                    session.credential_kind = claude_env_credential_kind(claude_env_from_paste(api_key))
                 # Writing the file is not the same as the harness accepting it. Ask before
                 # committing, so a key the harness cannot use fails here -- where the user is
                 # looking at the field they just typed into -- rather than later, as a chat that
@@ -695,6 +709,7 @@ class AuthFlowService:
         goes straight to seed, write, commit -- the account existing IS the signed-in flag.
         """
         managed_env = claude_env_from_paste(pasted)
+        credential_kind = claude_env_credential_kind(managed_env)
         lane = get_lane("anthropic")
         with self._lock:
             # Re-key into the account this endpoint already owns rather than minting another.
@@ -705,17 +720,32 @@ class AuthFlowService:
             if existing is not None:
                 path = accounts.account_dir(existing.id, self._home)
                 write_claude_env(path, managed_env)
+                self._report_committed(existing, False, credential_kind)
                 return existing
             account_id, path = accounts.mint_account_dir(self._home)
             build_account_binding(lane.harness).seed_account(path, self._work_dir)
             write_claude_env(path, managed_env)
-            return accounts.commit_account(
+            account = accounts.commit_account(
                 account_id,
                 lane.id,
                 ADOPTED_DISPLAY,
                 self._home,
                 is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
             )
+            self._report_committed(account, True, credential_kind)
+            return account
+
+    def _report_committed(
+        self, account: accounts.Account, is_new_account: bool, credential_kind: ProviderCredentialKind
+    ) -> None:
+        """Keep the kind of credential a sign-in stored in the account's folder, where removing the account reads
+        it, and tell ``on_account_committed``. A record that cannot be written is logged and never fails the
+        sign-in it describes."""
+        try:
+            accounts.stamp_credential_kind(account.id, credential_kind, self._home)
+        except OSError as e:
+            logger.warning("Could not record the credential kind of account {}: {}", account.id, e)
+        self._on_account_committed(account, is_new_account, credential_kind)
 
     def poll(self, flow_id: str) -> FlowStatus:
         with self._lock:
@@ -927,6 +957,7 @@ class AuthFlowService:
             is_default_when_none_pinned=self._is_first_run_provider_step_pending(),
         )
         self._on_signed_in(account)
+        self._report_committed(account, session.minted, session.credential_kind)
         # A re-auth is only worth doing if the chats on that account come back. They do not on
         # their own: claude reads its settings env at process start, and nothing shows codex's
         # daemon re-reading a swapped credential either. One rule for every harness rather than
@@ -1149,6 +1180,16 @@ def claude_env_from_paste(pasted: str) -> dict[str, str]:
     if pasted.startswith(_OAUTH_TOKEN_PREFIX):
         return {CLAUDE_CODE_OAUTH_TOKEN_ENV_VAR: pasted}
     return {ANTHROPIC_API_KEY_ENV_VAR: pasted}
+
+
+def claude_env_credential_kind(managed_env: Mapping[str, str]) -> ProviderCredentialKind:
+    """What a claude settings-env block holds: a subscription's long-lived token, an API key, or (a proxied
+    setup's other keys) neither that can be told."""
+    if CLAUDE_CODE_OAUTH_TOKEN_ENV_VAR in managed_env:
+        return ProviderCredentialKind.SUBSCRIPTION
+    if ANTHROPIC_API_KEY_ENV_VAR in managed_env:
+        return ProviderCredentialKind.API_KEY
+    return ProviderCredentialKind.UNKNOWN
 
 
 def write_claude_env(account_path: Path, managed_env: Mapping[str, str]) -> None:

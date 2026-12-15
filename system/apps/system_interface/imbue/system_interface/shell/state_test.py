@@ -195,7 +195,7 @@ def test_closing_a_window_tells_its_app_when_the_row_names_a_window_closed_path(
     terminal_window = _open(shell, home.id, "terminal", "/?session=terminal-1")
     files_window = _open(shell, home.id, "files", "/notes/")
 
-    assert shell.close_window(home.id, terminal_window) is True
+    assert shell.close_window(home.id, terminal_window, None, None) is True
     assert hints == [
         WindowClosedHintPost(
             app="terminal",
@@ -206,8 +206,8 @@ def test_closing_a_window_tells_its_app_when_the_row_names_a_window_closed_path(
         )
     ]
     # A second close of the same window is idempotent and tells nobody; the files row names no path.
-    assert shell.close_window(home.id, terminal_window) is False
-    assert shell.close_window(home.id, files_window) is True
+    assert shell.close_window(home.id, terminal_window, None, None) is False
+    assert shell.close_window(home.id, files_window, None, None) is True
     assert len(hints) == 1
 
 
@@ -227,7 +227,7 @@ def test_a_stopped_app_is_not_told_of_its_closed_window(tmp_path: Path, broadcas
     (home,) = shell.list_desktops()
     terminal_window = _open(shell, home.id, "terminal", "/?session=terminal-1")
 
-    assert shell.close_window(home.id, terminal_window) is True
+    assert shell.close_window(home.id, terminal_window, None, None) is True
 
     assert hints == []
 

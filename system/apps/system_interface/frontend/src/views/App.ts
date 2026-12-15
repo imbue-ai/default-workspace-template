@@ -506,7 +506,7 @@ export function App(): m.Component<AppAttrs> {
       startTour: () => {
         // As for a coach card: only the desktop layout draws the tour.
         if (current.isPhoneLayout() || current.getSoloWindowId() !== null) return;
-        attrs.tour.start();
+        attrs.tour.start("checklist");
       },
       noteTourTarget: (windowId, target, box) => {
         const known = pageTourTarget;
@@ -1410,8 +1410,8 @@ export function App(): m.Component<AppAttrs> {
 
   /** Whether the viewer is the workspace's owner, whose alone the gauge's settings are (the warnings notify them). */
   /** The cover over a first-run workspace's desktop, for its owner, while the chat app says the page is owed. */
-  function firstRunCover(): m.Children {
-    const url = firstRunProvidersUrl();
+  function firstRunCover(current: DesktopStore): m.Children {
+    const url = firstRunProvidersUrl(current.getState().clientId);
     return url === null || !isViewerOwner() || isPreviewShell() ? null : firstRunCoverView(url);
   }
 
@@ -2010,7 +2010,7 @@ export function App(): m.Component<AppAttrs> {
           replacedDesktopNotice(current),
           avatarChooser === null ? null : avatarChooserView(current, avatarChooser),
           tourCardView(current, vnode.attrs.tour),
-          firstRunCover(),
+          firstRunCover(current),
           // Viewing somebody else's desktop: their colour all the way round, the taskbar included (the
           // multiplayer spec, section 8.3); it runs into the chip at the bar's corner.
           viewing === null || viewed === null

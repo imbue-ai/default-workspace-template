@@ -885,6 +885,7 @@ dependencies = [
 dev = [
     { name = "app-manifest", extra = ["testing"] },
     { name = "coverage" },
+    { name = "getting-started" },
     { name = "imbue-app-sdk", extra = ["testing"] },
     { name = "inline-snapshot" },
     { name = "mngr-cli-contract" },
@@ -943,6 +944,7 @@ requires-dist = [
 dev = [
     { name = "app-manifest", extras = ["testing"], editable = "system/libs/app_manifest" },
     { name = "coverage" },
+    { name = "getting-started", editable = "system/apps/getting_started" },
     { name = "imbue-app-sdk", extras = ["testing"], git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=8c34fdbe46e8e8253eed85f2e2873fc9971b24ad" },
     { name = "inline-snapshot", specifier = ">=0.13" },
     { name = "mngr-cli-contract", editable = "system/libs/mngr_cli_contract" },
