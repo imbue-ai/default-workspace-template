@@ -4516,9 +4516,9 @@ def _add_frontend_app(
 def test_an_app_no_list_names_is_installed_copied_aside_and_verified(
     apply_repo: Path, tmp_path: Path
 ) -> None:
-    """System Monitor's bundle was once missing from one of the hand-kept bundle lists, and the
-    apply fell back to a live build that the memory guard killed. The bundles are read off the
-    merged tree, so an app this code has never named is handled like every other."""
+    """The bundles are read off the merged tree, so an app this code has never named is handled
+    like every other; one it missed would fall back to a live build that a workspace short on
+    memory can lose."""
     added = _add_frontend_app(apply_repo, "added_app")
     _write_bundle(apply_repo)
     layout = update_frontend_layout.read_frontend_layout(apply_repo)
