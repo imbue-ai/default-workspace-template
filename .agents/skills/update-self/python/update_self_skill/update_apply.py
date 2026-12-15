@@ -1428,10 +1428,10 @@ def apply_update(
                 )
         for package_dir in plan.frontend_layout.unlocated:
             sys.stderr.write(
-                f"note: the merged {package_dir}/package.json builds a bundle, but its postbuild "
-                "writes no stamp this apply can read (or another build of its app does too), "
-                "so the bundle cannot be found, verified or installed from the worker's tree; "
-                "building live instead.\n"
+                f"note: the bundle the merged {package_dir} builds cannot be located (its "
+                "package.json cannot be read, its postbuild writes no stamp this apply can "
+                "read, or another build of its app writes one too), so it cannot be verified "
+                "or installed from the worker's tree; building live instead.\n"
             )
         is_served_tree = (
             marker.worker_tree is not None
