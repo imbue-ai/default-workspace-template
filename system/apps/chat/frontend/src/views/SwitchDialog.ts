@@ -102,7 +102,8 @@ const pressWaitingOnLoadByChat = new Map<string, WaitingPress>();
  * armed for that account, if any: the next send carries it out, so a turn in progress is not cut
  * short by the press. So is a switch off a signed-out account: the chat can no longer stay where
  * it is, and choosing a provider for it is the answer the dialog would ask for. A handoff with
- * context gets the dialog. A ``start`` of ``"now"`` carries out what either would arm instead.
+ * context gets the dialog. A ``start`` of ``"now"`` carries out what either would arm instead, and has the
+ * dialog's "Switch this chat" carry the handoff out rather than arm it.
  */
 export function beginSwitchTo(chatId: string, target: ProviderAccount, start: SwitchStart = "next-send"): void {
   // A new chat's page asks for its transcript before the chat app knows the chat and asks again
