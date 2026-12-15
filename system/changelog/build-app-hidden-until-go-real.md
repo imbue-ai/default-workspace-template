@@ -1,1 +1,1 @@
-The root `uv.lock` records `tomlkit` as a dependency of the build-app skill, which uses it to edit a new app's manifest when the app goes real.
+The root `uv.lock` records `tomlkit` as a dependency of the build-app skill, which uses it to edit a new app's manifest when the app goes real. The desktop-interface blueprint says that an internal app is offered no desktop shortcut, so a new app built through `build-app` gets its shortcut, and its `user_app_built` event, only once it goes real.
