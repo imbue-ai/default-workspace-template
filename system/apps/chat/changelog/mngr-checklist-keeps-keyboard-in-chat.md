@@ -1,0 +1,1 @@
+No change in behaviour. A new browser test types into the composer as the onboarding checklist comes up by itself, and checks that every key lands in the composer and the checklist stands in front of the chat's window.
