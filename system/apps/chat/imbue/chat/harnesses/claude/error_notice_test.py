@@ -5,9 +5,9 @@ from datetime import timezone
 from typing import Any
 
 import pytest
+from ai_integration.failures import is_provider_fault
 
 from imbue.chat.harnesses.claude.error_notice import classify_error_notice
-from imbue.chat.harnesses.error_patterns import is_provider_fault
 
 
 def _stamped(**fields: Any) -> dict[str, Any]:

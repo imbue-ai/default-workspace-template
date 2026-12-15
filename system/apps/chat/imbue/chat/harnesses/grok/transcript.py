@@ -28,19 +28,17 @@ never duplicates an event; a tool result's id is that of its call's step and the
 """
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 from typing import Final
 
+from ai_integration.data_types import AIFailureKind
+from ai_integration.failures import is_provider_fault
+from ai_integration.harnesses.grok.failures import classify_grok_failure
 from loguru import logger
 from pydantic import Field
 
 from imbue.chat.compaction_status import CONTEXT_COMPACTED_CONTENT
-from imbue.chat.harnesses.auth_errors import is_auth_error_text
-from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
-from imbue.chat.harnesses.error_patterns import classify_api_error
-from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.grok.tool_labels import SHELL_TOOL_NAME
@@ -71,15 +69,6 @@ MAIN_LANE_ID: Final[str] = "main"
 _UNKNOWN_MODEL: Final[str] = "unknown"
 # How grok names the end of a turn that ran to its end.
 _COMPLETED_FINISH_REASON: Final[str] = "end_turn"
-# How grok names a turn that failed because the credential was rejected.
-_AUTH_FAILED_FINISH_REASON: Final[str] = "authentication_failed"
-# Grok Build's details for a spent plan (2.0.13), which it otherwise names `rate_limit` like a throttle.
-_USAGE_LIMIT_DETAILS_RE: Final[re.Pattern[str]] = re.compile(r"hit your usage limit", re.IGNORECASE)
-# Grok's names for a failed turn's error, as the shared API-error kinds.
-_API_ERROR_KIND_BY_FINISH_REASON: Final[dict[str, str]] = {
-    "rate_limit": "rate_limit",
-    "invalid_request": "invalid_request",
-}
 _INTERRUPTED_SNIPPET: Final[str] = "Interrupted."
 _PERMISSION_DENIED_TEXT: Final[str] = "Denied by a workspace rule."
 _GUARD_BLOCKED_LEAD: Final[str] = "Blocked by a workspace guard"
@@ -103,7 +92,7 @@ class _TurnFailure(FrozenModel):
 
     text: str = Field(description="Grok's details of the failure, or its name for the error when it gave none")
     is_auth_error: bool = Field(description="Whether the credential was rejected")
-    api_error_kind: str | None = Field(description="The shared API-error kind, when grok's error has one")
+    api_error_kind: AIFailureKind | None = Field(description="The shared API-error kind, when grok's error has one")
 
 
 @pure
@@ -243,14 +232,9 @@ def _turn_failure(finish_reason: str | None, error_details: str | None) -> _Turn
     """
     if finish_reason is None:
         return None
-    is_auth_error = finish_reason == _AUTH_FAILED_FINISH_REASON or is_auth_error_text(error_details or "")
-    # Grok names a spent plan and a throttle both `rate_limit`; only its details tell them apart.
-    if is_auth_error:
-        api_error_kind = None
-    elif _USAGE_LIMIT_DETAILS_RE.search(error_details or ""):
-        api_error_kind = USAGE_LIMIT_KIND
-    else:
-        api_error_kind = _API_ERROR_KIND_BY_FINISH_REASON.get(finish_reason) or classify_api_error(error_details or "")
+    kind = classify_grok_failure(finish_reason=finish_reason, error_details=error_details or "")
+    is_auth_error = kind is AIFailureKind.AUTH
+    api_error_kind = None if is_auth_error else kind
     if error_details is None and not is_auth_error and api_error_kind is None:
         return None
     return _TurnFailure(

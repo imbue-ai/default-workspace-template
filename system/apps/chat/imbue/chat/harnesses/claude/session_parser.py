@@ -12,6 +12,7 @@ import re
 from enum import auto
 from typing import Any
 
+from ai_integration.failures import is_provider_fault
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
@@ -21,7 +22,6 @@ from imbue.chat.harnesses.claude.tool_labels import action_note
 from imbue.chat.harnesses.claude.tool_labels import action_parts
 from imbue.chat.harnesses.claude.tool_labels import shell_command
 from imbue.chat.harnesses.claude.tool_labels import tool_labels
-from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display

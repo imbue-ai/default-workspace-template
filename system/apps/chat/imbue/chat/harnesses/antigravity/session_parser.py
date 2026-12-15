@@ -20,13 +20,14 @@ import re
 from typing import Any
 from typing import Final
 
+from ai_integration.data_types import AIFailureKind
+from ai_integration.harnesses.antigravity.failures import classify_agy_failure
+
 from imbue.chat.harnesses.antigravity.agy_transcript import DecodedStep
 from imbue.chat.harnesses.antigravity.tool_labels import action_note
 from imbue.chat.harnesses.antigravity.tool_labels import action_parts
 from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
-from imbue.chat.harnesses.auth_errors import is_auth_error_text
-from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
@@ -47,9 +48,6 @@ _UNKNOWN_MODEL: Final[str] = "unknown"
 # Only an explicit human turn becomes a user bubble; USER_IMPLICIT / SYSTEM inputs are
 # framework-injected context (history, checkpoints), not a turn.
 _HUMAN_SOURCE: Final[str] = "USER_EXPLICIT"
-
-# agy's wording for a model whose quota ran out, from the strings in its binary.
-_USAGE_LIMIT_ERROR_RE: Final[re.Pattern[str]] = re.compile(r"exhausted your quota|usage limit reached", re.IGNORECASE)
 
 # agy wraps the human prompt as ``<USER_REQUEST>\n...\n</USER_REQUEST>`` followed by
 # ``<ADDITIONAL_METADATA>`` / ``<USER_SETTINGS_CHANGE>`` trailers we strip.
@@ -213,11 +211,12 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         # Which error it is decides what the user can do about it. An auth failure is one they
         # can fix by signing in, and it is what the dead-account notice keys on; a spent plan
         # is one they can leave for another provider; everything else is just a failed turn.
+        kind = classify_agy_failure(step.error_text)
         event["is_api_error"] = True
-        event["is_auth_error"] = is_auth_error_text(step.error_text)
+        event["is_auth_error"] = kind is AIFailureKind.AUTH
         event.update(failed_turn_text(step.error_text, is_api_error=True).model_dump())
-        if not event["is_auth_error"] and _USAGE_LIMIT_ERROR_RE.search(step.error_text):
-            event["api_error_kind"] = USAGE_LIMIT_KIND
+        if kind is AIFailureKind.USAGE_LIMIT:
+            event["api_error_kind"] = kind
         return [event]
     return []
 

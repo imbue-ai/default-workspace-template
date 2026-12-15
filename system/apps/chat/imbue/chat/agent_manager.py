@@ -21,6 +21,7 @@ from typing import TypeVar
 from typing import assert_never
 from uuid import uuid4
 
+from ai_integration.data_types import AIFailureKind
 from chat_background_tasks.markers import TaskSource
 from latchkey_access.gateway import GatewayAccess
 from loguru import logger as _loguru_logger
@@ -207,7 +208,6 @@ from imbue.chat.harnesses.binding import is_rebind_supported
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.codex.live_user_turns import drop_live_user_turns
 from imbue.chat.harnesses.codex.live_user_turns import note_live_user_turn
-from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.events import SPECIAL_EVENT_TYPE
 from imbue.chat.harnesses.harness_type import DEFAULT_HARNESS
@@ -1081,7 +1081,7 @@ def is_sign_in_failure(event: dict[str, Any]) -> bool:
 
 @pure
 def is_usage_limit_failure(event: dict[str, Any]) -> bool:
-    return event.get("type") == "assistant_message" and event.get("api_error_kind") == USAGE_LIMIT_KIND
+    return event.get("type") == "assistant_message" and event.get("api_error_kind") == AIFailureKind.USAGE_LIMIT
 
 
 @pure
