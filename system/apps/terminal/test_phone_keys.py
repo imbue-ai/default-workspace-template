@@ -18,8 +18,10 @@ from playwright.sync_api import (
     Locator,
     Page,
     Route,
+    ViewportSize,
     expect,
 )
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from terminal_app.dispatch import load_ttyd_web_client
 from terminal_app.pages import PageConfig, render_page
 from terminal_app.pty_page import add_pty_page_script
@@ -108,10 +110,18 @@ def _wait_for(frame: Frame, expression: str) -> None:
     frame.wait_for_function(expression, timeout=5000)
 
 
-def _wait_for_layout(page: Page, expression: str) -> None:
-    """Wait for the wrapper's layout to satisfy ``expression``: each nudge (``nudgeFrameSize``) leaves the frame a
-    pixel short until the next animation frame, so a single reading can land on it."""
-    page.wait_for_function(expression, timeout=5000)
+def _wait_for_layout(page: Page, expression: str, viewport: ViewportSize) -> None:
+    """Wait for the wrapper's layout to satisfy ``expression``, a function of ``viewport``: each nudge
+    (``nudgeFrameSize``) leaves the frame a pixel short until the next animation frame, so a single reading can land
+    on it."""
+    try:
+        page.wait_for_function(expression, arg=viewport, timeout=5000)
+    except PlaywrightTimeoutError:
+        frame_box = page.locator("#pty").bounding_box()
+        strip_box = page.locator("#keys").bounding_box()
+        pytest.fail(
+            f"layout never held in {viewport}: frame {frame_box}, strip {strip_box}"
+        )
 
 
 def _terminal_messages(frame: Frame) -> list[dict[str, object]]:
@@ -188,11 +198,12 @@ def test_the_strip_shows_only_on_a_phone_sized_touch_page_that_frames_a_terminal
     # The strip sits under the terminal at the bottom of the page, and the terminal gives it the room.
     _wait_for_layout(
         page,
-        """() => {
+        """(viewport) => {
           const frame = document.getElementById("pty").getBoundingClientRect();
           const strip = document.getElementById("keys").getBoundingClientRect();
-          return frame.bottom === strip.top && strip.bottom === innerHeight;
+          return frame.bottom === strip.top && strip.bottom === viewport.height;
         }""",
+        viewport,
     )
 
     # A phone on its side is still a phone; a touch page with either side longer than a phone's (the Studio's
@@ -206,14 +217,17 @@ def test_the_strip_shows_only_on_a_phone_sized_touch_page_that_frames_a_terminal
     expect(strip).to_be_hidden()
     page.set_viewport_size({"width": 956, "height": 440})
     expect(strip).to_be_visible()
-    page.set_viewport_size({"width": 1024, "height": 768})
+    desktop: ViewportSize = {"width": 1024, "height": 768}
+    page.set_viewport_size(desktop)
     expect(strip).to_be_hidden()
     _wait_for_layout(
         page,
-        """() => {
+        """(viewport) => {
           const frame = document.getElementById("pty").getBoundingClientRect();
-          return frame.x === 0 && frame.y === 0 && frame.width === 1024 && frame.height === 768;
+          return frame.x === 0 && frame.y === 0
+            && frame.width === viewport.width && frame.height === viewport.height;
         }""",
+        desktop,
     )
 
     page.set_viewport_size(viewport)
