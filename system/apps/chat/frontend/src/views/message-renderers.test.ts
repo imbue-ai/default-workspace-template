@@ -756,7 +756,6 @@ describe("the failed-turn card's switch button", () => {
   }
 
   beforeEach(() => {
-    transcript.events = [];
     closeProviderChooser();
     switching.beginSwitchToAccountId.mockClear();
     vi.mocked(startChatOnAccount).mockClear();
@@ -798,16 +797,14 @@ describe("the failed-turn card's switch button", () => {
     // Signed out and signed in again: the new sign-in is a new account, and the chat's label still
     // names the old one.
     switching.signedInAccountIds = new Set([ANTHROPIC_ID]);
-    const failure = authErrorEvent();
-    transcript.events = [PROMPT, failure];
-    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
     findButton(children, "Sign in again")!.attrs.onclick();
 
     expect(isPickingAccount()).toBe(true);
     expect(takeChooserAccountId()).toBeNull();
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
   });
 
   it("signs the chat's own account in again in place while the account list has not loaded", () => {
@@ -822,9 +819,7 @@ describe("the failed-turn card's switch button", () => {
   });
 
   it("switches the failed chat to the account picked, rather than starting a new chat", () => {
-    const failure = authErrorEvent();
-    transcript.events = [PROMPT, failure];
-    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    const children = renderAssistantMessageChildren(authErrorEvent(), new Map(), "chat-1");
     findButton(children, "Switch to another provider")!.attrs.onclick();
 
     expect(isProviderChooserOpen()).toBe(true);
@@ -833,45 +828,18 @@ describe("the failed-turn card's switch button", () => {
 
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
     expect(startChatOnAccount).not.toHaveBeenCalled();
     expect(isProviderChooserOpen()).toBe(false);
   });
 
-  it("begins an ordinary switch from a sign-in failure the agent has replied since, with nothing to send again", () => {
-    const failure = authErrorEvent();
-    const answer = {
-      ...apiErrorEvent("Done.", null, false),
-      event_id: "answer",
-      timestamp: "2026-08-06T01:00:00.000Z",
-    };
-    transcript.events = [PROMPT, failure];
-    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
-    findButton(children, "Switch to another provider")!.attrs.onclick();
-    // The reply lands while the chooser is open: the pick reads the chat as it is then.
-    transcript.events = [PROMPT, failure, answer];
-    pickAccount(ANTHROPIC_ID);
-
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
-  });
-
-  it("begins an ordinary switch from a sign-in failure a later one superseded, whose card the chat app would send nothing for", () => {
-    const failure = authErrorEvent();
-    const retyped = { ...PROMPT, event_id: "prompt-2", timestamp: "2026-08-06T00:30:00.000Z", content: "Try again" };
-    const later = { ...authErrorEvent(), event_id: "err-2", timestamp: "2026-08-06T00:31:00.000Z" };
-    transcript.events = [PROMPT, failure, retyped, later];
-    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
-    findButton(children, "Switch to another provider")!.attrs.onclick();
-    pickAccount(ANTHROPIC_ID);
-
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
-  });
-
   it("offers a chat whose plan ran out the switch alone, refusing its own account as at its limit", () => {
     const limitText = "You've hit your 5-hour limit · resets 7:30pm (America/Los_Angeles)";
-    const failure = apiErrorEvent(limitText, "usage_limit", false);
-    transcript.events = [PROMPT, failure];
-    const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+    const children = renderAssistantMessageChildren(
+      apiErrorEvent(limitText, "usage_limit", false),
+      new Map(),
+      "chat-1",
+    );
 
     expect(findButton(children, "Sign in again")).toBeNull();
     findButton(children, "Switch to another provider")!.attrs.onclick();
@@ -880,7 +848,7 @@ describe("the failed-turn card's switch button", () => {
     expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
   });
 
   it.each([
@@ -903,8 +871,7 @@ describe("the failed-turn card's switch button", () => {
       expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
       pickAccount(ANTHROPIC_ID);
 
-      // The chat app sends again only what a sign-in or usage-limit failure refused, so this switch waits for the next send.
-      expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
+      expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
     },
   );
 

@@ -1,1 +1,1 @@
-The chat-agent-split plan (`docs/system/blueprint/chat-agent-split/plan-chat-agent-split.md`) now says that "Switch to another provider" on a failed turn's card goes at once and has the chat app send the messages the failure refused, through the switch route's `resend_refused_by`.
+The chat-agent-split plan (`docs/system/blueprint/chat-agent-split/plan-chat-agent-split.md`) now says that "Switch to another provider" on a failed turn's card carries the switch out at once rather than arming it for the next send.

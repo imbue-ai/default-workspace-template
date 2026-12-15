@@ -24,7 +24,7 @@ import {
   isLimitRetryRequestInFlight,
   limitRetryRequestError,
 } from "../models/LimitRetry";
-import { hasRepliedSince, isAuthFailure, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
+import { hasRepliedSince, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
@@ -168,25 +168,9 @@ function refusedRequestDetail(providerMessage: string | null): string {
   return `The provider said: ${/[.!?]$/.test(providerMessage) ? providerMessage : `${providerMessage}.`}`;
 }
 
-/** The failed turn a switch begun from its card has the chat app send the refused messages of, read when the account
- *  is picked: none once the chat has moved on from it (a reply, a later failure of its family, or a message of the
- *  user's since), as the chat app would then send nothing and the switch waits for the next send like any other. */
-function resendRefusedByAtPick(chatId: string, failed: AssistantMessageEvent | null): string | null {
-  if (failed === null) return null;
-  const family = failed.is_auth_error ? isAuthFailure : isUsageLimitFailure;
-  return messagesToSendAgain(getEventsForChat(chatId), failed, family) === null ? null : failed.event_id;
-}
-
-/** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
- *  otherwise. The chooser lists the chat's own account but refuses it, saying why. Given the failed turn whose
- *  refused messages the chat app can send again (``failed``), the switch goes at once and sends them. */
-function renderSwitchButton(
-  chatId: string,
-  accountId: string,
-  reason: UnpickableReason,
-  isPrimary: boolean,
-  failed: AssistantMessageEvent | null,
-): m.Vnode {
+/** Moves this chat to the account picked, at once: a rebind for another account on the same harness and lane, a
+ *  handoff otherwise. The chooser lists the chat's own account but refuses it, saying why. */
+function renderSwitchButton(chatId: string, accountId: string, reason: UnpickableReason, isPrimary: boolean): m.Vnode {
   return m(
     Button,
     {
@@ -194,7 +178,7 @@ function renderSwitchButton(
       extra: "provider-error-switch",
       onclick: () =>
         openProviderChooser({
-          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, resendRefusedByAtPick(chatId, failed)),
+          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, "now"),
           ...(accountId ? { unpickable: { accountId, reason } } : {}),
         }),
     },
@@ -208,12 +192,7 @@ function renderSwitchButton(
  * chat from before accounts, or one whose account was signed out and signed in again as a new one), there is
  * nothing to re-authenticate: the account signed in, or picked, is what this chat moves to.
  */
-function renderSignInAgainButton(
-  chatId: string,
-  accountId: string,
-  isChatKnown: boolean,
-  failed: AssistantMessageEvent,
-): m.Vnode {
+function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown: boolean): m.Vnode {
   return m(
     Button,
     {
@@ -228,10 +207,7 @@ function renderSignInAgainButton(
             ? { accountId, signInTab: openReauthTab(accountId) }
             : !isChatKnown
               ? {}
-              : {
-                  onSignedIn: (chosen) =>
-                    beginSwitchToAccountId(chatId, chosen, resendRefusedByAtPick(chatId, failed)),
-                },
+              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, "now") },
         );
       },
     },
@@ -272,19 +248,19 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
   if (event.is_auth_error) {
     prepareReauthTab();
     return [
-      renderSignInAgainButton(chatId, accountId, chat !== undefined, event),
-      ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false, event)]),
+      renderSignInAgainButton(chatId, accountId, chat !== undefined),
+      ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false)]),
     ];
   }
   if (chat === undefined || hasRepliedSince(getEventsForChat(chatId), event)) return [];
   if (event.api_error_kind === USAGE_LIMIT_KIND) {
     const retry = renderRetryButton(event, chatId);
-    return [renderSwitchButton(chatId, accountId, "limited", true, event), ...(retry === null ? [] : [retry])];
+    return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
   }
   // Another provider meets the same limit on how much a conversation can hold.
   if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return [];
   // The card's one way forward, so its primary.
-  return [renderSwitchButton(chatId, accountId, "current", true, null)];
+  return [renderSwitchButton(chatId, accountId, "current", true)];
 }
 
 function renderBadge(account: ProviderAccount | null): m.Vnode {

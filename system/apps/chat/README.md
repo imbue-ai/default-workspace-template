@@ -424,12 +424,8 @@ place of the ready line) until a read reports it false.
 
 A handoff (`chat_handoffs.py`) is how a chat moves to another harness:
 `POST /api/chats/<chat-id>/handoff` with an `account_id` and the message typed
-for the new agent. In place of a message, `resend_refused_by` names a sign-in or
-usage-limit failure whose refused messages the switch carries, as they were
-first sent: the first as its message, the rest held behind it (what "Switch to
-another provider" on that failure's card sends). The chat app stops the current
-agent's turn and hands its queue back (draining), asks the agent for a summary
-through the
+for the new agent. The chat app stops the current agent's turn and hands its
+queue back (draining), asks the agent for a summary through the
 `handoff-summary` skill unless a fresh one exists (summarizing), then archives
 it under `archived-<seq>-<name>-<id>` with one `mngr rename`, stops it while it
 creates the successor under a pre-minted id with the chat's name, the account's
@@ -2088,14 +2084,11 @@ overloaded or a server error, says to try again in a moment and that it is not
 an Imbue Studio problem, and a rate limit to try again in a moment), and its
 chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
-provider answers again. A sign-in or usage-limit card's switch is carried out
-when the account is picked rather than armed for the next send: a rebind, or a
-switch off a signed-out account, goes at once, and any other handoff when its
-dialog's "Switch this chat" is pressed. It names the failure as the switch
-route's `resend_refused_by`, so the chat app sends the messages that failure
-refused. Once the chat has moved on from the failure (a reply, a later failure
-of its kind, or a message of the user's since), its switch waits for the next
-send, as any other failure's does and as the composer's does.
+provider answers again. A switch the card begins does not wait for the next
+send: a rebind (or a move off a signed-out account) is carried out once the
+account is picked, and a handoff once its dialog is confirmed, with nothing to
+say. The agent the chat lands on is told to carry on with the work the failure
+stopped, by the rebind's `<account-switch-note>` or the handoff prompt.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It

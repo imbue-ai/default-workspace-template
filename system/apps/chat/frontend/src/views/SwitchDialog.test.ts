@@ -103,7 +103,7 @@ import type { ChatSnapshot } from "../models/Chats";
 import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
 import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
-import { getPendingAccountId, getPendingPick, isSwitchSending, setPendingAccount } from "../models/PendingLane";
+import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
 import {
   SwitchDialog,
@@ -701,21 +701,21 @@ describe("the switch dialog", () => {
     expect(getPendingPick("agent-1")).toBeNull();
   });
 
-  describe("begun from a failed turn's card", () => {
-    it("rebinds at once, having the chat app send what the failure refused, rather than arming the switch", async () => {
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "err-1");
+  describe("started now, as a failed turn's card starts it", () => {
+    it("rebinds at once with nothing to say, rather than arming the switch for the next send", async () => {
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
       await flush();
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null, "agent", "err-1"]]);
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
       render();
       expect(ROOT().textContent).toBe("");
     });
 
-    it("says a handoff sends the message again, and carries it out with the model picked", async () => {
-      beginSwitchToAccountId("agent-1", CODEX.id, "err-1");
+    it("says a handoff picks up where it stopped, and carries it out with the model picked", async () => {
+      beginSwitchToAccountId("agent-1", CODEX.id, "now");
       await flush();
       render();
       expect(ROOT().textContent).toContain(
-        "Claude Code hands the conversation to OpenAI (Codex) and sends your message again.",
+        "Claude Code hands the conversation to OpenAI (Codex), which picks up where it stopped.",
       );
       expect(state.switches).toEqual([]);
       choose("switch-dialog-model", "gpt-6-astra");
@@ -723,28 +723,22 @@ describe("the switch dialog", () => {
       pressButton("Switch this chat");
       await flush();
       expect(state.switches).toEqual([
-        ["agent-1", CODEX.id, "", "m-1", { model_id: "gpt-6-astra", effort: "high", fast: false }, "agent", "err-1"],
+        ["agent-1", CODEX.id, "", "m-1", { model_id: "gpt-6-astra", effort: "high", fast: false }],
       ]);
       render();
       expect(ROOT().textContent).toBe("");
     });
 
-    it("tells a refused switch on the composer, leaving it armed for the next send", async () => {
+    it("tells a refused switch on the composer, leaving it armed for the next send, and tries it again", async () => {
       const { switchChat } = await import("../models/Handoffs");
       vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "err-1");
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
       await flush();
       const [notice] = state.notices as { retry?: () => Promise<void> }[];
-      expect(notice.retry).toBeDefined();
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
-      expect(isSwitchSending("agent-1")).toBe(false);
-      // Try again's switch reads as underway while it is out, so the composer does not offer the armed one.
-      const retried = notice.retry?.();
-      expect(isSwitchSending("agent-1")).toBe(true);
-      await retried;
-      expect(isSwitchSending("agent-1")).toBe(false);
+      await notice.retry?.();
       // The refused call is not recorded: only Try again's is.
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null, "agent", "err-1"]]);
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
     });
   });
 });
