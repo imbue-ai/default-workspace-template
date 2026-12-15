@@ -34,6 +34,7 @@ from screen.cli_sessions import CliSessionReaper
 from screen.connect_info import ConnectInfoAggregator
 from screen.control import ScreenControl
 from screen.data_types import AcquireStatus
+from screen.data_types import ActiveWindow
 from screen.data_types import AddedMode
 from screen.data_types import BrowserWindowFit
 from screen.data_types import ChromiumView
@@ -165,7 +166,7 @@ def is_chromium_window_class(window_class: str) -> bool:
 
 
 @pure
-def title_for_active_window(window: XWindow | None) -> str:
+def title_for_active_window(window: ActiveWindow | None) -> str:
     """What the Screen's window is titled (spec section 4.1): "Browser" for a Chromium window, the window's title
     otherwise, the app's name for an empty desktop."""
     if window is None:
@@ -192,7 +193,7 @@ class ScreenService(MutableModel):
     state_dir: Path = Field(frozen=True, description="data/.state/screen")
     neko: NekoInterface = Field(frozen=True, description="neko's REST client")
     window_tools: WindowToolsInterface = Field(
-        frozen=True, description="wmctrl, xdotool and the window hints on the display"
+        frozen=True, description="wmctrl, and the active window and the window hints read from the display"
     )
     display_modes: DisplayModesInterface = Field(frozen=True, description="xrandr on the display")
     clipboard: XClipboard = Field(default_factory=XClipboard, frozen=True, description="xclip on the display")
@@ -386,7 +387,9 @@ class ScreenService(MutableModel):
             self._last_input_at = None
             self.screen_size = None
             self.title = DEFAULT_TITLE
-        # The X server is gone, and with it every mode added to it and every program that ran on it.
+        # The X server is gone, and with it the connection the title was read on, every mode added to it and every
+        # program that ran on it.
+        self.window_tools.drop_connection()
         self.modes_ledger.clear()
         if self._fleet is not None:
             self._fleet.on_stack_stopped()
