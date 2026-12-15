@@ -64,9 +64,9 @@ Copying from the source (over the same SSH session, so it takes the
 
 ``carry-hardening``
     Read which of the source's creations a harden pass covers, from a scratch
-    clone of its history with its markers (marking there first the passes it
-    ran before markers existed), and mark each one hardened there that came
-    over at the commit the migration landed here.
+    clone of its history with its unsaved work and harden records (marking
+    there first the passes it ran before markers existed), and mark each one
+    hardened there that came over at the commit the migration landed here.
 
 Local (no SSH):
 
