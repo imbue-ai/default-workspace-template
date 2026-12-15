@@ -1,3 +1,3 @@
-- `workspace_ui` names `minds:request-microphone` (embed contract version 22), and its shell handshake type carries `grantsMicrophoneOnRequest`; a vendored contract snapshot that predates them gets the literal type.
+- A page's shell connection (`connectToShell` in `workspace_ui`'s `app_contract.ts`) asks the Imbue Studio chrome for a microphone the page's frame refuses. A refused request for audio sends `minds:request-microphone` (embed contract version 22) when the shell's handshake says the chrome grants the microphone on request (`grantsMicrophoneOnRequest`, which the handshake type now carries), or when no shell greeted the page, and still fails as the browser failed it, so every app page asks Imbue Studio in a browser for the microphone with no code of its own.
 
-- The desktop interface contract's `shell:handshake` row names `grantsMicrophoneOnRequest`.
+- The desktop interface contract describes the page's microphone request, the handshake's `grantsMicrophoneOnRequest`, and what `uses_microphone` means under Imbue Studio in a browser.

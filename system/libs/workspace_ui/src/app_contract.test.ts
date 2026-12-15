@@ -1222,3 +1222,109 @@ describe("a box put in the framing document's viewport", () => {
     });
   });
 });
+
+describe("a framed page's microphone", () => {
+  const REFUSAL = Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+  const REQUEST_MICROPHONE = { type: "minds:request-microphone" };
+  let getUserMedia: ReturnType<typeof vi.fn>;
+  let isMicrophoneAllowedByFrame: boolean;
+
+  beforeEach(() => {
+    getUserMedia = vi.fn(() => Promise.reject(REFUSAL));
+    isMicrophoneAllowedByFrame = false;
+    Object.defineProperty(window.navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
+    Object.defineProperty(document, "featurePolicy", {
+      value: { allowsFeature: (feature: string) => feature !== "microphone" || isMicrophoneAllowedByFrame },
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    connection?.disconnect();
+    connection = null;
+    Object.defineProperty(window.navigator, "mediaDevices", { value: undefined, configurable: true });
+    Object.defineProperty(document, "featurePolicy", { value: undefined, configurable: true });
+  });
+
+  /** A page the shell greeted, under a chrome that held the microphone back and asks for it. */
+  function greetedUnderAskingChrome(): { postMessage: ReturnType<typeof vi.fn> } {
+    const parent = shellFramed();
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    return parent;
+  }
+
+  it("asks the chrome for a microphone the window around the page held back, and fails as the browser did", async () => {
+    const parent = greetedUnderAskingChrome();
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(sentAfterConnect(parent)).toEqual([[REQUEST_MICROPHONE, "*"]]);
+  });
+
+  it("asks nothing where the shell's word for this page is no, whatever the chrome says to every frame", async () => {
+    const parent = shellFramed();
+    // The chrome's own word reaches every frame of the shell, which hands the microphone to some apps' frames only.
+    deliver({ type: "minds:embedder-capabilities", grantsMicrophoneOnRequest: true }, parent);
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([]);
+  });
+
+  it("asks the chrome framing the page itself, with no shell between them, for the microphone it held back", async () => {
+    const parent = framed();
+    connection = connectToShell({});
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([[REQUEST_MICROPHONE, "*"]]);
+  });
+
+  it("asks where the browser cannot say what the frame allows, as the chrome held the microphone back", async () => {
+    Object.defineProperty(document, "featurePolicy", { value: undefined, configurable: true });
+    const parent = greetedUnderAskingChrome();
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([[REQUEST_MICROPHONE, "*"]]);
+  });
+
+  it("asks nothing for a camera alone, a frame given the microphone, or a failure that is no refusal", async () => {
+    const parent = greetedUnderAskingChrome();
+    await expect(navigator.mediaDevices.getUserMedia({ video: true })).rejects.toBe(REFUSAL);
+
+    const missing = Object.assign(new Error("Requested device not found"), { name: "NotFoundError" });
+    getUserMedia.mockImplementationOnce(() => Promise.reject(missing));
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(missing);
+
+    isMicrophoneAllowedByFrame = true;
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([]);
+  });
+
+  it("opens the microphone as the browser does when the frame has it", async () => {
+    const stream = { id: "stream-1" };
+    getUserMedia.mockImplementationOnce(() => Promise.resolve(stream));
+    const parent = greetedUnderAskingChrome();
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).resolves.toBe(stream);
+
+    expect(sentAfterConnect(parent)).toEqual([]);
+  });
+
+  it("gives the browser's own request back on disconnect, and leaves a page no window frames with it", () => {
+    framed();
+    connection = connectToShell({});
+    expect(navigator.mediaDevices.getUserMedia).not.toBe(getUserMedia);
+
+    connection.disconnect();
+    connection = null;
+    expect(navigator.mediaDevices.getUserMedia).toBe(getUserMedia);
+
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
+    connection = connectToShell({});
+    expect(navigator.mediaDevices.getUserMedia).toBe(getUserMedia);
+  });
+});

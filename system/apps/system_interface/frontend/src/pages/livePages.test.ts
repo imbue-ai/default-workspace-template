@@ -1145,11 +1145,23 @@ describe("the contract", () => {
     expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, declinesProviderRelay: true });
   });
 
-  it("tells a page in its handshake whether the embedder said it grants the microphone on request", () => {
+  it("tells a page whose frame it hands the microphone whether the embedder said it grants it on request", () => {
     store.setGrantsMicrophoneOnRequest(true);
-    const spy = spyOnFrame("win-1");
+    socket
+      .deliver()
+      .onAppsUpdated([docs, appRecord("notes", { url: "http://127.0.0.1:7002", uses_microphone: true })]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    const listening = spyOnFrame("win-2");
+    const other = spyOnFrame("win-1");
+
+    load("win-2");
     load("win-1");
-    expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: true });
+
+    expect(listening.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: true });
+    // The shell keeps the microphone from a page of an app that does not listen, whatever the embedder allows, so
+    // that page asks the embedder for none.
+    expect(other.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: false });
   });
 
   it("greets a page reloaded while hidden with its own desktop, not the active one", async () => {

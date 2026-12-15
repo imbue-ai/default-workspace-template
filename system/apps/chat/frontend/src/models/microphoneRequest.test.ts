@@ -1,19 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import type { DictationProblem } from "@imbue/workspace-voice/src/dictation";
-
-const embed = vi.hoisted(() => ({
-  sent: [] as { type: string; payload?: Record<string, unknown> }[],
-}));
-
-vi.mock("@imbue/workspace-ui/src/embed", () => ({
-  REQUEST_MICROPHONE: "minds:request-microphone",
-  sendToEmbedder: (type: string, payload?: Record<string, unknown>) => embed.sent.push({ type, payload }),
-}));
-
 import {
   MICROPHONE_ASKED_OF_CHROME,
+  dictationProblemToTell,
   noteMicrophoneGrantedOnRequest,
-  problemAfterAskingChrome,
 } from "./microphoneRequest";
 
 const FRAME_BLOCKED: DictationProblem = {
@@ -22,32 +12,31 @@ const FRAME_BLOCKED: DictationProblem = {
   canRetry: false,
 };
 const BLOCKED: DictationProblem = { kind: "blocked", message: "The microphone is blocked.", canRetry: false };
+const MISSING: DictationProblem = { kind: "missing", message: "No microphone was found.", canRetry: true };
 
 beforeEach(() => {
-  embed.sent.length = 0;
   noteMicrophoneGrantedOnRequest(false);
 });
 
-describe("asking the chrome for the microphone its frame was not given", () => {
-  it("asks a chrome that grants it on request, and says the question is Imbue Studio's to answer", () => {
+describe("what a dictation tells of a microphone its frame was not given", () => {
+  it("says the question is Imbue Studio's under a chrome that held it back, however the browser named the refusal", () => {
     noteMicrophoneGrantedOnRequest(true);
 
-    expect(problemAfterAskingChrome(FRAME_BLOCKED)).toBe(MICROPHONE_ASKED_OF_CHROME);
-    expect(embed.sent).toEqual([{ type: "minds:request-microphone", payload: undefined }]);
+    expect(dictationProblemToTell(FRAME_BLOCKED)).toBe(MICROPHONE_ASKED_OF_CHROME);
+    expect(dictationProblemToTell(BLOCKED)).toBe(MICROPHONE_ASKED_OF_CHROME);
     expect(MICROPHONE_ASKED_OF_CHROME.message).toContain("Imbue Studio");
     expect(MICROPHONE_ASKED_OF_CHROME.canRetry).toBe(false);
   });
 
-  it("asks nothing of a chrome that never said it grants it, and keeps the frame's own notice", () => {
-    expect(problemAfterAskingChrome(FRAME_BLOCKED)).toBe(FRAME_BLOCKED);
-    expect(embed.sent).toEqual([]);
+  it("keeps the browser's own notice under a chrome that never said it held the microphone back", () => {
+    expect(dictationProblemToTell(FRAME_BLOCKED)).toBe(FRAME_BLOCKED);
+    expect(dictationProblemToTell(BLOCKED)).toBe(BLOCKED);
   });
 
-  it("asks nothing for a microphone the frame has, however else it failed", () => {
+  it("tells any other problem as it is", () => {
     noteMicrophoneGrantedOnRequest(true);
 
-    expect(problemAfterAskingChrome(BLOCKED)).toBe(BLOCKED);
-    expect(problemAfterAskingChrome(null)).toBeNull();
-    expect(embed.sent).toEqual([]);
+    expect(dictationProblemToTell(MISSING)).toBe(MISSING);
+    expect(dictationProblemToTell(null)).toBeNull();
   });
 });

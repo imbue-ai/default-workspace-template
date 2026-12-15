@@ -165,12 +165,6 @@ export const IS_CHROME_ANCHOR_BOX_DELIVERED: boolean = "CHROME_ANCHOR_BOX" in em
 // EMBEDDER_CAPABILITIES.
 export const OPEN_LOCAL_FILES: "minds:open-local-files" =
   "OPEN_LOCAL_FILES" in embedContract ? embedContract.OPEN_LOCAL_FILES : "minds:open-local-files";
-// Workspace -> embedder (contract v22): a page wants the microphone, and its frame was not given it. Payload: {}.
-// Sent only to an embedder that said ``grantsMicrophoneOnRequest`` with EMBEDDER_CAPABILITIES: it asks the user, and
-// on Allow loads the workspace again with the microphone. Fire-and-forget; a refusal changes nothing.
-export const REQUEST_MICROPHONE: "minds:request-microphone" =
-  "REQUEST_MICROPHONE" in embedContract ? embedContract.REQUEST_MICROPHONE : "minds:request-microphone";
-
 // Workspace -> embedder (contract v18): open the chrome's workspace settings at one of their groups. Payload:
 // { group? }, a group's name ("suggestions"); absent, or one the chrome does not know, opens General. Sent only to
 // an embedder that said ``opensWorkspaceSettings`` with EMBEDDER_CAPABILITIES.

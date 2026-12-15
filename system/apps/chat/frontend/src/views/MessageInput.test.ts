@@ -155,9 +155,9 @@ const mocks = vi.hoisted(() => {
       onUtteranceEnd(): void;
       onProblem(problem: unknown): void;
     },
-    // What a dictation's problem becomes once the chrome may have been asked for the microphone: the problem
+    // What a dictation's problem is told as once the chrome may have been asked for the microphone: the problem
     // itself unless a test says otherwise.
-    problemAfterAskingChrome: vi.fn((problem: unknown) => problem),
+    dictationProblemToTell: vi.fn((problem: unknown) => problem),
     // What the probe at mount says of the speech model: on this device unless a test says otherwise.
     speechModelProbe: vi.fn(async () => ({ isDownloaded: true, totalBytes: 66_910_619 })),
     readyChime: { wake: vi.fn(), play: vi.fn() },
@@ -330,7 +330,7 @@ vi.mock("@imbue/workspace-voice/src/dictation", async (importOriginal) => {
   };
 });
 vi.mock("../models/microphoneRequest", () => ({
-  problemAfterAskingChrome: (problem: unknown) => mocks.problemAfterAskingChrome(problem),
+  dictationProblemToTell: (problem: unknown) => mocks.dictationProblemToTell(problem),
 }));
 vi.mock("../models/screenWakeLock", () => ({
   browserWakeLockHost: () => null,
@@ -3582,8 +3582,8 @@ describe("MessageInput dictation", () => {
     mocks.dictationEvents = null;
     mocks.dictationDeviceClasses = [];
     mocks.screenWakeWanted = [];
-    mocks.problemAfterAskingChrome.mockReset();
-    mocks.problemAfterAskingChrome.mockImplementation((problem: unknown) => problem);
+    mocks.dictationProblemToTell.mockReset();
+    mocks.dictationProblemToTell.mockImplementation((problem: unknown) => problem);
     mocks.speechModelProbe.mockResolvedValue({ isDownloaded: true, totalBytes: 66_910_619 });
     mocks.readyChime.wake.mockClear();
     mocks.readyChime.play.mockClear();
@@ -3867,7 +3867,7 @@ describe("MessageInput dictation", () => {
 
   it("tells what the chrome was asked for a microphone the frame was not given, in place of the frame's notice", () => {
     const asked = { kind: "frame_blocked", message: "Imbue Studio asks first.", canRetry: false };
-    mocks.problemAfterAskingChrome.mockImplementation((problem: unknown) =>
+    mocks.dictationProblemToTell.mockImplementation((problem: unknown) =>
       (problem as { kind?: string } | null)?.kind === "frame_blocked" ? asked : problem,
     );
     const { render } = composer();
@@ -3880,7 +3880,7 @@ describe("MessageInput dictation", () => {
 
     mocks.dictationEvents!.onProblem(frameBlocked);
 
-    expect(mocks.problemAfterAskingChrome).toHaveBeenCalledWith(frameBlocked);
+    expect(mocks.dictationProblemToTell).toHaveBeenCalledWith(frameBlocked);
     const text = renderedText(render());
     expect(text).toContain("Imbue Studio asks first.");
     expect(text).not.toContain("This page hasn't been given the microphone.");
