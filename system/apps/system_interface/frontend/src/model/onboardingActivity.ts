@@ -6,9 +6,10 @@
  * for its shape here and judged there.
  */
 
-/** What began a run of the tour: the agent going to work, the launcher's "Show me around", a page's
- *  ``shell:start-tour`` (the onboarding checklist's tour entry), or a paused tour coming back. */
-export type TourTrigger = "auto" | "launcher" | "checklist" | "resume";
+/** What began a run of the tour: the agent going to work, the launcher's "Show me around", or a page's
+ *  ``shell:start-tour`` (the onboarding checklist's tour entry). The shell's server also takes ``resume`` and a
+ *  ``tour_paused`` report, which only a page of a release whose tour paused sends. */
+export type TourTrigger = "auto" | "launcher" | "checklist";
 
 export type TourOutcome = "completed" | "exited";
 
@@ -20,7 +21,6 @@ export type TourActivity =
       readonly cardIndex: number;
       readonly cardCount: number;
     }
-  | { readonly kind: "tour_paused"; readonly cardId: string; readonly resumeCardId: string }
   | {
       readonly kind: "tour_ended";
       readonly outcome: TourOutcome;
@@ -71,8 +71,6 @@ export function onboardingActivityBody(clientId: string, activity: OnboardingAct
       return { ...base, trigger: activity.trigger, card_id: activity.cardId };
     case "tour_card_shown":
       return { ...base, card_id: activity.cardId, card_index: activity.cardIndex, card_count: activity.cardCount };
-    case "tour_paused":
-      return { ...base, card_id: activity.cardId, resume_card_id: activity.resumeCardId };
     case "tour_ended":
       return {
         ...base,
