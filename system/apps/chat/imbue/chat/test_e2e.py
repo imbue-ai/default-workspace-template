@@ -6204,6 +6204,8 @@ _TOUR_CARD_COUNT = len(_TOUR_CARD_IDS_BEFORE_THE_LAST) + 1
 _GETTING_STARTED_APP_NAME = "getting-started"
 _CATALOG_URL = "https://catalog.test/catalog.json"
 _CATALOG_TEMPLATE_SLUG = "pantry"
+# A published app of Showcase's own list (``showcaseApps.ts``).
+_SHOWCASE_APP_SLUG = "laurens-todos"
 
 
 def _logged_activity(server: RunningWorkspace, *event_types: str) -> list[dict[str, Any]]:
@@ -6486,14 +6488,14 @@ def _getting_started_action(client_id: str, action_kind: str, action_key: str) -
     reason="The Getting Started frontend is not built (run `npm run build` in system/); skipping e2e.",
 )
 @pytest.mark.timeout(120, func_only=False)
-def test_a_getting_started_tile_and_a_template_opened_are_logged_by_their_keys(tmp_path: Path, page: Page) -> None:
-    """Opening a template's detail page on the Getting Started page writes a ``getting_started_action`` naming the
-    page's app and the template by the catalog's slug; a press on a "Start something" tile writes one naming the
-    tile as the part used and the tile's key."""
+def test_a_showcase_card_opened_and_its_app_added_are_logged_by_the_apps_slug(tmp_path: Path, page: Page) -> None:
+    """Opening a card's pop-over on the Getting Started page writes a ``getting_started_action`` naming the page's app
+    and the Showcase app by its slug; its "Add to my workspace" writes a second one, and starts the adopting chat."""
     with _running_workspace_with_getting_started(tmp_path) as server:
         messenger = server.chat_state.agent_manager._messenger
         assert isinstance(messenger, RecordingMngrMessenger)
-        # The template's drawing is the one thing the page loads from the catalog's origin, which does not exist.
+        # The page's media and the catalog live on origins that do not exist here.
+        page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
         page.route("https://catalog.test/**", lambda route: route.abort())
         _land(page, server)
         client_id = _client_id(page)
@@ -6506,30 +6508,27 @@ def test_a_getting_started_tile_and_a_template_opened_are_logged_by_their_keys(t
         )
         window_id = str(_app_windows(server, _GETTING_STARTED_APP_NAME)[0]["id"])
         getting_started = _page_of_window(page, window_id)
-        # A template is listed on every shelf that names it, and under all templates.
-        template_card = getting_started.locator(f'button[data-template="{_CATALOG_TEMPLATE_SLUG}"]').first
-        expect(template_card).to_be_visible(timeout=15000)
+        card = getting_started.locator(f'[data-showcase="featured"] [data-app="{_SHOWCASE_APP_SLUG}"]')
+        expect(card).to_be_visible(timeout=15000)
         assert _logged_activity(server, "getting_started_action") == []
 
-        template_card.click()
+        card.click()
 
-        detail = getting_started.locator(f'section[data-template="{_CATALOG_TEMPLATE_SLUG}"]')
-        expect(detail).to_be_visible()
+        popover = getting_started.locator(f'.modal-card[data-app="{_SHOWCASE_APP_SLUG}"]')
+        expect(popover).to_be_visible()
         logged = _wait_for_logged_activity(server, "getting_started_action")
-        template_opened = _getting_started_action(client_id, "template_opened", _CATALOG_TEMPLATE_SLUG)
+        template_opened = _getting_started_action(client_id, "template_opened", _SHOWCASE_APP_SLUG)
         assert [_without_the_envelope(event) for event in logged] == [template_opened]
 
-        # The tile is pressed last: the chat its message starts may come up over the Getting Started window.
-        detail.locator(".new-tab-template-back").click()
-        getting_started.locator('[data-start="build-app"]').click()
+        popover.locator(".new-tab-template-adopt").click()
 
         logged = _wait_for_logged_activity(server, "getting_started_action", count=2)
         assert [_without_the_envelope(event) for event in logged] == [
             template_opened,
-            _getting_started_action(client_id, "start_tile", "build-app"),
+            _getting_started_action(client_id, "template_adopted", _SHOWCASE_APP_SLUG),
         ]
-        # The tile starts a chat with its message through the launcher, which here sends it to the main chat.
-        wait_for(lambda: len(messenger.sent) == 1, timeout=15.0, error_message="the tile's message was never sent")
+        # The action starts a chat with its message through the launcher, which here sends it to the main chat.
+        wait_for(lambda: len(messenger.sent) == 1, timeout=15.0, error_message="the action's message was never sent")
 
 
 @pytest.mark.timeout(60, func_only=False)
