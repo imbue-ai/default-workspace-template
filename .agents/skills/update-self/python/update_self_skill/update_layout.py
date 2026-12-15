@@ -107,8 +107,8 @@ MANIFEST_FILENAME = "app.toml"
 # live build instead of being served as if it were the merged source. A live
 # build in the merged checkout stamps that same hash, so for it the comparison
 # is only a consistency check; the postbuild runs after any
-# exit-0 build, and a build that wrote nothing is caught by the index check
-# (vite empties the output directory first), not by the stamp.
+# exit-0 build, and a build that wrote nothing is caught by the page check (no
+# HTML document left; vite empties the output directory first), not by the stamp.
 BUNDLE_STAMP_FILENAME = ".source-tree-hash"
 
 # A stamping `postbuild`: `git rev-parse HEAD:<path>... > <static>/.source-tree-hash`, each path
