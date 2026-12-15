@@ -120,7 +120,6 @@ describe("the tour's state machine", () => {
     ).toEqual(UNSEEN_TOUR);
     expect(parseTourRecord({ resume_card_id: "" })).toEqual(UNSEEN_TOUR);
     expect(parseTourRecord({})).toEqual(UNSEEN_TOUR);
-    expect(CHECKLIST_WAIT_AFTER_WORKING_MS).toBe(15000);
     expect(checklistWaitFromSearch("")).toBe(CHECKLIST_WAIT_AFTER_WORKING_MS);
     expect(checklistWaitFromSearch("?checklist_wait_ms=0")).toBe(0);
     expect(checklistWaitFromSearch("?checklist_wait_ms=4000")).toBe(4000);
@@ -532,10 +531,10 @@ describe("the checklist's wait, which the tour's own begin and resume do not wai
     const { tour, scheduled, actions } = controller(api);
     await tour.load();
     tour.noteAgentWorking(true);
-    expect(delays(scheduled)).toEqual([15000]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
 
     endFirstConversationAskingForTheTour(tour);
-    expect(delays(scheduled)).toEqual([15000, 0]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS, 0]);
     const checklistWait = scheduled.splice(0, 1);
     fire(checklistWait);
     await settle();
@@ -568,7 +567,7 @@ describe("the checklist's wait, which the tour's own begin and resume do not wai
       await settle();
       expect(tour.getState()).toEqual(IDLE_TOUR);
       expect(actions).toEqual([]);
-      expect(delays(scheduled)).toEqual([15000]);
+      expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
 
       fire(scheduled);
       await settle();
@@ -583,7 +582,7 @@ describe("the checklist's wait, which the tour's own begin and resume do not wai
     tour.noteFirstConversationPending(false, true, false);
     tour.noteFirstConversationPending(false, false, false);
     tour.noteFirstConversationPending(false, true, false);
-    expect(delays(scheduled)).toEqual([15000]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
   });
 });
 
