@@ -45,6 +45,7 @@ from bootstrap.manager import (
     _converge_machine_origin_registration,
     _ensure_git_identity,
     _hold_other_programs_on_a_creations_boot,
+    _is_creation_boot,
     _initialize_workspace_main_branch,
     _install_runtime_cron_entries,
     _migrate_cron_entries_to_routines,
@@ -1030,7 +1031,7 @@ def test_the_boot_that_finds_the_creators_initial_data_holds_other_programs_back
     (host_dir / INITIAL_DATA_FILE_NAME).write_text(json.dumps({"schema": 1}))
     hold_path = tmp_path / "run" / "first-page-hold"
 
-    _hold_other_programs_on_a_creations_boot(hold_path)
+    _hold_other_programs_on_a_creations_boot(hold_path, _is_creation_boot())
     _apply_initial_data()
 
     # The entry deleted the document, and the mark the boot set before it is what the programs read.
@@ -1045,7 +1046,7 @@ def test_a_boot_with_no_initial_data_holds_nothing_back_though_an_earlier_boot_d
     hold_path = tmp_path / "run" / "first-page-hold"
     first_page_hold.begin_hold(hold_path)
 
-    _hold_other_programs_on_a_creations_boot(hold_path)
+    _hold_other_programs_on_a_creations_boot(hold_path, _is_creation_boot())
 
     assert first_page_hold.read_hold_end(hold_path) is None
 
@@ -1057,7 +1058,7 @@ def test_a_boot_that_cannot_tell_its_host_directory_holds_nothing_back(
     hold_path = tmp_path / "first-page-hold"
     first_page_hold.begin_hold(hold_path)
 
-    _hold_other_programs_on_a_creations_boot(hold_path)
+    _hold_other_programs_on_a_creations_boot(hold_path, _is_creation_boot())
 
     assert first_page_hold.read_hold_end(hold_path) is None
 
@@ -1085,7 +1086,7 @@ def test_the_boot_goes_on_when_the_first_pages_hold_cannot_be_marked_or_cleared(
     sink = logger.add(lambda message: warnings.append(str(message)), level="WARNING")
     try:
         _hold_other_programs_on_a_creations_boot(
-            a_file_where_a_directory_is_needed / "first-page-hold"
+            a_file_where_a_directory_is_needed / "first-page-hold", is_creation_boot
         )
     finally:
         logger.remove(sink)
@@ -1398,6 +1399,43 @@ def test_main_marks_the_first_pages_hold_before_the_initial_data_entry_deletes_t
 
     assert not document.exists()
     assert first_page_hold.read_hold_end(_first_page_hold_path(tmp_path)) is not None
+
+
+_CARETAKER_HANDED_OVER = ["uv", "run", "--no-sync", "caretaker", "handed-over"]
+
+
+@pytest.mark.parametrize(
+    ("is_creation_boot", "is_clock_restarted"),
+    [(True, True), (False, False)],
+    ids=["the_boot_that_finds_the_creators_document", "any_other_boot"],
+)
+def test_main_restarts_the_caretakers_clock_only_on_the_boot_that_hands_the_workspace_over(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    is_creation_boot: bool,
+    is_clock_restarted: bool,
+) -> None:
+    # A pool host's routines ran at its bake, so the boot that finds its creator's document starts the
+    # Caretaker's clock again, though the initial data entry has deleted that document by then.
+    stub = _prepare_boot(monkeypatch, tmp_path)
+    monkeypatch.setattr("bootstrap.manager._exec_supervisord", lambda: None)
+    host_dir = tmp_path / "host-dir"
+    host_dir.mkdir()
+    monkeypatch.setenv("MNGR_HOST_DIR", str(host_dir))
+    document = host_dir / INITIAL_DATA_FILE_NAME
+    if is_creation_boot:
+        document.write_text(json.dumps({"schema": 1}))
+
+    def run_the_boots_commands(cmd: list[str]) -> None:
+        _clear_marker_on_recover(cmd)
+        if "apply-initial-data" in cmd:
+            document.unlink(missing_ok=True)
+
+    stub.on_command = run_the_boots_commands
+
+    main()
+
+    assert (_CARETAKER_HANDED_OVER in stub.calls) is is_clock_restarted
 
 
 def test_main_rolls_back_before_the_venv_sync_and_wakes_the_agent_after_it(

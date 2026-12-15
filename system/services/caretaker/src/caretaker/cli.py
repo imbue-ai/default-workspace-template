@@ -29,6 +29,7 @@ from caretaker.announce import announce_question
 from caretaker.check import CheckDecision
 from caretaker.check import decide
 from caretaker.check import give_consent
+from caretaker.check import restart_clock_at_handover
 from caretaker.check import select_passes
 from caretaker.errors import CaretakerError
 from caretaker.errors import UnknownRecordError
@@ -384,6 +385,22 @@ def reset_old_switch_command() -> None:
         _fail(str(e))
     if is_reset:
         click.echo("turned the caretaker back on: it was switched off while it was the old weekly check-up")
+
+
+@caretaker.command("handed-over")
+def handed_over_command() -> None:
+    """Start the check's clock again, so a check from before the workspace had its owner does not bring the
+    introduction; what the boot that finds the creator's document runs, and a no-op after the first time."""
+    store = _store()
+    try:
+        with store.locked():
+            before = store.read()
+            after = restart_clock_at_handover(before, _now())
+            store.write(after)
+    except CaretakerError as e:
+        _fail(str(e))
+    if before.first_check_at is not None and after.first_check_at is None:
+        click.echo("started the caretaker's clock again: its first check ran before the workspace was handed over")
 
 
 @caretaker.group("quiet-hours")
