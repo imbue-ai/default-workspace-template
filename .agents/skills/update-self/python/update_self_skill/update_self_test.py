@@ -2225,6 +2225,20 @@ def test_the_worker_reports_every_bundle_the_apply_installs() -> None:
     )
 
 
+def test_the_critical_app_go_live_passes_every_bundle_the_apply_installs() -> None:
+    """update-app's careful flow lands through this apply too, and a bundle missing from its
+    command sends every critical-app apply into the live ``npm ci``."""
+    critical_app = (
+        _WORKSPACE_ROOT / ".agents/skills/update-app/references/critical-app.md"
+    ).read_text(encoding="utf-8")
+    entries = re.findall(
+        r'--worker-bundle "([a-z_]+)=\$WORK_DIR/([^"]+)"', critical_app
+    )
+    assert sorted(entries) == sorted(
+        (bundle.app, bundle.static_dir) for bundle in update_layout.FRONTEND_BUNDLES
+    )
+
+
 def test_a_catch_up_rebuilds_the_bundles_when_any_of_their_inputs_moved() -> None:
     item = _list_item(_reference("worker/catch-up.md"), "Bundles")
     named = _code_spans(item)

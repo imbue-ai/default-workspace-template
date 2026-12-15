@@ -427,8 +427,8 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
    does.
 
 2. **Apply.** Run the general update apply, the same script `update-self` lands
-   releases with, pointing it at the pass branch and at the bundles the user
-   last previewed (the worker's work_dir after a final preview or a catch-up,
+   releases with, pointing it at the pass branch and at every app's bundle the user
+   last previewed, since the apply installs them only as a full set (the worker's work_dir after a final preview or a catch-up,
    otherwise your own worktree). Resolve the worker's in the same invocation,
    since each bash call starts a fresh shell:
 
@@ -439,6 +439,13 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
        --merge-ref "mngr/update-$SLUG" \
        --worker-bundle "system_interface=$WORK_DIR/system/apps/system_interface/imbue/system_interface/static" \
        --worker-bundle "chat=$WORK_DIR/system/apps/chat/imbue/chat/static" \
+       --worker-bundle "getting_started=$WORK_DIR/system/apps/getting_started/src/getting_started/static" \
+       --worker-bundle "files=$WORK_DIR/system/apps/files/static" \
+       --worker-bundle "routines=$WORK_DIR/system/apps/routines/src/routines_app/static" \
+       --worker-bundle "screen=$WORK_DIR/system/apps/screen/src/screen/static" \
+       --worker-bundle "style_guide=$WORK_DIR/system/apps/style_guide/src/style_guide_app/static" \
+       --worker-bundle "onboarding_checklist=$WORK_DIR/system/apps/onboarding_checklist/src/onboarding_checklist/static" \
+       --worker-bundle "system_monitor=$WORK_DIR/system/apps/system_monitor/src/system_monitor/static" \
        --keep-rollback-point --pass-scope "data/.tasks/harden/update-$SLUG/pass-scope.json"
    ```
 
