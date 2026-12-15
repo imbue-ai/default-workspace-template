@@ -101,3 +101,11 @@ def test_an_unreadable_npm_root_rebuilds_on_any_change_under_it(tmp_path: Path) 
 
     assert layout.is_npm_workspace
     assert _frontend_src(tmp_path, "system/apps/notes/frontend/src/main.ts")
+    # The backend changes under the npm root still get their own work.
+    plan = plan_apply(
+        ["system/config/mngr_plugins.toml", "system/apps/notes/pyproject.toml"],
+        (),
+        (),
+        layout,
+    )
+    assert plan.backend_manifest and plan.app_pyproject
