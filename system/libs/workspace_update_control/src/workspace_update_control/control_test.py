@@ -1644,7 +1644,6 @@ def test_an_update_now_after_a_start_left_unanswered_repeats_its_attempt_under_t
     assert repeated_message == first_message
 
 
-
 def test_a_check_the_feed_cannot_answer_says_why_and_keeps_the_version_last_read(
     staged: StagedUpdateWorkspace,
 ) -> None:
@@ -1655,15 +1654,25 @@ def test_a_check_the_feed_cannot_answer_says_why_and_keeps_the_version_last_read
 
     answer = control.check_channel_version(now=_NOW + 60, fetch_channel_file=feed)
 
-    assert (answer["outcome"], answer["detail"]) == ("CHANNEL_UNREADABLE", "the feed is down")
+    assert (answer["outcome"], answer["detail"]) == (
+        "CHANNEL_UNREADABLE",
+        "the feed is down",
+    )
     kept = staged.read_state("channel-version.json")
     assert kept is not None
-    assert (kept["template_ref"], kept["read_at"], kept["checked_at"]) == ("minds-v0.9.0", _NOW, _NOW + 60)
+    assert (kept["template_ref"], kept["read_at"], kept["checked_at"]) == (
+        "minds-v0.9.0",
+        _NOW,
+        _NOW + 60,
+    )
 
 
 @pytest.mark.parametrize(
     ("settings", "outcome"),
-    [(None, "NO_UPDATE_SETTINGS"), (update_settings_document(feed_base_url=""), "NO_RELEASE_FEED")],
+    [
+        (None, "NO_UPDATE_SETTINGS"),
+        (update_settings_document(feed_base_url=""), "NO_RELEASE_FEED"),
+    ],
     ids=("no-settings", "no-feed"),
 )
 def test_a_check_with_no_feed_to_read_asks_nothing(
