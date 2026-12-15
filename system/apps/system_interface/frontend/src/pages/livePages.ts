@@ -237,8 +237,6 @@ interface LivePage {
    *  is still following its script, and whether that conversation asked for the tour. Null while it has said none,
    *  which is not the same as saying the conversation is over. */
   firstConversationStep: { readonly isPending: boolean; readonly isTourAsked: boolean } | null;
-  /** Whether the last handshake said the Imbue Studio desktop app draws a native right-click menu. */
-  greetedDrawsContextMenus: boolean;
   lastSentVisibility: boolean | null;
   /** Whether the page is hidden because its app is stopped; it reloads once the app runs again. */
   isHeldForStop: boolean;
@@ -744,14 +742,11 @@ export class LivePagesLayer implements PageDriver {
     for (const { page, box, stackIndex, isInteractive } of shown) {
       this.show(page, box, stackIndex, isInteractive, covered.has(page.windowId));
       // A page is told again when its desktop, or whether that desktop is being viewed, changed since: a terminal
-      // attaches to its session as a viewer or as a user by it. So it is when the chrome's word on drawing context
-      // menus arrives after the page's greeting: the page's element menu leaves some right-clicks to the chrome.
+      // attaches to its session as a viewer or as a user by it.
       if (
         desktop !== null &&
         page.greetedDesktopId !== null &&
-        (page.greetedDesktopId !== desktop.id ||
-          page.greetedIsViewing !== isViewing ||
-          page.greetedDrawsContextMenus !== this.store.getDrawsContextMenus())
+        (page.greetedDesktopId !== desktop.id || page.greetedIsViewing !== isViewing)
       ) {
         this.greet(page);
       }
@@ -1148,7 +1143,6 @@ export class LivePagesLayer implements PageDriver {
       isAgentWorking: false,
       isAvatarHeld: false,
       firstConversationStep: null,
-      greetedDrawsContextMenus: false,
       lastSentVisibility: null,
       isHeldForStop: false,
       isHidden: true,
@@ -1275,7 +1269,6 @@ export class LivePagesLayer implements PageDriver {
     });
     page.greetedDesktopId = desktopId;
     page.greetedIsViewing = isViewing;
-    page.greetedDrawsContextMenus = this.store.getDrawsContextMenus();
     sendToChildFrame(page.frame, SHELL_THEME, this.themeMessageFor(page, currentTheme(), isCurrentThemeRemembered()));
   }
 

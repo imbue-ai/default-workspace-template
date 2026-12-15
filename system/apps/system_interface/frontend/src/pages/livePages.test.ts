@@ -1130,12 +1130,11 @@ describe("the contract", () => {
     expect(spy.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, drawsContextMenus: false });
     spy.mockClear();
     store.setDrawsContextMenus(true);
-    layer.reconcile();
     expect(spy.mock.calls.map((call) => call[0])).toContainEqual(
       expect.objectContaining({ type: SHELL_HANDSHAKE, windowId: "win-1", drawsContextMenus: true }),
     );
     spy.mockClear();
-    layer.reconcile();
+    store.setDrawsContextMenus(true);
     expect(spy.mock.calls.map((call) => call[0].type)).not.toContain(SHELL_HANDSHAKE);
   });
 

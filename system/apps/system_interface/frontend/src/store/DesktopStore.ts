@@ -1388,7 +1388,7 @@ export class DesktopStore {
   setDrawsContextMenus(drawsContextMenus: boolean): void {
     if (this.drawsContextMenus === drawsContextMenus) return;
     this.drawsContextMenus = drawsContextMenus;
-    this.notifyListeners();
+    this.pageDriver?.greetAll();
   }
 
   /** Whether the embedder said it relays no provider sign-in, which each page is told in its handshake. */
