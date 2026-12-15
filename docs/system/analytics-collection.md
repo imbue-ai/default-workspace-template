@@ -35,12 +35,43 @@ Two of the feeds the script reads are written by this template's own
 services, whatever the plan: the share gateway's per-minute request counts
 (`events/gateway_requests/events.jsonl` under the services agent: which app,
 who asked, read or write, allowed or why not, never a path or an address;
-`system/services/share_gateway/README.md`) and the shell's `window_opened` and
-`window_input` client-activity events (which app a window was opened on,
-and which app you or a visitor interacted with in a given minute: the app and
-the window, never the path, the title, or what was typed or clicked). The
-gateway's per-request access log in `data/.state/share_gateway/access.log` is
-yours alone and is never collected.
+`system/services/share_gateway/README.md`) and the shell's `window_opened`,
+`window_closed` and `window_input` client-activity events (which app a window
+was opened or closed on, and which app you or a visitor interacted with in a
+given minute: the app and the window, and whether the client was yours or a
+visitor's, never the path, the title, or what was typed or clicked). The gateway's per-request access log in
+`data/.state/share_gateway/access.log` is yours alone and is never collected.
+
+The script also reads the shell's onboarding events from the same
+client-activity log: how the show-around tour ran (`tour_started`,
+`tour_card_shown`, `tour_paused`, `tour_ended`: which card, what started the
+tour, and whether it was finished or left), which entry of the onboarding
+checklist was clicked and whether it was already done
+(`checklist_item_clicked`), when each onboarding item became done
+(`checklist_item_done`), when an app you built first became one you can open
+(`user_app_built`: the app's name), when you first opened the workspace
+(`owner_arrived`, written only in a workspace created on a release that
+writes it, so an updated older workspace has none), which tile, template or app of Getting Started was
+used, and whether its link to the repository was clicked
+(`getting_started_action`: the tile's key, the catalog's own id of the
+template or app, or a Showcase app's slug, never what you searched for, the message it starts, or the
+repository's address), when
+the first run's "connect an AI" page was shown and whether it was left with a
+provider connected (`provider_step_shown`, `provider_step_done`), when an
+AI provider was connected, signed in to again, or removed (`provider_connected`,
+`provider_disconnected`: which kind of provider, how many are connected, the
+account's number among that provider's accounts, and whether its credential is
+a subscription's or an API key, never the account, its name, or its
+credential), and which suggestion of the first conversation was picked
+(`first_chat_suggestion_clicked`: the suggestion's fixed id, and whether the
+pick was yours, never its words or an idea's name). It also takes a reading of
+the workspace's onboarding state on each run: the tour's record, the times the
+onboarding markers were set, whether the first run's provider page was
+finished, how far the first conversation's opening script got and whether it
+asked for the tour, which kinds of AI provider are connected and when each was
+first and last signed in (never an account's name), and when you first opened
+the workspace and last typed or clicked in it (never your email or account
+id).
 
 The script also reads how hard the machine is working, from what this
 template's System Monitor sampler and memory guard already record

@@ -27,10 +27,14 @@
  * control of the chrome, ringed while the card is up, or said by the agent's avatar. It is shown while the
  * tour is idle, in place of another coach card, and in place of the tour's last card, which it closes as that card's
  * own button would; it gives way to a tour that starts.
+ *
+ * The controller reports how a run goes (``TourActivity``) for the shell's client-activity log. A run a reload cuts
+ * off reports no end.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { postJson, requestJson } from "@imbue/workspace-ui/src/models/http";
+import type { TourActivity, TourTrigger } from "./onboardingActivity";
 import type { ChromeAnchor, CoachPlace, TourAction, TourCard } from "./tourCards";
 import { TOUR_CARDS, isPageTarget } from "./tourCards";
 
@@ -170,6 +174,8 @@ export interface TourControllerDependencies {
   readonly redraw: () => void;
   /** Do in the shell what the tour asks for (``TourAction``). A controller without one skips the actions. */
   readonly performAction?: (action: TourAction) => void;
+  /** Take a report of how the tour runs, for the shell's activity log. A controller without one reports nothing. */
+  readonly report?: (activity: TourActivity) => void;
   readonly schedule?: (callback: () => void, delayMs: number) => void;
   readonly cards?: readonly TourCard[];
   readonly startAfterWorkingMs?: number;
@@ -302,7 +308,7 @@ export class TourController {
       if (this.isFirstConversationPending || !this.deps.isAutoStartAllowed() || this.record === null) return;
       const due = this.startDue(this.record);
       if (due === "checklist") this.offerChecklist();
-      else if (due === "tour") this.begin();
+      else if (due === "tour") this.begin("auto");
     }, this.startAfterWorkingMs);
   }
 
@@ -320,30 +326,46 @@ export class TourController {
     );
   }
 
-  /** Start from the first card, whether or not the tour has run before. */
-  start(): void {
+  /** Start from the first card, whether or not the tour has run before; ``trigger`` says what asked. */
+  start(trigger: "launcher" | "checklist" = "launcher"): void {
     this.startGeneration += 1;
-    this.begin();
+    this.begin(trigger);
   }
 
-  /** Show the first card. A record that says finished stays so: the tour run again is still one the workspace has
-   *  been through. */
-  private begin(): void {
-    this.apply(startTour());
+  /** Show the first card, as the first of a run ``trigger`` began. A record that says finished stays so: the tour
+   *  run again is still one the workspace has been through. */
+  private begin(trigger: TourTrigger): void {
+    this.deps.report?.({ kind: "tour_started", trigger, cardId: this.cards[0].id });
+    this.apply(startTour(), true);
     void this.persist({ isSeen: true });
   }
 
   next(): void {
-    const isCardShown = this.state.phase === "card";
-    const next = nextCard(this.state, this.cards);
+    const before = this.state;
+    const next = nextCard(before, this.cards);
     this.apply(next);
-    if (isCardShown && next.phase === "idle") void this.persist({ isSeen: true, isFinished: true });
+    if (before.phase === "card" && next.phase === "idle") {
+      this.reportEnded("completed", before.index);
+      void this.persist({ isSeen: true, isFinished: true });
+    }
+  }
+
+  private reportEnded(outcome: "completed" | "exited", index: number): void {
+    this.deps.report?.({
+      kind: "tour_ended",
+      outcome,
+      cardId: this.cards[index].id,
+      cardIndex: index,
+      cardCount: this.cards.length,
+    });
   }
 
   /** Leave the tour from the card on screen: it is put away and recorded finished, and nothing else comes up. */
   exit(): void {
-    if (this.state.phase !== "card") return;
-    this.apply(exitTour(this.state));
+    const before = this.state;
+    if (before.phase !== "card") return;
+    this.apply(exitTour(before));
+    this.reportEnded("exited", before.index);
     void this.persist({ isSeen: true, isFinished: true });
   }
 
@@ -384,11 +406,21 @@ export class TourController {
     return this.lastWrite;
   }
 
-  private apply(next: TourState): void {
+  /** Move to ``next``; ``isRunBeginning`` says its card is the first of a run, shown anew even when the same card
+   *  was already up. */
+  private apply(next: TourState, isRunBeginning = false): void {
     const isLastCardArriving = !isLastCardShown(this.state, this.cards) && isLastCardShown(next, this.cards);
     const cardBefore = cardShown(this.state, this.cards);
     this.state = next;
     const cardNow = cardShown(next, this.cards);
+    if (next.phase === "card" && (isRunBeginning || cardNow !== cardBefore)) {
+      this.deps.report?.({
+        kind: "tour_card_shown",
+        cardId: this.cards[next.index].id,
+        cardIndex: next.index,
+        cardCount: this.cards.length,
+      });
+    }
     const anchor = chromeAnchorShown(next, this.cards);
     if (anchor !== this.lastAnchor) {
       this.lastAnchor = anchor;

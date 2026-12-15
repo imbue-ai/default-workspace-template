@@ -32,8 +32,14 @@ video from the bucket's origin (`SHOWCASE_MEDIA_ORIGIN` in `pages.py`). The temp
 read only for what each app's template needs. Every action starts a chat through one contract
 message, `shell:start-with-text`, which the desktop runs as its launcher's primary text action;
 the page names no app, and the Getting Started window stays where it is while the chat comes up
-beside it. The page wears the workspace's theme: it is built only from the shared components and
-design tokens (`[theming] mode = "tokens"` in `app.toml`).
+beside it. A card's pop-over opened, "Add to my workspace" taken (in the pop-over or under a reel),
+and a click on the pop-over's link to the repository are each told to the shell too
+(`shell:onboarding-activity`), which keeps them in its client-activity log as
+`getting_started_action` events (`template_opened`, `template_adopted`,
+`template_repository_opened`; desktop contracts.md section 6) with the app's slug, never the
+message the action starts or the repository's address. The page wears the workspace's theme: it
+is built only from the shared components and design tokens (`[theming] mode = "tokens"` in
+`app.toml`).
 
 The page is set in the brand typefaces: Caslon Ionic for the heading and featured titles, ABC
 Diatype Semi-Mono for the overlines and tags, and ABC Diatype for the body (the lead line

@@ -473,6 +473,27 @@ describe("saving", () => {
     expect(isLayoutDirty(store.getState())).toBe(false);
   });
 
+  it("reads the layout again when a read taken before its own save is answered after that save", async () => {
+    const store = await startedStore();
+    store.minimizeWindow("win-1");
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    // The shell announces a write of its own (a page's reported path), and this window's read of it reaches the
+    // shell before the save of the gesture below, and is answered after that save is.
+    const answerRead = api.holdLayoutAnswers();
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-0000000000000000" });
+    store.restoreWindow("win-1");
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(api.layoutOf("home", CLIENT).placements[0].is_minimized).toBe(false);
+    api.layoutAnswerGate = null;
+    answerRead();
+    await settle();
+    expect(placementOf(store.getState().layout, "win-1").is_minimized).toBe(false);
+    expect(store.getState().layout.updated_at).toBe(api.layoutOf("home", CLIENT).updated_at);
+    expect(isLayoutDirty(store.getState())).toBe(false);
+  });
+
   it("ignores the broadcast of its own save and refetches for anyone else's", async () => {
     const store = await startedStore();
     store.minimizeWindow("win-1");
@@ -1536,11 +1557,50 @@ describe("opening", () => {
   });
 });
 
+describe("the onboarding reports", () => {
+  const STARTED = { kind: "tour_started", trigger: "launcher", cardId: "agent" } as const;
+
+  it("go to the shell under this client, for the owner and for a viewer not yet known", async () => {
+    const store = await startedStore();
+    store.reportOnboardingActivity(STARTED);
+    setOwnIdentityForTesting({ owner: true, user_id: "", email: "", participant: "owner" });
+    store.reportOnboardingActivity({ kind: "tour_card_shown", cardId: "agent", cardIndex: 0, cardCount: 10 });
+
+    expect(api.calls.filter((call) => call.startsWith("reportOnboardingActivity"))).toEqual([
+      `reportOnboardingActivity:${CLIENT}:tour_started`,
+      `reportOnboardingActivity:${CLIENT}:tour_card_shown`,
+    ]);
+  });
+
+  it("are not made by a visitor's page, whose tour is not the owner's onboarding", async () => {
+    const store = await startedStore();
+    setOwnIdentityForTesting({ owner: false, user_id: "user-bob-0001", email: "bob@example.com", participant: "bob" });
+
+    store.reportOnboardingActivity(STARTED);
+
+    expect(api.onboardingActivities).toEqual([]);
+  });
+
+  it("that the shell refuses are a console warning and nothing the person sees", async () => {
+    const store = await startedStore();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    api.refusal = "refused";
+
+    store.reportOnboardingActivity(STARTED);
+    await settle();
+
+    expect(warn).toHaveBeenCalledWith("[si] could not report tour_started", expect.any(Error));
+    expect(store.toasts.current()).toEqual([]);
+    warn.mockRestore();
+  });
+});
+
 describe("windows", () => {
-  it("closes for everyone and drops the placement", async () => {
+  it("closes for everyone, as this client's doing, and drops the placement", async () => {
     const store = await startedStore();
     await store.closeWindow("win-1");
     expect(api.calls).toContain("closeWindow:home:win-1");
+    expect(api.closingClientIds).toEqual([CLIENT]);
     expect(activePlacements(store.getState()).map((placement) => placement.window_id)).toEqual(["win-2"]);
   });
 

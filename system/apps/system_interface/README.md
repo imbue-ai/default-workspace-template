@@ -76,7 +76,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `/api/browsers/<browser>/arrive` a page posts first, and
   `/api/browsers/<browser>/client`, which a page whose arrival failed asks
   which client it is), client activity
-  (`/api/client-activity`), the inventory (`/api/inventory`), each client's
+  (`/api/client-activity`, and the chat app's provider and first-conversation
+  reports and the page's own onboarding reports, `/api/provider-activity`,
+  `/api/first-chat-activity` and `/api/onboarding-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
   (`/api/clients/<client>/shown`, which only the phone layout posts, so the
@@ -311,7 +313,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
 offered), `shortcut_names.json` (what each shortcut's app and launch path were
@@ -319,9 +321,27 @@ called while the app was registered), `placements/<desktop>/<client>.json`,
 `window_paths/<client>.json` (a client's own paths for independent windows),
 `clients.json`, `users.json` (the desktop made for each visiting user),
 `visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
-`avatar_selection.json`, and the client-activity
+`avatar_selection.json`, `onboarding_facts.json` (the onboarding facts already
+written to the log below, so each is written once), and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
-reads). Wallpapers are listed from `static/wallpapers/` (bundled) and
+reads). Beside messages and desktop switches the log records every window
+opened and closed and input in a window once a minute, each saying whether its
+client is the owner's (`is_owner`), and what was done with the
+onboarding surfaces: how the show-around tour ran, which entry of the
+onboarding checklist was clicked, which tile,
+template or app of Getting Started was used, the first run's provider page shown and left, an AI
+provider connected or removed (with the account's number among its lane's and
+whether its credential is a subscription's or an API key), and which
+suggestion of the first conversation was picked, by its fixed id. The shell also writes three facts itself, each
+once per workspace: an onboarding item becoming done (`checklist_item_done`,
+found as the shell starts, on a change of the registry or of the onboarding
+markers, which it watches, and as a client arrives), an app the user built
+first registered as one a person can open (`user_app_built`), and the owner's
+first arrival (`owner_arrived`, only in a workspace whose first boot left
+`log_owner_arrival`; one an update brought to this release never writes it). Those events hold members of fixed sets and
+short identifiers only (an app, a card's id, a kind of provider, a count),
+never a path, a title, text a person typed, or an account's name
+(`docs/system/blueprint/desktop-interface/contracts.md` section 6). Wallpapers are listed from `static/wallpapers/` (bundled) and
 `data/.apps/system_interface/wallpapers/` (files the user adds); avatar designs
 an agent registers live in `data/.apps/system_interface/avatars/catalog.json`
 beside the seven bundled ones (`docs/system/avatar-designs.md`). Presence lives

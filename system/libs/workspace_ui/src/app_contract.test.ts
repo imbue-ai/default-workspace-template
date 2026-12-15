@@ -28,6 +28,7 @@ import {
   SHELL_AVATAR_FLIGHT_TAKEN,
   SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
@@ -305,7 +306,7 @@ describe("connectToShell", () => {
     ]);
   });
 
-  it("posts focused, location, openPath, the text start, the ask, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, sendMessage, and openLink with the contract shapes", () => {
+  it("posts focused, location, openPath, the text start, the ask, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, reportOnboardingActivity, sendMessage, and openLink with the contract shapes", () => {
     const parent = shellFramed();
     const live = connection as ShellConnection;
 
@@ -325,6 +326,12 @@ describe("connectToShell", () => {
     live.firstConversationStep(true, false);
     live.firstConversationStep(false, true);
     live.startTour();
+    live.reportOnboardingActivity({ kind: "checklist_item_clicked", itemId: "new_chat", isDone: true });
+    live.reportOnboardingActivity({
+      kind: "getting_started_action",
+      actionKind: "template_adopted",
+      actionKey: "orchard",
+    });
     live.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
     live.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
 
@@ -345,6 +352,16 @@ describe("connectToShell", () => {
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
+      [{ type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "new_chat", isDone: true }, "*"],
+      [
+        {
+          type: SHELL_ONBOARDING_ACTIVITY,
+          kind: "getting_started_action",
+          actionKind: "template_adopted",
+          actionKey: "orchard",
+        },
+        "*",
+      ],
       [{ type: SHELL_MESSAGE, message: { type: "open:file", path: "/home/user/plan.md" } }, "*"],
       [{ type: SHELL_OPEN_LINK, url: "http://files-ab12cd34.host-0123.localhost:8421/" }, "*"],
     ]);

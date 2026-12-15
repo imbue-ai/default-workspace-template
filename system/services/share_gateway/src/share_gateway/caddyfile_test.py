@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import socket
+import ssl
 import subprocess
 import threading
 from collections.abc import Generator
@@ -24,6 +25,7 @@ from share_gateway.caddyfile import render_compression
 from share_gateway.caddyfile import render_service_route
 from share_gateway.caddyfile import render_web_client_access
 from share_gateway.testing import origins_that_look_like
+from share_gateway.testing import self_signed_dns_certificate_and_key
 
 _DOMAIN = "host-" + "a" * 32 + "." + "b" * 32 + ".us1.imbueminds.com"
 _AUTH_LABEL = "auth-x7k9q2w1"
@@ -560,6 +562,83 @@ def test_caddy_compresses_a_plain_get_but_not_a_head_a_range_or_an_event_stream(
             assert stream.read() == b"data: hello\n\n"
     finally:
         _STREAM_RELEASED.set()
+        backend.shutdown()
+
+
+# What the Datalib app sends (system/apps/datalib/launch_datalib_http.py): any https page may frame it, so the
+# gateway's own policy is all that keeps a stranger's page from doing so.
+_LOOSE_APP_POLICY = "frame-ancestors http://localhost:* http://127.0.0.1:* https:"
+
+
+class _LooselyFramedAppAndGateway(BaseHTTPRequestHandler):
+    """An app that lets any https page frame it, and the gateway's auth step admitting every request to it."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_GET(self) -> None:
+        is_auth_step = self.path == "/_auth/verify"
+        body = b"" if is_auth_step else b"<h1>app</h1>"
+        self.send_response(200)
+        if not is_auth_step:
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Security-Policy", _LOOSE_APP_POLICY)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _https_get(port: int, host: str, path: str) -> http.client.HTTPResponse:
+    """GET ``path`` from the share origin ``host``, served on loopback ``port`` under a certificate nobody signed."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    connection = http.client.HTTPConnection(host, port, timeout=10)
+    connection.sock = context.wrap_socket(
+        socket.create_connection(("127.0.0.1", port), timeout=10), server_hostname=host
+    )
+    connection.request("GET", path, headers={"Host": host})
+    return connection.getresponse()
+
+
+def test_caddy_sends_the_share_s_framing_policy_beside_an_app_s_own(tmp_path: Path) -> None:
+    """A browser enforces every policy it is sent, so an app may leave who can frame it to the gateway only as long
+    as the gateway's policy arrives next to the app's, neither replacing the other. The whole rendered file, run by
+    caddy in front of an app that lets any https page frame it. Skipped where no caddy is installed, as the adapt
+    test is."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+    cert_pem, key_pem = self_signed_dns_certificate_and_key([_DOMAIN, f"*.{_DOMAIN}"], days_valid=1)
+    cert_path, key_path = tmp_path / "cert.pem", tmp_path / "key.pem"
+    cert_path.write_text(cert_pem)
+    key_path.write_text(key_pem)
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), _LooselyFramedAppAndGateway)
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    port = _free_port()
+    rendered = render_caddyfile(
+        workspace_domain=_DOMAIN,
+        apps=[RegisteredApp("my-app", "my-app-cccc3333", "127.0.0.1", backend.server_port, is_grantable=True)],
+        auth_label=_AUTH_LABEL,
+        tls_cert_path=cert_path,
+        tls_key_path=key_path,
+        https_port=port,
+        gateway_port=backend.server_port,
+        chrome_origin=_CHROME_ORIGIN,
+        access_log_path=tmp_path / "access.log",
+    )
+    # The admin port is one fixed number, which another caddy on this machine may hold.
+    assert "admin localhost:2019" in rendered
+    try:
+        with _caddy_running(caddy, rendered.replace("admin localhost:2019", "admin off"), tmp_path):
+            answer = _https_get(port, f"my-app-cccc3333.{_DOMAIN}", "/")
+            assert (answer.status, answer.read()) == (200, b"<h1>app</h1>")
+            assert sorted(answer.headers.get_all("Content-Security-Policy", [])) == sorted(
+                [_LOOSE_APP_POLICY, f"frame-ancestors {build_frame_ancestors_policy(_DOMAIN, _CHROME_ORIGIN)}"]
+            )
+    finally:
         backend.shutdown()
 
 

@@ -1,1 +1,0 @@
-Changed: The boot that finds the creator's initial data runs `caretaker handed-over` before the routines tick is laid down, so a pool host's Caretaker, whose first check ran at the bake, starts its clock again at handover and does not introduce itself in the user's first minutes.

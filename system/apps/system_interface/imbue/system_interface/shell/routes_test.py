@@ -14,12 +14,15 @@ from app_manifest.manifest import WindowOpensAt
 from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.registry import RegistryRow
+from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_repo_file
 from disk_headroom.full import DISK_FULL_HTTP_STATUS
 from disk_headroom.full import DISK_FULL_MESSAGE
 from flask import Flask
 from flask.testing import FlaskClient
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
+from onboarding_activity.markers import mark
 from workspace_layout.ops import OpRequester
 from workspace_layout.ops import PLACEABLE_STATES
 from workspace_layout.primitives import ClientId
@@ -62,6 +65,9 @@ from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
 from imbue.system_interface.shell.liveness import probe_all_app_liveness
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
+from imbue.system_interface.shell.onboarding_facts import ONBOARDING_FACTS_FILENAME
+from imbue.system_interface.shell.onboarding_facts import OwnerArrival
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
@@ -264,6 +270,481 @@ def test_an_unplaced_op_open_is_recorded_with_no_client(client: FlaskClient, app
 
     (event,) = [event for event in _shell(app).activity.read_events() if event["type"] == "window_opened"]
     assert (event["client_id"], event["app"], event["is_new"], event["requester"]) == ("", "files", True, "chat")
+
+
+def _events_of(app: Flask, *event_types: str) -> list[dict[str, Any]]:
+    """The log's events of the given types, without the envelope's time and id."""
+    return [
+        {key: value for key, value in event.items() if key not in ("timestamp", "event_id", "source")}
+        for event in _shell(app).activity.read_events()
+        if event["type"] in event_types
+    ]
+
+
+def test_every_window_close_is_recorded_with_the_client_that_asked_when_one_did(
+    client: FlaskClient, app: Flask, fake_supervisor: FakeSupervisorServer
+) -> None:
+    """Section 6: a ``window_closed`` per close, naming the app and the window but never the path: a client's own
+    close names it, an op's the client it targets and its requester, and a body-less close, one naming a client the
+    shell has never seen, an app quit and a deleted desktop none."""
+    fake_supervisor.statename_by_program["terminal"] = "RUNNING"
+    _register_client(app, "c1", "home")
+    by_page = _open_window(client, "files", "/private/folder/").get_json()["window"]["id"]
+    by_op = _open_window(client, "files", "/other/").get_json()["window"]["id"]
+    by_script = _open_window(client, "files", "/third/").get_json()["window"]["id"]
+    by_stranger = _open_window(client, "files", "/fourth/").get_json()["window"]["id"]
+    by_quit = _open_window(client, "terminal", "/").get_json()["window"]["id"]
+    work = client.post("/api/desktops", json={"name": "Work"}).get_json()["id"]
+    with_desktop = client.post(
+        f"/api/desktops/{work}/windows", json={"app": "files", "path": "/work/", "client_id": "c1"}
+    ).get_json()["window"]["id"]
+
+    assert client.post(f"/api/desktops/home/windows/{by_page}/close", json={"client_id": "c1"}).status_code == 204
+    # A second close of the same window closes nothing and records nothing.
+    assert client.post(f"/api/desktops/home/windows/{by_page}/close", json={"client_id": "c1"}).status_code == 204
+    assert _op(client, "close", {"window": by_op, "client": "c1"}, _TERMINAL_REQUESTER).status_code == 200
+    assert client.post(f"/api/desktops/home/windows/{by_script}/close").status_code == 204
+    stranger = {"client_id": "a-client-nobody-arrived-as"}
+    assert client.post(f"/api/desktops/home/windows/{by_stranger}/close", json=stranger).status_code == 204
+    _shell(app).quit_app("terminal")
+    assert fake_supervisor.statename_by_program["terminal"] == "STOPPED"
+    assert client.post(f"/api/desktops/{work}/delete").status_code == 200
+
+    assert [
+        (event["client_id"], event["desktop_id"], event["app"], event["window_id"], event["requester"])
+        for event in _events_of(app, "window_closed")
+    ] == [
+        ("c1", "home", "files", by_page, ""),
+        ("c1", "home", "files", by_op, "terminal:terminal-7"),
+        ("", "home", "files", by_script, ""),
+        ("", "home", "files", by_stranger, ""),
+        ("", "home", "terminal", by_quit, ""),
+        ("", work, "files", with_desktop, ""),
+    ]
+    assert all("path" not in event and "title" not in event for event in _events_of(app, "window_closed"))
+
+
+def test_a_close_naming_a_client_off_its_rule_is_refused_and_closes_nothing(client: FlaskClient, app: Flask) -> None:
+    window = _open_window(client, "files", "/").get_json()["window"]["id"]
+
+    refused = client.post(f"/api/desktops/home/windows/{window}/close", json={"client_id": "not a client id"})
+
+    assert refused.status_code == 400
+    assert [entry["id"] for entry in _desktop_windows(client)] == [window]
+    assert _events_of(app, "window_closed") == []
+
+
+_TOUR_REPORTS: list[dict[str, Any]] = [
+    {"kind": "tour_started", "client_id": "c1", "trigger": "launcher", "card_id": "agent"},
+    {"kind": "tour_card_shown", "client_id": "c1", "card_id": "agent", "card_index": 0, "card_count": 10},
+    {"kind": "tour_paused", "client_id": "c1", "card_id": "agent", "resume_card_id": "workspace"},
+    {
+        "kind": "tour_ended",
+        "client_id": "c1",
+        "outcome": "completed",
+        "card_id": "done",
+        "card_index": 9,
+        "card_count": 10,
+    },
+    {"kind": "checklist_item_clicked", "client_id": "c1", "app": "files", "item_id": "new_chat", "is_done": True},
+    {
+        "kind": "getting_started_action",
+        "client_id": "c1",
+        "app": "files",
+        "action_kind": "start_tile",
+        "action_key": "build-app",
+    },
+    {
+        "kind": "getting_started_action",
+        "client_id": "c1",
+        "app": "files",
+        "action_kind": "template_repository_opened",
+        "action_key": "pantry",
+    },
+]
+
+
+def test_each_onboarding_report_is_written_as_an_event_of_its_kind(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the report's ``kind`` is the event's ``type``, and its fields are the event's."""
+    _register_client(app, "c1", "home")
+    for report in _TOUR_REPORTS:
+        assert client.post("/api/onboarding-activity", json=report).status_code == 204
+
+    assert _events_of(app, *(report["kind"] for report in _TOUR_REPORTS)) == [
+        {"type": report["kind"], **{key: value for key, value in report.items() if key != "kind"}}
+        for report in _TOUR_REPORTS
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"kind": "tour_begun", "client_id": "c1"}, id="a kind this shell does not know"),
+        pytest.param(
+            {"kind": "tour_started", "client_id": "c1", "trigger": "because I felt like it", "card_id": "agent"},
+            id="a trigger outside the set",
+        ),
+        pytest.param(
+            {"kind": "tour_started", "client_id": "c1", "trigger": "auto", "card_id": "The agent, and what it does"},
+            id="a card id that is a sentence",
+        ),
+        pytest.param(
+            {"kind": "tour_card_shown", "client_id": "c1", "card_id": "agent", "card_index": 0, "card_count": 5000},
+            id="a card count out of range",
+        ),
+        pytest.param(
+            {"kind": "checklist_item_clicked", "client_id": "c1", "app": "files", "item_id": "my own", "is_done": 1},
+            id="an item the checklist does not have",
+        ),
+        pytest.param(
+            {"kind": "checklist_item_done", "client_id": "c1", "app": "files", "item_id": "tour"},
+            id="a done item, which no page reports",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "start_tile",
+                "action_key": "Help me build an app that tracks my spending",
+            },
+            id="a prompt as the key",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "template_repository_opened",
+                "action_key": "https://github.com/someone/pantry",
+            },
+            id="a repository's address as the key",
+        ),
+        pytest.param(
+            {
+                "kind": "getting_started_action",
+                "client_id": "c1",
+                "app": "files",
+                "action_kind": "start_tile",
+                "action_key": "build-app",
+                "text": "what I searched for",
+            },
+            id="a field the report does not have",
+        ),
+        pytest.param(
+            {"kind": "tour_paused", "client_id": "c 1", "card_id": "agent", "resume_card_id": "workspace"},
+            id="a client id off its rule",
+        ),
+    ],
+)
+def test_an_onboarding_report_with_anything_outside_its_fixed_sets_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/onboarding-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_an_onboarding_report_from_a_visitor_an_unknown_client_or_an_unregistered_app_writes_nothing(
+    client: FlaskClient, app: Flask
+) -> None:
+    _register_client(app, "c1", "home")
+    visitors = client.post("/api/onboarding-activity", json=_TOUR_REPORTS[0], headers=identity_headers(_BOB_IDENTITY))
+    assert visitors.status_code == 403
+
+    # A client the shell has never seen, and an app that is not registered, are dropped rather than refused.
+    unknown_client = {**_TOUR_REPORTS[0], "client_id": "a-client-nobody-arrived-as"}
+    assert client.post("/api/onboarding-activity", json=unknown_client).status_code == 204
+    for page_report in _TOUR_REPORTS[4:]:
+        unregistered = {**page_report, "app": "no-such-app"}
+        assert client.post("/api/onboarding-activity", json=unregistered).status_code == 204
+
+    assert _shell(app).activity.read_events() == []
+
+
+def test_the_owners_first_arrival_is_written_once_and_a_visitors_never(client: FlaskClient, app: Flask) -> None:
+    """Section 6: one ``owner_arrived`` per workspace, naming the first client the owner's page loaded in; a
+    visitor's arrival before it, and every arrival after it, writes none."""
+    # A new workspace: its first boot left the mark.
+    _shell(app).state_directory.mkdir(parents=True, exist_ok=True)
+    (_shell(app).state_directory / LOG_OWNER_ARRIVAL_FILENAME).touch()
+    _arrive(client, "bob-laptop", _BOB)
+    assert _events_of(app, "owner_arrived") == []
+
+    owners_client_id = _arrive(client, "owner-laptop", None)["client_id"]
+    _arrive(client, "owner-laptop", None)
+    _arrive(client, "owner-phone", _OWNER)
+    _arrive(client, "alice-laptop", _ALICE)
+
+    assert _events_of(app, "owner_arrived") == [{"type": "owner_arrived", "client_id": owners_client_id}]
+
+
+def test_a_workspace_that_began_before_owner_arrivals_were_logged_never_writes_one(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Section 6: a workspace whose first boot left no ``log_owner_arrival`` (one an update brought to this build)
+    writes no ``owner_arrived``, and its owner's first arrival settles that, so a mark that turns up later does not
+    change it."""
+    _arrive(client, "owner-laptop", None)
+    (_shell(app).state_directory / LOG_OWNER_ARRIVAL_FILENAME).touch()
+    _arrive(client, "owner-phone", _OWNER)
+
+    assert _events_of(app, "owner_arrived") == []
+    assert _shell(app).onboarding_facts.read().owner_arrival == OwnerArrival.NEVER_WRITTEN
+
+
+def test_a_message_and_each_window_event_say_whether_their_client_is_the_owners(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Section 6: ``is_owner`` is true for the owner's client, false for a signed-in visitor's, and null for an
+    event that names no client; a message's is the reporting app's word, null when it gave none."""
+    owners = _arrive(client, "owner-laptop", None)["client_id"]
+    bobs = _arrive(client, "bob-laptop", _BOB)["client_id"]
+    bobs_desktop = _shell(app).active_desktop_of_client(bobs)
+    by_owner = _open_window(client, "files", "/one/", client_id=owners).get_json()["window"]["id"]
+    by_bob = client.post(
+        f"/api/desktops/{bobs_desktop}/windows", json={"app": "files", "path": "/two/", "client_id": bobs}
+    ).get_json()["window"]["id"]
+    by_nobody = _op(client, "open", {"app": "files", "path": "/three/"}, None).get_json()["window_id"]
+    for client_id, window_id in ((owners, by_owner), (bobs, by_bob)):
+        assert _heartbeat_with_input(client, client_id, [{"window_id": window_id, "app": "files"}]).status_code == 200
+    assert client.post(f"/api/desktops/home/windows/{by_owner}/close", json={"client_id": owners}).status_code == 204
+    assert (
+        client.post(f"/api/desktops/{bobs_desktop}/windows/{by_bob}/close", json={"client_id": bobs}).status_code
+        == 204
+    )
+    assert client.post(f"/api/desktops/home/windows/{by_nobody}/close").status_code == 204
+    for is_owner in (True, False, None):
+        report = message_report(owners, "home", "chat", "agent-1", "hello", is_owner=is_owner)
+        assert client.post("/api/client-activity", json=report.model_dump(mode="json")).status_code == 204
+    older_senders = {name: value for name, value in report.model_dump(mode="json").items() if name != "is_owner"}
+    assert client.post("/api/client-activity", json=older_senders).status_code == 204
+
+    def owner_flags(event_type: str) -> list[tuple[str, bool | None]]:
+        return [(event["client_id"], event["is_owner"]) for event in _events_of(app, event_type)]
+
+    assert owner_flags("window_opened") == [(owners, True), (bobs, False), ("", None)]
+    assert owner_flags("window_input") == [(owners, True), (bobs, False)]
+    assert owner_flags("window_closed") == [(owners, True), (bobs, False), ("", None)]
+    assert owner_flags("message") == [(owners, True), (owners, False), (owners, None), (owners, None)]
+
+
+def _item_done(item_id: str) -> dict[str, str]:
+    """A ``checklist_item_done`` as the shell writes it: the item, the checklist's app, and no client."""
+    return {"type": "checklist_item_done", "client_id": "", "app": "onboarding-checklist", "item_id": item_id}
+
+
+def _write_user_built_app(repo_root: Path, package: str, name: str) -> None:
+    """A package under ``repo_root`` that its user scaffolded: one the root project does not list, with a manifest."""
+    write_repo_file(repo_root, "pyproject.toml", '[project]\nname = "workspace"\nversion = "0.1.0"\n')
+    write_repo_file(
+        repo_root, f"system/apps/{package}/pyproject.toml", f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+    )
+    write_app_manifest(repo_root, package, f'name = "{name}"\ndisplay_name = "{name}"\nicon = "icon.svg"\n', True)
+
+
+def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_first_found(
+    client: FlaskClient, app: Flask, tmp_path: Path
+) -> None:
+    """Section 6: a ``checklist_item_done`` for each onboarding item the first time the shell finds it done, and a
+    ``user_app_built`` for each app the user built the first time the registry holds it as an app a person can
+    open; a later look writes neither again."""
+    shell = _shell(app)
+    shell.record_onboarding_facts()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == []
+
+    mark(Marker.SECOND_CHAT_STARTED)
+    shell.record_onboarding_facts()
+    shell.record_onboarding_facts()
+    new_chat_done = _item_done("new_chat")
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
+
+    # The app is on disk and registered while its sketch frames it, which is not yet an app a person can open.
+    _write_user_built_app(tmp_path / "repo", "todo_list", "todo-list")
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123", is_internal=True))
+    shell.inventory.reload_registry()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
+
+    # The registry change itself has the shell look: nothing else is called here.
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [
+        new_chat_done,
+        {"type": "user_app_built", "app": "todo-list"},
+        _item_done("build_app"),
+    ]
+
+    # The app unregistered and registered again, and an arrival, find nothing new.
+    write_two_app_registry(tmp_path)
+    shell.inventory.reload_registry()
+    write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+    _arrive(client, "owner-laptop", None)
+    assert len(_events_of(app, "checklist_item_done", "user_app_built")) == 3
+    assert json.loads((tmp_path / "state" / ONBOARDING_FACTS_FILENAME).read_text()) == {
+        "version": 1,
+        "done_item_ids": ["new_chat", "build_app"],
+        "built_app_names": ["todo-list"],
+        "owner_arrival": "never_written",
+    }
+
+
+def test_a_started_shell_writes_an_item_done_when_its_marker_is_set_and_one_found_done_as_a_client_arrives(
+    client: FlaskClient, app: Flask
+) -> None:
+    """The shell watches the marker directory, so an item whose marker another program sets is written without
+    anything asking the shell; and an arrival looks too, which covers a marker the watch did not see."""
+    shell = _shell(app)
+    mark(Marker.PERMISSION_REQUEST_FILED)
+    _arrive(client, "owner-laptop", None)
+    connect_data_done = _item_done("connect_data")
+    assert _events_of(app, "checklist_item_done") == [connect_data_done]
+
+    shell.start()
+    try:
+        mark(Marker.SECOND_CHAT_STARTED)
+        wait_for(
+            lambda: len(_events_of(app, "checklist_item_done")) == 2,
+            timeout=10.0,
+            error_message="the item was never written as done after its marker was set",
+        )
+    finally:
+        shell.stop()
+
+    assert _events_of(app, "checklist_item_done") == [
+        connect_data_done,
+        _item_done("new_chat"),
+    ]
+
+
+def test_each_provider_report_is_written_as_an_event_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the chat app's reports of the provider accounts, as counts and a lane; the provider page is left
+    connected when an account is, skipped otherwise. A client the shell has never seen is not named."""
+    _register_client(app, "c1", "home")
+    signed_in = {"account_seq": 3, "credential_kind": "subscription"}
+    reports: list[dict[str, Any]] = [
+        {"kind": "provider_step_shown", "client_id": "c1", "account_count": 0},
+        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1, **signed_in},
+        {"kind": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1, **signed_in},
+        {"kind": "provider_step_done", "client_id": "c1", "account_count": 1},
+        {"kind": "provider_disconnected", "lane": "anthropic", "account_count": 0, **signed_in},
+        # A chat app from before the account's seq and credential kind were reported.
+        {"kind": "provider_connected", "lane": "openai", "is_new_account": True, "account_count": 1},
+        {"kind": "provider_step_done", "client_id": "a-client-nobody-arrived-as", "account_count": 0},
+    ]
+    for report in reports:
+        assert client.post("/api/provider-activity", json=report).status_code == 204
+    assert client.post("/api/provider-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
+
+    assert _events_of(
+        app, "provider_step_shown", "provider_connected", "provider_step_done", "provider_disconnected"
+    ) == [
+        {"type": "provider_step_shown", "client_id": "c1", "connected_account_count": 0},
+        {"type": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1, **signed_in},
+        {"type": "provider_connected", "lane": "anthropic", "is_new_account": False, "account_count": 1, **signed_in},
+        {"type": "provider_step_done", "client_id": "c1", "outcome": "connected", "connected_account_count": 1},
+        {"type": "provider_disconnected", "lane": "anthropic", "account_count": 0, **signed_in},
+        {
+            "type": "provider_connected",
+            "lane": "openai",
+            "is_new_account": True,
+            "account_count": 1,
+            "account_seq": 0,
+            "credential_kind": "unknown",
+        },
+        {"type": "provider_step_done", "client_id": "", "outcome": "skipped", "connected_account_count": 0},
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"kind": "provider_renamed", "account_count": 1}, id="a kind this shell does not know"),
+        pytest.param({"kind": "provider_connected", "account_count": 1}, id="a sign-in with no lane"),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "my-own-provider", "account_count": 1}, id="a lane outside the set"
+        ),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "display": "someone@example.com"},
+            id="an account's name",
+        ),
+        pytest.param({"kind": "provider_step_done", "account_count": -1}, id="a negative count"),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "credential_kind": "oauth"},
+            id="a credential kind outside the set",
+        ),
+        pytest.param(
+            {"kind": "provider_connected", "lane": "openai", "account_count": 1, "account_seq": -1},
+            id="a negative seq",
+        ),
+    ],
+)
+def test_a_provider_report_with_anything_outside_its_fixed_sets_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/provider-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: FlaskClient, app: Flask) -> None:
+    """Section 6: the chat app's report of a suggestion picked in the first conversation, by the suggestion's id. A
+    client the shell has never seen is not named, and a report that says nothing of the sender is written as
+    ``null``."""
+    _register_client(app, "c1", "home")
+    reports: list[dict[str, Any]] = [
+        {"suggestion_id": "start-ideas", "client_id": "c1", "is_owner": True},
+        {"suggestion_id": "idea-3", "client_id": "a-client-nobody-arrived-as", "is_owner": False},
+        {"suggestion_id": "something-else"},
+    ]
+    for report in reports:
+        assert client.post("/api/first-chat-activity", json=report).status_code == 204
+    assert client.post("/api/first-chat-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
+
+    assert _events_of(app, "first_chat_suggestion_clicked") == [
+        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-ideas", "is_owner": True},
+        {"type": "first_chat_suggestion_clicked", "client_id": "", "suggestion_id": "idea-3", "is_owner": False},
+        {
+            "type": "first_chat_suggestion_clicked",
+            "client_id": "",
+            "suggestion_id": "something-else",
+            "is_owner": None,
+        },
+    ]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param({"suggestion_id": "Get ideas for what to make"}, id="the suggestion's words"),
+        pytest.param({"suggestion_id": "generated-1"}, id="a generated next-step suggestion"),
+        pytest.param({"suggestion_id": "build_app"}, id="a new-chat suggestion"),
+        pytest.param({"suggestion_id": "idea-0"}, id="an idea before the first"),
+        pytest.param({"client_id": "c1"}, id="no suggestion"),
+        pytest.param({"suggestion_id": "show-ideas", "label": "Show me some ideas"}, id="the label beside the id"),
+    ],
+)
+def test_a_first_chat_report_outside_the_fixed_set_is_refused_and_writes_nothing(
+    client: FlaskClient, app: Flask, report: dict[str, Any]
+) -> None:
+    assert client.post("/api/first-chat-activity", json=report).status_code == 400
+    assert _shell(app).activity.read_events() == []
+
+
+def test_a_log_that_cannot_be_written_fails_no_close_and_no_report(client: FlaskClient, app: Flask) -> None:
+    """The log is a record beside what happened: with a directory where its file goes, a window still closes and
+    the onboarding and provider reports are still answered."""
+    _register_client(app, "c1", "home")
+    activity = _shell(app).activity
+    activity.events_path.mkdir(parents=True)
+    window = _open_window(client, "files", "/").get_json()["window"]["id"]
+
+    assert client.post(f"/api/desktops/home/windows/{window}/close", json={"client_id": "c1"}).status_code == 204
+    assert _desktop_windows(client) == []
+    assert client.post("/api/onboarding-activity", json=_TOUR_REPORTS[0]).status_code == 204
+    connected = {"kind": "provider_connected", "lane": "anthropic", "is_new_account": True, "account_count": 1}
+    assert client.post("/api/provider-activity", json=connected).status_code == 204
+
+    activity.events_path.rmdir()
+    assert activity.read_events() == []
 
 
 def test_client_activity_is_appended_with_its_desktop(client: FlaskClient, app: Flask) -> None:

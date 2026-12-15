@@ -230,6 +230,7 @@ function bootstrap(own: OwnClient): void {
     // Unknown until the first heartbeat answers, and nobody's record is settled on a guess.
     isViewerOwner: () => getOwnIdentity()?.owner === true,
     performAction: (action) => runTourAction(desktopStore, action),
+    report: (activity) => desktopStore.reportOnboardingActivity(activity),
     startAfterWorkingMs: tourStartDelayFromSearch(window.location.search),
     redraw: () => m.redraw(),
   });

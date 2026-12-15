@@ -69,6 +69,7 @@ import {
   mentionRowsOf,
   textRowDisabledReason,
 } from "../model/launch";
+import type { OnboardingActivity } from "../model/onboardingActivity";
 import type { AppLaunch } from "../model/launch";
 import { applyPresence, getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { applyRoster, getRoster } from "../model/Roster";
@@ -286,7 +287,7 @@ export interface DesktopApi {
   launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome>;
   /** The ``show`` op for this client (contracts.md section 5.3): the shell chooses the window. */
   showPage(clientId: string, request: PageShowRequest): Promise<PageShowOutcome>;
-  closeWindow(desktopId: string, windowId: string): Promise<void>;
+  closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void>;
   reportWindowLocation(
     desktopId: string,
     windowId: string,
@@ -317,6 +318,7 @@ export interface DesktopApi {
     sender: string,
     isAppStartedFirst: boolean,
   ): Promise<MessageRelay>;
+  reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void>;
 }
 
 /** A message this page received, from the Imbue Studio chrome or from an app's frame: its type and its own fields. */
@@ -788,6 +790,9 @@ export class DesktopStore {
   private desktopRevisionHeard = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saveInFlight: Promise<void> | null = null;
+  // Bumped as the shell takes each of this window's layout saves: a layout read issued before the save's answer
+  // may have been taken before the save, and must not put back the layout the save replaced.
+  private layoutSavesAnswered = 0;
   private layoutFetchSequence = 0;
   private pageDriver: PageDriver | null = null;
   private hasSocketConnected = false;
@@ -2869,6 +2874,17 @@ export class DesktopStore {
     return true;
   }
 
+  /** Report what this client's person did with an onboarding surface (the tour, or what a page said of the
+   *  checklist or Getting Started) for the shell's activity log. The log's onboarding events are the owner's, in the
+   *  live workspace: a visitor's page and a preview shell report nothing. Best-effort: a report that does not go
+   *  through is a console warning and nothing else. */
+  reportOnboardingActivity(activity: OnboardingActivity): void {
+    if (isPreviewShell() || getOwnIdentity()?.owner === false) return;
+    this.deps.api.reportOnboardingActivity(this.deps.clientId, activity).catch((error: unknown) => {
+      console.warn(`[si] could not report ${activity.kind}`, error);
+    });
+  }
+
   /** What a relayed message that did not reach every app was for, by its type: a file to open, a link (named with
    *  the app that did not take it), a chat to show, or anything else. */
   private relayWhatFailed(type: string, error: unknown): string {
@@ -4212,7 +4228,7 @@ export class DesktopStore {
     // or it is lost.
     await this.flushPendingSave();
     try {
-      await this.deps.api.closeWindow(found.desktop.id, windowId);
+      await this.deps.api.closeWindow(found.desktop.id, windowId, this.deps.clientId);
     } catch (error) {
       this.toastFailure("This window couldn't be closed", error, {
         isLasting: false,
@@ -4769,6 +4785,7 @@ export class DesktopStore {
     const inFlight = this.deps.api
       .savePlacements(desktopId, request)
       .then((updatedAt) => {
+        this.layoutSavesAnswered += 1;
         this.dispatch({ type: "layout_saved", desktopId, version, updatedAt });
       })
       .catch((error: unknown) => {
@@ -4795,6 +4812,7 @@ export class DesktopStore {
     const desktopId = this.state.activeDesktopId;
     if (desktopId === null) return;
     const sequence = ++this.layoutFetchSequence;
+    const savesAnswered = this.layoutSavesAnswered;
     let layout: Layout;
     let viewport: PixelSize | null = null;
     try {
@@ -4810,6 +4828,10 @@ export class DesktopStore {
       return;
     }
     if (sequence !== this.layoutFetchSequence || desktopId !== this.state.activeDesktopId) return;
+    // One of this window's own saves was answered while the read was out, so the read may have been taken before
+    // that save: its stamp differs from the one the save gave this window, and taking it as the shell's newer
+    // layout would undo the gesture just saved (a window just restored would be minimized again). Read again.
+    if (savesAnswered !== this.layoutSavesAnswered) return this.refetchLayout();
     // The size the owner arranged the desktop in comes with every read of their layout, so it follows their
     // window as the layout does; every branch below redraws, which lays the letterbox out at the new size.
     this.viewedViewport = viewport;

@@ -32,7 +32,10 @@ edge kept.
 
 The items, their order, their words and the rule for done come from the
 `onboarding_activity` library (`system/libs/onboarding_activity`), which the
-chat's new-chat suggestions read too. The app stores nothing.
+chat's new-chat suggestions read too. The app stores nothing. A click on an
+entry is told to the shell (`shell:onboarding-activity`, with the entry's id
+and whether it was done), which keeps it in its client-activity log as a
+`checklist_item_clicked` (desktop contracts.md section 6).
 
 | Entry | Its words | A click | How the page asks for it |
 |---|---|---|---|

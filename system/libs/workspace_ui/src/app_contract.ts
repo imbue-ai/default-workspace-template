@@ -132,6 +132,11 @@ export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
  *  "Show me around" does. */
 export const SHELL_START_TOUR = "shell:start-tour";
 
+/** App to shell: something a person did with an onboarding surface (``ShellOnboardingActivity``), which the shell
+ *  writes to its client-activity log. It carries members of fixed sets and short identifiers only, never text a
+ *  person typed or a prompt; the shell drops a report that holds anything else. */
+export const SHELL_ONBOARDING_ACTIVITY = "shell:onboarding-activity";
+
 /** App to shell: the height in CSS pixels the page's content needs and the width it measured that height at
  *  (``{height, width}``), sent by ``reportContentHeight`` once greeted and whenever either changes. The shell draws
  *  the window that tall, its chrome added, when the app's manifest declares ``fits_content_height``, and ignores the
@@ -407,6 +412,31 @@ export interface ShellConnectionHandlers {
   capabilities?: ShellCapabilities;
 }
 
+/** Which part of the Getting Started page was used: a "Start something" tile, a template's or an app's detail page
+ *  opened, one of a detail page's two actions, or its link to the repository the template or app is published
+ *  from. */
+export type GettingStartedActionKind =
+  | "start_tile"
+  | "template_opened"
+  | "template_adopted"
+  | "template_new_workspace"
+  | "app_opened"
+  | "app_added"
+  | "app_new_workspace"
+  | "template_repository_opened"
+  | "app_repository_opened";
+
+/** What a ``shell:onboarding-activity`` reports: a click on an entry of the onboarding checklist (the item's id, and
+ *  whether it was done when clicked), or a use of the Getting Started page (which part, and the tile's key or the
+ *  template catalog's own id of the entry: lowercase letters, digits, ``-`` and ``_``, at most 64). */
+export type ShellOnboardingActivity =
+  | { readonly kind: "checklist_item_clicked"; readonly itemId: string; readonly isDone: boolean }
+  | {
+      readonly kind: "getting_started_action";
+      readonly actionKind: GettingStartedActionKind;
+      readonly actionKey: string;
+    };
+
 export interface ShellConnection {
   /** Whether anything frames this page; a top-level visit has no shell to talk to. */
   readonly isFramed: boolean;
@@ -452,6 +482,8 @@ export interface ShellConnection {
   firstConversationStep(isPending: boolean, isTourAsked: boolean): void;
   /** Ask the shell to run its show-around tour from the first card. */
   startTour(): void;
+  /** Tell the shell what a person did with an onboarding surface, for its activity log. */
+  reportOnboardingActivity(activity: ShellOnboardingActivity): void;
   /** Keep the shell told how tall ``content`` is (``SHELL_CONTENT_HEIGHT``) until the page disconnects, so the page of
    *  a window whose app declares ``fits_content_height`` is drawn as tall as its content, the window's chrome added.
    *  ``content`` holds all of the page's content at its own height: never an element sized to the window, whose
@@ -859,6 +891,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
       send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),
     startTour: () => send(SHELL_START_TOUR, {}),
+    reportOnboardingActivity: (activity: ShellOnboardingActivity) => send(SHELL_ONBOARDING_ACTIVITY, { ...activity }),
     reportContentHeight,
     sendMessage: (type: string, fields: Readonly<Record<string, unknown>>) =>
       send(SHELL_MESSAGE, { message: { ...fields, type } }),
