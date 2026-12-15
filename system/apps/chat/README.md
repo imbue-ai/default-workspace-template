@@ -484,7 +484,8 @@ shows as a notice (`account_switch_note.py`). The agent, its transcript, its tk 
 picked, its model settings stay; the record's `rebind` entry carries the state
 through a restart of the app, and a rebind on a one-agent chat drops the record
 again when it completes. There is no cancel (the agent restarts as soon as the
-armed switch's next message carries it out); a failed start or a model pick the
+switch is carried out: by the armed switch's next message, or, from a failed
+turn's card, once the account is picked); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
