@@ -1,0 +1,1 @@
+- Update `docs/design/antigravity-transcript-schema.md` for the agy 1.5.x tool surface and caption fields.

@@ -1,9 +1,9 @@
 /**
  * The vite plugin that ships the voice runtime's own code and model with an app's build, so no code loads from
- * a third-party host (the workspace-voice-input spec, D6): the ONNX Runtime WebAssembly the speech runtime loads,
- * the one the detector loads (each library embeds its own build, so each gets the set it expects), the detector's
- * audio worklet, and the detector's own model, which ships with its library. In a dev server the files stream
- * straight from ``node_modules``; a build emits them at the stable path the page's URLs name.
+ * a third-party host (the workspace-voice-input spec, D6): the ONNX Runtime WebAssembly the speech runtime loads (the
+ * engine worker runs the detector's model on it too), the detector's audio worklet, and the detector's own model,
+ * which ships with its library. In a dev server the files stream straight from ``node_modules``; a build emits them
+ * at the stable path the page's URLs name.
  */
 
 import fs from "node:fs";
@@ -30,10 +30,7 @@ const CONTENT_TYPES: Record<string, string> = {
 function runtimeAssets(): RuntimeAsset[] {
   const require = createRequire(import.meta.url);
   const transformersDist = path.dirname(require.resolve("@huggingface/transformers"));
-  const vadWebEntry = require.resolve("@ricky0123/vad-web");
-  const vadWebDist = path.dirname(vadWebEntry);
-  // The detector's own ONNX Runtime, wherever the package manager put it relative to the detector.
-  const vadOrtDist = path.dirname(createRequire(vadWebEntry).resolve("onnxruntime-web"));
+  const vadWebDist = path.dirname(require.resolve("@ricky0123/vad-web"));
   const assets: RuntimeAsset[] = [
     {
       served: "transformers-ort/ort-wasm-simd-threaded.jsep.mjs",
@@ -43,8 +40,6 @@ function runtimeAssets(): RuntimeAsset[] {
       served: "transformers-ort/ort-wasm-simd-threaded.jsep.wasm",
       source: path.join(transformersDist, "ort-wasm-simd-threaded.jsep.wasm"),
     },
-    { served: "vad-ort/ort-wasm-simd-threaded.mjs", source: path.join(vadOrtDist, "ort-wasm-simd-threaded.mjs") },
-    { served: "vad-ort/ort-wasm-simd-threaded.wasm", source: path.join(vadOrtDist, "ort-wasm-simd-threaded.wasm") },
     { served: "vad/vad.worklet.bundle.min.js", source: path.join(vadWebDist, "vad.worklet.bundle.min.js") },
     { served: "vad/silero_vad_v5.onnx", source: path.join(vadWebDist, "silero_vad_v5.onnx") },
   ];

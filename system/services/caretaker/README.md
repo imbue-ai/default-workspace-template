@@ -19,7 +19,8 @@ usage, one line in the routine's run list. It reads:
 
 - **What is wrong**, through five probes (`findings.py`). Three are problems
   acted on the night they are found: routines that are failing, overdue, broken
-  or waiting on the user (never its own), services supervisord reports as
+  or waiting on the user, or whose command runs keep succeeding while their logs
+  report failures (never its own), services supervisord reports as
   `FATAL`, `BACKOFF` or `EXITED` when their state is not one they are expected
   to be in, and a disk at 85% or more as `disk-headroom` reads it (on a cloud
   machine the disk quota can fill before the disk does). Two are gathered into
@@ -27,9 +28,9 @@ usage, one line in the routine's run list. It reads:
   processes the memory guard stopped. The state keeps how far the last note's
   scan read each log, and the next scan starts there (a rotated or truncated
   log is read from its start), so an error is told once even when its line
-  carries no date. The services and their logs are read
-  through `app_error_scan`, the same survey the `check-app-errors` skill
-  reports.
+  carries no date. The services, their logs and the routines that succeed
+  while logging failures are read through `app_error_scan`, the same survey
+  the `check-app-errors` skill reports.
 - **What is owed**, from `app-manifest harden-status`: the creations with no
   marker or with changes since their marker (`system/libs/app_manifest`,
   "Hardening markers").
@@ -78,7 +79,13 @@ or a release channel not read for a day.
 
 The check's very first run only starts the clock. A routine that never ran is
 due at once, which is the minute a workspace is created or an update brings
-the routine, so the introduction waits for the nightly check after it.
+the routine, so the introduction waits for the nightly check after it. A pool
+host boots while it is baked, before it has an owner, so its routine has run
+by the time it is handed over and is overdue then. The boot that finds the
+creator's initial data therefore runs `caretaker handed-over`, which, once per
+workspace and only before the introduction, starts the clock again: the run the
+routine catches up on at handover is a first run, and the introduction waits
+for the nightly check after it as in any other workspace.
 
 A wake that never reaches the chat (no provider is signed in, the chat app is
 down) puts the state back as it was, so the next check decides the same again.
@@ -145,10 +152,11 @@ The agent never edits the state file. It runs:
 
 Everything is under `data/.state/caretaker/`: `state.json` (the answer, when
 the user was asked, the problems reported, the passes in flight or failed,
-whether the markers of earlier passes were written, the last weekly note and
-how far its log scan read, the stale tickets and report files last shown, the
-pending report, and tonight's `harden_until`), written in one step under a
-file lock, and `briefing.json`, the brief of the latest wake.
+whether the markers of earlier passes were written, when the workspace was
+handed over, the last weekly note and how far its log scan read, the stale
+tickets and report files last shown, the pending report, and tonight's
+`harden_until`), written in one step under a file lock, and `briefing.json`,
+the brief of the latest wake.
 
 ## The old weekly check-up's switch
 
