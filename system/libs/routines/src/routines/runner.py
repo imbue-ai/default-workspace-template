@@ -13,6 +13,7 @@ from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from typing import Final
+from typing import assert_never
 from uuid import uuid4
 
 from loguru import logger
@@ -29,6 +30,8 @@ from imbue.imbue_common.primitives import NonNegativeInt
 from routines.data_types import CurrentRun
 from routines.data_types import LastRun
 from routines.data_types import LoadedRoutine
+from routines.data_types import PausedRoutine
+from routines.data_types import PausedRun
 from routines.data_types import RUN_BLOCKED_EVENT
 from routines.data_types import RUN_FINISHED_EVENT
 from routines.data_types import RUN_STARTED_EVENT
@@ -39,16 +42,23 @@ from routines.data_types import RunFinishedEvent
 from routines.data_types import RunResult
 from routines.data_types import RunStartedEvent
 from routines.data_types import TickReport
+from routines.data_types import UpdatePause
+from routines.data_types import UpdatePauseReport
+from routines.data_types import WakeInFlight
 from routines.data_types import WakeOutcome
 from routines.errors import DefinitionValidationError
+from routines.errors import RoutinesPausedError
+from routines.errors import UpdateNotInFlightError
 from routines.interfaces import ChatAppInterface
 from routines.interfaces import ClockInterface
 from routines.interfaces import DefinitionStoreInterface
 from routines.interfaces import LedgerInterface
 from routines.interfaces import NotifierInterface
 from routines.interfaces import StateStoreInterface
+from routines.interfaces import UpdateWatchInterface
 from routines.locks import held_lock
 from routines.locks import tried_lock
+from routines.locks import waited_lock
 from routines.paths import RUNS_DIRNAME
 from routines.paths import RoutinesPaths
 from routines.primitives import LEDGER_DIRNAME
@@ -79,6 +89,8 @@ TERMINATE_GRACE_SECONDS: Final[float] = 5.0
 _GROUP_DRAIN_POLL_SECONDS: Final[float] = 0.05
 RUN_DIR_RETENTION: Final[timedelta] = timedelta(days=90)
 INTERRUPTED_SUMMARY: Final[str] = "The run was cut off before it finished, most likely by a restart."
+PAUSED_SUMMARY: Final[str] = "Paused while the workspace's update applied; it runs again once the update is done."
+PAUSED_MESSAGE: Final[str] = "Routines are paused while the workspace's update applies; try again once it is done."
 TIMED_OUT_SUMMARY: Final[str] = "The run was stopped because it took longer than its time limit."
 RUNNER_FAILED_SUMMARY: Final[str] = "The runner itself failed before the run could finish; its log has the error."
 RUN_DIR_ENV: Final[str] = "ROUTINES_RUN_DIR"
@@ -86,6 +98,10 @@ RUN_ID_ENV: Final[str] = "ROUTINES_RUN_ID"
 ROUTINE_ID_ENV: Final[str] = "ROUTINES_ROUTINE_ID"
 # What started the run, spelled as `routines run --trigger` spells it: `scheduled` or `manual`.
 TRIGGER_ENV: Final[str] = "ROUTINES_TRIGGER"
+# The run the pause for an update stopped, set only for the run that takes it over.
+RESUMES_RUN_ID_ENV: Final[str] = "ROUTINES_RESUMES_RUN_ID"
+# How long the pause gives a stopped runner to exit before it is killed.
+PAUSE_STOP_GRACE_SECONDS: Final[float] = 5.0
 _TIMED_OUT_EXIT_CODE: Final[int] = 124
 # What a shell answers for a command it could not find, for a command whose executable is missing.
 _MISSING_EXECUTABLE_EXIT_CODE: Final[int] = 127
@@ -176,16 +192,20 @@ class Runner(MutableModel):
     chat_app: ChatAppInterface = Field(frozen=True, description="The chat app, for skill runs")
     notifier: NotifierInterface = Field(frozen=True, description="The feed")
     clock: ClockInterface = Field(frozen=True, description="The time")
+    update_watch: UpdateWatchInterface = Field(frozen=True, description="The workspace's update, which pauses runs")
 
     def run(
         self, routine_id: RoutineId, trigger: RunTrigger, run_id: RunId | None, requesting_chat_id: str | None
     ) -> RunFinishedEvent:
         """One run, start to finish, recorded as started by ``requesting_chat_id``'s agent when one asked for it;
-        raises RunInFlightError when one is already going."""
+        raises RunInFlightError when one is already going, and RoutinesPausedError while the workspace's update has
+        routines paused."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise DefinitionValidationError(f"{routine_id} cannot run: {loaded.error}")
         definition = loaded.definition
+        if self.is_paused_for_update():
+            raise RoutinesPausedError(PAUSED_MESSAGE)
         with held_lock(
             self.paths.run_lock_path(routine_id), f"A run of {routine_id}", RUN_LOCK_RETRY_PAUSES, self.clock.pause
         ):
@@ -193,10 +213,18 @@ class Runner(MutableModel):
             run_dir = self.paths.run_dir(routine_id, effective_run_id)
             run_dir.mkdir(parents=True, exist_ok=True)
             started_at = self.clock.now()
-            self._record_start(routine_id, effective_run_id, definition, trigger, requesting_chat_id, started_at)
+            resumes = self._record_start(
+                routine_id, effective_run_id, definition, trigger, requesting_chat_id, started_at
+            )
             execution: _Execution | None = None
             try:
-                execution = self._execute(routine_id, effective_run_id, trigger, definition, run_dir)
+                # A pause that began between the check above and the start being recorded found no run to stop;
+                # the run stops itself, so that no run is ever left going beside the update.
+                execution = (
+                    _paused_execution()
+                    if self.is_paused_for_update()
+                    else self._execute(routine_id, effective_run_id, trigger, definition, run_dir, resumes)
+                )
             finally:
                 # An error in the runner itself goes on to the caller (and the run's log, which is this process's
                 # stderr); the books are closed first so the run is not later taken for one a restart cut off.
@@ -237,25 +265,30 @@ class Runner(MutableModel):
         trigger: RunTrigger,
         requesting_chat_id: str | None,
         now: datetime,
-    ) -> None:
+    ) -> PausedRun | None:
+        """Record the run as the one in flight, taking over the run a pause stopped, which it answers."""
         command = shlex.join(definition.command) if definition.command else slash_command_of(str(definition.skill))
-        current = CurrentRun(
-            run_id=run_id,
-            pid=os.getpid(),
-            pid_start=process_start_time(os.getpid()),
-            trigger=trigger,
-            requesting_chat_id=requesting_chat_id,
-            started_at=now,
-        )
-        # The state first: it is what the reaper reads, so a runner that dies between the two writes leaves a
-        # run the tick can close off rather than a ledger start nothing ever finishes.
-        self.states.update(
-            routine_id,
-            lambda state: state.model_copy_update(
+
+        def start(state: RoutineState) -> RoutineState:
+            current = CurrentRun(
+                run_id=run_id,
+                pid=os.getpid(),
+                pid_start=process_start_time(os.getpid()),
+                trigger=trigger,
+                requesting_chat_id=requesting_chat_id,
+                started_at=now,
+                resumes=state.paused_run,
+            )
+            return state.model_copy_update(
                 to_update(state.field_ref().current_run, current),
                 to_update(state.field_ref().last_started_at, now),
-            ),
-        )
+                to_update(state.field_ref().paused_run, None),
+            )
+
+        # The state first: it is what the reaper reads, so a runner that dies between the two writes leaves a
+        # run the tick can close off rather than a ledger start nothing ever finishes.
+        started = self.states.update(routine_id, start)
+        resumes = started.current_run.resumes if started.current_run is not None else None
         self.ledger.append(
             RunStartedEvent(
                 **_envelope(RUN_STARTED_EVENT, now),
@@ -265,8 +298,10 @@ class Runner(MutableModel):
                 requesting_chat_id=requesting_chat_id,
                 kind=definition.kind,
                 command=command,
+                resumes_run_id=resumes.run_id if resumes is not None else None,
             )
         )
+        return resumes
 
     def _execute(
         self,
@@ -275,9 +310,10 @@ class Runner(MutableModel):
         trigger: RunTrigger,
         definition: RoutineDefinition,
         run_dir: Path,
+        resumes: PausedRun | None,
     ) -> _Execution:
         if definition.skill is not None:
-            return self._execute_skill(routine_id, run_id, definition)
+            return self._execute_skill(routine_id, run_id, definition, resumes)
         assert definition.command is not None
         return self._execute_command(
             routine_id,
@@ -286,6 +322,7 @@ class Runner(MutableModel):
             definition.command,
             definition.timeout.timedelta,
             run_dir,
+            resumes,
         )
 
     def _execute_command(
@@ -296,14 +333,16 @@ class Runner(MutableModel):
         command: tuple[str, ...],
         timeout: timedelta,
         run_dir: Path,
+        resumes: PausedRun | None,
     ) -> _Execution:
         log_path = self.paths.run_log_path(routine_id, run_id)
         environment = {
-            **os.environ,
+            **{name: value for name, value in os.environ.items() if name != RESUMES_RUN_ID_ENV},
             RUN_DIR_ENV: str(run_dir),
             RUN_ID_ENV: str(run_id),
             ROUTINE_ID_ENV: str(routine_id),
             TRIGGER_ENV: trigger.lower(),
+            **({RESUMES_RUN_ID_ENV: str(resumes.run_id)} if resumes is not None else {}),
         }
         with log_path.open("ab") as log_handle:
             try:
@@ -347,7 +386,9 @@ class Runner(MutableModel):
             warnings=result.warnings,
         )
 
-    def _execute_skill(self, routine_id: RoutineId, run_id: RunId, definition: RoutineDefinition) -> _Execution:
+    def _execute_skill(
+        self, routine_id: RoutineId, run_id: RunId, definition: RoutineDefinition, resumes: PausedRun | None
+    ) -> _Execution:
         assert definition.skill is not None
         wake = self.wake(
             routine_id,
@@ -357,6 +398,7 @@ class Runner(MutableModel):
             str(definition.title),
             str(definition.skill),
             definition.timeout.timedelta,
+            resumes.wake if resumes is not None else None,
         )
         self._append_to_log(routine_id, run_id, f"{wake.outcome.lower()}: {wake.summary}\n")
         return _Execution(
@@ -376,6 +418,9 @@ class Runner(MutableModel):
         title: str,
         skill: str,
         timeout: timedelta,
+        # The turn the run a pause stopped was waiting on, which this wake waits on instead of starting another
+        # while the chat is still at it; None for a wake that takes over no such turn.
+        resumed_wake: WakeInFlight | None,
     ) -> WakeOutcome:
         """Start a new recurrence of the routine's chat with the skill, every attempt carrying the request id, and
         wait for the turn, keeping the chat on the routine's state. An agent that answers after reporting its work
@@ -383,7 +428,8 @@ class Runner(MutableModel):
 
         Given the run this happens inside (``run_id`` of ``run_routine_id``: a skill run's own, or the run of a
         command that calls ``routines wake``, possibly for another routine's chat), an agent that stops to wait
-        on the user is recorded on that run and announced to the feed.
+        on the user is recorded on that run and announced to the feed, and the turn waited on is recorded on it,
+        so a pause can hand it to the next run.
         """
 
         def on_blocked() -> None:
@@ -408,8 +454,17 @@ class Runner(MutableModel):
                 lambda current: current.model_copy_update(to_update(current.field_ref().chat_id, chat_id)),
             )
 
-        # A report left by an earlier turn says nothing about this one.
-        clear_failure_report(self.paths, routine_id)
+        def on_turn_waited_on(chat_id: str, opening_event_id: str | None) -> None:
+            if run_id is None or run_routine_id is None:
+                return
+            waited_on = WakeInFlight(routine_id=routine_id, chat_id=chat_id, opening_event_id=opening_event_id)
+            self.states.update(run_routine_id, _recording_wake(run_id, waited_on))
+
+        def on_new_turn() -> None:
+            # A report left by an earlier turn says nothing about a new one; a turn taken over from a paused run
+            # is still the one waited on, so its report is kept for this wake.
+            clear_failure_report(self.paths, routine_id)
+
         outcome = wake_skill(
             routine_id=routine_id,
             title=title,
@@ -421,6 +476,9 @@ class Runner(MutableModel):
             clock=self.clock,
             on_blocked=on_blocked,
             on_chat_known=on_chat_known,
+            on_turn_waited_on=on_turn_waited_on,
+            resumed_wake=resumed_wake if resumed_wake is not None and resumed_wake.routine_id == routine_id else None,
+            on_new_turn=on_new_turn,
         )
         if outcome.outcome is not RunOutcome.SUCCEEDED:
             return outcome
@@ -474,12 +532,12 @@ class Runner(MutableModel):
             finished_at=finished_at,
             warnings=execution.warnings,
         )
-        is_success = execution.outcome is RunOutcome.SUCCEEDED
         state = self.states.update(
             routine_id,
-            lambda current: _close_books(current, last_run, is_success, execution.chat_id, finished_at),
+            lambda current: _close_books(current, last_run, execution.chat_id, finished_at),
         )
-        self._notify_after_run(routine_id, run_id, definition, state)
+        if execution.outcome is not RunOutcome.PAUSED:
+            self._notify_after_run(routine_id, run_id, definition, state)
         return event
 
     def _notify_after_run(
@@ -512,12 +570,123 @@ class Runner(MutableModel):
         """Section 6.1 of the spec: reap, start what is due, keep house once a day."""
         with tried_lock(self.paths.tick_lock_path) as is_held:
             if not is_held:
-                return TickReport(started=(), reaped=(), is_skipped=True)
+                return TickReport(started=(), reaped=(), is_skipped=True, is_paused=False)
             routines = self.definitions.list_routines()
             reaped = self._reap_dead_runs(routines)
-            started = self._start_due_runs(routines)
+            is_paused = self.is_paused_for_update()
+            started = [] if is_paused else self._start_due_runs(routines)
             self._housekeep()
-            return TickReport(started=tuple(started), reaped=tuple(reaped), is_skipped=False)
+            return TickReport(started=tuple(started), reaped=tuple(reaped), is_skipped=False, is_paused=is_paused)
+
+    def is_paused_for_update(self) -> bool:
+        """Whether routines are paused for the workspace's update. A pause outlives its update only by mistake (the
+        update ended without lifting it, or its lead is gone), so a pause whose update run is no longer under way is
+        removed rather than obeyed."""
+        pause = self.states.read_update_pause()
+        if pause is None:
+            return False
+        if self.update_watch.is_in_flight(pause.update_run):
+            return True
+        logger.warning(
+            "Lifting the pause for the update run of {} that started at {}: that run is no longer under way",
+            pause.update_run.chat_agent_name,
+            pause.update_run.started_at,
+        )
+        self.states.clear_update_pause()
+        return False
+
+    def pause_for_update(self) -> UpdatePauseReport:
+        """Pause routines while the workspace's update applies: no run starts until ``resume_after_update`` (or the
+        update run ending), and every run in flight is stopped and kept as paused, to run again after. Raises
+        UpdateNotInFlightError when no update run is under way to pause for."""
+        update_run = self.update_watch.in_flight_run()
+        if update_run is None:
+            raise UpdateNotInFlightError("No update is under way, so there is nothing to pause routines for.")
+        # The pause is written before any run is looked at: a run that starts after it stops itself, and one that
+        # started before it is found below.
+        self.states.write_update_pause(UpdatePause(paused_at=self.clock.now(), update_run=update_run))
+        paused: list[PausedRoutine] = []
+        unstopped: list[PausedRoutine] = []
+        # Under the tick's lock: a tick would otherwise reap a run whose runner this has stopped and close it as
+        # interrupted before it is closed as paused.
+        with waited_lock(self.paths.tick_lock_path):
+            for loaded in self.definitions.list_routines():
+                state = self._state_or_none(loaded.routine_id)
+                if state is None or state.current_run is None:
+                    continue
+                current = state.current_run
+                title = str(loaded.definition.title) if loaded.definition is not None else loaded.routine_id.as_title
+                stopped = PausedRoutine(routine_id=loaded.routine_id, title=title, run_id=current.run_id)
+                if not self._stop_run(loaded.routine_id, current):
+                    unstopped.append(stopped)
+                    continue
+                if self._close_off_paused(loaded, current):
+                    paused.append(stopped)
+        return UpdatePauseReport(paused=tuple(paused), unstopped=tuple(unstopped))
+
+    def resume_after_update(self) -> bool:
+        """Lift the pause, so the next tick runs what the pause stopped and what fell due meanwhile; answers
+        whether there was a pause to lift."""
+        is_paused = self.states.read_update_pause() is not None
+        self.states.clear_update_pause()
+        return is_paused
+
+    def _stop_run(self, routine_id: RoutineId, current: CurrentRun) -> bool:
+        """Stop a run in flight for the pause: its runner first, so it records no ending of its own, then whatever of
+        its command is left. Answers whether nothing of the run still runs."""
+        if is_run_process_alive(current):
+            if not _signal_and_wait_gone(current, signal.SIGTERM) and not _signal_and_wait_gone(
+                current, signal.SIGKILL
+            ):
+                logger.warning("The runner {} of the run {} is still alive after SIGKILL", current.pid, current.run_id)
+                return False
+        # Read again now that the runner is gone: it may have started its command after ``current`` was read.
+        state = self._state_or_none(routine_id)
+        recorded = state.current_run if state is not None else None
+        pgid = (
+            recorded.command_pgid
+            if recorded is not None and recorded.run_id == current.run_id
+            else current.command_pgid
+        )
+        if pgid:
+            _kill_process_group(pgid)
+            return not _is_process_group_alive(pgid)
+        return True
+
+    def _close_off_paused(self, loaded: LoadedRoutine, current: CurrentRun) -> bool:
+        """Close the books on a run the pause stopped, unless it finished on its own meanwhile; answers whether
+        it closed them."""
+        routine_id = loaded.routine_id
+        now = self.clock.now()
+        last_run = LastRun(
+            run_id=current.run_id,
+            trigger=current.trigger,
+            requesting_chat_id=current.requesting_chat_id,
+            kind=loaded.definition.kind if loaded.definition is not None else RunKind.COMMAND,
+            outcome=RunOutcome.PAUSED,
+            summary=PAUSED_SUMMARY,
+            started_at=current.started_at,
+            finished_at=now,
+        )
+        closed = self.states.update(routine_id, _closing_off(current.run_id, last_run))
+        if closed.last_run != last_run:
+            return False
+        logger.info("Paused the run {} of {} for the workspace's update", current.run_id, routine_id)
+        self.ledger.append(
+            RunFinishedEvent(
+                **_envelope(RUN_FINISHED_EVENT, now),
+                routine_id=routine_id,
+                run_id=current.run_id,
+                outcome=RunOutcome.PAUSED,
+                exit_code=None,
+                duration_seconds=(now - current.started_at).total_seconds(),
+                summary=PAUSED_SUMMARY,
+                chat_id=closed.chat_id,
+                warnings=(),
+                output_tail=_read_output_tail(self.paths.run_log_path(routine_id, current.run_id)),
+            )
+        )
+        return True
 
     def _state_or_none(self, routine_id: RoutineId) -> RoutineState | None:
         """The routine's state, or None (logged) for a state file that cannot be opened: the tick serves every
@@ -677,38 +846,95 @@ def _recording_command_group(run_id: RunId, pgid: int) -> Callable[[RoutineState
 
 
 def _closing_off(run_id: RunId, last_run: LastRun) -> Callable[[RoutineState], RoutineState]:
-    """Close the books on the run as a failed attempt, unless the state no longer names it as the one in flight."""
+    """Close the books on the run as its last run says it ended, unless the state no longer names it as the one in
+    flight."""
 
     def close(state: RoutineState) -> RoutineState:
         if state.current_run is None or state.current_run.run_id != run_id:
             return state
-        return _close_books(state, last_run, is_success=False, chat_id=None, finished_at=last_run.finished_at)
+        return _close_books(state, last_run, chat_id=None, finished_at=last_run.finished_at)
 
     return close
 
 
-def _close_books(
-    state: RoutineState, last_run: LastRun, is_success: bool, chat_id: str | None, finished_at: datetime
-) -> RoutineState:
-    """The state after a run: no run in flight, the last run recorded, the streak counted, the chat kept."""
-    failures = NonNegativeInt(0) if is_success else NonNegativeInt(int(state.consecutive_failures) + 1)
+def _close_books(state: RoutineState, last_run: LastRun, chat_id: str | None, finished_at: datetime) -> RoutineState:
+    """The state after a run: no run in flight, the last run recorded, the chat kept, and the streak counted; a
+    paused run counts toward no streak and is kept for the next run to take over."""
     updates = [
         to_update(state.field_ref().current_run, None),
         to_update(state.field_ref().last_run, last_run),
-        to_update(state.field_ref().consecutive_failures, failures),
     ]
-    if is_success:
-        updates.append(to_update(state.field_ref().last_succeeded_at, finished_at))
-        updates.append(to_update(state.field_ref().last_success_started_at, last_run.started_at))
-    elif int(state.consecutive_failures) == 0:
-        # A new streak: a recovery the feed never took is moot now, and this streak is told at its threshold.
-        updates.append(to_update(state.field_ref().is_failure_notified, False))
-    else:
-        # A streak already going keeps whether it has been told.
-        pass
+    match last_run.outcome:
+        case RunOutcome.SUCCEEDED:
+            updates.append(to_update(state.field_ref().consecutive_failures, NonNegativeInt(0)))
+            updates.append(to_update(state.field_ref().last_succeeded_at, finished_at))
+            updates.append(to_update(state.field_ref().last_success_started_at, last_run.started_at))
+        case RunOutcome.PAUSED:
+            updates.append(to_update(state.field_ref().paused_run, _paused_run_of(state.current_run, last_run.run_id)))
+        case RunOutcome.FAILED | RunOutcome.TIMED_OUT | RunOutcome.INTERRUPTED:
+            updates.append(
+                to_update(state.field_ref().consecutive_failures, NonNegativeInt(int(state.consecutive_failures) + 1))
+            )
+            # A new streak: a recovery the feed never took is moot now, and this streak is told at its threshold.
+            # A streak already going keeps whether it has been told.
+            if int(state.consecutive_failures) == 0:
+                updates.append(to_update(state.field_ref().is_failure_notified, False))
+        case _ as unreachable:
+            assert_never(unreachable)
     if chat_id is not None:
         updates.append(to_update(state.field_ref().chat_id, chat_id))
     return state.model_copy_update(*updates)
+
+
+def _paused_run_of(current: CurrentRun | None, run_id: RunId) -> PausedRun:
+    """What a paused run leaves for the next run to take over: the run it took over itself, unchanged, while it had
+    not started its work (no command begun, no turn waited on); else itself, waiting on its own turn or the one it
+    took over."""
+    if current is None:
+        return PausedRun(run_id=run_id)
+    taken_over = current.resumes
+    if taken_over is not None and current.wake is None and not current.command_pgid:
+        return taken_over
+    wake = current.wake if current.wake is not None or taken_over is None else taken_over.wake
+    return PausedRun(run_id=run_id, wake=wake)
+
+
+def _recording_wake(run_id: RunId, waited_on: WakeInFlight) -> Callable[[RoutineState], RoutineState]:
+    """Note the chat's turn the run in flight waits on, so a pause can hand it to the next run; once the run has
+    waited on a turn of the chat whose turn the paused run it took over left, that turn is no longer its to take."""
+
+    def record(state: RoutineState) -> RoutineState:
+        if state.current_run is None or state.current_run.run_id != run_id:
+            return state
+        current = state.current_run.model_copy_update(to_update(state.current_run.field_ref().wake, waited_on))
+        resumes = current.resumes
+        if resumes is not None and resumes.wake is not None and resumes.wake.routine_id == waited_on.routine_id:
+            consumed = resumes.model_copy_update(to_update(resumes.field_ref().wake, None))
+            current = current.model_copy_update(to_update(current.field_ref().resumes, consumed))
+        return state.model_copy_update(to_update(state.field_ref().current_run, current))
+
+    return record
+
+
+def _paused_execution() -> _Execution:
+    return _Execution(outcome=RunOutcome.PAUSED, exit_code=None, summary=PAUSED_SUMMARY, chat_id=None, warnings=())
+
+
+def _signal_and_wait_gone(current: CurrentRun, signal_number: signal.Signals) -> bool:
+    """Send the signal to the run's runner and wait up to the grace for it to be gone; whether it is."""
+    try:
+        os.kill(current.pid, signal_number)
+    except ProcessLookupError:
+        return True
+    except OSError as e:
+        logger.warning("Could not send {} to the runner {}: {}", signal_number.name, current.pid, e)
+        return False
+    sleeper = threading.Event()
+    for _ in range(int(PAUSE_STOP_GRACE_SECONDS / _GROUP_DRAIN_POLL_SECONDS)):
+        if not is_run_process_alive(current):
+            return True
+        sleeper.wait(_GROUP_DRAIN_POLL_SECONDS)
+    return not is_run_process_alive(current)
 
 
 def _mark_current_run_blocked(state: RoutineState) -> RoutineState:
@@ -720,12 +946,17 @@ def _mark_current_run_blocked(state: RoutineState) -> RoutineState:
 
 def _command_outcome(exit_code: int, result: RunResult) -> RunOutcome:
     """Exit 0 is a success unless the result reports the work FAILED; otherwise the failure kind the result
-    names (a wake's TIMED_OUT), else FAILED."""
+    names (a wake's TIMED_OUT), else FAILED. Only the runner pauses a run, so a result naming PAUSED is a failure
+    like any other."""
     if exit_code == 0:
         return RunOutcome.FAILED if result.outcome is RunOutcome.FAILED else RunOutcome.SUCCEEDED
-    if result.outcome is None or result.outcome is RunOutcome.SUCCEEDED:
-        return RunOutcome.FAILED
-    return result.outcome
+    match result.outcome:
+        case RunOutcome.TIMED_OUT | RunOutcome.INTERRUPTED:
+            return result.outcome
+        case None | RunOutcome.SUCCEEDED | RunOutcome.FAILED | RunOutcome.PAUSED:
+            return RunOutcome.FAILED
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _stop_process_group(process: subprocess.Popen[bytes]) -> None:

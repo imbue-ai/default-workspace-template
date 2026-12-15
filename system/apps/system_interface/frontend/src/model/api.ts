@@ -1,13 +1,13 @@
 /**
  * The shell's desktop routes (desktop-interface contracts.md section 5), as the frontend calls
- * them: every function posts or fetches one route and answers the parsed record, throwing with
- * the shell's own ``detail`` on a refusal. A placements save refused as stale throws
- * ``StalePlacementsSaveError`` so the caller can refetch rather than retry, and a launch no app took throws
- * ``LaunchNotTakenError`` so the caller can ask again.
+ * them: every function posts or fetches one route and answers the parsed record, throwing an
+ * ``HttpError`` (the shared library's reading of the refusal, or of no answer) when it fails. A
+ * placements save refused as stale throws ``StalePlacementsSaveError`` so the caller can refetch
+ * rather than retry, and a launch no app took throws ``LaunchNotTakenError`` so the caller can ask again.
  */
 
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
-import { HttpError, errorDetailFromResponse, postJson } from "@imbue/workspace-ui/src/models/http";
+import { HttpError, getJson, postJson } from "@imbue/workspace-ui/src/models/http";
 import {
   parseBrowserClient,
   parseClientArrival,
@@ -47,14 +47,13 @@ import { parseThemeCatalog, type ThemeCatalog } from "./themes";
 
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
-const GATEWAY_STATUSES: ReadonlySet<number> = new Set([HTTP_BAD_GATEWAY, 503, 504]);
 
 /** The shell refused a placements save because the stored layout is newer than the one it was based on. */
 export class StalePlacementsSaveError extends Error {}
 
 /** A launch failed before any app took it, so nothing was started: asking again later may pass, and cannot run
  *  the launch twice. */
-export class LaunchNotTakenError extends Error {}
+export class LaunchNotTakenError extends HttpError {}
 
 // The shell's details for a launch that failed before its app took it (``shell/launches.py``, ``shell/state.py``):
 // the app was not listening, could not be woken, or answered 503, its "not ready yet". A timeout, a dropped
@@ -62,25 +61,15 @@ export class LaunchNotTakenError extends Error {}
 const APP_NOT_READY_DETAILS: readonly RegExp[] = [
   /could not be reached for the launch: .*Connection refused/,
   /could not be brought up for the launch/,
-  /answered the launch with 503 /,
+  /answered the launch with 503\b/,
 ];
 
 /** Whether a failed launch request is one no app took. The launch route carries no id to tell a repeat by, so a
  *  failure that leaves this in doubt is not one. */
-async function isLaunchNotTaken(error: unknown): Promise<boolean> {
-  // What fetch rejects with when the request got no answer at all.
-  if (error instanceof TypeError) return true;
-  if (!(error instanceof HttpError) || !GATEWAY_STATUSES.has(error.status)) return false;
-  // A gateway's bare answer, which carries no detail of the shell's, stands in for a shell that is not up.
-  const bareAnswer = await errorDetailFromResponse(new Response(null, { status: error.status }));
-  if (error.message === bareAnswer) return true;
+function isLaunchNotTaken(error: HttpError): boolean {
+  // No answer at all, or a gateway's bare answer, which carries no reason of the shell's: a shell that is not up.
+  if (error.failure.cause === "not_answered") return true;
   return error.status === HTTP_BAD_GATEWAY && APP_NOT_READY_DETAILS.some((detail) => detail.test(error.message));
-}
-
-async function getJson(url: string): Promise<unknown> {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(await errorDetailFromResponse(response));
-  return (await response.json()) as unknown;
 }
 
 function desktopUrl(desktopId: string, suffix: string = ""): string {
@@ -210,7 +199,8 @@ export async function deleteDesktop(desktopId: string): Promise<string> {
 }
 
 export async function setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop> {
-  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), shortcut));
+  const { target, mode, cell } = shortcut;
+  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), { target, mode, cell }));
 }
 
 export async function moveDesktopShortcut(
@@ -321,6 +311,8 @@ export interface LaunchOutcome {
   readonly path: string;
   /** True when a window was opened for the page. */
   readonly isNew: boolean;
+  /** Why the shell could not record where the window is, though the app took the launch; null when it did. */
+  readonly unsavedKind: "out_of_space" | "not_saved" | null;
 }
 
 /** Run a launch path for this client (post-launch-paths plan section 5.3): the shell resolves the page (built for a
@@ -335,18 +327,23 @@ export async function launch(desktopId: string, request: LaunchRequest): Promise
   if (request.target.kind === "show" && request.target.besideWindowId !== undefined) {
     target.beside = request.target.besideWindowId;
   }
-  const data = await postJson<{ window: unknown; path: string; is_new: boolean }>(desktopUrl(desktopId, "/launch"), {
-    app: request.app,
-    launch: request.launch,
-    params: request.params,
-    client_id: request.clientId,
-    target,
-    minimized: request.isMinimized,
-  }).catch(async (error: unknown) => {
-    if (await isLaunchNotTaken(error)) throw new LaunchNotTakenError((error as Error).message);
+  const data = await postJson<{ window: unknown; path: string; is_new: boolean; unsaved_kind?: string | null }>(
+    desktopUrl(desktopId, "/launch"),
+    {
+      app: request.app,
+      launch: request.launch,
+      params: request.params,
+      client_id: request.clientId,
+      target,
+      minimized: request.isMinimized,
+    },
+  ).catch((error: unknown) => {
+    if (error instanceof HttpError && isLaunchNotTaken(error)) throw new LaunchNotTakenError(error.failure);
     throw error;
   });
-  return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true };
+  const unsavedKind =
+    data.unsaved_kind === "out_of_space" || data.unsaved_kind === "not_saved" ? data.unsaved_kind : null;
+  return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true, unsavedKind };
 }
 
 export async function closeWindow(desktopId: string, windowId: string): Promise<void> {
@@ -522,14 +519,22 @@ export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
 
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame
  *  (``sender`` says which: ``embedder`` or the app), to the apps registered for its type (contracts.md section 5.6);
- *  answers what each app did with it, and throws with the shell's detail when an app did not take it. */
+ *  answers what each app did with it, and throws with the shell's detail when an app did not take it. With
+ *  ``isAppStartedFirst`` the shell starts a stopped app, and waits for it, before it shows a page of it. */
 export async function relayEmbedderMessage(
   type: string,
   clientId: string,
   payload: Readonly<Record<string, unknown>>,
   sender: string,
+  isAppStartedFirst: boolean,
 ): Promise<MessageRelay> {
   return parseMessageRelay(
-    await postJson<unknown>(apiUrl("/api/embedder-messages"), { type, client_id: clientId, payload, sender }),
+    await postJson<unknown>(apiUrl("/api/embedder-messages"), {
+      type,
+      client_id: clientId,
+      payload,
+      sender,
+      is_app_started_first: isAppStartedFirst,
+    }),
   );
 }

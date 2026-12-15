@@ -27,6 +27,7 @@ from routines.data_types import RoutineRow
 from routines.data_types import RunRecord
 from routines.data_types import RunResult
 from routines.data_types import RunStartReceipt
+from routines.data_types import WakeInFlight
 from routines.data_types import WakeOutcome
 from routines.definitions import describe_validation_error
 from routines.definitions import once_moment_from_text
@@ -35,6 +36,7 @@ from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
 from routines.errors import RoutineNotFoundError
 from routines.errors import RoutinesError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
 from routines.migrate import live_cron_dir_from_environment
@@ -113,6 +115,15 @@ def wake_run_result(outcome: WakeOutcome, wanted_id: RoutineId, run_routine_id: 
         outcome=outcome.outcome,
         warnings=outcome.warnings,
     )
+
+
+@pure
+def resumed_wake_of(current: CurrentRun | None, run_id: RunId) -> WakeInFlight | None:
+    """The chat's turn the run a pause stopped was waiting on, when ``run_id`` is the run in flight that took it
+    over and has not yet waited on a turn of that chat itself (which clears it); None otherwise."""
+    if current is None or current.run_id != run_id or current.resumes is None:
+        return None
+    return current.resumes.wake
 
 
 @pure
@@ -454,8 +465,9 @@ def run_command(
         event = service.runner.run(
             RoutineId(routine_id), run_trigger, _run_id_of(run_id) if run_id else None, requester
         )
-    except RunInFlightError as e:
-        # The tick found the lock free a moment ago; a run that started since is the one that counts.
+    except (RunInFlightError, RoutinesPausedError) as e:
+        # The tick found the lock free and routines running a moment ago; a run that started since is the one that
+        # counts, and a pause that began since holds the run back until it lifts.
         if run_trigger is RunTrigger.SCHEDULED:
             return
         _fail(str(e))
@@ -586,15 +598,16 @@ def wake_routine_chat(
     defaults = wake_defaults(definition, wanted_id, title, timeout)
     wait = defaults.timeout.timedelta
     run_routine_id = run_routine_of(run_id, environ, wanted_id)
+    resumed_wake: WakeInFlight | None = None
     if run_id is not None and run_routine_id is not None:
         # Inside a run the wait never reaches past the run's own time, whatever the flag says.
         run_definition = _definition_if_any(service, run_routine_id)
         run_timeout = run_definition.timeout.timedelta if run_definition is not None else wait
-        wait = wait_within_run(
-            service.states.read(run_routine_id).current_run, run_id, run_timeout, wait, service.clock.now()
-        )
+        current = service.states.read(run_routine_id).current_run
+        wait = wait_within_run(current, run_id, run_timeout, wait, service.clock.now())
+        resumed_wake = resumed_wake_of(current, run_id)
     outcome = service.runner.wake(
-        wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait
+        wanted_id, wake_request_id(None), run_id, run_routine_id, defaults.title, skill, wait, resumed_wake
     )
     run_dir = environ.get(RUN_DIR_ENV, "")
     if run_dir:
@@ -626,6 +639,36 @@ def tick_command() -> None:
         click.echo(f"started {started}")
     for reaped in report.reaped:
         click.echo(f"closed off the dead run of {reaped}")
+    if report.is_paused:
+        click.echo("routines are paused while the workspace's update applies")
+
+
+@routines.command("pause-for-update")
+def pause_for_update_command() -> None:
+    """Pause routines while the workspace's update applies: no run starts until resume-after-update, and every run
+    in flight is stopped, to run again after. The update's own step, run by its lead."""
+    try:
+        report = _service().runner.pause_for_update()
+    except RoutinesError as e:
+        _fail(str(e))
+    for paused in report.paused:
+        click.echo(f"Paused {paused.title} ({paused.routine_id}): its run stopped, and runs again after the update.")
+    for unstopped in report.unstopped:
+        click.echo(f"error: the run {unstopped.run_id} of {unstopped.routine_id} would not stop", err=True)
+    if not report.paused and not report.unstopped:
+        click.echo("Paused routines; none was running.")
+    if report.unstopped:
+        sys.exit(1)
+
+
+@routines.command("resume-after-update")
+def resume_after_update_command() -> None:
+    """Lift the pause the workspace's update took, so what it stopped and what fell due meanwhile runs at the next
+    tick."""
+    if _service().runner.resume_after_update():
+        click.echo("Routines run again.")
+    else:
+        click.echo("Routines were not paused.")
 
 
 @routines.command("migrate-cron")

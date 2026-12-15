@@ -27,6 +27,7 @@ from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -110,6 +111,7 @@ def _assistant_message(
         "is_api_error": False,
         "api_error_kind": None,
         "is_provider_fault": False,
+        "api_error_message": None,
     }
     # agy records readable reasoning; only the FLAG is resident (the payload-free wire
     # contract) -- the text itself is served by the detail endpoint's row re-query.
@@ -213,6 +215,7 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         # is one they can leave for another provider; everything else is just a failed turn.
         event["is_api_error"] = True
         event["is_auth_error"] = is_auth_error_text(step.error_text)
+        event.update(failed_turn_text(step.error_text, is_api_error=True).model_dump())
         if not event["is_auth_error"] and _USAGE_LIMIT_ERROR_RE.search(step.error_text):
             event["api_error_kind"] = USAGE_LIMIT_KIND
         return [event]

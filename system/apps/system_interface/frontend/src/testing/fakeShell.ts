@@ -14,7 +14,9 @@ import type {
   WindowOpenOutcome,
   WindowOpenRequest,
 } from "../model/api";
-import { StalePlacementsSaveError } from "../model/api";
+import { LaunchNotTakenError, StalePlacementsSaveError } from "../model/api";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
+import { HttpError } from "@imbue/workspace-ui/src/models/http";
 import type {
   AppRecord,
   AvatarCatalog,
@@ -50,6 +52,11 @@ import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/
 import { clientRecord } from "./records";
 import { EMPTY_THEME_CATALOG, type ThemeCatalog } from "../model/themes";
 
+/** What the launch route throws for a launch no app took: the shell answered 502 with ``detail``. */
+export function launchNotTaken(detail: string): LaunchNotTakenError {
+  return new LaunchNotTakenError(readFailure({ status: 502, body: { detail }, rawText: null, requestKind: "change" }));
+}
+
 /** The frame the shell answers for a pinned window a client has never placed, on a backdrop it fits (the shell's own
  *  constant); the fake never shrinks it for a large backdrop. */
 export const PINNED_WINDOW_FRAME = { x: 0.05, y: 0.05, width: 0.9, height: 0.9 };
@@ -83,14 +90,20 @@ export class FakeDesktopApi implements DesktopApi {
     payload: Readonly<Record<string, unknown>>;
     sender: string;
   }[] = [];
+  /** The types of the messages relayed asking for a stopped app to be started before its page is shown, in order. */
+  readonly relayedTypesStartingAppFirst: string[] = [];
   /** What the relay answers each app did with a message it took. */
   relayDeliveries: MessageDelivery[] = [];
   /** What every window open answers of whether the client has only pop-outs open. */
   hasNoDesktopWindow = false;
-  /** A refusal every route raises while set. */
-  refusal: string | null = null;
+  /** A refusal every route raises while set: the reason of a 400 the shell answers, or the error itself. */
+  refusal: string | Error | null = null;
+  /** A refusal only the next route called raises, after which the routes answer again. */
+  nextRefusal: Error | null = null;
   /** The page a POST launch path answers (as the app would); a GET launch path's page is built from its path. */
   postLaunchAnswer = "/launched";
+  /** What every launch answers of why the shell could not record where its window is (null: it could). */
+  launchUnsavedKind: LaunchOutcome["unsavedKind"] = null;
   /** What the next launches throw instead of answering, first in first out. */
   readonly launchFailures: Error[] = [];
   /** While set, a launch is recorded at once but answers (or throws) only once this settles. */
@@ -142,7 +155,16 @@ export class FakeDesktopApi implements DesktopApi {
   private windowCounter = 0;
 
   private refuse(): void {
-    if (this.refusal !== null) throw new Error(this.refusal);
+    const once = this.nextRefusal;
+    if (once !== null) {
+      this.nextRefusal = null;
+      throw once;
+    }
+    if (this.refusal === null) return;
+    if (typeof this.refusal !== "string") throw this.refusal;
+    throw new HttpError(
+      readFailure({ status: 400, body: { detail: this.refusal }, rawText: null, requestKind: "change" }),
+    );
   }
 
   private stamp(): string {
@@ -424,7 +446,7 @@ export class FakeDesktopApi implements DesktopApi {
           ? (this.windowPaths.get(`${request.clientId}/${window.id}`)?.title ?? "")
           : window.title;
       const navigated = await this.reportWindowLocation(desktopId, window.id, request.clientId, path, title);
-      return { window: navigated, path, isNew: false };
+      return { window: navigated, path, isNew: false, unsavedKind: this.launchUnsavedKind };
     }
     if (target.kind === "show") return this.showLaunched(desktopId, request, path, target.besideWindowId);
     const opened = await this.openWindow(desktopId, {
@@ -434,7 +456,7 @@ export class FakeDesktopApi implements DesktopApi {
       ifPresent: target.kind,
       isMinimized: request.isMinimized,
     });
-    return { window: opened.window, path, isNew: opened.isNew };
+    return { window: opened.window, path, isNew: opened.isNew, unsavedKind: this.launchUnsavedKind };
   }
 
   /** Records the ask; which window the shell chooses is the shell's own tests' to check. */
@@ -494,7 +516,7 @@ export class FakeDesktopApi implements DesktopApi {
         withWindowState(beside, shown.id, isRight ? "SNAPPED_RIGHT" : "SNAPPED_LEFT"),
       );
     }
-    return { window: shown, path, isNew };
+    return { window: shown, path, isNew, unsavedKind: this.launchUnsavedKind };
   }
 
   async closeWindow(desktopId: string, windowId: string): Promise<void> {
@@ -666,10 +688,12 @@ export class FakeDesktopApi implements DesktopApi {
     clientId: string,
     payload: Readonly<Record<string, unknown>>,
     sender: string,
+    isAppStartedFirst: boolean,
   ): Promise<MessageRelay> {
     this.calls.push(`relayEmbedderMessage:${type}:${clientId}:${sender}`);
     this.refuse();
     this.relayedMessages.push({ type, clientId, payload, sender });
+    if (isAppStartedFirst) this.relayedTypesStartingAppFirst.push(type);
     return { deliveries: this.relayDeliveries };
   }
 }

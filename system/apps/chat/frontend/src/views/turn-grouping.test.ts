@@ -57,6 +57,7 @@ function assistantText(ts: string, text: string, id = `a-${ts}`): AssistantMessa
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -76,6 +77,7 @@ function workMsg(ts: string, toolName: string, callId: string, id = `a-${callId}
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -117,6 +119,7 @@ function bashMsg(
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -161,6 +164,7 @@ function permissionMsg(ts: string, callId: string, text = "", id = `a-${callId}`
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -1582,6 +1586,7 @@ describe("audit regressions", () => {
       is_api_error: false,
       api_error_kind: null,
       is_provider_fault: false,
+      api_error_message: null,
     };
     const events = [
       userMsg("t0", "go"),
