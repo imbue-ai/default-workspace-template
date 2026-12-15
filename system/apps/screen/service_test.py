@@ -50,6 +50,21 @@ def _session(client: FlaskClient, headers: dict[str, str]) -> dict:
     return answer.get_json()
 
 
+def _titled_window(window_id: str, window_class: str, title: str) -> XWindow:
+    """A window for the title to follow: only its id, class and title are read."""
+    return XWindow(
+        id=XWindowId(window_id),
+        desktop=0,
+        pid=1,
+        x=0,
+        y=0,
+        width=10,
+        height=10,
+        window_class=window_class,
+        title=title,
+    )
+
+
 def test_state_document_before_any_start_is_stopped_and_free(client: FlaskClient) -> None:
     document = client.get("/api/state").get_json()
     assert document["lifecycle"] == "stopped"
@@ -268,28 +283,8 @@ def test_title_follows_the_active_window_and_reads_browser_for_chromium(
     tools = service.window_tools
     assert isinstance(tools, FakeWindowTools)
     tools.windows = [
-        XWindow(
-            id=XWindowId("0x0000001"),
-            desktop=0,
-            pid=1,
-            x=0,
-            y=0,
-            width=10,
-            height=10,
-            window_class="firefox.Firefox",
-            title="Firefox",
-        ),
-        XWindow(
-            id=XWindowId("0x0000002"),
-            desktop=0,
-            pid=2,
-            x=0,
-            y=0,
-            width=10,
-            height=10,
-            window_class="tilion.Tilion",
-            title="Example Domain - Chromium",
-        ),
+        _titled_window("0x0000001", "firefox.Firefox", "Firefox"),
+        _titled_window("0x0000002", "tilion.Tilion", "Example Domain - Chromium"),
     ]
     tools.active_window_id = "0x0000001"
     service.poll_title()
@@ -308,19 +303,7 @@ def test_a_failed_read_of_the_active_window_leaves_the_title_as_it_was(
     start_service_stack(service)
     tools = service.window_tools
     assert isinstance(tools, FakeWindowTools)
-    tools.windows = [
-        XWindow(
-            id=XWindowId("0x0000001"),
-            desktop=0,
-            pid=1,
-            x=0,
-            y=0,
-            width=10,
-            height=10,
-            window_class="xeyes.XEyes",
-            title="xeyes",
-        )
-    ]
+    tools.windows = [_titled_window("0x0000001", "xeyes.XEyes", "xeyes")]
     tools.active_window_id = "0x0000001"
     service.poll_title()
     tools.failing_calls = {"active_window"}
