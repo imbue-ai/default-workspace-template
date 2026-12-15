@@ -117,8 +117,8 @@ file instead of `worker_chat_id`, no `lead_agent_id`, and a `lead_agent` that
 names the launching agent rather than its chat. The commands and code that read
 these fall back to the older fields, so nothing here is done by hand.
 
-CLEANUP: once no workspace keeps a worker from before those stamps, drop the
-`worker_agent_id` pattern from the `WORKER_ID` commands, the
+CLEANUP: once no workspace keeps a worker from before those stamps, remove this
+section, the `worker_agent_id` pattern from the `WORKER_ID` commands, the
 `${LEAD_AGENT_ID:-$LEAD_AGENT}` fallbacks, and the code marked `CLEANUP` for
 `worker_agent_id` and older `lead_agent` labels.
 
