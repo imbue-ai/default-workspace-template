@@ -165,6 +165,10 @@ const LIMITED = {
   api_error_kind: "usage_limit",
 } as unknown as AssistantMessageEvent;
 const FROM_LIMITED_CARD = { event: LIMITED, isFailure: isUsageLimitFailure };
+// A second message the limit refused after the first, and the failure that refused it.
+const SECOND_TYPED = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
+const LIMITED_AGAIN: AssistantMessageEvent = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
+const FROM_LIMITED_AGAIN_CARD = { event: LIMITED_AGAIN, isFailure: isUsageLimitFailure };
 
 const ROOT = () => document.getElementById("root") as HTMLElement;
 
@@ -765,13 +769,8 @@ describe("the switch dialog", () => {
     });
 
     it("says a handoff sends every refused message, and sends the first with the switch and the rest after it", async () => {
-      const second = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
-      const limitedAgain = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
-      state.events = [...state.events, second, limitedAgain];
-      beginSwitchToAccountId("agent-1", CODEX.id, {
-        event: limitedAgain as AssistantMessageEvent,
-        isFailure: isUsageLimitFailure,
-      });
+      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
+      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_AGAIN_CARD);
       await flush();
       render();
       expect(ROOT().textContent).toContain("hands the conversation to OpenAI (Codex) and sends your messages again.");
@@ -782,14 +781,9 @@ describe("the switch dialog", () => {
     });
 
     it("tells on the composer a later refused message that did not go after the switch, and sends it on Try again", async () => {
-      const second = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
-      const limitedAgain = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
-      state.events = [...state.events, second, limitedAgain];
+      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
       state.sendRefusal = Object.assign(new Error("{}"), { code: 500, response: {} });
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, {
-        event: limitedAgain as AssistantMessageEvent,
-        isFailure: isUsageLimitFailure,
-      });
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
       await flush();
       expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
       const [notice] = state.notices as {
@@ -802,7 +796,7 @@ describe("the switch dialog", () => {
       );
       await notice.retry?.();
       expect(state.sends.map((send) => send[1])).toEqual(["and this", "and this"]);
-      expect(resendStateOf(limitedAgain.event_id, null)).toBe("sent");
+      expect(resendStateOf(LIMITED_AGAIN.event_id, null)).toBe("sent");
     });
 
     it("tells the failed turn its message is on its way, so the turn does not offer it a second time", async () => {
