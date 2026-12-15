@@ -1,0 +1,1 @@
+update-self's `user-package-migration relock` (and the migration's dev-group step) writes the lines it adds to a package's `pyproject.toml` right after the table's last entry. It used to append them below the comment that heads the next table, such as the `[tool.ty]` comment every scaffolded package carries, which left that comment above the wrong table.
