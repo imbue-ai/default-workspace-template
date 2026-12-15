@@ -649,6 +649,8 @@ def test_the_wallpapers_directory_is_absolute_however_the_workspace_root_is_name
 _OWNER: Final = OWNER_PARTICIPANT_KEY
 _ALICE: Final = user_key("user-alice")
 _ALICE_IDENTITY: Final = RequestIdentity(owner=False, user_id="user-alice", email="alice@example.com")
+_BOB: Final = user_key("user-bob")
+_BOB_IDENTITY: Final = RequestIdentity(owner=False, user_id="user-bob", email="bob@example.com")
 
 
 def _pinned_apps_on(desktop: Desktop) -> list[str]:
@@ -874,23 +876,38 @@ def test_creating_a_desktop_reconciles_a_late_app_first_and_seeds_copies_or_reco
     assert (tmp_path / "state" / DEFAULT_SHORTCUTS_OFFERED_FILENAME).stat().st_mtime_ns == offered_stamp
 
 
-def test_a_visiting_users_list_copied_before_a_late_app_registered_gets_its_shortcut_too(
+def test_a_late_apps_shortcut_reaches_a_visitor_with_no_list_through_the_owners_and_one_with_a_list_in_their_own(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
-    """A visitor's list, a copy of the owner's made before the chat registered, changes nothing the record holds, and
-    is laid out again in launcher order with the owner's when the chat registers."""
+    """Two visitors who arrived before the chat registered. Alice changed nothing, so she holds no list and is shown
+    the chat's shortcut where the owner's list takes it; Bob rearranged his, so his own list takes it, with nothing
+    he holds moved. Neither arrival nor Bob's edit changes what the record holds."""
     shell = _shell_before_the_chat(tmp_path, broadcaster)
     shell.list_desktops()
-    arrival = shell.arrive_client(ClientId("visitor-tab"), _ALICE_IDENTITY)
-    assert arrival is not None and arrival.created_desktop is not None
+    for client_id, identity in (("alices-tab", _ALICE_IDENTITY), ("bobs-tab", _BOB_IDENTITY)):
+        arrival = shell.arrive_client(ClientId(client_id), identity)
+        assert arrival is not None and arrival.created_desktop is not None
+    bobs = shell.edit_shortcuts(
+        _BOB, lambda held: with_shortcut_moved(held, AppName("files"), LaunchPathId("new"), GridCell(column=0, row=3))
+    )
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: _seed_of_the_registry(shell), _BOB: bobs}
     assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
     assert "chat" not in {app for app, _ in offered_targets_recorded(tmp_path / "state")}
+    client_queue = broadcaster.register()
 
     _register_chat_and_read(shell)
 
     seeded_with_chat = _seed_of_the_registry(shell)
-    assert shell.shortcuts.list_shortcuts() == {_OWNER: seeded_with_chat, _ALICE: seeded_with_chat}
+    bobs_with_chat = _stored_shortcuts(shell, _BOB)
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: seeded_with_chat, _BOB: bobs_with_chat}
+    assert bobs_with_chat[:-1] == bobs and shortcut_apps_of(bobs_with_chat)[-1] == "chat"
+    assert shell.shortcuts_of(_ALICE) == seeded_with_chat
+    assert shell.shortcuts_of(_BOB) == bobs_with_chat
     assert offered_targets_recorded(tmp_path / "state") == _default_targets_of_the_registry(shell)
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": BUILTIN_SHORTCUT_APPS_WITH_CHAT, "user:user-bob": shortcut_apps_of(bobs_with_chat)}),
+        ("desktops", [["chat"], ["chat"], ["chat"]]),
+    ]
 
 
 def test_a_removed_default_shortcut_stays_removed_across_registrations_and_a_new_shell(
@@ -1056,9 +1073,7 @@ def test_the_first_read_after_the_update_gives_each_person_their_first_desktops_
     # They stay so whatever this shell goes on to write, and a desktop made since carries an empty one.
     _remove_shortcut(shell, _OWNER, "terminal", "new")
     shell.create_desktop("Research", None, None, ANONYMOUS_OWNER)
-    shell.arrive_client(
-        ClientId("bobs-tab"), RequestIdentity(owner=False, user_id="user-bob", email="bob@example.com")
-    )
+    shell.arrive_client(ClientId("bobs-tab"), _BOB_IDENTITY)
     assert shortcuts_kept_in_desktops_file(state_directory) == {**old_lists, "research": (), "bob": ()}
     assert shell.list_desktops() == list(read_desktops_file_in_its_released_shape(state_directory))
 
@@ -1110,7 +1125,7 @@ def test_a_second_update_after_a_rollback_keeps_the_per_person_lists(
 # People arriving, and the edits of one person's list
 
 
-def test_a_first_time_visitor_starts_with_a_copy_of_the_owners_shortcuts_as_they_stand(
+def test_a_visitors_arrival_writes_no_shortcuts_and_she_follows_the_owners_until_her_first_edit(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     shell = _shell_with_the_chat(tmp_path, broadcaster)
@@ -1121,34 +1136,55 @@ def test_a_first_time_visitor_starts_with_a_copy_of_the_owners_shortcuts_as_they
         _OWNER,
         lambda held: with_shortcut_moved(held, AppName("terminal"), LaunchPathId("new"), GridCell(column=5, row=2)),
     )
+    shortcuts_path = tmp_path / "state" / SHORTCUTS_FILENAME
+    stamp = shortcuts_path.stat().st_mtime_ns
     client_queue = broadcaster.register()
 
     arrival = shell.arrive_client(ClientId("alices-tab"), _ALICE_IDENTITY)
 
     assert arrival is not None and arrival.created_desktop is not None
     assert arrival.created_desktop.owner == _ALICE
-    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners, _ALICE: owners}
-    assert "chat" not in shortcut_apps_of(shell.shortcuts_of(_ALICE))
-    apps = shortcut_apps_of(owners)
-    assert _updates(client_queue) == [
-        ("shortcuts", {"owner": apps, "user:user-alice": apps}),
-        ("desktops", [["chat"], ["chat"]]),
-    ]
-    # The record already names the chat's shortcut as offered, so no read brings it back for her.
+    # Her arrival made her a desktop and gave her no list: nothing is written, and nobody is told of any shortcuts.
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+    assert shortcuts_path.stat().st_mtime_ns == stamp
+    assert _updates(client_queue) == [("desktops", [["chat"], ["chat"]])]
+    # She is shown the owner's as they stand, and no read gives her a list or brings back what the owner took off.
+    assert shell.shortcuts_of(_ALICE) == owners and "chat" not in shortcut_apps_of(owners)
     shell.list_desktops()
-    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners, _ALICE: owners}
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
 
-    # The two lists are independent from then on.
+    # While she has no list she follows the owner's changes.
+    owners = _remove_shortcut(shell, _OWNER, "browser", "new")
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+    assert shell.shortcuts_of(_ALICE) == owners and "browser" not in shortcut_apps_of(owners)
+    assert _updates(client_queue) == [("shortcuts", {"owner": shortcut_apps_of(owners)})]
+    # An edit of hers that changes nothing leaves her following them.
+    assert _remove_shortcut(shell, _ALICE, "nope", "open") == owners
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners}
+    assert _updates(client_queue) == []
+
+    # Her first edit that changes something starts her own list from the owner's as it then stands, and leaves the
+    # owner's alone.
     alices = _remove_shortcut(shell, _ALICE, "files", "new")
+    assert alices == without_shortcut(owners, AppName("files"), LaunchPathId("new"))
+    assert shell.shortcuts.list_shortcuts() == {_OWNER: owners, _ALICE: alices}
+    assert _updates(client_queue) == [
+        ("shortcuts", {"owner": shortcut_apps_of(owners), "user:user-alice": shortcut_apps_of(alices)})
+    ]
+
+    # The two lists are independent from then on: the owner's changes no longer reach her.
     owners_later = shell.edit_shortcuts(_OWNER, lambda held: with_shortcut(held, shortcut_at("chat", "new", 0, 3)))
     assert shell.shortcuts.list_shortcuts() == {_OWNER: owners_later, _ALICE: alices}
+    assert shell.shortcuts_of(_ALICE) == alices
     assert ("files" in shortcut_apps_of(owners_later), "files" in shortcut_apps_of(alices)) == (True, False)
     assert ("chat" in shortcut_apps_of(owners_later), "chat" in shortcut_apps_of(alices)) == (True, False)
 
-    # Another tab of hers arrives: she has a list, so nothing is copied and nobody is told.
+    # Another tab of hers arrives: her list stays as it is, and nobody is told of any shortcuts.
     drain_messages(client_queue)
+    stamp = shortcuts_path.stat().st_mtime_ns
     shell.arrive_client(ClientId("alices-other-tab"), _ALICE_IDENTITY)
     assert shell.shortcuts.list_shortcuts() == {_OWNER: owners_later, _ALICE: alices}
+    assert shortcuts_path.stat().st_mtime_ns == stamp
     assert _updates(client_queue) == []
 
 

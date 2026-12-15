@@ -1491,18 +1491,33 @@ def test_the_shortcut_routes_act_on_the_requester_and_on_nobody_else(client: Fla
 def test_a_requester_with_no_list_is_answered_the_owners_and_their_first_edit_starts_their_own(
     client: FlaskClient,
 ) -> None:
-    """A person who has not arrived (so was given no copy) sees what their backdrop draws, the workspace owner's
-    shortcuts; an edit from that state writes their own list and leaves the owner's as it was."""
+    """A visiting user who has changed nothing holds no list (arriving gives them none) and is answered what their
+    backdrop draws, the workspace owner's shortcuts as they stand at each read; an edit from that state writes their
+    own list and leaves the owner's as it was, and the owner's later changes no longer reach them."""
     bob = identity_headers(_BOB)
     seeded = [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
+    _arrive(client, "bob-laptop", _BOB)
     assert _own_shortcuts(client, _BOB) == {"person": "user:user-bob", "shortcuts": seeded}
+    assert set(client.get("/api/inventory").get_json()["shortcuts"]) == {"owner"}
+    # He follows the owner's changes while he has none of his own.
+    moved_files = {**_FILES_SHORTCUT, "cell": {"column": 5, "row": 2}}
+    moved_by_owner = client.post(
+        "/api/shortcuts/me/move", json={"app": "files", "launch": "open", "cell": moved_files["cell"]}
+    )
+    assert moved_by_owner.get_json() == {"person": "owner", "shortcuts": [_TERMINAL_SHORTCUT, moved_files]}
+    assert _own_shortcuts(client, _BOB) == {"person": "user:user-bob", "shortcuts": [_TERMINAL_SHORTCUT, moved_files]}
     assert set(client.get("/api/inventory").get_json()["shortcuts"]) == {"owner"}
 
     removed = client.post("/api/shortcuts/me/remove", json={"app": "terminal", "launch": "new"}, headers=bob)
 
-    assert removed.get_json() == {"person": "user:user-bob", "shortcuts": [_FILES_SHORTCUT]}
+    assert removed.get_json() == {"person": "user:user-bob", "shortcuts": [moved_files]}
     assert _own_shortcuts(client, _BOB) == removed.get_json()
-    assert _own_shortcuts(client, None) == {"person": "owner", "shortcuts": seeded}
+    assert _own_shortcuts(client, None) == moved_by_owner.get_json()
+    assert set(client.get("/api/inventory").get_json()["shortcuts"]) == {"owner", "user:user-bob"}
+    # From then on his list is his own, whatever the owner does to theirs.
+    removed_by_owner = client.post("/api/shortcuts/me/remove", json={"app": "files", "launch": "open"})
+    assert removed_by_owner.get_json() == {"person": "owner", "shortcuts": [_TERMINAL_SHORTCUT]}
+    assert _own_shortcuts(client, _BOB) == removed.get_json()
 
 
 def test_the_per_desktop_shortcut_routes_are_gone(client: FlaskClient) -> None:
@@ -1557,30 +1572,37 @@ def test_a_window_is_sent_every_persons_shortcuts_when_it_connects_and_after_eac
     client: FlaskClient, app: Flask
 ) -> None:
     """A viewer of somebody else's desktop draws that person's shortcuts, so a window takes every list with its
-    first load, right after the desktops, and again after any change."""
+    first load, right after the desktops, and again after any change. A visitor's arrival changes no list (they are
+    shown the owner's until they change theirs), so it sends none."""
     _arrive(client, "alice-laptop", _ALICE)
+    alices_edit = client.post(
+        "/api/shortcuts/me/remove", json={"app": "terminal", "launch": "new"}, headers=identity_headers(_ALICE)
+    )
     seeded = [_TERMINAL_SHORTCUT, _FILES_SHORTCUT]
     with serve_app(app) as served:
         ws = open_ws(served, "/api/ws")
         try:
             first_load = [json.loads(ws.receive(timeout=_WS_RECEIVE_TIMEOUT)) for _ in range(3)]
             _receive_until(ws, "resource_gauge_changed")
-            removed = client.post(
-                "/api/shortcuts/me/remove",
-                json={"app": "terminal", "launch": "new"},
-                headers=identity_headers(_ALICE),
+            _arrive(client, "bob-laptop", _BOB)
+            bobs_edit = client.post(
+                "/api/shortcuts/me/remove", json={"app": "files", "launch": "open"}, headers=identity_headers(_BOB)
             )
+            # The first shortcuts the window is sent after its load: Bob's arrival, before his edit, sent none.
             after_edit = _receive_until(ws, "shortcuts_updated")
         finally:
             close_ws(ws)
 
+    assert alices_edit.status_code == 200 and bobs_edit.status_code == 200
     assert [message["type"] for message in first_load] == ["apps_updated", "desktops_updated", "shortcuts_updated"]
     assert all("shortcuts" not in desktop for desktop in first_load[1]["desktops"])
-    assert first_load[2] == {"type": "shortcuts_updated", "shortcuts": {"owner": seeded, "user:user-alice": seeded}}
-    assert removed.status_code == 200
-    assert after_edit == {
+    assert first_load[2] == {
         "type": "shortcuts_updated",
         "shortcuts": {"owner": seeded, "user:user-alice": [_FILES_SHORTCUT]},
+    }
+    assert after_edit == {
+        "type": "shortcuts_updated",
+        "shortcuts": {"owner": seeded, "user:user-alice": [_FILES_SHORTCUT], "user:user-bob": [_TERMINAL_SHORTCUT]},
     }
 
 
@@ -3299,17 +3321,20 @@ def test_a_visiting_user_gets_a_desktop_seeded_from_the_first_and_their_later_cl
     # Named after her email's local part: the shell of this test can reach no connector for her profile.
     assert created["id"] == "alice" and created["name"] == "alice" and created["glyph"] == 1
     home = client.get("/api/desktops").get_json()["desktops"][0]
-    # Her desktop carries no shortcuts; her own list starts as a copy of the owner's.
+    # Her desktop carries no shortcuts, and arriving gave her no list of her own: she is answered the owner's.
     assert "shortcuts" not in created
     assert _own_shortcuts(client, _ALICE) == {
         "person": "user:user-alice",
         "shortcuts": _own_shortcuts(client, None)["shortcuts"],
     }
+    assert sorted(shell.shortcuts.list_shortcuts()) == ["owner"]
     (copied,) = created["windows"]
     assert copied["id"] != opened["id"] and (copied["app"], copied["path"]) == ("terminal", "/?session=terminal-1")
     assert home["windows"] == [opened]
-    # Everyone hears of the new desktop; the client's record names the user and the desktop.
-    assert "desktops_updated" in {message["type"] for message in drain_messages(client_queue)}
+    # Everyone hears of the new desktop, and of no shortcuts, since nobody's changed; the client's record names the
+    # user and the desktop.
+    told_types = {message["type"] for message in drain_messages(client_queue)}
+    assert "desktops_updated" in told_types and "shortcuts_updated" not in told_types
     laptop_client_id = arrival["client_id"]
     record = shell.clients.get_client(laptop_client_id)
     assert record is not None and record.user_id == "user-alice" and record.active_desktop == "alice"

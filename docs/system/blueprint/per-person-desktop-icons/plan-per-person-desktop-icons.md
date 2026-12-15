@@ -35,8 +35,9 @@ This plan uses "shortcut" from here on.
 **People arriving and leaving**
 
 - A fresh workspace's owner starts with the standard set: every app's default shortcuts in launcher order.
-- A person arriving for the first time gets a copy of the workspace owner's shortcuts as they stand at that moment, arrangement included. The two lists are independent from then on.
-- The copy is exact: nothing the owner removed appears for the newcomer, because the workspace already records it as offered.
+- A person with no shortcuts of their own on file is shown the workspace owner's, arrangement included, and follows the owner's changes. This is what a person arriving for the first time sees.
+- Their first change (an add, a move, a removal, a mode change) gives them a list of their own, starting from the owner's as it stands at that moment. The two lists are independent from then on.
+- Arriving writes nothing: there is one rule for a person with no list, not a copy on arrival beside it.
 - A visitor who returns after their desktop was deleted keeps their own shortcuts. Only the desktop is made again (wallpaper and windows from the owner's first desktop).
 - The shortcuts of a person who has left stay on file, like every other per-person record. Nothing deletes them.
 - The workspace owner is one person, whichever of their two keys they arrive under (before and after the workspace is shared).
@@ -60,7 +61,7 @@ This plan uses "shortcut" from here on.
 
 - On the first start after the update, each person's list becomes the list of the first desktop they own, in display order. The lists on their other desktops are not carried over.
 - The conversion is silent.
-- A known visitor who owns no desktop at that moment is treated as a newcomer at their next arrival.
+- A known visitor who owns no desktop at that moment has no list, and is shown the workspace owner's like anyone else without one.
 - The old lists stay in `desktops.json` exactly as they stood at conversion. A desktop created afterwards carries an empty one. Nothing reads them, and they are sent to no page or listing.
 - After a rollback, the older version reads the file as before and shows the frozen lists. It re-adds nothing, because the offered record is the same file it always read.
 - After a rollback and a second update, the conversion does not run again: the per-person record wins, and edits made while rolled back are lost.
@@ -82,7 +83,7 @@ This plan uses "shortcut" from here on.
 - Seeding, offering a late app's shortcuts, and dropping an unregistered app's shortcuts work over people's lists instead of desktops.
 - Creating a desktop no longer seeds, copies, or records shortcuts. This covers the default desktop, a new desktop, and a visitor's desktop.
 - A visitor's desktop is still made from the owner's first desktop for its wallpaper and windows.
-- A first arrival creates the person's list as a copy of the workspace owner's.
+- A person's list is created by their first edit, from the workspace owner's as it stands then. Until then they have none and are shown the owner's.
 - The editing rules are unchanged but apply to a list rather than a desktop: one shortcut per app and launch path, displacement on a move, and the next free cell.
 
 **Routes and live updates**
@@ -117,7 +118,7 @@ This plan uses "shortcut" from here on.
 **Tests**
 
 - The existing shortcut tests move with the behavior: the store, the editing rules, the routes, the agent commands, the page's store, and the end-to-end suite.
-- New cases: the conversion, a file the older version can still read, a newcomer's copy, a returning visitor, and the viewing rules.
+- New cases: the conversion, a file the older version can still read, a person with no list following the owner's until their first edit, a returning visitor, and the viewing rules.
 
 **Not changing**
 

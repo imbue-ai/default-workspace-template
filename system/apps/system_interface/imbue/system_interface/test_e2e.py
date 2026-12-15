@@ -4105,10 +4105,10 @@ def _request_as(identity: RequestIdentity, url: str, payload: dict[str, Any] | N
 def test_a_persons_shortcuts_are_the_same_on_their_desktops_and_only_theirs_to_change(
     e2e_server: E2EServer, page: Page
 ) -> None:
-    """Shortcuts are a person's (the per-person desktop icons plan). A visitor starts with a copy of the owner's and
-    taking hers off leaves the owner's alone; a second desktop of the owner's draws the owner's shortcuts with
-    nothing copied to it; and the owner viewing the visitor's desktop sees her shortcuts, not their own, and follows
-    her changes as she makes them."""
+    """Shortcuts are a person's (the per-person desktop icons plan). A visitor is shown the owner's until she changes
+    hers, and taking hers off leaves the owner's alone; a second desktop of the owner's draws the owner's shortcuts
+    with nothing copied to it; and the owner viewing the visitor's desktop sees her shortcuts, not their own, and
+    follows her changes as she makes them."""
     grants_path = e2e_server.repo_root / DEFAULT_SHARE_GRANTS_PATH
     grants_path.parent.mkdir(parents=True, exist_ok=True)
     (e2e_server.repo_root / DEFAULT_SHARE_ENV_PATH).write_text("SHARE_BROKER_URL=https://broker.example\n")
@@ -4118,7 +4118,8 @@ def test_a_persons_shortcuts_are_the_same_on_their_desktops_and_only_theirs_to_c
     shortcut_selector = f'[data-shortcut="{_STUB_SHORTCUT_KEY}"]'
     _land(page, e2e_server)
     owners = _own_shortcuts(e2e_server.base_url)
-    # Landing waits for the shortcut on her new desktop: her copy of the owner's, under her own key.
+    # Landing waits for the shortcut on her new desktop: she is shown the owner's until she changes hers, and is
+    # answered it under her own key.
     with _visiting_client(page, e2e_server, "user-alice", "alice", "alice") as visitor:
         assert _request_as(alice, own_shortcuts_url) == {"person": "user:user-alice", "shortcuts": owners}
 

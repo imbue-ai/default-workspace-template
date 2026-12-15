@@ -72,7 +72,7 @@ export function shortcutHolderOf(desktop: Desktop): string {
 }
 
 /** The shortcuts a person's desktops show: their own list, or the workspace owner's while they have none on file
- *  (a desktop a visiting agent created), or none. */
+ *  (a person who has changed none yet: their first edit starts their own list from the owner's), or none. */
 export function shortcutsOfPerson(shortcutsByPerson: ShortcutsByPerson, person: string): readonly DesktopShortcut[] {
   return shortcutsByPerson[person] ?? shortcutsByPerson[OWNER_KEY] ?? [];
 }

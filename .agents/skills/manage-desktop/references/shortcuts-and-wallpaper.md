@@ -18,9 +18,9 @@ The workspace owner starts with the shortcuts of every app: each
 `default_shortcut` its manifest declares (one table, or several as
 `[[default_shortcut]]`; each may be a launch path that takes typed text), or,
 when it declares none and a program runs it, its first launch path taking no
-text (its first of all when every one takes text), focusing. Someone who
-arrives in a shared workspace for the first time starts with a copy of the
-owner's as they stand then. An app that registers later (one you just built
+text (its first of all when every one takes text), focusing. Someone else in
+a shared workspace is shown the owner's until they change one, which starts a
+list of their own from the owner's. An app that registers later (one you just built
 included) has its shortcuts added for everyone once: there is no need to add
 them by hand, and one taken off after that stays off. A shortcut of an app
 that is no longer registered (one a release retired) is taken off everyone's.

@@ -1,6 +1,6 @@
 """Tests for ``ShortcutStore``: the one conversion from the lists the desktops held, the standard set a fresh
-workspace's owner starts with, the reconcile with the registry over every person's list, a newcomer's copy, and the
-edits of one person's list."""
+workspace's owner starts with, the reconcile with the registry over every person's list, a person with no list of
+their own following the workspace owner's, and the edits of one person's list."""
 
 import json
 from collections.abc import Callable
@@ -104,6 +104,14 @@ def _store_seeded_from(state_directory: Path, rows: Sequence[RegistryRow]) -> Sh
     """A store over a fresh workspace whose owner was seeded with the standard set of ``rows``."""
     store = ShortcutStore(state_directory=state_directory)
     assert _ensure(store, lambda: seed_shortcuts(rows)).is_written is True
+    return store
+
+
+def _store_where_alice_holds_the_standard_set_too(state_directory: Path, rows: Sequence[RegistryRow]) -> ShortcutStore:
+    """A store over a workspace whose owner was seeded with the standard set of ``rows``, where Alice holds a list
+    of her own with the same shortcuts."""
+    store = _store_seeded_from(state_directory, rows)
+    write_shortcuts_file(state_directory, {"owner": seed_shortcuts(rows), "user:user-alice": seed_shortcuts(rows)})
     return store
 
 
@@ -312,7 +320,7 @@ def test_a_late_apps_default_shortcut_is_offered_once_to_every_list_and_a_remova
     before_chat, with_chat = builtin_registry_rows(tmp_path / "registry")
     state_directory = tmp_path / "state"
     store = _store_seeded_from(state_directory, before_chat)
-    store.ensure_person(_ALICE)
+    # Alice's first edit starts her own list.
     rearranged = _move(store, _ALICE, "files", "new", 0, 3)
     assert store.reconcile_with(before_chat).is_written is False
 
@@ -353,8 +361,7 @@ def test_a_workspaces_own_apps_are_added_once_to_every_list_and_a_removal_sticks
         )
     )
     state_directory = tmp_path / "state"
-    store = _store_seeded_from(state_directory, with_chat)
-    store.ensure_person(_ALICE)
+    store = _store_where_alice_holds_the_standard_set_too(state_directory, with_chat)
 
     offered = store.reconcile_with(with_own_apps)
 
@@ -439,8 +446,7 @@ def test_an_app_that_leaves_the_registry_loses_its_shortcuts_in_every_list_and_i
     _, with_chat = builtin_registry_rows(tmp_path / "registry")
     without_files = _rows_without_files(tmp_path / "registry")
     state_directory = tmp_path / "state"
-    store = _store_seeded_from(state_directory, with_chat)
-    store.ensure_person(_ALICE)
+    store = _store_where_alice_holds_the_standard_set_too(state_directory, with_chat)
 
     dropped = store.reconcile_with(without_files)
 
@@ -468,8 +474,7 @@ def test_an_app_that_returns_reaches_a_person_who_had_removed_its_shortcut_while
     everybody when its app registers again."""
     _, with_chat = builtin_registry_rows(tmp_path / "registry")
     without_files = _rows_without_files(tmp_path / "registry")
-    store = _store_seeded_from(tmp_path / "state", with_chat)
-    store.ensure_person(_ALICE)
+    store = _store_where_alice_holds_the_standard_set_too(tmp_path / "state", with_chat)
     _remove(store, _OWNER, "files", "new")
 
     store.reconcile_with(without_files)
@@ -506,9 +511,9 @@ def test_a_registry_with_no_rows_drops_no_shortcut(tmp_path: Path) -> None:
     """An empty read is a registry nothing has registered in yet (or one that was removed), never every app retired."""
     _, with_chat = builtin_registry_rows(tmp_path / "registry")
     state_directory = tmp_path / "state"
-    store = _store_seeded_from(state_directory, with_chat)
-    store.ensure_person(_ALICE)
+    store = _store_where_alice_holds_the_standard_set_too(state_directory, with_chat)
     seeded = store.list_shortcuts()
+    assert set(seeded) == {_OWNER, _ALICE}
     store.reconcile_with(with_chat)
     recorded = offered_targets_recorded(state_directory)
 
@@ -565,57 +570,70 @@ def test_with_no_list_nothing_is_offered_or_recorded(tmp_path: Path) -> None:
     assert not (tmp_path / "state").exists()
 
 
-# A newcomer's copy of the workspace owner's list
+# A person with no list of their own, who is shown the workspace owner's
 
 
-def test_a_newcomer_is_given_the_owners_list_as_it_stands_and_the_two_are_independent_from_then_on(
+def test_a_person_with_no_list_follows_the_owners_until_their_first_edit_and_the_two_are_independent_from_then_on(
     tmp_path: Path,
 ) -> None:
-    _, with_chat = builtin_registry_rows(tmp_path / "registry")
+    before_chat, with_chat = builtin_registry_rows(tmp_path / "registry")
     state_directory = tmp_path / "state"
-    store = _store_seeded_from(state_directory, with_chat)
-    # The owner took the chat's shortcut off and moved the terminal's before Alice arrived.
-    _remove(store, _OWNER, "chat", "root")
+    store = _store_seeded_from(state_directory, before_chat)
+    # The owner took the files' shortcut off and moved the terminal's before Alice first looked.
+    _remove(store, _OWNER, "files", "new")
     owners = _move(store, _OWNER, "terminal", "new", 5, 2)
 
-    arrived = store.ensure_person(_ALICE)
+    # She is shown the owner's list as it stands, and none is written for her.
+    assert shortcuts_shown_for(store.list_shortcuts(), _ALICE) == owners
+    assert read_shortcuts_file(state_directory) == {"owner": owners}
 
-    assert arrived.is_written is True
-    assert arrived.lists == {_OWNER: owners, _ALICE: owners}
-    assert "chat" not in shortcut_apps_of(arrived.lists[_ALICE])
-    assert read_shortcuts_file(state_directory) == {"owner": owners, "user:user-alice": owners}
+    # She follows what becomes of it: a shortcut the owner takes off, and a late app's default shortcut.
+    owners = _remove(store, _OWNER, "browser", "new")
+    assert shortcuts_shown_for(store.list_shortcuts(), _ALICE) == owners
+    offered = store.reconcile_with(with_chat)
+    assert offered.is_written is True and set(offered.lists) == {_OWNER}
+    owners = offered.lists[_OWNER]
+    assert shortcut_apps_of(owners)[-1] == "chat"
+    assert shortcuts_shown_for(store.list_shortcuts(), _ALICE) == owners
+    assert read_shortcuts_file(state_directory) == {"owner": owners}
+
+    # Her first edit that changes something starts her list from the owner's as it then stands, and leaves the
+    # owner's alone.
+    alices = _remove(store, _ALICE, "terminal", "new")
+    assert alices == without_shortcut(owners, AppName("terminal"), LaunchPathId("new"))
+    assert read_shortcuts_file(state_directory) == {"owner": owners, "user:user-alice": alices}
     # Nothing the owner removed comes back for her: the workspace already records it as offered.
     assert store.reconcile_with(with_chat).is_written is False
 
-    alices = _remove(store, _ALICE, "files", "new")
-    owners_later = _move(store, _OWNER, "files", "new", 6, 3)
+    # From then on the owner's changes no longer reach her.
+    owners_later = _remove(store, _OWNER, "chat", "root")
     assert store.list_shortcuts() == {_OWNER: owners_later, _ALICE: alices}
-    assert "files" in shortcut_apps_of(owners_later) and "files" not in shortcut_apps_of(alices)
+    assert shortcuts_shown_for(store.list_shortcuts(), _ALICE) == alices
+    assert "chat" in shortcut_apps_of(alices) and "chat" not in shortcut_apps_of(owners_later)
+    assert "terminal" in shortcut_apps_of(owners_later) and "terminal" not in shortcut_apps_of(alices)
 
 
 def test_a_person_with_a_list_keeps_it_whatever_the_owners_holds_now(tmp_path: Path) -> None:
     write_shortcuts_file(tmp_path, {"owner": _HOME_LIST, "user:user-alice": _ALICES_LIST, "user:user-bob": ()})
     store = ShortcutStore(state_directory=tmp_path)
+
+    _remove(store, _OWNER, "files", "open")
+    owners = _move(store, _OWNER, "chat", "new", 4, 4)
+
+    lists = store.list_shortcuts()
+    assert lists == {_OWNER: owners, _ALICE: _ALICES_LIST, _BOB: ()}
+    assert owners != _HOME_LIST
+    assert shortcuts_shown_for(lists, _ALICE) == _ALICES_LIST
+    # A person who took every shortcut off has a list too, and is not handed the owner's again: their next edit
+    # starts from their empty list.
+    assert shortcuts_shown_for(lists, _BOB) == ()
     stamp = (tmp_path / SHORTCUTS_FILENAME).stat().st_mtime_ns
-
-    returned = store.ensure_person(_ALICE)
-    # A person who took every shortcut off has a list too, and is not handed the owner's again.
-    emptied = store.ensure_person(_BOB)
-
-    assert returned.is_written is False and emptied.is_written is False
-    assert returned.lists == {_OWNER: _HOME_LIST, _ALICE: _ALICES_LIST, _BOB: ()}
+    unchanged = store.edit(_BOB, lambda held: without_shortcut(held, AppName("chat"), LaunchPathId("new")))
+    assert unchanged.is_written is False and unchanged.shortcuts == ()
     assert (tmp_path / SHORTCUTS_FILENAME).stat().st_mtime_ns == stamp
-
-
-def test_nobody_is_given_a_list_while_none_stands(tmp_path: Path) -> None:
-    """A fresh workspace whose registry has not been read has nothing to copy yet; the person is shown the owner's
-    list once it is seeded, and takes their copy at a later arrival."""
-    store = ShortcutStore(state_directory=tmp_path / "state")
-
-    outcome = store.ensure_person(_ALICE)
-
-    assert outcome == ShortcutsChangeOutcome(lists={}, is_written=False)
-    assert not (tmp_path / "state").exists()
+    added = store.edit(_BOB, lambda held: with_shortcut(held, shortcut_at("terminal", "new", 1, 1)))
+    assert added.shortcuts == (shortcut_at("terminal", "new", 1, 1),)
+    assert store.list_shortcuts() == {_OWNER: owners, _ALICE: _ALICES_LIST, _BOB: added.shortcuts}
 
 
 def test_a_backdrop_draws_its_owners_list_or_the_workspace_owners_for_an_owner_with_none() -> None:
@@ -624,7 +642,7 @@ def test_a_backdrop_draws_its_owners_list_or_the_workspace_owners_for_an_owner_w
     assert shortcuts_shown_for(lists, _ALICE) == _ALICES_LIST
     # An emptied list is a list: its owner sees no shortcuts, not the workspace owner's.
     assert shortcuts_shown_for(lists, _BOB) == ()
-    # A person with none on file (a visiting agent that created a desktop, a person yet to arrive).
+    # A person with none on file (a visiting agent that created a desktop, a visiting user who has edited nothing).
     assert shortcuts_shown_for(lists, ParticipantKey("agent:agent-1")) == _HOME_LIST
     assert shortcuts_shown_for(lists, user_key("user-carol")) == _HOME_LIST
     assert shortcuts_shown_for({}, _ALICE) == ()
@@ -681,10 +699,14 @@ def test_a_person_with_no_list_is_edited_from_a_copy_of_the_owners_which_stays_a
     assert store.list_shortcuts() == {_OWNER: _HOME_LIST, _ALICE: edited.shortcuts}
 
 
-def test_an_edit_is_refused_while_no_list_stands(tmp_path: Path) -> None:
+@pytest.mark.parametrize("person", [_OWNER, _ALICE])
+def test_an_edit_is_refused_while_no_list_stands(tmp_path: Path, person: ParticipantKey) -> None:
+    """A fresh workspace whose registry has not been read: there is no owner's list for anybody's edit to start
+    from, so nobody is given one."""
     store = ShortcutStore(state_directory=tmp_path / "state")
 
     with pytest.raises(LayoutOpError, match="no shortcuts to edit yet"):
-        store.edit(_OWNER, lambda held: with_shortcut(held, _HOME_LIST[0]))
+        store.edit(person, lambda held: with_shortcut(held, _HOME_LIST[0]))
 
+    assert store.list_shortcuts() == {}
     assert not (tmp_path / "state").exists()

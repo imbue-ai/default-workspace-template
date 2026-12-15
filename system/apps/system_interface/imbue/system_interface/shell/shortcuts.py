@@ -69,7 +69,8 @@ def shortcuts_shown_for(
     lists: Mapping[ParticipantKey, tuple[DesktopShortcut, ...]], person: ParticipantKey
 ) -> tuple[DesktopShortcut, ...]:
     """The shortcuts a person's backdrop draws: their own list, or the workspace owner's while they have none on
-    file (a desktop a visiting agent created, a person who has not arrived yet)."""
+    file. A person holds a list of their own from their first edit (``ShortcutStore.edit``), so until then they
+    follow the workspace owner's as it changes."""
     own = lists.get(person)
     return own if own is not None else lists.get(OWNER_PARTICIPANT_KEY, ())
 
@@ -205,21 +206,6 @@ class ShortcutStore(MutableModel):
                 changed_count,
             )
         return ShortcutsChangeOutcome(lists=reconciled, is_written=changed_count > 0)
-
-    def ensure_person(self, person: ParticipantKey) -> ShortcutsChangeOutcome:
-        """Every person's list, after a person with none on file is given a copy of the workspace owner's as it
-        stands (the per-person desktop icons plan): what a first arrival starts with. Nothing is written while no
-        list stands at all, when there is nothing to copy yet."""
-        with STATE_FILES_LOCK:
-            lists = self._read_unlocked()
-            if lists is None:
-                return ShortcutsChangeOutcome(lists={}, is_written=False)
-            if person in lists:
-                return ShortcutsChangeOutcome(lists=lists, is_written=False)
-            extended = {**lists, person: lists.get(OWNER_PARTICIPANT_KEY, ())}
-            self._write_unlocked(extended)
-        logger.info("Gave {} a copy of the workspace owner's {} shortcut(s)", person, len(extended[person]))
-        return ShortcutsChangeOutcome(lists=extended, is_written=True)
 
     def edit(
         self, person: ParticipantKey, transform: Callable[[tuple[DesktopShortcut, ...]], tuple[DesktopShortcut, ...]]

@@ -85,9 +85,9 @@ A desktop with no wallpaper shows the theme's default.
 
 A shortcut runs an app's launch path, in `focus` or `new` mode as today, and sits in one cell of the backdrop's grid.
 A shortcut belongs to a person, not to a desktop: each person has one list, and a backdrop draws the list of its desktop's owner, so a person's shortcuts are the same on every desktop they own (`docs/system/blueprint/per-person-desktop-icons/plan-per-person-desktop-icons.md`).
-A desktop whose owner has no list on file (one a visiting agent created) shows the workspace owner's.
+A desktop whose owner has no list on file shows the workspace owner's, and follows the owner's changes.
 A person changes only their own list: someone viewing another person's desktop sees that person's shortcuts, following their changes live, and can add, move, remove, or run none.
-A visiting user's list starts as a copy of the workspace owner's as it stands at their first arrival, and the two are independent from then on.
+A person's first change to their shortcuts gives them a list of their own, starting from the workspace owner's as it stands then, and the two are independent from then on; so a visiting user sees the owner's shortcuts until they change one.
 A shortcut's cell is stored with it, so a person's desktops look the same from every client of the same shape.
 The grid itself is derived from the backdrop size and the theme's cell metrics, never stored.
 A stored cell outside the current grid, or colliding with another, is placed at the nearest free cell at render time without being rewritten, so a phone showing a wide desktop degrades gracefully and the wide arrangement comes back on the wide screen.

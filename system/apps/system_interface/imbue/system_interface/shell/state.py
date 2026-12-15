@@ -140,7 +140,6 @@ from imbue.system_interface.shell.launches import post_launch
 from imbue.system_interface.shell.launches import resolve_launch_destination
 from imbue.system_interface.shell.ownership import desktop_owner_of
 from imbue.system_interface.shell.ownership import is_desktop_owned_by
-from imbue.system_interface.shell.ownership import shortcut_holder_of
 from imbue.system_interface.shell.ownership import visitor_desktop_owners
 from imbue.system_interface.shell.placements import PlacementStore
 from imbue.system_interface.shell.placements import StoredDesktopLayout
@@ -1098,14 +1097,7 @@ class ShellState(MutableModel):
             recorded = self.clients.record_arrival(
                 client_id, user_id, participant_key_of(identity), outcome.desktop_id, now
             )
-            # A visitor's first arrival starts them with a copy of the workspace owner's shortcuts (the per-person
-            # desktop icons plan); one who has a list keeps it, whatever became of their desktop.
-            is_given_shortcuts = (
-                user_id is not None and self.shortcuts.ensure_person(shortcut_holder_of(identity)).is_written
-            )
         self.lifecycle.mark_visited()
-        if is_given_shortcuts:
-            self.broadcast_shortcuts_updated()
         if outcome.created_desktop is not None:
             self.broadcast_desktops_updated()
         # A client that already had a record may have other windows open on the desktop it was moved off.

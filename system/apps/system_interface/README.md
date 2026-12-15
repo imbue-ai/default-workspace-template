@@ -675,9 +675,9 @@ of that user lands on it, a returning client keeps the desktop it was on, and
 if it has been deleted, or the
 desktop under its id is no longer theirs (a desktop the owner makes later can
 take a deleted one's id), the next arrival seeds another and says so. The
-visitor's shortcuts are their own, not the desktop's: a copy of the workspace
-owner's as they stand at that first arrival, kept from then on whatever
-becomes of the desktop. Every
+visitor's shortcuts are their own, not the desktop's: they are shown the
+workspace owner's until their first change starts a list of their own from
+it, kept from then on whatever becomes of the desktop. Every
 desktop stays shared and reachable from everyone's launcher; there is no
 private mode. The seeded desktop is written with the visitor's key as its
 owner (the multiplayer spec, section 8.1), so their card and their overview
