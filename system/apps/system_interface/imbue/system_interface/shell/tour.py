@@ -1,7 +1,6 @@
 """What the workspace's show-around tour has done (the new-onboarding spec, section 3.4): whether it has started, the
 card it resumes at when the agent's reply interrupted it, whether it has nothing left to show, and whether the shell
-has put the onboarding checklist on screen for the agent's first work, in ``tour.json`` under the shell's state
-directory.
+has put the onboarding checklist on screen by itself, in ``tour.json`` under the shell's state directory.
 Absent or unusable means it has not run, nothing waits to resume and the checklist has not been put up in a workspace
 the bootstrap marked new on its first boot (``offer_tour`` beside it), so a new workspace offers the checklist once; in
 any other (one that already existed when an update brought the tour in) it reads as seen, the checklist as put up. A
