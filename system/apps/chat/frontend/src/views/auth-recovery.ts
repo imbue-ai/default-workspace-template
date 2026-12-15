@@ -138,7 +138,7 @@ export function refusedTurns(
 
 /** The user's own words in a message. The note a dictated message carries is not among them, so the same
  *  words typed again count as its copy. */
-export function wordsOf(prompt: UserMessageEvent): string {
+function wordsOf(prompt: UserMessageEvent): string {
   return withoutDictationNotes(classifyUserMessage(prompt).body).text.trim();
 }
 
@@ -204,10 +204,17 @@ export function messagesToSendAgain(
   failed: Pick<AssistantMessageEvent, "event_id">,
   isFailure: FailureFamily = isAuthFailure,
 ): UserMessageEvent[] | null {
-  const unmoved = unmovedTurnOf(events, failed, isFailure);
-  if (unmoved === null) return null;
-  const { turn, copies } = unmoved;
-  if (copies.length === 0 && !turn.isLast) return null;
+  const turn = refusedTurns(events, isFailure).find(
+    (candidate) => candidate.failures[candidate.failures.length - 1].event_id === failed.event_id,
+  );
+  if (turn === undefined) return null;
+  const lastFailureIndex = events.indexOf(turn.failures[turn.failures.length - 1]);
+  // A later failure is a turn of its own, which offers its own messages.
+  if (events.some((event, index) => index > lastFailureIndex && isFailure(event))) return null;
+  const sentSince = userTurnsSentSince(events, turn);
+  const copies = copiesSentSince(sentSince, turn);
+  if (copies.length < sentSince.length) return null;
+  if (sentSince.length === 0 && !turn.isLast) return null;
   // A message typed again after an earlier failure of the turn is one message, offered once.
   const coveredWords = new Set(copies.map(wordsOf));
   const prompts: UserMessageEvent[] = [];
@@ -218,42 +225,6 @@ export function messagesToSendAgain(
     prompts.push(prompt);
   }
   return prompts.length > 0 ? prompts : null;
-}
-
-/** The refused turn `failed` ends and the copies of its messages sent since, while the user has not moved on from
- *  it: no failure of its family came after it, and everything the user sent since is a copy. Null otherwise. */
-function unmovedTurnOf(
-  events: readonly TranscriptEvent[],
-  failed: Pick<AssistantMessageEvent, "event_id">,
-  isFailure: FailureFamily,
-): { turn: RefusedTurn; copies: UserMessageEvent[] } | null {
-  const turn = refusedTurns(events, isFailure).find(
-    (candidate) => candidate.failures[candidate.failures.length - 1].event_id === failed.event_id,
-  );
-  if (turn === undefined) return null;
-  const lastFailureIndex = events.indexOf(turn.failures[turn.failures.length - 1]);
-  // A later failure is a turn of its own, which offers its own messages.
-  if (events.some((event, index) => index > lastFailureIndex && isFailure(event))) return null;
-  const sentSince = userTurnsSentSince(events, turn);
-  const copies = copiesSentSince(sentSince, turn);
-  return copies.length < sentSince.length ? null : { turn, copies };
-}
-
-/**
- * Those of `prompts`, messages `failed` refused, that have no copy in the chat yet, while the user has not moved on
- * from it; none otherwise. Unlike `messagesToSendAgain`, a reply since does not end them: a handoff that carried the
- * first of them folds it into the successor's opening, which the successor answers, and the rest are still to go.
- */
-export function refusedStillUnsent(
-  events: readonly TranscriptEvent[],
-  failed: Pick<AssistantMessageEvent, "event_id">,
-  isFailure: FailureFamily,
-  prompts: readonly UserMessageEvent[],
-): UserMessageEvent[] {
-  const unmoved = unmovedTurnOf(events, failed, isFailure);
-  if (unmoved === null) return [];
-  const copiedWords = new Set(unmoved.copies.map(wordsOf));
-  return prompts.filter((prompt) => !copiedWords.has(wordsOf(prompt)));
 }
 
 /** "unconfirmed": mngr typed the message and sent Enter but could not confirm the agent took it, or
@@ -294,29 +265,16 @@ export function resendStateOf(failedEventId: string, offered: readonly UserMessa
   return record.state;
 }
 
-/** Record how the page's send of the turn's messages is going; ``sendAgain`` records its own, and a switch that
- *  carries them records its. */
-export function setResendState(
-  failedEventId: string,
-  state: ResendState,
-  unconfirmedPromptId: string | null = null,
-): void {
+function setResendState(failedEventId: string, state: ResendState, unconfirmedPromptId: string | null = null): void {
   resendStates.set(failedEventId, { state, unconfirmedPromptId });
   m.redraw();
 }
 
 /** Send `prompts` again for the turn `failedEventId`, each painted at once like any send. Each goes
- *  as it was first sent, machine context included: the agent never read any of it. A failure is recorded in the
- *  turn's resend state and handed to `onFailed` with the messages from the one that failed on, for a caller whose
- *  surface does not show that state. */
-export async function sendAgain(
-  chatId: string,
-  failedEventId: string,
-  prompts: UserMessageEvent[],
-  onFailed: (error: unknown, unsent: UserMessageEvent[]) => void = () => undefined,
-): Promise<void> {
+ *  as it was first sent, machine context included: the agent never read any of it. */
+export async function sendAgain(chatId: string, failedEventId: string, prompts: UserMessageEvent[]): Promise<void> {
   setResendState(failedEventId, "sending");
-  for (const [index, prompt] of prompts.entries()) {
+  for (const prompt of prompts) {
     const messageId = resendMessageIdOf(prompt);
     const outgoingId = addOutgoing(chatId, wordsOf(prompt), messageId);
     m.redraw();
@@ -333,7 +291,6 @@ export async function sendAgain(
       } else {
         setResendState(failedEventId, "failed");
       }
-      onFailed(err, prompts.slice(index));
       return;
     }
   }

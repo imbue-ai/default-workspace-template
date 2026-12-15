@@ -14,9 +14,6 @@ const state = vi.hoisted(() => {
     options: [] as unknown[],
     optionsError: null as string | Error | null,
     switches: [] as unknown[][],
-    // Every ordinary send, as the arguments it was made with, and the error the next one is refused with.
-    sends: [] as unknown[][],
-    sendRefusal: null as Error | null,
     started: [] as unknown[][],
     notices: [] as unknown[],
     draft: "",
@@ -27,8 +24,6 @@ const state = vi.hoisted(() => {
     // load that fails (or none at all).
     loadLands: null as unknown[] | null,
     restored: [] as unknown[],
-    // Every block handed back to the composer.
-    prepended: [] as string[],
     // Every launch of a chat awaiting its first send, and why the next one is refused (null for none).
     launches: [] as unknown[][],
     launchRefusal: null as string | null,
@@ -38,7 +33,6 @@ vi.mock("../models/Chats", () => ({
   getChatById: () => state.chat ?? undefined,
   addChatsUpdatedListener: () => undefined,
   addActiveAgentChangedListener: () => undefined,
-  ChatNotStartedError: class extends Error {},
   launchChat: (...args: unknown[]) => {
     state.launches.push(args);
     return state.launchRefusal === null ? Promise.resolve({}) : Promise.reject(new Error(state.launchRefusal));
@@ -63,13 +57,6 @@ vi.mock("../models/Response", () => ({
     return Promise.resolve(state.isTranscriptLoaded);
   },
   mintMessageId: () => "m-1",
-  sendMessage: (...args: unknown[]) => {
-    state.sends.push(args);
-    const refusal = state.sendRefusal;
-    state.sendRefusal = null;
-    return refusal === null ? Promise.resolve("held") : Promise.reject(refusal);
-  },
-  USAGE_LIMIT_KIND: "usage_limit",
 }));
 vi.mock("../models/Handoffs", () => ({
   switchChat: vi.fn((...args: unknown[]) => {
@@ -98,10 +85,7 @@ vi.mock("./MessageInput", () => ({
   },
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
-  prependToComposer: (_chatId: string, block: string) => {
-    state.prepended.push(block);
-    if (block) state.draft = state.draft === "" ? block : `${block}\n\n${state.draft}`;
-  },
+  prependToComposer: () => undefined,
 }));
 vi.mock("../chatToasts", () => ({
   toastNewChatFailure: (error: unknown) => state.notices.push({ newChatFailure: error }),
@@ -121,8 +105,6 @@ import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
-import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
-import { isUsageLimitFailure, resendStateOf, resetResendStatesForTesting } from "./auth-recovery";
 import {
   SwitchDialog,
   beginSwitchTo,
@@ -157,18 +139,6 @@ const ASTRA = {
 };
 const WELCOME = { type: "user_message", event_id: "u-w", content: "/welcome", display: "hidden", timestamp: "t1" };
 const TYPED = { type: "user_message", event_id: "u-1", content: "hello", timestamp: "t2" };
-const LIMITED = {
-  type: "assistant_message",
-  event_id: "err-1",
-  timestamp: "t3",
-  is_api_error: true,
-  api_error_kind: "usage_limit",
-} as unknown as AssistantMessageEvent;
-const FROM_LIMITED_CARD = { event: LIMITED, isFailure: isUsageLimitFailure };
-// A second message the limit refused after the first, and the failure that refused it.
-const SECOND_TYPED = { type: "user_message", event_id: "u-2", content: "and this", timestamp: "t4" };
-const LIMITED_AGAIN: AssistantMessageEvent = { ...LIMITED, event_id: "err-2", timestamp: "t5" };
-const FROM_LIMITED_AGAIN_CARD = { event: LIMITED_AGAIN, isFailure: isUsageLimitFailure };
 
 const ROOT = () => document.getElementById("root") as HTMLElement;
 
@@ -226,31 +196,6 @@ function loadInFlightLanding(events: unknown[]): void {
   state.loadLands = events;
 }
 
-/** A refusal the chat app answers with a server error. */
-function serverError(): Error {
-  return Object.assign(new Error("{}"), { code: 500, response: {} });
-}
-
-/** Have the next switch request fail with ``error``; it is not recorded among the switches. */
-async function refuseNextSwitch(error: Error): Promise<void> {
-  const { switchChat } = await import("../models/Handoffs");
-  vi.mocked(switchChat).mockRejectedValueOnce(error);
-}
-
-/** A failure notice the switch code raised on the composer. */
-interface RaisedNotice {
-  describe: (error: unknown, retry: RetryMeans) => FailureLines;
-  error: unknown;
-  retry?: () => Promise<void>;
-  action?: { label: string; onclick: () => void };
-}
-
-/** The first failure notice raised on the composer. */
-function firstNotice(): RaisedNotice {
-  const [notice] = state.notices as RaisedNotice[];
-  return notice;
-}
-
 function pressButton(label: string): void {
   const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
   if (button === undefined) throw new Error(`no button labelled ${label}`);
@@ -266,12 +211,9 @@ describe("the switch dialog", () => {
     state.options = [ASTRA];
     state.optionsError = null;
     state.switches.length = 0;
-    state.sends.length = 0;
-    state.sendRefusal = null;
     state.started.length = 0;
     state.notices.length = 0;
     state.restored.length = 0;
-    state.prepended.length = 0;
     state.draft = "";
     state.draftAttachments = [];
     state.isStartAccepted = true;
@@ -279,7 +221,6 @@ describe("the switch dialog", () => {
     state.loadLands = null;
     state.launches.length = 0;
     state.launchRefusal = null;
-    resetResendStatesForTesting();
     setPendingAccount("agent-1", null);
     // The dialog is module state: a test that leaves it up would render into the next one's root.
     closeSwitchDialog();
@@ -294,7 +235,7 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    const notice = firstNotice();
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
     expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
@@ -397,7 +338,7 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const notice = firstNotice();
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
     expect(notice.describe(notice.error, "button").body).toEqual([
       "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
       sentence,
@@ -552,7 +493,7 @@ describe("the switch dialog", () => {
     );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    const notice = firstNotice();
+    const [notice] = state.notices as { retry?: unknown; action?: { label: string } }[];
     expect(notice.retry).toBeUndefined();
     expect(notice.action?.label).toBe("Start a new chat");
   });
@@ -760,22 +701,17 @@ describe("the switch dialog", () => {
     expect(getPendingPick("agent-1")).toBeNull();
   });
 
-  describe("begun from a usage-limited turn's card", () => {
-    beforeEach(() => {
-      state.events = [WELCOME, { type: "assistant_message", event_id: "a-1", timestamp: "t1" }, TYPED, LIMITED];
-    });
-
-    it("rebinds at once with the refused message, rather than arming the switch for the next send", async () => {
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+  describe("begun from a failed turn's card", () => {
+    it("rebinds at once, having the chat app send what the failure refused, rather than arming the switch", async () => {
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "err-1");
       await flush();
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
-      expect(state.sends).toEqual([]);
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null, "agent", "err-1"]]);
       render();
       expect(ROOT().textContent).toBe("");
     });
 
-    it("says the handoff sends the message again, and carries it out with the model picked", async () => {
-      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_CARD);
+    it("says a handoff sends the message again, and carries it out with the model picked", async () => {
+      beginSwitchToAccountId("agent-1", CODEX.id, "err-1");
       await flush();
       render();
       expect(ROOT().textContent).toContain(
@@ -787,167 +723,23 @@ describe("the switch dialog", () => {
       pressButton("Switch this chat");
       await flush();
       expect(state.switches).toEqual([
-        ["agent-1", CODEX.id, "hello", "m-1", { model_id: "gpt-6-astra", effort: "high", fast: false }],
+        ["agent-1", CODEX.id, "", "m-1", { model_id: "gpt-6-astra", effort: "high", fast: false }, "agent", "err-1"],
       ]);
       render();
       expect(ROOT().textContent).toBe("");
     });
 
-    it("says a handoff sends every refused message, and sends the first with the switch and the rest after it", async () => {
-      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
-      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_AGAIN_CARD);
-      await flush();
-      render();
-      expect(ROOT().textContent).toContain("hands the conversation to OpenAI (Codex) and sends your messages again.");
-      pressButton("Switch this chat");
-      await flush();
-      expect(state.switches).toEqual([["agent-1", CODEX.id, "hello", "m-1", null]]);
-      expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
-    });
-
-    it("tells on the composer a later refused message that did not go after the switch, and sends it on Try again", async () => {
-      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
-      state.sendRefusal = serverError();
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
-      await flush();
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
-      const notice = firstNotice();
-      expect(notice.describe(notice.error, "button").body.join(" ")).toContain(
-        "This chat moved to Anthropic 2 (Claude Code), but your other message wasn't sent again",
-      );
-      await notice.retry?.();
-      expect(state.sends.map((send) => send[1])).toEqual(["and this", "and this"]);
-      expect(resendStateOf(LIMITED_AGAIN.event_id, null)).toBe("sent");
-    });
-
-    it("sends nothing from a later refused message's Try again once the user has moved on", async () => {
-      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
-      state.sendRefusal = serverError();
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_AGAIN_CARD);
-      await flush();
-      const notice = firstNotice();
-      state.events = [
-        ...state.events,
-        { type: "user_message", event_id: "u-3", content: "hello", timestamp: "t6" },
-        { type: "user_message", event_id: "u-4", content: "never mind", timestamp: "t7" },
-      ];
-      await notice.retry?.();
-      expect(state.sends.map((send) => send[1])).toEqual(["and this"]);
-    });
-
-    it("sends a later refused message on Try again after the handoff's successor has answered the first", async () => {
-      state.events = [...state.events, SECOND_TYPED, LIMITED_AGAIN];
-      state.sendRefusal = serverError();
-      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_AGAIN_CARD);
-      await flush();
-      render();
-      pressButton("Switch this chat");
-      await flush();
-      const notice = firstNotice();
-      // The handoff folds the first message into the successor's opening, which the switch event carries.
-      state.events = [
-        ...state.events,
-        { type: "agent_switch", event_id: "sw-1", timestamp: "t6", message_id: "m-1", message: "hello" },
-        { type: "assistant_message", event_id: "a-2", timestamp: "t7" },
-      ];
-      await notice.retry?.();
-      expect(state.sends.map((send) => send[1])).toEqual(["and this", "and this"]);
-    });
-
-    it("tells the failed turn its message is on its way, so the turn does not offer it a second time", async () => {
+    it("tells a refused switch on the composer, leaving it armed for the next send", async () => {
       const { switchChat } = await import("../models/Handoffs");
-      let accept: (result: { kind: string; phase: string; returned_block: string }) => void = () => undefined;
-      vi.mocked(switchChat).mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            accept = resolve as typeof accept;
-          }),
-      );
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
+      vi.mocked(switchChat).mockRejectedValueOnce(Object.assign(new Error("{}"), { code: 500, response: {} }));
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "err-1");
       await flush();
-      expect(resendStateOf(LIMITED.event_id, null)).toBe("sending");
-      accept({ kind: "rebind", phase: "draining", returned_block: "" });
-      await flush();
-      expect(resendStateOf(LIMITED.event_id, null)).toBe("sent");
-    });
-
-    it("arms a second switch from the card while the first one's message has not landed, rather than sending it twice", async () => {
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      await flush();
-      beginSwitchToAccountId("agent-1", CODEX.id, FROM_LIMITED_CARD);
-      await flush();
-      render();
-      expect(ROOT().textContent).toContain("starting with your next message");
-      pressButton("Switch this chat");
-      await flush();
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
-      expect(getPendingAccountId("agent-1")).toBe(CODEX.id);
-    });
-
-    it("arms the switch as before once the user has moved on from the failure", () => {
-      state.events = [
-        ...state.events,
-        { type: "user_message", event_id: "u-2", content: "never mind", timestamp: "t4" },
-      ];
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      expect(state.switches).toEqual([]);
-      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
-    });
-
-    it("tells a refused switch on the composer, and sends the same message on Try again", async () => {
-      await refuseNextSwitch(serverError());
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      await flush();
-      const notice = firstNotice();
+      const [notice] = state.notices as { retry?: () => Promise<void> }[];
       expect(notice.retry).toBeDefined();
-      expect(resendStateOf(LIMITED.event_id, null)).toBe("failed");
-      // Still armed, so the composer's next send would carry the switch out too.
       expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
-      // The refused call is not recorded: only Try again's is.
       await notice.retry?.();
-      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "hello", "m-1", null]]);
-    });
-
-    it("does not send the message again from a refused switch's Try again once another switch sent it", async () => {
-      await refuseNextSwitch(serverError());
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      await flush();
-      const stale = firstNotice();
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      await flush();
-      expect(state.switches).toHaveLength(1);
-      await stale.retry?.();
-      expect(state.switches).toHaveLength(1);
-    });
-
-    it("starts the new chat a refused switch offers with the refused message, above the draft", async () => {
-      await refuseNextSwitch(
-        Object.assign(new Error("{}"), {
-          code: 400,
-          response: {
-            user_facing_message: "This chat can't be moved to that account. Start a new chat on it instead.",
-            kind: "cannot_move_to_account",
-          },
-        }),
-      );
-      state.draft = "also this";
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      await flush();
-      const notice = firstNotice();
-      notice.action?.onclick();
-      await flush();
-      expect(state.started).toEqual([[OTHER_CLAUDE.id, "hello\n\nalso this", null]]);
-      // The composer refills from what it is handed on its next pass, so the moved text must not be handed to it.
-      expect(state.prepended).toEqual([]);
-    });
-
-    it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
-      await refuseNextSwitch(Object.assign(new Error(""), { code: 0, response: null }));
-      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, FROM_LIMITED_CARD);
-      await flush();
-      const notice = firstNotice();
-      expect(notice.retry).toBeUndefined();
-      expect(resendStateOf(LIMITED.event_id, [TYPED as UserMessageEvent])).toBe("unconfirmed");
+      // The refused call is not recorded: only Try again's is.
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null, "agent", "err-1"]]);
     });
   });
 });

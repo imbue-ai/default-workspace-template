@@ -50,6 +50,10 @@ class EmptyFirstChatHandoverError(ValueError):
     """A handover to the workspace's first chat named neither a turn nor a first message."""
 
 
+class MessageBesideResendError(ValueError):
+    """A switch request that names both a message and a failure whose refused messages it resends."""
+
+
 class AgentCreationError(ValueError):
     """Raised when agent creation fails due to invalid input."""
 
@@ -790,6 +794,20 @@ class SwitchChatRequest(SendMessageRequest):
             "default on a handoff, and for the agent's own model on a rebind"
         ),
     )
+    resend_refused_by: str | None = Field(
+        default=None,
+        description=(
+            "The event id of a sign-in or usage-limit failure of the chat's agent: the switch then carries the "
+            "messages that failure refused, as they were first sent, in place of a message of its own (``message`` "
+            "is empty). Nothing is carried once the chat has moved on from the failure"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _require_no_message_beside_a_resend(self) -> "SwitchChatRequest":
+        if self.resend_refused_by and self.message:
+            raise MessageBesideResendError("A switch that resends a failure's refused messages carries no message")
+        return self
 
 
 class SwitchChatResponse(FrozenModel):

@@ -89,6 +89,7 @@ from imbue.chat.agent_manager import launch_role_templates
 from imbue.chat.agent_manager import resolve_is_busy
 from imbue.chat.agent_manager import restart_busy_reason
 from imbue.chat.agent_manager import user_turns_refused
+from imbue.chat.agent_manager import user_turns_refused_by
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.auto_open import AutoOpenLedger
@@ -9970,6 +9971,131 @@ def test_a_switch_to_an_account_on_the_chats_own_lane_rebinds_the_agent_in_place
         assert read_index().mru == second_account
     finally:
         manager.stop()
+
+
+_LIMITED_FIRST = _usage_limit_failure(None)
+_LIMITED_AGAIN = _usage_limit_failure(None)
+_SIGN_IN_FAILED = {**_agent_reply(is_auth_error=True), "event_id": "failure-sign-in"}
+
+
+@pytest.mark.parametrize(
+    ("events", "failed_event_id", "expected"),
+    [
+        pytest.param(
+            [_typed_turn("hi"), _agent_reply(), _typed_turn("first"), _LIMITED_FIRST],
+            _LIMITED_FIRST["event_id"],
+            ("first",),
+            id="what-the-usage-limit-refused",
+        ),
+        pytest.param(
+            [_typed_turn("hi"), _agent_reply(), _typed_turn("first"), _SIGN_IN_FAILED],
+            _SIGN_IN_FAILED["event_id"],
+            ("first",),
+            id="what-the-sign-in-failure-refused",
+        ),
+        pytest.param(
+            [_typed_turn("first"), _LIMITED_FIRST, _typed_turn("second"), _LIMITED_AGAIN],
+            _LIMITED_AGAIN["event_id"],
+            ("first", "second"),
+            id="every-message-the-failures-refused",
+        ),
+        pytest.param(
+            [_typed_turn("first"), _LIMITED_FIRST, _typed_turn("second"), _LIMITED_AGAIN],
+            _LIMITED_FIRST["event_id"],
+            (),
+            id="nothing-for-a-failure-a-later-one-replaced",
+        ),
+        pytest.param(
+            [_typed_turn("first"), _LIMITED_FIRST, _typed_turn("never mind")],
+            _LIMITED_FIRST["event_id"],
+            (),
+            id="nothing-once-the-user-wrote-again",
+        ),
+        pytest.param(
+            [_typed_turn("first"), {**_agent_reply(), "event_id": "reply-1"}],
+            "reply-1",
+            (),
+            id="nothing-for-a-reply",
+        ),
+    ],
+)
+def test_a_switch_from_a_failure_carries_what_that_failure_refused_while_it_is_the_latest(
+    events: list[dict[str, Any]], failed_event_id: str, expected: tuple[str, ...]
+) -> None:
+    assert user_turns_refused_by(events, failed_event_id) == expected
+
+
+def _capabilities_reading(events: list[dict[str, Any]], sent: list[tuple[str, str, str]]) -> HandoffCapabilities:
+    """``_handoff_capabilities`` over ``events`` as every agent's transcript."""
+
+    def deliver(agent_info: AgentInfo, text: str, message_id: str) -> SendOutcome:
+        sent.append((agent_info.id, text, message_id))
+        write_summary_for_request(text)
+        return SendOutcome.OK
+
+    return HandoffCapabilities(
+        ensure_watcher=lambda agent_info: _FixedTranscriptReader(events),
+        drain_to_composer=lambda agent_info: "",
+        deliver=deliver,
+    )
+
+
+_TWICE_LIMITED = [
+    _typed_turn("hi"),
+    _agent_reply(),
+    _typed_turn("first"),
+    _LIMITED_FIRST,
+    _typed_turn("second"),
+    _LIMITED_AGAIN,
+]
+
+
+def test_a_rebind_from_a_failure_sends_the_agent_every_message_the_failure_refused(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[tuple[str, str, str]] = []
+    manager, _store, _argv_log, agent_id, _first_account, second_account = _rebind_manager(
+        broadcaster, tmp_path, monkeypatch, sent
+    )
+    manager.set_handoff_capabilities(_capabilities_reading(_TWICE_LIMITED, sent))
+    chat_id = ChatId(agent_id)
+    try:
+        kind, _phase, _block = manager.begin_switch(
+            chat_id, second_account, "", "m-1", HeldSendOrigin.CLIENT, resend_refused_by=_LIMITED_AGAIN["event_id"]
+        )
+        assert kind is TransitionKind.REBIND
+        wait_for(lambda: manager.get_handoff_state(chat_id) is None, timeout=15.0)
+    finally:
+        manager.stop()
+    assert [(agent, text) for agent, text, _message_id in sent] == [(agent_id, "first"), (agent_id, "second")]
+    assert sent[0][2] == "m-1"
+
+
+def test_a_handoff_from_a_failure_folds_the_first_refused_message_into_its_prompt_and_sends_the_rest_after(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    sent: list[tuple[str, str, str]] = []
+    manager, store, _argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    manager.set_handoff_capabilities(_capabilities_reading(_TWICE_LIMITED, sent))
+    first = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, first, name="Chat-1", labels={"display_name": "Chat 1", "account": "acct-anthropic"})
+    try:
+        kind, _phase, _block = manager.begin_switch(
+            ChatId(first),
+            _openai_account(),
+            "",
+            "m-1",
+            HeldSendOrigin.CLIENT,
+            resend_refused_by=_LIMITED_AGAIN["event_id"],
+        )
+        assert kind is TransitionKind.HANDOFF
+        record = _wait_until_settled(store, ChatId(first))
+    finally:
+        manager.stop()
+    successor = record.agents[1].agent_id
+    assert record.agents[1].opening_message == "first"
+    to_successor = [text for agent, text, _message_id in sent if agent == successor]
+    assert len(to_successor) == 2 and "first" in to_successor[0] and to_successor[1] == "second"
 
 
 def test_a_rebind_made_with_nothing_to_say_sends_nothing_once_the_agent_is_back(

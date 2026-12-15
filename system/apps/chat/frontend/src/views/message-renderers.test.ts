@@ -11,7 +11,7 @@ import {
 import { isSkillExpansionUserMessage } from "./message-classification";
 import { setBlockExpanded } from "./expansion-state";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { isAuthFailure, isUsageLimitFailure, resetResendStatesForTesting } from "./auth-recovery";
+import { resetResendStatesForTesting } from "./auth-recovery";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import {
@@ -805,10 +805,7 @@ describe("the failed-turn card's switch button", () => {
     expect(takeChooserAccountId()).toBeNull();
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, {
-      event: failure,
-      isFailure: isAuthFailure,
-    });
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
   });
 
   it("signs the chat's own account in again in place while the account list has not loaded", () => {
@@ -833,10 +830,7 @@ describe("the failed-turn card's switch button", () => {
 
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, {
-      event: failure,
-      isFailure: isAuthFailure,
-    });
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
     expect(startChatOnAccount).not.toHaveBeenCalled();
     expect(isProviderChooserOpen()).toBe(false);
   });
@@ -853,10 +847,7 @@ describe("the failed-turn card's switch button", () => {
     expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, {
-      event: failure,
-      isFailure: isUsageLimitFailure,
-    });
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, failure.event_id);
   });
 
   it.each([
@@ -879,7 +870,7 @@ describe("the failed-turn card's switch button", () => {
       expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
       pickAccount(ANTHROPIC_ID);
 
-      // No family of failures says which messages these refused, so the switch is armed for the next send.
+      // The chat app sends again only what a sign-in or usage-limit failure refused, so this switch waits for the next send.
       expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, null);
     },
   );

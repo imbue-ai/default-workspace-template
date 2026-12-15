@@ -13,8 +13,8 @@
  * provider to stay on. The rebind's variant of the dialog is what "Change" opens for it: the same
  * picker, starting from "Keep the current model".
  *
- * A switch begun from a failed turn's card is the exception: the messages that turn refused are what
- * the next send would have said, so the switch is carried out at once with them, rather than armed.
+ * A switch begun from a failed turn's card is carried out at once rather than armed: the next send it
+ * would wait for is the message the failure refused, which the chat app sends with the switch.
  */
 
 import m from "mithril";
@@ -26,16 +26,16 @@ import { getShellConnection } from "../shellConnection";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
 import type { Failure } from "@imbue/workspace-ui/src/models/failure";
 import { describeRequestError, describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
-import { composerFailureKindOf, describeSwitchFailure } from "./composer-failures";
+import { describeSwitchFailure } from "./composer-failures";
 import { plainFailureLines } from "./failure-lines";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
 import type { ChatSnapshot, TransitionKind } from "../models/Chats";
 import { switchChat } from "../models/Handoffs";
+import type { SwitchChatResult } from "../models/Handoffs";
 import { effortInEffect, startingEffort } from "../models/HarnessCatalog";
 import type { CatalogModelOption } from "../models/HarnessCatalog";
 import type { ModelIdentity } from "../models/ModelSettings";
-import { addOutgoing, dropOutgoing } from "../models/OutgoingMessages";
 import {
   getPendingAccountId,
   getPendingPick,
@@ -50,29 +50,13 @@ import type { PendingPick } from "../models/PendingLane";
 import { accountForAgent, isAccountSignedOut } from "../models/Providers";
 import type { ProviderAccount } from "../models/Providers";
 import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoadSettles } from "../models/Response";
-import type { AssistantMessageEvent, UserMessageEvent } from "../models/Response";
 import { startChatOnAccount } from "../shell";
-import {
-  messagesToSendAgain,
-  refusedStillUnsent,
-  resendStateOf,
-  sendAgain,
-  setResendState,
-  wordsOf,
-} from "./auth-recovery";
-import type { FailureFamily } from "./auth-recovery";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
 import { prependToComposer, raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
 import { toastNewChatFailure } from "../chatToasts";
 import type { TakenComposerDraft } from "./MessageInput";
 import { hasUserTurn } from "./turn-grouping";
-
-/** The failed turn a switch was begun from, whose refused messages the switch sends again. */
-export interface FailedTurn {
-  event: AssistantMessageEvent;
-  isFailure: FailureFamily;
-}
 
 /** The value of the model select's first row: no pick, so the target harness's default on a handoff and the
  *  agent's own model on a rebind. */
@@ -92,14 +76,14 @@ interface OpenDialog {
   fast: boolean;
   isBusy: boolean;
   /** The failed turn the switch was begun from, whose refused messages "Switch this chat" sends; null for none. */
-  failedTurn: FailedTurn | null;
+  resendRefusedBy: string | null;
 }
 
 let open: OpenDialog | null = null;
 
 interface WaitingPress {
   target: ProviderAccount;
-  failedTurn: FailedTurn | null;
+  resendRefusedBy: string | null;
 }
 
 // The press made for each chat whose transcript load the press is waiting out.
@@ -116,27 +100,27 @@ const pressWaitingOnLoadByChat = new Map<string, WaitingPress>();
  * it is, and choosing a provider for it is the answer the dialog would ask for. A handoff with
  * context gets the dialog.
  *
- * Begun from ``failedTurn``'s card while that turn still has refused messages to send, the switch
- * the rebind or the dialog would arm is carried out at once instead, with those messages.
+ * Begun from the card of the failed turn ``resendRefusedBy``, the switch a rebind or the dialog would
+ * arm is carried out at once instead, sending what that turn refused.
  */
-export function beginSwitchTo(chatId: string, target: ProviderAccount, failedTurn: FailedTurn | null = null): void {
+export function beginSwitchTo(chatId: string, target: ProviderAccount, resendRefusedBy: string | null = null): void {
   // A new chat's page asks for its transcript before the chat app knows the chat and asks again
   // once it does, so a press right after the chat comes up can land before that load: wait it out
   // rather than read the not-yet-loaded window.
   if (isTranscriptLoaded(chatId)) {
     pressWaitingOnLoadByChat.delete(chatId);
-    decideSwitchTo(chatId, target, failedTurn);
+    decideSwitchTo(chatId, target, resendRefusedBy);
     return;
   }
   // Only the latest press made during the wait is decided: the menu closes on a press and nothing
   // shows until the load lands, so a second press is the user's newer choice, not another switch.
   const isAlreadyWaiting = pressWaitingOnLoadByChat.has(chatId);
-  pressWaitingOnLoadByChat.set(chatId, { target, failedTurn });
+  pressWaitingOnLoadByChat.set(chatId, { target, resendRefusedBy });
   if (isAlreadyWaiting) return;
   void whenTranscriptLoadSettles(chatId).then(() => {
     const latest = pressWaitingOnLoadByChat.get(chatId);
     pressWaitingOnLoadByChat.delete(chatId);
-    if (latest !== undefined) decideSwitchTo(chatId, latest.target, latest.failedTurn);
+    if (latest !== undefined) decideSwitchTo(chatId, latest.target, latest.resendRefusedBy);
   });
 }
 
@@ -147,7 +131,7 @@ export function takeBackSwitch(chatId: string): void {
   setPendingAccount(chatId, null);
 }
 
-function decideSwitchTo(chatId: string, target: ProviderAccount, failedTurn: FailedTurn | null): void {
+function decideSwitchTo(chatId: string, target: ProviderAccount, resendRefusedBy: string | null): void {
   const chat = getChatById(chatId);
   if (chat === undefined || !isSwitchTarget(chat, target)) return;
   // Only a loaded transcript can say there is no user turn: an unloaded (or failed) one reads as
@@ -157,176 +141,68 @@ function decideSwitchTo(chatId: string, target: ProviderAccount, failedTurn: Fai
     return;
   }
   if (switchKind(chat, target) === "rebind" || isAccountSignedOut(chat.active_agent.account_id)) {
-    void carryOutOrArmSwitch(
-      chatId,
-      target,
-      getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null,
-      failedTurn,
-    );
+    const pick = getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null;
+    if (resendRefusedBy !== null) {
+      void switchSendingRefused(chatId, target, pick, resendRefusedBy);
+      return;
+    }
+    setPendingSwitch(chatId, target.id, pick);
     m.redraw();
     return;
   }
-  openSwitchDialog(chatId, target, failedTurn);
+  openSwitchDialog(chatId, target, resendRefusedBy);
 }
 
 /** Switch ``chatId`` to the account with ``accountId``, when the page knows it: what the provider
  *  chooser's pick and a finished sign-in hand back. */
-export function beginSwitchToAccountId(chatId: string, accountId: string, failedTurn: FailedTurn | null = null): void {
+export function beginSwitchToAccountId(
+  chatId: string,
+  accountId: string,
+  resendRefusedBy: string | null = null,
+): void {
   const account = accountForAgent(accountId);
-  if (account !== null) beginSwitchTo(chatId, account, failedTurn);
-}
-
-/** Carry the switch to ``target`` out now with the messages ``failedTurn`` refused, while it has any to send again;
- *  otherwise arm it for the next send. */
-function carryOutOrArmSwitch(
-  chatId: string,
-  target: ProviderAccount,
-  pick: PendingPick | null,
-  failedTurn: FailedTurn | null,
-): Promise<void> {
-  const refused = refusedMessagesOf(chatId, failedTurn);
-  if (failedTurn !== null && refused !== null) return switchAndSendAgain(chatId, target, pick, failedTurn, refused);
-  setPendingSwitch(chatId, target.id, pick);
-  return Promise.resolve();
-}
-
-/** Try a refused switch from ``failedTurn``'s card again as the card's press would go now: its notice can outlast a
- *  move made another way, and the messages it was refused with may have gone since. */
-function retrySwitchFromCard(
-  chatId: string,
-  target: ProviderAccount,
-  pick: PendingPick | null,
-  failedTurn: FailedTurn,
-): Promise<void> {
-  const chat = getChatById(chatId);
-  if (chat === undefined || !isSwitchTarget(chat, target)) return Promise.resolve();
-  return carryOutOrArmSwitch(chatId, target, pick, failedTurn);
-}
-
-/** The messages ``failedTurn`` refused that are still to be sent again; null for none, for no failed turn, and while
- *  a send of them is out, went through, or may have reached the agent, since sending them again would repeat them. */
-function refusedMessagesOf(chatId: string, failedTurn: FailedTurn | null): UserMessageEvent[] | null {
-  if (failedTurn === null) return null;
-  const refused = messagesToSendAgain(getEventsForChat(chatId), failedTurn.event, failedTurn.isFailure);
-  const state = resendStateOf(failedTurn.event.event_id, refused);
-  return state === null || state === "failed" ? refused : null;
+  if (account !== null) beginSwitchTo(chatId, account, resendRefusedBy);
 }
 
 /**
- * Carry the switch to ``target`` out now, with the messages ``failedTurn`` refused as what the chat says
- * next: the first as the switch's own message, the rest sent after it, which the chat app holds for
- * the agent the chat lands on. The choice is armed as well, as the composer's send arms it, so the
- * page reads the switch as underway and, should the request fail, the next send tries it again.
+ * Carry the switch to ``target`` out now, with the messages the failed turn ``resendRefusedBy`` refused:
+ * the chat app works out which they are, sends the first with the switch and holds the rest for the
+ * agent the chat lands on. The choice is armed as the composer's send arms it, so the page reads the
+ * switch as underway and, should the request fail, the next send still carries it out.
  */
-async function switchAndSendAgain(
+async function switchSendingRefused(
   chatId: string,
   target: ProviderAccount,
   pick: PendingPick | null,
-  failedTurn: FailedTurn,
-  refused: UserMessageEvent[],
+  resendRefusedBy: string,
 ): Promise<void> {
   if (isSwitchSending(chatId)) return;
-  const failed = failedTurn.event;
-  const [first, ...rest] = refused;
+  const identity = pick?.identity ?? null;
+  const send = (): Promise<SwitchChatResult> =>
+    switchChat(chatId, target.id, "", mintMessageId(), identity, "agent", resendRefusedBy);
   setPendingSwitch(chatId, target.id, pick);
   setSwitchSending(chatId, true);
-  const messageId = mintMessageId();
-  const outgoingId = addOutgoing(chatId, wordsOf(first), messageId);
-  // The failed turn offers its messages again until a copy lands, so it is told the switch is sending them.
-  setResendState(failed.event_id, "sending");
   m.redraw();
   try {
-    const { returned_block } = await switchChat(chatId, target.id, first.content, messageId, pick?.identity ?? null);
-    prependToComposer(chatId, returned_block);
+    prependToComposer(chatId, (await send()).returned_block);
   } catch (error) {
     console.error(`Failed to switch chat ${chatId} to ${target.id}: ${describeRequestError(error)}`);
-    dropOutgoing(chatId, outgoingId);
-    tellCardSwitchFailed(chatId, target, pick, failedTurn, refused, error);
-    return;
+    raiseFailureNotice(chatId, {
+      describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
+      error,
+      ...(isRefusedForNewChat(error)
+        ? {
+            action: {
+              label: "Start a new chat",
+              onclick: () => void startNewChatWithDraft(chatId, target.id, identity),
+            },
+          }
+        : { retry: () => send().then(({ returned_block }) => prependToComposer(chatId, returned_block)) }),
+    });
   } finally {
     setSwitchSending(chatId, false);
     m.redraw();
   }
-  if (rest.length > 0) {
-    await sendAgain(chatId, failed.event_id, rest, (error, unsent) =>
-      tellUnsentAfterSwitch(chatId, target, failedTurn, error, unsent),
-    );
-  } else {
-    setResendState(failed.event_id, "sent");
-  }
-}
-
-/** Tell on the composer that a switch carrying ``failedTurn``'s refused messages failed, and record on the failed
- *  turn that its messages did not go. An unanswered switch may already have moved the chat with the message, so it
- *  offers no Try again; one refused because the chat cannot move there offers a new chat there instead. */
-function tellCardSwitchFailed(
-  chatId: string,
-  target: ProviderAccount,
-  pick: PendingPick | null,
-  failedTurn: FailedTurn,
-  refused: UserMessageEvent[],
-  error: unknown,
-): void {
-  const isNotAnswered = composerFailureKindOf(error) === "not_answered";
-  if (isNotAnswered) {
-    setResendState(failedTurn.event.event_id, "unconfirmed", refused[0].event_id);
-  } else {
-    setResendState(failedTurn.event.event_id, "failed");
-  }
-  raiseFailureNotice(chatId, {
-    describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
-    error,
-    ...(isRefusedForNewChat(error)
-      ? {
-          action: {
-            label: "Start a new chat",
-            // The refused messages were never in the composer, so they go above the draft the new chat starts with.
-            onclick: () =>
-              void startNewChatWithDraft(chatId, target.id, pick?.identity ?? null, refused.map(wordsOf).join("\n\n")),
-          },
-        }
-      : isNotAnswered
-        ? {}
-        : { retry: () => retrySwitchFromCard(chatId, target, pick, failedTurn) }),
-  });
-}
-
-/** Tell on the composer that the messages after a carried-out switch's own did not all go: the failed turn shows its
- *  card, not how a send of its messages went. A send that may have reached the agent offers no Try again. */
-function tellUnsentAfterSwitch(
-  chatId: string,
-  target: ProviderAccount,
-  failedTurn: FailedTurn,
-  error: unknown,
-  unsent: UserMessageEvent[],
-): void {
-  const others = unsent.length > 1 ? "your other messages weren't" : "your other message wasn't";
-  raiseFailureNotice(chatId, {
-    describe: (failure, retry) =>
-      plainFailureLines(failure, `This chat moved to ${target.label}, but ${others} sent again`, { retry }),
-    error,
-    ...(resendStateOf(failedTurn.event.event_id, unsent) === "unconfirmed"
-      ? {}
-      : { retry: () => sendUnsentAfterSwitchAgain(chatId, target, failedTurn, unsent) }),
-  });
-}
-
-/** Send again those of ``unsent`` the failed turn still has to send: its notice can outlast them going another way,
- *  or the user moving on from the failure. */
-function sendUnsentAfterSwitchAgain(
-  chatId: string,
-  target: ProviderAccount,
-  failedTurn: FailedTurn,
-  unsent: UserMessageEvent[],
-): Promise<void> {
-  const failed = failedTurn.event;
-  const state = resendStateOf(failed.event_id, unsent);
-  if (state !== null && state !== "failed") return Promise.resolve();
-  const stillUnsent = refusedStillUnsent(getEventsForChat(chatId), failed, failedTurn.isFailure, unsent);
-  if (stillUnsent.length === 0) return Promise.resolve();
-  return sendAgain(chatId, failed.event_id, stillUnsent, (again, notSent) =>
-    tellUnsentAfterSwitch(chatId, target, failedTurn, again, notSent),
-  );
 }
 
 /** Make the chat a room (the multiplayer spec, section 7.6): a switch with nothing to hand over, since the room
@@ -376,7 +252,11 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
 
 /** Open the dialog for switching ``chatId`` to ``target``; the picker loads the target's models, starting from the
  *  pick already armed for that account, if any. */
-export function openSwitchDialog(chatId: string, target: ProviderAccount, failedTurn: FailedTurn | null = null): void {
+export function openSwitchDialog(
+  chatId: string,
+  target: ProviderAccount,
+  resendRefusedBy: string | null = null,
+): void {
   const chat = getChatById(chatId);
   const armedPick = getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null;
   open = {
@@ -389,7 +269,7 @@ export function openSwitchDialog(chatId: string, target: ProviderAccount, failed
     effort: armedPick?.identity.effort ?? null,
     fast: armedPick?.identity.fast ?? false,
     isBusy: false,
-    failedTurn,
+    resendRefusedBy,
   };
   loadModelOptions(chatId, target);
 }
@@ -555,18 +435,16 @@ async function startNewChat(dialog: OpenDialog): Promise<void> {
   m.redraw();
 }
 
-/** Open a new chat on ``accountId`` beside ``chatId`` with ``chatId``'s draft moved over, below ``opening`` when
- *  given; a failure puts the draft (with the opening) back and is told on ``chatId``'s composer. False when the
- *  composer would not give up its draft (its own notice says why), so nothing was started. */
+/** Open a new chat on ``accountId`` beside ``chatId`` with ``chatId``'s draft moved over; a failure puts the draft
+ *  back and is told on ``chatId``'s composer. False when the composer would not give up its draft (its own notice
+ *  says why), so nothing was started. */
 export async function startNewChatWithDraft(
   chatId: string,
   accountId: string,
   pick: ModelIdentity | null,
-  opening: string = "",
 ): Promise<boolean> {
-  const fromComposer = await takeComposerDraft(chatId);
-  if (fromComposer === null) return false;
-  const draft = opening === "" ? fromComposer : withOpening(fromComposer, opening);
+  const draft = await takeComposerDraft(chatId);
+  if (draft === null) return false;
   setPendingAccount(chatId, null);
   const startWith = async (taken: TakenComposerDraft): Promise<void> => {
     try {
@@ -587,11 +465,6 @@ export async function startNewChatWithDraft(
   return true;
 }
 
-function withOpening(taken: TakenComposerDraft, opening: string): TakenComposerDraft {
-  const above = (text: string): string => (text.trim() === "" ? opening : `${opening}\n\n${text}`);
-  return { ...taken, text: above(taken.text), finalText: above(taken.finalText) };
-}
-
 /** A switch refusal whose way forward is a new chat on the target, not another try. */
 export function isRefusedForNewChat(error: unknown): boolean {
   return describeRequestFailure(error).kind === "cannot_move_to_account";
@@ -607,12 +480,11 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
       const from = harnessLabel(chat?.active_agent.harness ?? "");
       const target = current.target;
       const isRebind = current.kind === "rebind";
-      const refused = refusedMessagesOf(current.chatId, current.failedTurn);
-      const resent = refused !== null && refused.length > 1 ? "your messages" : "your message";
+      const resendRefusedBy = current.resendRefusedBy;
       const handoffBody = isAccountSignedOut(chat?.active_agent.account_id)
         ? `This conversation moves to ${target.label}, starting with your next message.`
-        : refused !== null
-          ? `${from} hands the conversation to ${target.label} and sends ${resent} again.`
+        : resendRefusedBy !== null
+          ? `${from} hands the conversation to ${target.label} and sends your message again.`
           : chat?.status === "working"
             ? `${from} wraps up what it is doing and hands the conversation to ${target.label}, ` +
               "starting with your next message."
@@ -640,12 +512,16 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
             {
               label: "Switch this chat",
               tooltip:
-                refused !== null
-                  ? `Moves this chat to ${target.label} now and sends ${resent} again`
+                resendRefusedBy !== null
+                  ? `Moves this chat to ${target.label} now and sends your message again`
                   : `Your next message moves this chat to ${target.label}`,
               isDisabled: current.isBusy,
               run: () => {
-                void carryOutOrArmSwitch(current.chatId, target, pickOf(current), current.failedTurn);
+                if (resendRefusedBy !== null) {
+                  void switchSendingRefused(current.chatId, target, pickOf(current), resendRefusedBy);
+                } else {
+                  setPendingSwitch(current.chatId, target.id, pickOf(current));
+                }
                 closeSwitchDialog();
               },
             },

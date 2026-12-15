@@ -2619,6 +2619,7 @@ def _switch_chat_endpoint(chat_id: str) -> Response:
             model_pick=switch_request.model,
             kind=switch_request.kind,
             on_begun=None if annotation is None else lambda: state.authors.record(ChatId(chat_id), annotation),
+            resend_refused_by=switch_request.resend_refused_by,
         )
     except ChatConvergingError as e:
         return _converging_refusal(e)

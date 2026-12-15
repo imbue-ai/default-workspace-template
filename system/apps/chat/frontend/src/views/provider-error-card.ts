@@ -24,11 +24,10 @@ import {
   isLimitRetryRequestInFlight,
   limitRetryRequestError,
 } from "../models/LimitRetry";
-import { hasRepliedSince, isAuthFailure, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
+import { hasRepliedSince, isUsageLimitFailure, messagesToSendAgain } from "./auth-recovery";
 import { openReauthTab, prepareReauthTab } from "./ProviderChooserModal";
 import { providerMark } from "./providerMarks";
 import { beginSwitchToAccountId } from "./SwitchDialog";
-import type { FailedTurn } from "./SwitchDialog";
 
 const CARD_CLASS = cardClass({ extra: "provider-error max-w-[560px] px-3.5 py-3" });
 
@@ -170,14 +169,14 @@ function refusedRequestDetail(providerMessage: string | null): string {
 }
 
 /** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
- *  otherwise. The chooser lists the chat's own account but refuses it, saying why. A switch from a failure whose
- *  refused messages can be told (``failedTurn``) sends them again at once, rather than waiting for the next send. */
+ *  otherwise. The chooser lists the chat's own account but refuses it, saying why. Given the failed turn whose
+ *  refused messages the chat app can send again (``resendRefusedBy``), the switch goes at once and sends them. */
 function renderSwitchButton(
   chatId: string,
   accountId: string,
   reason: UnpickableReason,
   isPrimary: boolean,
-  failedTurn: FailedTurn | null,
+  resendRefusedBy: string | null,
 ): m.Vnode {
   return m(
     Button,
@@ -186,7 +185,7 @@ function renderSwitchButton(
       extra: "provider-error-switch",
       onclick: () =>
         openProviderChooser({
-          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, failedTurn),
+          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, resendRefusedBy),
           ...(accountId ? { unpickable: { accountId, reason } } : {}),
         }),
     },
@@ -204,7 +203,7 @@ function renderSignInAgainButton(
   chatId: string,
   accountId: string,
   isChatKnown: boolean,
-  failedTurn: FailedTurn,
+  failedEventId: string,
 ): m.Vnode {
   return m(
     Button,
@@ -220,7 +219,7 @@ function renderSignInAgainButton(
             ? { accountId, signInTab: openReauthTab(accountId) }
             : !isChatKnown
               ? {}
-              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, failedTurn) },
+              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, failedEventId) },
         );
       },
     },
@@ -260,17 +259,16 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
   const accountId = chat?.active_agent.account_id ?? "";
   if (event.is_auth_error) {
     prepareReauthTab();
-    const failedTurn = { event, isFailure: isAuthFailure };
     return [
-      renderSignInAgainButton(chatId, accountId, chat !== undefined, failedTurn),
-      ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false, failedTurn)]),
+      renderSignInAgainButton(chatId, accountId, chat !== undefined, event.event_id),
+      ...(chat === undefined ? [] : [renderSwitchButton(chatId, accountId, "failing", false, event.event_id)]),
     ];
   }
   if (chat === undefined || hasRepliedSince(getEventsForChat(chatId), event)) return [];
   if (event.api_error_kind === USAGE_LIMIT_KIND) {
     const retry = renderRetryButton(event, chatId);
     return [
-      renderSwitchButton(chatId, accountId, "limited", true, { event, isFailure: isUsageLimitFailure }),
+      renderSwitchButton(chatId, accountId, "limited", true, event.event_id),
       ...(retry === null ? [] : [retry]),
     ];
   }

@@ -424,7 +424,10 @@ place of the ready line) until a read reports it false.
 
 A handoff (`chat_handoffs.py`) is how a chat moves to another harness:
 `POST /api/chats/<chat-id>/handoff` with an `account_id` and the message typed
-for the new agent. The chat app stops the current agent's turn and hands its
+for the new agent. In place of a message, `resend_refused_by` names a sign-in or
+usage-limit failure whose refused messages the switch carries, as they were first
+sent: the first as its message, the rest held behind it (what "Switch to another
+provider" on that failure's card sends). The chat app stops the current agent's turn and hands its
 queue back (draining), asks the agent for a summary through the
 `handoff-summary` skill unless a fresh one exists (summarizing), then archives
 it under `archived-<seq>-<name>-<id>` with one `mngr rename`, stops it while it
@@ -2074,13 +2077,7 @@ overloaded or a server error, says to try again in a moment and that it is not
 an Imbue Studio problem, and a rate limit to try again in a moment), and its
 chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
-provider answers again. A sign-in or usage-limit error's switch, while the
-failure still has a message to send again, takes that message with it rather
-than waiting for the next send: a rebind, or any switch off a signed-out
-account, goes as soon as the account is picked, and any other handoff when its
-dialog's "Switch this chat" is pressed. Any other
-failure's switch, or one from a chat that has moved on since, is armed for the
-next message as usual.
+provider answers again.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It
