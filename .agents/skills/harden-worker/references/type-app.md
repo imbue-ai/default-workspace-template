@@ -339,9 +339,9 @@ What differs for you:
 - **Build every bundle at the npm workspace root** (`uv run --no-sync
   app-manifest ensure-frontends`), never one frontend alone: every app's
   bundle is built from the shared `system/libs/workspace_ui/` library, and
-  the apply installs the bundles you built only when it is given every app's.
-  Report each `static/` path in your `done` body, so the lead can pass them to
-  the apply.
+  the apply installs the bundles you built only when it finds every app's.
+  Report your work_dir in your `done` body, so the lead can pass it to the
+  apply as `--worker-tree`.
   The test gate selects its own checks from what changed; building every
   bundle is for the apply, whatever the gate ran.
 - **Never drive `networkidle`** against a shell or chat instance in Playwright:

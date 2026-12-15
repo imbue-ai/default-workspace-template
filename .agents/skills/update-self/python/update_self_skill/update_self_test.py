@@ -1950,10 +1950,10 @@ def _first_index(commands: list[str], needle: str) -> int:
 
 def test_every_update_self_invocation_in_the_prose_is_one_the_script_takes() -> None:
     """The prose and the script move together: a subcommand or flag the prose reaches for that the
-    parser does not know fails exactly when a lead follows it. Every fenced ``update_self.py`` call in
-    SKILL.md and the references is parsed as written, with an unset pin expanding to nothing."""
-    skill_dir = _SKILL_DIR
-    prose = [skill_dir / "SKILL.md", *sorted((skill_dir / "references").rglob("*.md"))]
+    parser does not know fails exactly when an agent follows it. Every fenced ``update_self.py`` call
+    in any skill's prose (update-app's critical-app go-live lands through this apply too) is parsed
+    as written, with an unset pin expanding to nothing."""
+    prose = sorted((_WORKSPACE_ROOT / ".agents").rglob("*.md"))
     parser = update_self.build_parser()
     parsed = 0
     for path in prose:
@@ -1978,7 +1978,7 @@ def test_every_update_self_invocation_in_the_prose_is_one_the_script_takes() -> 
                 parser.parse_args(argv)
             except SystemExit as exc:
                 raise AssertionError(
-                    f"{path.name}: `{command}` does not parse"
+                    f"{path.relative_to(_WORKSPACE_ROOT)}: `{command}` does not parse"
                 ) from exc
             parsed += 1
     assert parsed >= 10, (
@@ -2210,36 +2210,6 @@ def _code_spans(text: str) -> set[str]:
 
 def _app_dir(bundle: update_layout.FrontendBundle) -> str:
     return bundle.frontend_dir.removesuffix("/frontend")
-
-
-def _bundle_entries() -> list[tuple[str, str]]:
-    """Each bundle the apply installs, as the ``(app, static dir)`` a ``--worker-bundle`` names."""
-    return sorted(
-        (bundle.app, bundle.static_dir) for bundle in update_layout.FRONTEND_BUNDLES
-    )
-
-
-def test_the_worker_reports_every_bundle_the_apply_installs() -> None:
-    """The lead passes each reported bundle to the apply as a ``--worker-bundle``, and the apply
-    installs the worker's builds only when every app's is named: a bundle missing here sends the
-    apply into a live ``npm ci``, which a workspace short on memory cannot afford."""
-    item = _list_item(_reference("worker/report.md"), "Built frontend bundles")
-    entries = re.findall(
-        r"^  - `([a-z_]+)=<your work_dir>/([^`]+)`$", item, re.MULTILINE
-    )
-    assert sorted(entries) == _bundle_entries()
-
-
-def test_the_critical_app_go_live_passes_every_bundle_the_apply_installs() -> None:
-    """update-app's careful flow lands through this apply too, and a bundle missing from its
-    command sends every critical-app apply into the live ``npm ci``."""
-    critical_app = (
-        _WORKSPACE_ROOT / ".agents/skills/update-app/references/critical-app.md"
-    ).read_text(encoding="utf-8")
-    entries = re.findall(
-        r'--worker-bundle "([a-z_]+)=\$WORK_DIR/([^"]+)"', critical_app
-    )
-    assert sorted(entries) == _bundle_entries()
 
 
 def test_a_catch_up_rebuilds_the_bundles_when_any_of_their_inputs_moved() -> None:
@@ -2899,7 +2869,7 @@ def _apply(
     *,
     merge_ref: str = _MERGE_REF,
     ff_only: bool = True,
-    worker_bundles: dict[str, str] | None = None,
+    worker_tree: Path | None = None,
     target_ref: str | None = None,
     is_pid_live: Callable[[int], bool] = lambda pid: False,
     expend: Callable[[Sequence[str]], list[str]] = _tagging_expend,
@@ -2911,7 +2881,7 @@ def _apply(
         merge_ref,
         repo_root,
         ff_only=ff_only,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
         target_ref=target_ref,
         runner=runner,
         http=http,
@@ -2994,7 +2964,7 @@ def _plant_marker(
         merge_ref=merge_ref,
         target_ref=None,
         ff_only=True,
-        worker_bundles=None,
+        worker_tree=None,
         phase=phase,
         pid=pid,
         started_at=updated_at - 10,
@@ -4271,7 +4241,7 @@ def test_the_apply_expects_the_stamp_each_build_writes_and_sees_a_library_change
 def test_apply_installs_the_workers_bundles_instead_of_building(
     apply_repo: Path, tmp_path: Path
 ) -> None:
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -4279,7 +4249,7 @@ def test_apply_installs_the_workers_bundles_instead_of_building(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4298,9 +4268,10 @@ def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
     # ensure-frontends reads a stamp older than the apply's mngr-assets fetch or its
     # merge as stale, so a stamp keeping the worker's build time would have the live
     # workspace's next gate rebuild every bundle the worker already built.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
-    for path in worker_bundles.values():
-        os.utime(Path(path) / update_layout.BUNDLE_STAMP_FILENAME, (1_000, 1_000))
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    for bundle in update_layout.FRONTEND_BUNDLES:
+        stamp = worker_tree / bundle.static_dir / update_layout.BUNDLE_STAMP_FILENAME
+        os.utime(stamp, (1_000, 1_000))
     applied_from = time.time() - 1
 
     code = _apply(
@@ -4308,7 +4279,7 @@ def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4317,7 +4288,7 @@ def test_an_installed_worker_bundle_is_stamped_no_earlier_than_the_apply(
         assert stamp.stat().st_mtime >= applied_from
 
 
-def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
+def test_apply_falls_back_to_a_live_build_when_the_worker_tree_built_nothing(
     apply_repo: Path, tmp_path: Path
 ) -> None:
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
@@ -4327,22 +4298,20 @@ def test_apply_falls_back_to_a_live_build_when_a_bundle_path_is_empty(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles={
-            "system_interface": str(tmp_path / "not-built"),
-            "chat": str(tmp_path / "not-built"),
-        },
+        worker_tree=tmp_path / "not-built",
     )
 
     assert code == 0
     assert runner.ran("npm", "run", "build")
 
 
-def test_apply_builds_live_when_the_worker_names_only_one_of_the_bundles(
+def test_apply_builds_live_when_the_worker_tree_lacks_one_of_the_bundles(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
-    # The bundles are built together from one tree, so the shell's alone is not
-    # installed over a chat bundle nothing vouches for: one live build emits both.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    # The bundles are built together from one tree, so the others are not installed
+    # over a missing chat bundle nothing vouches for: one live build emits them all.
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
+    shutil.rmtree(worker_tree / update_layout.CHAT_STATIC_DIR)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -4350,33 +4319,35 @@ def test_apply_builds_live_when_the_worker_names_only_one_of_the_bundles(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles={"system_interface": worker_bundles["system_interface"]},
+        worker_tree=worker_tree,
     )
 
     assert code == 0
     assert runner.ran("npm", "run", "build")
-    assert "names no bundle for chat" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert (
+        f"the worker's chat bundle at {worker_tree / update_layout.CHAT_STATIC_DIR}"
+        in err
+    )
+    assert "holds no built bundle" in err
 
 
 _FRONTEND_TREE_HASH = "f1e2d3c4b5a6978877665544332211ffeeddccbb"
 
 
-def _make_worker_bundles(tmp_path: Path, stamp: str | None) -> dict[str, str]:
-    """A worker's built static/ directory per app, keyed the way ``--worker-bundle`` is."""
-    bundles: dict[str, str] = {}
+def _make_worker_tree(tmp_path: Path, stamp: str | None) -> Path:
+    """A worker's checkout holding every app's built bundle where its own build writes it."""
+    worker_tree = tmp_path / "worker"
     for bundle in update_layout.FRONTEND_BUNDLES:
-        worker_bundle = tmp_path / f"worker-{bundle.app}-static"
-        (worker_bundle / "assets").mkdir(parents=True)
-        (worker_bundle / Path(bundle.index_path).name).write_text(
+        static = worker_tree / bundle.static_dir
+        (static / "assets").mkdir(parents=True)
+        (static / Path(bundle.index_path).name).write_text(
             f'<!doctype html><script type="module" src="/assets/{_ASSET_NAME}"></script>'
         )
-        (worker_bundle / "assets" / _ASSET_NAME).write_text("console.log('worker');")
+        (static / "assets" / _ASSET_NAME).write_text("console.log('worker');")
         if stamp is not None:
-            (worker_bundle / update_layout.BUNDLE_STAMP_FILENAME).write_text(
-                stamp + "\n"
-            )
-        bundles[bundle.app] = str(worker_bundle)
-    return bundles
+            (static / update_layout.BUNDLE_STAMP_FILENAME).write_text(stamp + "\n")
+    return worker_tree
 
 
 def _verifiable_runner(name_status: str, repo_root: Path) -> _RecordingRunner:
@@ -4402,7 +4373,7 @@ def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
     # node_modules, so with a manifest change in the plan the `npm ci` --
     # the slowest, most memory-hungry step, and one whose shed rolls the
     # whole update back -- is dead work on the critical path and must not run.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
 
     code = _apply(
@@ -4410,7 +4381,7 @@ def test_a_verified_worker_bundle_is_installed_without_the_npm_refresh(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4432,7 +4403,7 @@ def _apply_worker_bundles_over_an_older_install(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+        worker_tree=_make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH),
         target_ref="minds-v0.4.2",
     )
 
@@ -4614,12 +4585,12 @@ def test_an_install_is_stale_when_it_lags_its_lockfile(
 def test_a_stale_worker_bundle_falls_back_to_a_refreshed_live_build(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
-    # A --worker-bundle that was built from some other frontend source than
+    # A worker bundle that was built from some other frontend source than
     # the merged tree's (a wrong path, an old worker's leftovers) is exactly
     # the "source updated, UI didn't" state a user once caught by eye. It must
     # never be served: the live build runs instead -- with its npm refresh,
     # since the copy-only shortcut no longer applies.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp="0" * 40)
+    worker_tree = _make_worker_tree(tmp_path, stamp="0" * 40)
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
 
     code = _apply(
@@ -4627,7 +4598,7 @@ def test_a_stale_worker_bundle_falls_back_to_a_refreshed_live_build(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4645,10 +4616,12 @@ def test_a_stale_chat_bundle_rejects_the_worker_pair(
     # The bundles are built together from one tree, so they are installed only as a
     # pair: a chat bundle from another source (its stamp alone stale) means a live
     # build for both, and the note names the bundle that was rejected, not the other.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
-    (Path(worker_bundles["chat"]) / update_layout.BUNDLE_STAMP_FILENAME).write_text(
-        "0" * 40 + "\n"
-    )
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    (
+        worker_tree
+        / update_layout.CHAT_STATIC_DIR
+        / update_layout.BUNDLE_STAMP_FILENAME
+    ).write_text("0" * 40 + "\n")
     runner = _verifiable_runner(_FRONTEND_MANIFEST_DIFF, apply_repo)
 
     code = _apply(
@@ -4656,7 +4629,7 @@ def test_a_stale_chat_bundle_rejects_the_worker_pair(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4665,9 +4638,9 @@ def test_a_stale_chat_bundle_rejects_the_worker_pair(
     chat_asset = apply_repo / update_layout.CHAT_STATIC_DIR / "assets" / _ASSET_NAME
     assert chat_asset.read_text() == "console.log('app');"
     err = capsys.readouterr().err
-    assert "--worker-bundle chat=" in err
+    assert "the worker's chat bundle at" in err
     assert "it is stale" in err
-    assert "--worker-bundle system_interface=" not in err
+    assert "the worker's system_interface bundle" not in err
 
 
 def test_a_build_that_writes_only_the_shell_bundle_is_a_failure(
@@ -4689,7 +4662,7 @@ def test_a_build_that_writes_only_the_shell_bundle_is_a_failure(
 def test_an_unstamped_worker_bundle_is_not_trusted_over_a_verifiable_tree(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -4697,7 +4670,7 @@ def test_an_unstamped_worker_bundle_is_not_trusted_over_a_verifiable_tree(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -4729,7 +4702,7 @@ def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
     # When git cannot resolve the merged frontend tree there is nothing to
     # compare a stamp against, and an apply must not be blocked on a read
     # failure: the pre-stamp acceptance (index.html present) is what is left.
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=None)
+    worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     runner.respond(
         ("git", "rev-parse", "HEAD:./"),
@@ -4741,7 +4714,7 @@ def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
         _FakeHttp(_all_healthy),
         _FakeSpawner(),
         apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 0
@@ -7560,7 +7533,7 @@ def test_a_rollback_rebuild_into_a_tree_with_no_usable_node_modules_installs_fir
     # should be.
     node_modules = unbuilt_apply_repo / update_layout.NPM_ROOT_DIR / "node_modules"
     leave_install(node_modules)
-    worker_bundles = _make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH)
+    worker_tree = _make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH)
     runner = _verifiable_runner(_FRONTEND_DIFF, unbuilt_apply_repo)
     runner.respond(
         ("npm", "run", "build"), _Result(returncode=127, stderr="sh: 1: tsc: not found")
@@ -7586,7 +7559,7 @@ def test_a_rollback_rebuild_into_a_tree_with_no_usable_node_modules_installs_fir
         _FakeHttp(shell_unhealthy_until_recovery),
         _FakeSpawner(),
         unbuilt_apply_repo,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
     )
 
     assert code == 2
@@ -9437,7 +9410,7 @@ def _write_interrupted_marker(
             merge_ref=merge_ref,
             target_ref=target_ref,
             ff_only=ff_only,
-            worker_bundles=None,
+            worker_tree=None,
             phase=phase,
             pid=12345,
             started_at=1.0,
@@ -10299,31 +10272,6 @@ def test_a_failed_preflight_rejects_the_merge_before_the_bundle_is_touched(
     assert _bundle_exists(apply_repo)
 
 
-# apply: the worker-bundle flag
-
-
-def test_worker_bundle_flags_are_read_per_app() -> None:
-    assert update_self._parse_worker_bundles(None) is None
-    assert update_self._parse_worker_bundles([]) is None
-    assert update_self._parse_worker_bundles(
-        ["system_interface=/w/shell", "chat=/w/chat"]
-    ) == {
-        "system_interface": "/w/shell",
-        "chat": "/w/chat",
-    }
-
-
-@pytest.mark.parametrize("value", ["/w/shell", "browser=/w/x", "chat="])
-def test_a_worker_bundle_flag_must_name_a_known_app_and_a_path(value: str) -> None:
-    with pytest.raises(SystemExit):
-        update_self._parse_worker_bundles([value])
-
-
-def test_a_worker_bundle_flag_may_name_each_app_only_once() -> None:
-    with pytest.raises(SystemExit, match="names chat twice"):
-        update_self._parse_worker_bundles(["chat=/w/chat", "chat=/w/other"])
-
-
 @pytest.mark.parametrize(
     ("flags", "message"),
     [
@@ -10375,13 +10323,13 @@ def _apply_keeping_the_rollback_point(
     runner: _RecordingRunner,
     repo_root: Path,
     pass_scope: Sequence[update_apply.PassCreation] = (),
-    worker_bundles: dict[str, str] | None = None,
+    worker_tree: Path | None = None,
 ) -> int:
     return update_apply.apply_update(
         _MERGE_REF,
         repo_root,
         ff_only=False,
-        worker_bundles=worker_bundles,
+        worker_tree=worker_tree,
         target_ref=None,
         runner=runner,
         http=_FakeHttp(_all_healthy),
@@ -10450,7 +10398,7 @@ def test_a_kept_rollback_point_is_offered_only_once_the_install_has_caught_up(
     code = _apply_keeping_the_rollback_point(
         runner,
         apply_repo,
-        worker_bundles=_make_worker_bundles(tmp_path, stamp=_FRONTEND_TREE_HASH),
+        worker_tree=_make_worker_tree(tmp_path, stamp=_FRONTEND_TREE_HASH),
     )
 
     assert code == 0
@@ -11667,7 +11615,7 @@ def test_an_interrupted_swap_is_switched_back_by_boot_recovery(
         merge_ref=_MERGE_REF,
         target_ref=None,
         ff_only=True,
-        worker_bundles=None,
+        worker_tree=None,
         phase=update_apply_contract.PHASE_SNAPSHOTTED,
         pid=999_999,
         started_at=1.0,

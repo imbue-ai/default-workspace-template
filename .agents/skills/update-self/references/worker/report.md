@@ -24,19 +24,9 @@ either of the two rule records under Validation.
   evidence for the manifest apps: which carried local content and which the
   update reached. Each line of an old program file `migrate
   --replace-program-files` dropped (its `notes`) goes here.
-- **Built frontend bundles**: when you built them, every entry below with
-  your work_dir's absolute path filled in; omit the section when you did not
-  build. The lead passes each entry to the apply as a `--worker-bundle`, and
-  the apply installs your builds only when every app's is there.
-  - `system_interface=<your work_dir>/system/apps/system_interface/imbue/system_interface/static`
-  - `chat=<your work_dir>/system/apps/chat/imbue/chat/static`
-  - `getting_started=<your work_dir>/system/apps/getting_started/src/getting_started/static`
-  - `files=<your work_dir>/system/apps/files/static`
-  - `routines=<your work_dir>/system/apps/routines/src/routines_app/static`
-  - `screen=<your work_dir>/system/apps/screen/src/screen/static`
-  - `style_guide=<your work_dir>/system/apps/style_guide/src/style_guide_app/static`
-  - `onboarding_checklist=<your work_dir>/system/apps/onboarding_checklist/src/onboarding_checklist/static`
-  - `system_monitor=<your work_dir>/system/apps/system_monitor/src/system_monitor/static`
+- **Built frontend bundles**: when you built them, your work_dir's absolute
+  path; omit the section when you did not build. The lead passes it to the
+  apply as `--worker-tree`, which installs every app's bundle from it.
 - **Impact analysis**: what you checked and how; the retired names you
   enumerated and what each search found; each use you rewrote to a stated
   replacement; each hit you report instead; and any user-created app or skill

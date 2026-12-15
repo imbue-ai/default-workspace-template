@@ -289,7 +289,7 @@ from update_self_skill.update_history_bridge import (
     bridge_history,
     drop_history_bridge,
 )
-from update_self_skill.update_layout import FRONTEND_BUNDLES, PROVISIONER_SCRIPT
+from update_self_skill.update_layout import PROVISIONER_SCRIPT
 from update_self_skill.update_machine import (
     DOORWAY_CONFIG_PATH,
     MachineGateway,
@@ -1138,26 +1138,6 @@ def _cmd_update_machine(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_worker_bundles(values: list[str] | None) -> dict[str, str] | None:
-    """``--worker-bundle APP=PATH`` occurrences as a mapping; None when none were given."""
-    if not values:
-        return None
-    apps = {bundle.app for bundle in FRONTEND_BUNDLES}
-    bundles: dict[str, str] = {}
-    for value in values:
-        app, separator, path = value.partition("=")
-        if separator == "" or app not in apps or path == "":
-            raise SystemExit(
-                f"error: --worker-bundle takes APP=PATH with APP one of {sorted(apps)}, got {value!r}"
-            )
-        if app in bundles:
-            raise SystemExit(
-                f"error: --worker-bundle names {app} twice ({bundles[app]!r} and {path!r})"
-            )
-        bundles[app] = path
-    return bundles
-
-
 def _cmd_apply(args: argparse.Namespace) -> int:
     if args.target_ref is not None and args.keep_rollback_point:
         raise SystemExit(
@@ -1199,7 +1179,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         args.merge_ref,
         repo_root,
         ff_only=args.ff_only,
-        worker_bundles=_parse_worker_bundles(args.worker_bundle),
+        worker_tree=None if args.worker_tree is None else Path(args.worker_tree),
         target_ref=args.target_ref,
         runner=Runner(),
         http=HttpClient(),
@@ -1852,15 +1832,12 @@ def build_parser() -> argparse.ArgumentParser:
         "(the careful flow for a critical app).",
     )
     apply_parser.add_argument(
-        "--worker-bundle",
-        action="append",
+        "--worker-tree",
         default=None,
-        metavar="APP=PATH",
-        help="An app's already-built static/ bundle from the worker (the artifact "
-        "the worker validated), once per app: "
-        + ", ".join(f"{bundle.app}=<path>" for bundle in FRONTEND_BUNDLES)
-        + ". Installed as-is only when every "
-        "app's is given and verified; a live build is the fallback.",
+        metavar="PATH",
+        help="The worker's checkout, whose already-built bundles (the artifacts "
+        "the worker validated) are installed as-is when every app's is there and "
+        "verified against the merged source; a live build is the fallback.",
     )
     apply_parser.add_argument(
         "--target-ref",

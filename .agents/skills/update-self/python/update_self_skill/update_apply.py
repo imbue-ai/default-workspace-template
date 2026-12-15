@@ -575,9 +575,10 @@ def _read_bundle_stamp(bundle_dir: Path) -> str | None:
 
 
 def _worker_bundle_reject_reason(
-    worker_bundle: str | None, expected_hash: str | None, bundle: FrontendBundle
+    source: Path, expected_hash: str | None, bundle: FrontendBundle
 ) -> str | None:
-    """Why one app's ``--worker-bundle`` cannot be installed as-is, or ``None``.
+    """Why the worker tree's bundle for one app (``source``) cannot be installed as-is, or
+    ``None``.
 
     The stamp check is what keeps a stale-but-populated directory from being
     copied over the live UI while the source says otherwise -- the "source
@@ -586,9 +587,6 @@ def _worker_bundle_reject_reason(
     correct bundle is still produced (only the "what the worker validated is
     what ships" guarantee is lost, which the caller's note says).
     """
-    if worker_bundle is None:
-        return f"names no bundle for {bundle.app}"
-    source = Path(worker_bundle)
     index_name = Path(bundle.index_path).name
     if not (source / index_name).exists():
         return f"holds no built bundle ({index_name} missing)"
@@ -664,7 +662,7 @@ def _one_line(stamp: str) -> str:
 
 
 def _install_or_build_bundles(
-    worker_bundles: Mapping[str, str] | None,
+    worker_tree: Path | None,
     repo_root: Path,
     runner: Runner,
     expend: ExpendWrapper,
@@ -672,15 +670,14 @@ def _install_or_build_bundles(
 ) -> None:
     """Put the merged source's bundles in place: the worker's, or a live build.
 
-    ``worker_bundles`` is every app's already-built ``static/`` once the caller has
-    verified each against the merged source (:func:`_worker_bundle_reject_reason`);
-    each is copied over the app's served directory as-is, so what the worker
-    validated is exactly what ships. Otherwise one ``npm run build`` at the npm
-    root emits them all.
+    ``worker_tree`` is the worker's checkout once the caller has verified each of its
+    bundles against the merged source (:func:`_worker_bundle_reject_reason`); each is
+    copied over the app's served directory as-is, so what the worker validated is
+    exactly what ships. Otherwise one ``npm run build`` at the npm root emits them all.
     """
-    if worker_bundles is not None:
+    if worker_tree is not None:
         for bundle in FRONTEND_BUNDLES:
-            source = Path(worker_bundles[bundle.app])
+            source = worker_tree / bundle.static_dir
             destination = repo_root / bundle.static_dir
             try:
                 shutil.rmtree(destination, ignore_errors=True)
@@ -1194,7 +1191,7 @@ def apply_update(
     repo_root: Path,
     *,
     ff_only: bool,
-    worker_bundles: Mapping[str, str] | None,
+    worker_tree: Path | None,
     target_ref: str | None,
     runner: Runner,
     http: HttpClient,
@@ -1265,10 +1262,10 @@ def apply_update(
         marker.pid = os.getpid()
         # The re-run's own flags win over the recorded ones -- the DRI agent
         # re-invokes with the same command, and a deliberate change (say a
-        # corrected --worker-bundle path) must not be silently ignored.
+        # corrected --worker-tree) must not be silently ignored.
         marker.ff_only = ff_only
         marker.target_ref = target_ref
-        marker.worker_bundles = None if worker_bundles is None else dict(worker_bundles)
+        marker.worker_tree = None if worker_tree is None else str(worker_tree)
         # A kill inside ``git merge`` leaves the merge staged but uncommitted.
         # That half-motion is this apply's own, so undo it and re-merge from a
         # clean tree rather than refusing on the dirt it left. Only here: on a
@@ -1286,7 +1283,7 @@ def apply_update(
             merge_ref=merge_ref,
             target_ref=target_ref,
             ff_only=ff_only,
-            worker_bundles=None if worker_bundles is None else dict(worker_bundles),
+            worker_tree=None if worker_tree is None else str(worker_tree),
             phase=PHASE_STARTED,
             pid=os.getpid(),
             started_at=now(),
@@ -1419,7 +1416,7 @@ def apply_update(
     # rejected here, so the live-build fallback (and its npm refresh) still
     # runs for it.
     expected_bundle_hashes: dict[str, str | None] | None = None
-    usable_worker_bundles: dict[str, str] | None = None
+    usable_worker_tree: Path | None = None
     if plan.frontend:
         expected_bundle_hashes = {
             bundle.app: _expected_frontend_tree_hash(repo_root, runner, bundle)
@@ -1432,26 +1429,27 @@ def apply_update(
                     f"the {bundle.app} bundle cannot be verified against the merged source; "
                     "accepting it on its index alone.\n"
                 )
-        if marker.worker_bundles is not None:
+        if marker.worker_tree is not None:
             # All or nothing: the bundles are built together from one tree, and a
             # live build emits them all, so one that cannot be installed means a
             # live build for all of them.
+            worker_tree = Path(marker.worker_tree)
             rejections = {
-                bundle.app: _worker_bundle_reject_reason(
-                    marker.worker_bundles.get(bundle.app),
+                bundle: _worker_bundle_reject_reason(
+                    worker_tree / bundle.static_dir,
                     expected_bundle_hashes[bundle.app],
                     bundle,
                 )
                 for bundle in FRONTEND_BUNDLES
             }
             if all(reason is None for reason in rejections.values()):
-                usable_worker_bundles = dict(marker.worker_bundles)
+                usable_worker_tree = worker_tree
             else:
-                for app, reason in rejections.items():
+                for bundle, reason in rejections.items():
                     if reason is not None:
                         sys.stderr.write(
-                            f"note: --worker-bundle {app}={marker.worker_bundles.get(app, '')} "
-                            f"{reason}; building live instead.\n"
+                            f"note: the worker's {bundle.app} bundle at "
+                            f"{worker_tree / bundle.static_dir} {reason}; building live instead.\n"
                         )
 
     failure: ApplyFailed | None = None
@@ -1477,7 +1475,7 @@ def apply_update(
         # refresh. The bundle-copy shortcut still wins over both: installing a
         # verified worker bundle needs no node_modules, and the install catches
         # up once the update has landed.
-        if usable_worker_bundles is None and (
+        if usable_worker_tree is None and (
             plan.frontend_manifest
             or (plan.frontend and _is_npm_install_stale(repo_root / NPM_ROOT_DIR))
         ):
@@ -1580,7 +1578,7 @@ def apply_update(
 
         if plan.frontend:
             _install_or_build_bundles(
-                usable_worker_bundles,
+                usable_worker_tree,
                 repo_root,
                 runner,
                 expend,

@@ -215,10 +215,10 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
 ```
 
 When the report names the worker's **built frontend bundles**, append
-`--worker-bundle <entry>` for each `<app>=<path>` entry it lists, so the exact
-builds the worker validated are installed instead of a live build.
-The apply installs them only as a set (one `npm run build` emits them all),
-and builds live when any is missing or stale.
+`--worker-tree <the work_dir it names>`, so the exact builds the worker
+validated are installed instead of a live build. The apply installs them only
+as a set (one `npm run build` emits them all), and builds live when any is
+missing or stale.
 
 That one command is the whole landing: it fast-forwards to the worker's
 branch, refreshes, rebuilds and restarts what the update changed, probes the

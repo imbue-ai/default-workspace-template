@@ -224,9 +224,9 @@ For the shell, build the frontends in your worktree: `uv sync
 workspace emits every app's bundle. Before you drive it, read
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/web-frontend-testing.md`.
 
-Those bundles are what the lead's apply installs live (`--worker-bundle`, one
-per app, installed only as a set), so list every one in your report, as
-`worker/report.md` lays out.
+Those bundles are what the lead's apply installs live (`--worker-tree`,
+installed only as a set), so name your work_dir under built frontend bundles
+in your report, as `worker/report.md` lays out.
 
 ## Customization survival
 

@@ -1099,9 +1099,7 @@ hardened by a background worker at approval, and applied through the general
 
 ```bash
 python3 .agents/skills/update-self/scripts/update_self.py apply \
-    --merge-ref "mngr/update-<slug>" \
-    --worker-bundle "system_interface=<work_dir>/system/apps/system_interface/imbue/system_interface/static" \
-    --worker-bundle "chat=<work_dir>/system/apps/chat/imbue/chat/static" \
+    --merge-ref "mngr/update-<slug>" --worker-tree "<work_dir>" \
     --keep-rollback-point --pass-scope "data/.tasks/harden/update-<slug>/pass-scope.json"
 ```
 
