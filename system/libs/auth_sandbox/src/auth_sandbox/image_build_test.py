@@ -203,3 +203,19 @@ def test_the_sign_in_packages_check_refuses_a_latchkey_below_the_floor_the_venv_
 
     assert check(LATCHKEY_MIN_VERSION) == 0
     assert check("0.0.1") == 1
+
+
+def test_the_setup_scripts_latchkey_pin_passes_the_check_the_image_build_runs_on_it() -> (
+    None
+):
+    pinned_version = pinned_latchkey_version(
+        (_REPO_ROOT / "system" / "scripts" / "setup_system.sh").read_text()
+    )
+    check = subprocess.run(
+        [sys.executable, "-c", SIGN_IN_PACKAGES_CHECK, pinned_version], check=False
+    )
+    assert check.returncode == 0, (
+        f"system/scripts/setup_system.sh pins latchkey {pinned_version}, below the {LATCHKEY_MIN_VERSION} "
+        "the pinned imbue-mngr-latchkey accepts: no sign-in sandbox image can be built from this tree. "
+        "Move LATCHKEY_VERSION in setup_system.sh up to it."
+    )
