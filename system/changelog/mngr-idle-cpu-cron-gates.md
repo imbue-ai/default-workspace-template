@@ -1,0 +1,1 @@
+`system/scripts/update_dispatcher_tick_gate.py` is the entry file of the update dispatcher's tick gate, which the `update-self-dispatch` cron line runs ahead of the tick with the system `python3`; it is listed among the bare entry files the entry-path tests import with no venv.
