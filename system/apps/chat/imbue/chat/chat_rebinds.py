@@ -92,7 +92,7 @@ class AgentUntrackedError(RebindStepError):
 @pure
 def rebind_cancel_refused_detail(target_label: str) -> str:
     """What a cancel of a rebind tells the user (the 409's ``detail``, shown as is): there is no window for one."""
-    return f"The switch couldn't be called off -- this chat is already moving to {target_label}."
+    return f"The switch couldn't be called off. This chat is already moving to {target_label}."
 
 
 @pure

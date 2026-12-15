@@ -447,7 +447,7 @@ def _chat_not_found_response(chat_id: str) -> Response:
 
 # A send's sentence for a chat the app does not know: the message went back into the composer it was typed in.
 SEND_TO_GONE_CHAT_SENTENCE: Final[str] = (
-    "This chat is no longer here -- it was deleted. Your message is still in the box, so you can paste it into a "
+    "This chat is no longer here. It was deleted. Your message is still in the box, so you can paste it into a "
     "new chat."
 )
 
