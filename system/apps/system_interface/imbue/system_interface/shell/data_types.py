@@ -292,8 +292,8 @@ class ShortcutNames(FrozenModel):
 
 class ShortcutNamesDocument(FrozenModel):
     """The whole of ``shortcut_names.json``: what each shortcut in somebody's list was called while its app was
-    registered. Kept beside ``desktops.json`` rather than in it: a shell from before these names still reads that file,
-    and its records refuse a key they do not know."""
+    registered. Kept in a file of its own rather than on the shortcut records: a shell a rollback can put back
+    refuses a record with a key it does not know."""
 
     version: int = Field(description="The file format version")
     shortcuts: tuple[ShortcutNames, ...] = Field(description="One entry per shortcut target, sorted by app and launch")
