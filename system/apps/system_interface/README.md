@@ -295,7 +295,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
 offered), `placements/<desktop>/<client>.json`,
@@ -318,7 +318,8 @@ once per workspace: an onboarding item becoming done (`checklist_item_done`,
 found as the shell starts, on a change of the registry or of the onboarding
 markers, which it watches, and as a client arrives), an app the user built
 first registered as one a person can open (`user_app_built`), and the owner's
-first arrival (`owner_arrived`). Those events hold members of fixed sets and
+first arrival (`owner_arrived`, only in a workspace whose first boot left
+`log_owner_arrival`; one an update brought to this release never writes it). Those events hold members of fixed sets and
 short identifiers only (an app, a card's id, a kind of provider, a count),
 never a path, a title, text a person typed, or an account's name
 (`docs/system/blueprint/desktop-interface/contracts.md` section 6). Wallpapers are listed from `static/wallpapers/` (bundled) and

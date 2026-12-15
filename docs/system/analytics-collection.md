@@ -50,7 +50,8 @@ checklist was clicked and whether it was already done
 (`checklist_item_clicked`), when each onboarding item became done
 (`checklist_item_done`), when an app you built first became one you can open
 (`user_app_built`: the app's name), when you first opened the workspace
-(`owner_arrived`), which tile, template or app of Getting Started was
+(`owner_arrived`, written only in a workspace created on a release that
+writes it, so an updated older workspace has none), which tile, template or app of Getting Started was
 used, and whether its link to the repository was clicked
 (`getting_started_action`: the tile's key, the catalog's own id of the
 template or app, or a Showcase app's slug, never what you searched for, the message it starts, or the

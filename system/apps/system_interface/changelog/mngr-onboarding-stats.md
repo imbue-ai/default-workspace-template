@@ -10,7 +10,7 @@ The shell's client-activity log records how the onboarding surfaces are used, be
 
 - `first_chat_suggestion_clicked`, which the chat app reports when a suggestion of the first conversation is picked: the client, the suggestion's fixed id and `is_owner`.
 
-- `checklist_item_done` (an onboarding item became done, with an empty `client_id` and the checklist's `app`), `user_app_built` (an app the user built was first registered as one a person can open) and `owner_arrived` (the owner's first arrival), which the shell writes itself, each once per workspace. It finds them as it starts, on a change of the registry or of the onboarding markers, which it now watches, and as a client arrives, and keeps what it has written in the new `onboarding_facts.json`.
+- `checklist_item_done` (an onboarding item became done, with an empty `client_id` and the checklist's `app`), `user_app_built` (an app the user built was first registered as one a person can open) and `owner_arrived` (the owner's first arrival, only in a workspace whose first boot left the bootstrap's new `log_owner_arrival` mark, so a workspace updated from an earlier release never writes it), which the shell writes itself, each once per workspace. It finds them as it starts, on a change of the registry or of the onboarding markers, which it now watches, and as a client arrives, and keeps what it has written in the new `onboarding_facts.json`.
 
 `message`, `window_opened`, `window_input` and `window_closed` gain `is_owner`: whether the client the event names is the owner's (for a message, what the reporting app said of its sender), `null` when the event names no client.
 

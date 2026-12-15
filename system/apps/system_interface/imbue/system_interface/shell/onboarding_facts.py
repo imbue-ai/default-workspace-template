@@ -1,16 +1,22 @@
 """Which onboarding facts the shell has already written to its client-activity log, in ``onboarding_facts.json``
 under the shell's state directory: the onboarding items written as done (``checklist_item_done``), the apps the
 user built written as registered (``user_app_built``), and whether the owner's first arrival was written
-(``owner_arrived``). Each is written to the log once per workspace, so the record only ever grows.
+(``owner_arrived``) or never will be. Each is written to the log once per workspace, so the record only ever grows.
+
+Only a workspace whose first boot carried a build that logs that arrival has ``owner_arrived`` written: the
+bootstrap leaves ``log_owner_arrival`` beside this record on that boot. A workspace that existed before has its owner's
+arrival settled as never written, so the analytics never take it for one whose onboarding the log holds.
 
 Absent or unusable reads as nothing written, so every fact that holds is written again: whoever reads the log takes
 a fact's first event."""
 
+from enum import auto
 from pathlib import Path
 from typing import Final
 
 from pydantic import Field
 
+from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.system_interface.shell.state_files import STATE_FILES_LOCK
@@ -20,6 +26,18 @@ from imbue.system_interface.shell.state_files import write_json_atomic
 
 ONBOARDING_FACTS_FILENAME: Final[str] = "onboarding_facts.json"
 ONBOARDING_FACTS_FILE_VERSION: Final[int] = 1
+# Written by the bootstrap (``LOG_OWNER_ARRIVAL_SIGNAL``) on a workspace's first boot.
+LOG_OWNER_ARRIVAL_FILENAME: Final[str] = "log_owner_arrival"
+
+
+class OwnerArrival(LowerCaseStrEnum):
+    """Where the workspace's ``owner_arrived`` stands (a value of ``onboarding_facts.json``)."""
+
+    # The owner has not arrived since the shell began logging arrivals.
+    UNDECIDED = auto()
+    WRITTEN = auto()
+    # The workspace began on a build from before ``owner_arrived``, so none is ever written.
+    NEVER_WRITTEN = auto()
 
 
 class OnboardingFacts(FrozenModel):
@@ -29,7 +47,9 @@ class OnboardingFacts(FrozenModel):
     built_app_names: tuple[str, ...] = Field(
         default=(), description="The apps the user built that were written as registered, by name"
     )
-    is_owner_arrived: bool = Field(default=False, description="Whether the owner's first arrival was written")
+    owner_arrival: OwnerArrival = Field(
+        default=OwnerArrival.UNDECIDED, description="Whether the owner's first arrival was written, or never will be"
+    )
 
 
 class _OnboardingFactsDocument(OnboardingFacts):
@@ -56,7 +76,7 @@ class OnboardingFactsStore(MutableModel):
         return OnboardingFacts(
             done_item_ids=document.done_item_ids,
             built_app_names=document.built_app_names,
-            is_owner_arrived=document.is_owner_arrived,
+            owner_arrival=document.owner_arrival,
         )
 
     def write(self, facts: OnboardingFacts) -> None:
@@ -65,7 +85,7 @@ class OnboardingFactsStore(MutableModel):
             version=ONBOARDING_FACTS_FILE_VERSION,
             done_item_ids=facts.done_item_ids,
             built_app_names=facts.built_app_names,
-            is_owner_arrived=facts.is_owner_arrived,
+            owner_arrival=facts.owner_arrival,
         )
         with STATE_FILES_LOCK:
             write_json_atomic(self._path(), document.model_dump(mode="json"))

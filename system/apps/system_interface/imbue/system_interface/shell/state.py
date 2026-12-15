@@ -158,7 +158,9 @@ from imbue.system_interface.shell.inventory import DEFAULT_SHARE_DOMAIN_PATH
 from imbue.system_interface.shell.launches import LaunchPoster
 from imbue.system_interface.shell.launches import post_launch
 from imbue.system_interface.shell.launches import resolve_launch_destination
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
 from imbue.system_interface.shell.onboarding_facts import OnboardingFactsStore
+from imbue.system_interface.shell.onboarding_facts import OwnerArrival
 from imbue.system_interface.shell.ownership import desktop_owner_of
 from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.ownership import visitor_desktop_owners
@@ -1017,18 +1019,26 @@ class ShellState(MutableModel):
 
     def _record_owner_arrival(self, client_id: ClientId, identity: RequestIdentity) -> None:
         """Write the owner's first arrival to the client-activity log as an ``owner_arrived``, once per workspace
-        (``onboarding_facts.json``); an arrival of anyone else, and every later one of the owner's, writes
-        nothing. A failed write is logged and never fails the arrival."""
+        (``onboarding_facts.json``), and only in a workspace whose first boot left ``log_owner_arrival``; in any
+        other, the owner's first arrival settles that none is ever written. An arrival of anyone else, and every
+        later one of the owner's, writes nothing. A failed write is logged and never fails the arrival."""
         if not is_owner_participant(identity):
             return
         with self._onboarding_facts_lock:
             recorded = self.onboarding_facts.read()
-            if recorded.is_owner_arrived:
+            if recorded.owner_arrival != OwnerArrival.UNDECIDED:
                 return
+            is_logged = (self.state_directory / LOG_OWNER_ARRIVAL_FILENAME).exists()
             try:
-                self.activity.append_owner_arrived(str(client_id))
+                if is_logged:
+                    self.activity.append_owner_arrived(str(client_id))
                 self.onboarding_facts.write(
-                    recorded.model_copy_update(to_update(recorded.field_ref().is_owner_arrived, True))
+                    recorded.model_copy_update(
+                        to_update(
+                            recorded.field_ref().owner_arrival,
+                            OwnerArrival.WRITTEN if is_logged else OwnerArrival.NEVER_WRITTEN,
+                        )
+                    )
                 )
             except (OSError, ShellStateError) as e:
                 logger.opt(exception=e).warning("Failed to record the owner's first arrival")

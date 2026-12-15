@@ -122,6 +122,7 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY as SHELL_STATIC_DIRECTORY
 from imbue.system_interface.shell.desktops import DEFAULT_DESKTOP_NAME
 from imbue.system_interface.shell.desktops import slugify_desktop_name
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
 from imbue.system_interface.shell.state import CLIENT_ACTIVITY_EVENTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import message_handling_app
@@ -5439,8 +5440,10 @@ def _new_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace, Non
     tour item is checked from the start."""
     with _running_onboarding_workspace(tmp_path) as server:
         server.state_dir.mkdir(parents=True, exist_ok=True)
-        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself.
+        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself and
+        # the owner's first arrival is logged.
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
+        (server.state_dir / LOG_OWNER_ARRIVAL_FILENAME).touch()
         # The owner has left the provider page, which holds the checklist and the tour for a reason of its own.
         finish_provider_step(server.chat_state.agent_manager.chat_files_root)
         yield server

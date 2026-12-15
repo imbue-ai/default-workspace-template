@@ -47,7 +47,9 @@ from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.launches import LaunchPost
 from imbue.system_interface.shell.launches import LaunchPostOutcome
 from imbue.system_interface.shell.liveness import probe_all_app_liveness
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
 from imbue.system_interface.shell.onboarding_facts import ONBOARDING_FACTS_FILENAME
+from imbue.system_interface.shell.onboarding_facts import OwnerArrival
 from imbue.system_interface.shell.primitives import BrowserId
 from imbue.system_interface.shell.primitives import GLYPH_COUNT
 from imbue.system_interface.shell.route_helpers import resolve_client
@@ -442,6 +444,9 @@ def test_an_onboarding_report_from_a_visitor_an_unknown_client_or_an_unregistere
 def test_the_owners_first_arrival_is_written_once_and_a_visitors_never(client: FlaskClient, app: Flask) -> None:
     """Section 6: one ``owner_arrived`` per workspace, naming the first client the owner's page loaded in; a
     visitor's arrival before it, and every arrival after it, writes none."""
+    # A new workspace: its first boot left the mark.
+    _shell(app).state_directory.mkdir(parents=True, exist_ok=True)
+    (_shell(app).state_directory / LOG_OWNER_ARRIVAL_FILENAME).touch()
     _arrive(client, "bob-laptop", _BOB)
     assert _events_of(app, "owner_arrived") == []
 
@@ -451,6 +456,20 @@ def test_the_owners_first_arrival_is_written_once_and_a_visitors_never(client: F
     _arrive(client, "alice-laptop", _ALICE)
 
     assert _events_of(app, "owner_arrived") == [{"type": "owner_arrived", "client_id": owners_client_id}]
+
+
+def test_a_workspace_that_began_before_owner_arrivals_were_logged_never_writes_one(
+    client: FlaskClient, app: Flask
+) -> None:
+    """Section 6: a workspace whose first boot left no ``log_owner_arrival`` (one an update brought to this build)
+    writes no ``owner_arrived``, and its owner's first arrival settles that, so a mark that turns up later does not
+    change it."""
+    _arrive(client, "owner-laptop", None)
+    (_shell(app).state_directory / LOG_OWNER_ARRIVAL_FILENAME).touch()
+    _arrive(client, "owner-phone", _OWNER)
+
+    assert _events_of(app, "owner_arrived") == []
+    assert _shell(app).onboarding_facts.read().owner_arrival == OwnerArrival.NEVER_WRITTEN
 
 
 def test_a_message_and_each_window_event_say_whether_their_client_is_the_owners(
@@ -545,7 +564,7 @@ def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_firs
         "version": 1,
         "done_item_ids": ["new_chat", "build_app"],
         "built_app_names": ["todo-list"],
-        "is_owner_arrived": True,
+        "owner_arrival": "never_written",
     }
 
 

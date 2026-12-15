@@ -1614,6 +1614,18 @@ def test_a_workspaces_first_boot_offers_it_the_tour(
     assert (tmp_path / "data/.state/system_interface/offer_tour").exists()
 
 
+def test_a_workspaces_first_boot_has_its_owners_first_arrival_logged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _prepare_boot(monkeypatch, tmp_path)
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.setattr("bootstrap.manager._exec_supervisord", lambda: None)
+
+    main()
+
+    assert (tmp_path / "data/.state/system_interface/log_owner_arrival").exists()
+
+
 def test_a_workspaces_first_boot_owes_it_a_welcome_chat(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1658,6 +1670,23 @@ def test_a_workspace_that_booted_before_is_never_offered_the_tour(
     main()
 
     assert not (tmp_path / "data/.state/system_interface/offer_tour").exists()
+
+
+@pytest.mark.parametrize(
+    "first_boot_signal", ["workspace_main_branch_initialized", "initial_chat_created"]
+)
+def test_a_workspace_that_booted_before_never_has_its_owners_arrival_logged(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, first_boot_signal: str
+) -> None:
+    # Its owner arrived long before this build: an arrival written now would date its onboarding wrong.
+    _prepare_boot(monkeypatch, tmp_path)
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path / "work"))
+    (tmp_path / "data/.state" / first_boot_signal).touch()
+    monkeypatch.setattr("bootstrap.manager._exec_supervisord", lambda: None)
+
+    main()
+
+    assert not (tmp_path / "data/.state/system_interface/log_owner_arrival").exists()
 
 
 def test_recover_names_nobody_when_the_marker_recorded_no_agent(
