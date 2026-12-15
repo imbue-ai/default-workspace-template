@@ -4282,6 +4282,26 @@ def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
     assert _installed_stamp(apply_repo) == _FRONTEND_TREE_HASH
 
 
+def test_a_critical_app_whose_bundle_cannot_be_located_is_still_in_the_rollback(
+    apply_repo: Path,
+) -> None:
+    """The live build rebuilds a bundle the apply cannot locate like any other, so its
+    critical app is restarted and probed on a rollback all the same."""
+    _write_openable_app(apply_repo, "chat")
+    _write_registry(apply_repo, {"chat": _CHAT_ROW_URL})
+    chat_manifest = apply_repo / _CHAT_BUNDLE.frontend_dir / "package.json"
+    manifest = json.loads(chat_manifest.read_text())
+    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
+    chat_manifest.write_text(json.dumps(manifest))
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    assert _apply_keeping_the_rollback_point(runner, apply_repo) == 0
+
+    record = _rollback_point(apply_repo)
+    assert record is not None
+    assert record.programs == ["chat", "system_interface"]
+
+
 def _commit_all(repo: Path, message: str) -> None:
     _git_in(repo, "add", "-A")
     _git_in(

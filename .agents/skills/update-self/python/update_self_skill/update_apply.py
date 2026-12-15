@@ -1995,8 +1995,13 @@ def _touched_critical_apps(
     apps_dir = repo_root / APPS_DIR
     if not apps_dir.is_dir():
         return []
+    # Every package the build emits from, the ones whose bundle cannot be located included
+    # (an unreadable npm root stands for all of them).
     rebuilt_frontend_dirs = (
-        [bundle.frontend_dir for bundle in plan.frontend_layout.bundles]
+        [
+            *(bundle.frontend_dir for bundle in plan.frontend_layout.bundles),
+            *plan.frontend_layout.unlocated,
+        ]
         if plan.frontend
         else []
     )
@@ -2021,6 +2026,7 @@ def _touched_critical_apps(
             any(path.startswith(f"{app_directory}/") for path in paths)
             or any(
                 frontend_dir.startswith(f"{app_directory}/")
+                or app_directory.startswith(f"{frontend_dir}/")
                 for frontend_dir in rebuilt_frontend_dirs
             )
             or plan.resyncs_venv
