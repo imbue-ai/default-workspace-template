@@ -2259,13 +2259,9 @@ def test_the_apply_takes_the_critical_app_leases_for_any_frontend_it_rebuilds() 
             _reference("applying-the-update.md"), "## 4. Take the critical-app leases"
         )
     )
-    rebuilt = [
-        *(bundle.frontend_dir for bundle in update_layout.FRONTEND_BUNDLES),
-        *update_layout.FRONTEND_LIB_DIRS,
-    ]
     assert [
         directory
-        for directory in rebuilt
+        for directory in update_layout.FRONTEND_SOURCE_DIRS
         if not any(
             f"{directory}/".startswith(path) for path in named if path.endswith("/")
         )
