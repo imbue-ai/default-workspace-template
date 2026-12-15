@@ -711,7 +711,8 @@ class UpdateStateResponse(FrozenModel):
     )
     channel_version: UpdateChannelVersion | None = Field(
         description="The version the settings' channel is on, as the workspace last read it; null when it has read "
-        "nothing for that channel. The workspace reads it at most once an hour, and this read does not"
+        "nothing for that channel. The workspace reads it at most once an hour, or at once when a client checks for "
+        "an update, and this read does not"
     )
     activity: UpdateActivity = Field(
         description="What an update run is doing. IDLE: none is in flight. STARTING: a start was accepted and its "
