@@ -2,9 +2,10 @@
  * The element menu's one installer (docs/system/blueprint/element-reference-menu/, section
  * 4.1): a ``contextmenu`` listener on the document that yields to a page's own handling (an
  * event already ``defaultPrevented``), captures the target and the selection as they were at
- * the click, builds the rows, and opens the menu at the pointer. Where the Imbue Studio desktop
- * app draws a native menu (section 11), a right-click on text being edited, on the selection, or
- * on a plain link, and any with Shift held, is left to it.
+ * the click, builds the rows, and opens the menu at the pointer. Where a native menu shows for a
+ * right-click the page leaves alone (section 11: the Imbue Studio desktop app's, or a browser's),
+ * a right-click on text being edited, on the selection, on a plain link or, on macOS, on text,
+ * and any with Shift held, is left to it.
  *
  * Rendering is the one part a page may replace: a Mithril page hands ``open`` an opener backed
  * by the shared Menu (``components/contextMenuOpener.ts``), and a page without a framework --
@@ -45,7 +46,8 @@ export interface ContextMenuPoint {
   y: number;
 }
 
-/** The handshake fields the installer reads: the scope, and whether the desktop app draws a native menu. */
+/** The handshake fields the installer reads: the scope, and whether a native menu shows for a right-click the page
+ *  leaves alone. */
 export interface ContextMenuHandshake extends ReferenceHandshake {
   drawsContextMenus?: boolean;
 }
@@ -60,8 +62,9 @@ export type ContextMenuOpen = (
 interface ContextMenuBaseOptions {
   /** The page's last handshake, read at every right-click (so a getter); the scope of every reference. */
   handshake?: () => ContextMenuHandshake | null;
-  /** Whether the Imbue Studio desktop app draws a native menu for a right-click the page leaves alone; the
-   *  handshake's ``drawsContextMenus`` when unset (the shell, which is no frame's page, has it from its store). */
+  /** Whether a native menu shows for a right-click the page leaves alone. When unset: yes on a page no chrome frames,
+   *  which is in a browser tab of its own, and the handshake's ``drawsContextMenus`` otherwise. The shell, which is no
+   *  frame's page, has it from its store. */
   hasNativeMenu?: () => boolean;
   /** The scope of a reference, for a page that knows more than its handshake says (the shell, which is no
    *  frame's page); ``handshake`` when unset. */
@@ -138,7 +141,10 @@ export function installElementContextMenu(options: ContextMenuOptions): () => vo
     options.open === undefined ? createDefaultRenderer(ownerDocument) : { open: options.open };
   const { draft, isDraftAvailable, openLink } = routesOf(options);
   const scopeOf = options.scope ?? (() => scopeOfHandshake(options.handshake?.() ?? null));
-  const hasNativeMenu = options.hasNativeMenu ?? (() => options.handshake?.()?.drawsContextMenus === true);
+  const view = ownerDocument.defaultView;
+  const isTopOfTab = view !== null && view.parent === view;
+  const hasNativeMenu =
+    options.hasNativeMenu ?? (() => isTopOfTab || options.handshake?.()?.drawsContextMenus === true);
 
   const onContextMenu = (event: MouseEvent): void => {
     if (event.defaultPrevented) return;

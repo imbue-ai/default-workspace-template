@@ -843,7 +843,8 @@ export class DesktopStore {
   private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
-  /** Whether the embedder draws a native menu for the right-clicks a page leaves alone; off until it says so. */
+  /** Whether a native menu shows for the right-clicks a page leaves alone; off until the embedder says so, or the
+   *  shell finds no embedder frames it. */
   private drawsContextMenus = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
   private immersive: ImmersiveStatus | null = null;
@@ -1377,14 +1378,14 @@ export class DesktopStore {
     this.showsCoachMarks = showsCoachMarks;
   }
 
-  /** Whether the embedder draws a native menu for the right-clicks a page leaves alone (the element-reference-menu
-   *  plan, section 11), which the shell's own element menu and each page's handshake follow. */
+  /** Whether a native menu shows for the right-clicks a page leaves alone (the element-reference-menu plan, section
+   *  11): the desktop app's, or a browser's. The shell's own element menu and each page's handshake follow it. */
   getDrawsContextMenus(): boolean {
     return this.drawsContextMenus;
   }
 
-  /** The embedder said whether it draws a native right-click menu (``minds:embedder-capabilities``); the pages
-   *  already greeted are greeted again. */
+  /** The embedder said whether a native right-click menu shows (``minds:embedder-capabilities``), or the shell found
+   *  itself in a browser tab of its own; the pages already greeted are greeted again. */
   setDrawsContextMenus(drawsContextMenus: boolean): void {
     if (this.drawsContextMenus === drawsContextMenus) return;
     this.drawsContextMenus = drawsContextMenus;

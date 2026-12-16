@@ -363,17 +363,68 @@ function isClickOnSelection(target: ContextMenuTarget): boolean {
   return false;
 }
 
+/** Whether a right-click selects the word under it before the native menu opens, as Chromium does on macOS and
+ *  ChromeOS (and WebKit on macOS). Elsewhere a right-click on text selects nothing, so the native menu would have
+ *  nothing to offer for it. */
+function selectsWordOnRightClick(view: Window): boolean {
+  return /Macintosh|CrOS/.test(view.navigator.userAgent);
+}
+
+/** The text position under the point, from whichever of the two caret lookups the browser has; null where it has
+ *  neither (an environment without layout) or the point is on no text. */
+function caretAt(ownerDocument: Document, x: number, y: number): { node: Node; offset: number } | null {
+  if (typeof ownerDocument.caretPositionFromPoint === "function") {
+    const position = ownerDocument.caretPositionFromPoint(x, y);
+    return position === null ? null : { node: position.offsetNode, offset: position.offset };
+  }
+  if (typeof ownerDocument.caretRangeFromPoint === "function") {
+    const range = ownerDocument.caretRangeFromPoint(x, y);
+    return range === null ? null : { node: range.startContainer, offset: range.startOffset };
+  }
+  return null;
+}
+
+/** Whether the click landed on a character of text the page lets the user select: inside the box the character is
+ *  drawn in, not merely nearest to it (a caret lookup answers the closest position even beside a line or in an
+ *  element's padding). */
+function isClickOnSelectableText(target: ContextMenuTarget): boolean {
+  const ownerDocument = target.element.ownerDocument;
+  const view = ownerDocument.defaultView;
+  const { clientX, clientY } = target.click;
+  const caret = caretAt(ownerDocument, clientX, clientY);
+  if (view === null || caret === null || caret.node.nodeType !== Node.TEXT_NODE) return false;
+  const parent = caret.node.parentElement;
+  if (parent === null || !target.element.contains(parent)) return false;
+  const style = view.getComputedStyle(parent);
+  if (style.userSelect === "none" || style.webkitUserSelect === "none") return false;
+  const text = caret.node.textContent ?? "";
+  // The caret sits between two characters; the one under the pointer is on either side of it.
+  for (const index of [caret.offset, caret.offset - 1]) {
+    if (index < 0 || index >= text.length || /\s/.test(text[index])) continue;
+    const range = ownerDocument.createRange();
+    range.setStart(caret.node, index);
+    range.setEnd(caret.node, index + 1);
+    for (const box of Array.from(range.getClientRects())) {
+      if (clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Whether a right-click is one the Imbue Studio desktop app's native menu answers better than the page's
- * (section 11): text being edited, the selection under the pointer, or a link the page has no rows of its own
- * for. The native menu carries what a page cannot offer there (spelling suggestions, Look Up, a paste that asks
- * no permission) and none of the page's rows. An image keeps the page's menu, inside a link or not.
+ * Whether a right-click is one the native menu answers better than the page's (section 11): text being edited, the
+ * selection under the pointer, a link the page has no rows of its own for, and, where a right-click selects the word
+ * under it (macOS), text the page has no rows of its own for. The native menu carries what a page cannot offer there
+ * (spelling suggestions, Look Up, a paste that asks no permission) and none of the page's rows. An image keeps the
+ * page's menu, inside a link or not.
  */
 export function isNativeMenuTarget(target: ContextMenuTarget, hasOwnRows: boolean): boolean {
   const { element } = target;
   if (isEditableElement(element) || isClickOnSelection(target)) return true;
   if (hasOwnRows || imageSrcOf(element) !== null) return false;
-  return element.closest("a[href]") !== null;
+  if (element.closest("a[href]") !== null) return true;
+  const view = element.ownerDocument.defaultView;
+  return view !== null && selectsWordOnRightClick(view) && isClickOnSelectableText(target);
 }
 
 /** The whole element menu (section 3.3): the page's own rows, the standard rows, the reference rows. */

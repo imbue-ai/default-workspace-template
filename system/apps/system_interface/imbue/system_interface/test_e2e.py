@@ -1318,7 +1318,9 @@ def test_a_pages_element_menu_drafts_the_reference_into_the_pinned_window(tmp_pa
         window_id = _open_via_shortcut(page, server)
         frame = _page_frame(page, window_id)
 
-        frame.locator("#where").click(button="right")
+        # Beside its text: on macOS a right-click on the text itself is the browser's (section 11).
+        where = frame.locator("#where")
+        where.click(button="right", position={"x": _box(where)["width"] - 4, "y": 4})
         card = frame.locator("[data-context-menu]")
         expect(card).to_be_visible()
         expect(card.locator("[data-context-menu-row]")).to_have_count(3)
@@ -1395,6 +1397,90 @@ def test_a_pages_element_menu_copies_an_image_to_the_clipboard(tmp_path: Path, p
         assert poll_until(lambda: _copied_image_size() == [3, 2], timeout=10.0, poll_interval=0.1), (
             f"the clipboard holds {_copied_image_size()}, not the 3 by 2 image"
         )
+
+
+_MAC_USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 "
+    "Safari/537.36"
+)
+
+
+def _character_offset(frame: Frame, element_id: str) -> Position:
+    """The middle of the second character of the element's first text, from the element's top-left corner."""
+    return frame.evaluate(
+        """(id) => {
+            const element = document.getElementById(id);
+            const text = document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode();
+            const range = document.createRange();
+            range.setStart(text, 1);
+            range.setEnd(text, 2);
+            const character = range.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            return {
+                x: character.left + character.width / 2 - box.left,
+                y: character.top + character.height / 2 - box.top,
+            };
+        }""",
+        element_id,
+    )
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_in_a_tab_of_its_own_a_page_leaves_fields_links_and_text_to_the_browsers_menu(
+    e2e_server: E2EServer, page: Page
+) -> None:
+    """Opened at its sharing URL, the shell is the top of its tab, so the browser's own menu shows for any right-click
+    a page leaves alone, and the shell's handshake says so (the element-reference-menu plan section 11). On macOS,
+    where a right-click selects the word under it, a framed page leaves the browser a right-click on a field, on a
+    plain link and on a character of text. It keeps its own menu for text it made unselectable, for the space beside
+    a line of text, for an image, and for an element it has rows of its own for."""
+    with _second_client(page, e2e_server, user_agent=_MAC_USER_AGENT) as mac_page:
+        frame = _page_frame(mac_page, _open_via_shortcut(mac_page, e2e_server))
+        wait_for(
+            lambda: frame.evaluate("() => window.__handshake?.drawsContextMenus === true"),
+            timeout=15.0,
+            poll_interval=0.1,
+            error_message="the shell never told its page that the browser draws a native menu",
+        )
+        frame.evaluate(
+            """() => {
+                document.body.insertAdjacentHTML(
+                    "afterbegin",
+                    '<p id="words" style="width: 400px">Some words</p>' +
+                        '<a id="docs" href="https://example.com/docs">docs</a>' +
+                        '<div style="user-select: none"><span id="label">A label</span></div>',
+                );
+                window.__rightClicks = [];
+                window.addEventListener("contextmenu", (event) => {
+                    window.__rightClicks.push([event.target.id, event.defaultPrevented]);
+                });
+            }"""
+        )
+        card = frame.locator("[data-context-menu]")
+
+        def _right_click(element_id: str, position: Position | None = None) -> None:
+            frame.locator(f"#{element_id}").click(button="right", position=position)
+            if card.count() > 0:
+                mac_page.keyboard.press("Escape")
+                expect(card).to_have_count(0)
+
+        _right_click("held")
+        _right_click("docs")
+        _right_click("words", _character_offset(frame, "words"))
+        _right_click("label", _character_offset(frame, "label"))
+        _right_click("words", {"x": 390, "y": _character_offset(frame, "words")["y"]})
+        _right_click("pic")
+        _right_click("task")
+
+        assert frame.evaluate("() => window.__rightClicks") == [
+            ["held", False],
+            ["docs", False],
+            ["words", False],
+            ["label", True],
+            ["words", True],
+            ["pic", True],
+            ["task", True],
+        ]
 
 
 @pytest.mark.timeout(60, func_only=False)

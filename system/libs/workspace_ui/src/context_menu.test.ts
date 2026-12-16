@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The installer: it opens on a right-click and yields to one a page already handled, it leaves
- * text being edited and plain links to the desktop app's native menu where there is one, it draws
+ * text being edited and plain links to the native menu where there is one (the desktop app's, or
+ * a browser's around a page no chrome frames), it draws
  * the rows with the default renderer (closed by a press outside, Escape, or a pick), it hands a
  * draft to the connection, it takes a page's own renderer, and it installs once per document.
  */
@@ -73,7 +74,12 @@ function rightClick(element: Element, init: MouseEventInit = {}): MouseEvent {
   return event;
 }
 
+let parentWindow: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
+  // A page under test sits in a frame of the workspace, as every app's page does; the one test of a page in a tab of
+  // its own takes the frame away.
+  parentWindow = vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: vi.fn(async () => undefined), readText: vi.fn(async () => "") },
     configurable: true,
@@ -168,6 +174,18 @@ describe("installElementContextMenu", () => {
     uninstall = installElementContextMenu({ connection, handshake: () => HANDSHAKE });
     expect(rightClick(document.getElementById("field") as Element, { shiftKey: true }).defaultPrevented).toBe(true);
     expect(row("paste")).not.toBeNull();
+  });
+
+  it("leaves a field and a plain link to the browser's menu on a page no chrome frames, with no handshake", () => {
+    parentWindow.mockRestore();
+    document.body.innerHTML += '<a id="docs" href="https://example.com/docs">docs</a>';
+    uninstall = installElementContextMenu({ connection, handshake: () => null });
+    for (const id of ["field", "docs"]) {
+      expect(rightClick(document.getElementById(id) as Element).defaultPrevented).toBe(false);
+      expect(card()).toBeNull();
+    }
+    expect(rightClick(document.getElementById("para") as Element).defaultPrevented).toBe(true);
+    expect(card()).not.toBeNull();
   });
 
   it("takes the page's own word on a native menu over the handshake's", () => {

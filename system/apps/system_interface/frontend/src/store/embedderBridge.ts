@@ -47,8 +47,10 @@ export function locateChromeAnchor(store: DesktopStore, anchor: ShellChromeAncho
 }
 
 /** Register the handlers for the chrome's capabilities, its immersive-mode changes and where it says its controls
- *  are, feeding ``store``. */
-export function connectEmbedderToStore(store: DesktopStore): void {
+ *  are, feeding ``store``. A shell no chrome frames (``isFramed`` false: opened at its sharing URL) is in a browser
+ *  tab of its own, whose native menu shows for any right-click a page leaves alone. */
+export function connectEmbedderToStore(store: DesktopStore, isFramed: boolean): void {
+  if (!isFramed) store.setDrawsContextMenus(true);
   setEmbedderMessageHandler(EMBEDDER_CAPABILITIES, (message) => {
     store.setCanPopOut(message.canPopOut === true);
     store.setOutsideLinkCapabilities({

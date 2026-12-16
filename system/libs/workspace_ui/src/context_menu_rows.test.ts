@@ -389,6 +389,47 @@ describe("isNativeMenuTarget", () => {
     expect(isNativeMenuTarget(targetOf(byId("pic")), false)).toBe(false);
     expect(isNativeMenuTarget(targetOf(byId("para")), false)).toBe(false);
   });
+
+  describe("text the user has not selected", () => {
+    const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140";
+    const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140";
+    /** Where a layout (which jsdom lacks) draws each character: one 10px box, the click at its middle. */
+    const CHARACTER_BOX = { left: 0, right: 10, top: 0, bottom: 10 };
+    const ON_CHARACTER = { ...CLICK, clientX: 5, clientY: 5 };
+    const BESIDE_LINE = { ...CLICK, clientX: 200, clientY: 5 };
+
+    afterEach(() => {
+      delete (navigator as { userAgent?: unknown }).userAgent;
+      delete (document as { caretPositionFromPoint?: unknown }).caretPositionFromPoint;
+    });
+
+    /** Put the caret a lookup at any point finds inside ``element``'s first text, on a browser saying ``userAgent``. */
+    function caretInside(element: Element, userAgent: string): void {
+      Object.defineProperty(navigator, "userAgent", { value: userAgent, configurable: true });
+      const text = element.firstChild as Node;
+      Object.defineProperty(document, "caretPositionFromPoint", {
+        value: () => ({ offsetNode: text, offset: 2 }),
+        configurable: true,
+      });
+      drawSelectionAt(CHARACTER_BOX);
+    }
+
+    it("takes a click on a character on macOS, and leaves the space beside the line to the page", () => {
+      caretInside(byId("para"), MAC);
+      expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: ON_CHARACTER }, false)).toBe(true);
+      expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: BESIDE_LINE }, false)).toBe(false);
+    });
+
+    it("leaves text to the page where a right-click selects no word, where it has rows, or where it cannot be selected", () => {
+      caretInside(byId("para"), WINDOWS);
+      expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: ON_CHARACTER }, false)).toBe(false);
+      caretInside(byId("para"), MAC);
+      expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: ON_CHARACTER }, true)).toBe(false);
+      document.body.innerHTML += '<span id="label" style="user-select: none">Label</span>';
+      caretInside(byId("label"), MAC);
+      expect(isNativeMenuTarget({ ...targetOf(byId("label")), click: ON_CHARACTER }, false)).toBe(false);
+    });
+  });
 });
 
 describe("joinRowGroups and targetOfEvent", () => {

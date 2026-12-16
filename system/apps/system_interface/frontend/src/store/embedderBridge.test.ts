@@ -21,16 +21,8 @@ async function postedToEmbedder(): Promise<unknown[]> {
   return posted;
 }
 
-let posted: unknown[];
-let store: DesktopStore;
-const record = (event: MessageEvent): void => {
-  if (event.source !== window) posted.push(event.data);
-};
-
-beforeEach(() => {
-  resetEmbedEndpointForTesting();
-  posted = [];
-  store = new DesktopStore({
+function newStore(): DesktopStore {
+  return new DesktopStore({
     clientId: "client-1",
     api: new FakeDesktopApi(),
     socket: new FakeDesktopSocket(),
@@ -40,7 +32,19 @@ beforeEach(() => {
     reloadInterface: () => undefined,
     immersive: immersiveBridge,
   });
-  connectEmbedderToStore(store);
+}
+
+let posted: unknown[];
+let store: DesktopStore;
+const record = (event: MessageEvent): void => {
+  if (event.source !== window) posted.push(event.data);
+};
+
+beforeEach(() => {
+  resetEmbedEndpointForTesting();
+  posted = [];
+  store = newStore();
+  connectEmbedderToStore(store, true);
   window.addEventListener("message", record);
 });
 
@@ -87,6 +91,13 @@ describe("connectEmbedderToStore", () => {
     expect(store.getDrawsContextMenus()).toBe(false);
     // The announcement itself is what says a chrome is there, whatever it can do.
     expect(store.getIsEmbedderPresent()).toBe(true);
+  });
+
+  it("has a native menu from the start in a shell no chrome frames, and waits for the chrome's word in one framed", () => {
+    expect(store.getDrawsContextMenus()).toBe(false);
+    const unframed = newStore();
+    connectEmbedderToStore(unframed, false);
+    expect(unframed.getDrawsContextMenus()).toBe(true);
   });
 
   it("keeps whether the chrome opens its workspace settings, off until it says so", () => {

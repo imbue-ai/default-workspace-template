@@ -106,8 +106,8 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
 // whether it draws a coach mark an OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract
 // v20), so that none is asked of it, whether it answers LOCATE_CHROME_ANCHOR (contract v21), (opensHelp, from
 // contract v22) whether it takes OPEN_HELP with its bug report, so a failure's "Report a bug" can work (absent, the
-// workspace offers no such button), and whether it draws a native menu for the right-clicks a page leaves alone
-// (contract v24).
+// workspace offers no such button), and whether a native menu shows for the right-clicks a page leaves alone
+// (contract v24; the desktop app draws one, and a browser around a web chrome draws its own).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
