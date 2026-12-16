@@ -5,7 +5,8 @@ codex's reasoning effort and endpoint, pi's provider, agy's Gemini key) and then
 that every harness takes the same way. ``ai_integration.account_calls`` builds one from an
 account's credential; the chat app builds one for each model it asks a one-shot question of.
 Every runner raises the library's errors: ``ProviderTimeoutError`` for a call that did not
-finish in time, and a ``ProviderCallError`` naming why for one that failed.
+finish in time, ``ModelRequiredError`` for one that names no model where its CLI has no
+default, and a ``ProviderCallError`` naming why for one that failed.
 """
 
 from abc import ABC, abstractmethod
