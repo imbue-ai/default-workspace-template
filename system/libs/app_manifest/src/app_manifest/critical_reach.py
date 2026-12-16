@@ -4,7 +4,9 @@ every path whose change alters what one of them runs.
 An app reaches its own directory; the code its supervisord programs run from elsewhere (a
 console script another package declares, a file the command names); every Python package
 that code depends on when it runs, transitively, through ``[project] dependencies`` alone, since
-a dependency group or an extra is not installed for it to import; every npm package its own
+a dependency group or an extra is not installed for it to import; when that code is a member of
+the root uv workspace, the root's ``pyproject.toml`` and ``uv.lock``, which resolve the virtual
+environment it runs in; every npm package its own
 npm packages depend on; and, when one of its npm packages builds a bundle, the npm root's
 files, which every bundle's build reads. Nothing here names an app or a library: all of it is
 read off the tree, so a critical app or a library a change adds is reached from the tree it
@@ -30,6 +32,7 @@ from app_manifest.manifest import MANIFEST_FILENAME
 from app_manifest.primitives import AppName
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
+from app_manifest.scope import LOCKFILE
 from app_manifest.scope import LoadedManifest
 from app_manifest.scope import find_wiring_sections
 from app_manifest.scope import list_changed_files
@@ -48,6 +51,9 @@ from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
+# The root uv workspace's files that resolve the virtual environment its members run in.
+_PYTHON_ROOT_FILES: Final[tuple[RepoRelativePath, ...]] = (RepoRelativePath("pyproject.toml"), LOCKFILE)
+
 # A program command's word that runs a console script out of a virtual environment.
 _VENV_SCRIPT_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?:^|/)\.venv/bin/(?P<script>[^/]+)$")
 
@@ -58,6 +64,7 @@ class ReachReason(LowerCaseStrEnum):
     OWN_TREE = auto()
     PROGRAM = auto()
     PYTHON_DEPENDENCY = auto()
+    PYTHON_ROOT = auto()
     NPM_DEPENDENCY = auto()
     NPM_ROOT = auto()
 
@@ -149,6 +156,7 @@ def _sources_for(
     app_directory: str,
     program_code: Sequence[str],
     python_packages: Sequence[PythonMember],
+    root_member_directories: frozenset[str],
     runtime_consumers: Mapping[str, tuple[str, ...]],
     npm_packages: Sequence[NpmPackage],
     npm_package_consumers: Mapping[str, tuple[str, ...]],
@@ -168,6 +176,8 @@ def _sources_for(
         if str(package.directory) not in python_code
         and python_code.intersection(runtime_consumers.get(str(package.directory), ()))
     )
+    if python_code & root_member_directories:
+        sources.extend(ReachSource(path=path, reason=ReachReason.PYTHON_ROOT) for path in _PYTHON_ROOT_FILES)
 
     own_npm = [package for package in npm_packages if is_path_covered_by(app_directory, str(package.directory))]
     own_npm_directories = {str(package.directory) for package in own_npm}
@@ -196,6 +206,7 @@ def read_critical_apps(repo_root: Path) -> tuple[CriticalApp, ...]:
     _check_unloaded_manifests(repo_root, loaded)
     members = read_python_members(repo_root)
     python_packages = (*members, *read_user_package_members(repo_root, read_user_packages(repo_root, members)))
+    root_member_directories = frozenset(str(member.directory) for member in members)
     runtime_consumers = python_runtime_consumers(python_packages)
     npm_packages = read_npm_packages(repo_root)
     npm_package_consumers = npm_consumers(npm_packages)
@@ -212,6 +223,7 @@ def read_critical_apps(repo_root: Path) -> tuple[CriticalApp, ...]:
                     app_directory,
                     program_code,
                     python_packages,
+                    root_member_directories,
                     runtime_consumers,
                     npm_packages,
                     npm_package_consumers,

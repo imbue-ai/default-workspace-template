@@ -694,6 +694,9 @@ A path reaches an app through:
   app's directory, depends on through its `[project] dependencies`,
   transitively. A dependency group or an extra is not installed for the app to
   import, so neither counts here, though both select tests.
+- **python root**: the root `pyproject.toml` and `uv.lock`, which resolve the
+  virtual environment the app's code runs in, for an app whose code is a
+  member of the root uv workspace.
 - **npm dependency**: an npm package one of the app's own npm packages depends
   on, transitively.
 - **npm root**: the npm root's files every bundle's build reads, for an app

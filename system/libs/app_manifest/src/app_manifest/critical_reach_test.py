@@ -152,6 +152,15 @@ def test_the_npm_root_reaches_every_critical_app_that_builds_a_bundle(workspace:
     }
 
 
+def test_the_python_root_reaches_every_critical_app_whose_code_runs_in_the_root_environment(
+    workspace: Path,
+) -> None:
+    """The pty app has no Python of its own, but its program runs a root member's console script."""
+    assert {(app, reason) for app, _, reason in _reached(workspace, ["uv.lock", "pyproject.toml"])} == {
+        (app, ReachReason.PYTHON_ROOT) for app in ("chat", "pty", "shell", "term")
+    }
+
+
 def test_an_app_is_reached_through_the_code_its_program_runs_from_elsewhere(workspace: Path) -> None:
     """The pty app has no code of its own: its program runs the term package's console script,
     wrapped by a script it names, so both, and what term imports, reach it."""
