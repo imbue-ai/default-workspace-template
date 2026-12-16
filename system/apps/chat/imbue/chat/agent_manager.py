@@ -7366,7 +7366,8 @@ class AgentManager:
 
     def finish_first_run_provider_step(self) -> None:
         """The owner left the first run's provider page: it is never shown again, and every page reads that."""
-        finish_provider_step(self._chat_files_root)
+        with self._lock:
+            finish_provider_step(self._chat_files_root)
         self._after_first_run_provider_step_finished()
 
     def _after_first_run_provider_step_finished(self) -> None:
