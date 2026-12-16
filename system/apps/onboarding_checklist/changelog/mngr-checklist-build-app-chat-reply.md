@@ -1,1 +1,0 @@
-"Build an app" now sends the main chat "Can you help me build an app?", as "Connect your data" sends its own request, and the agent answers in the chat with the "Describe the problem you want to solve" reply. The card the agent's avatar used to show for it is gone.

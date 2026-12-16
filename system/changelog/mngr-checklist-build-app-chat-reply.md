@@ -1,1 +1,0 @@
-The shared onboarding words in `workspace_ui` (`onboarding_pointers.ts`) now hold the request for help building an app, "Can you help me build an app?", which the chat and the onboarding checklist both send; the coach-mark text it replaces is gone.

@@ -102,12 +102,13 @@ FIRST_RUN_WELCOME: Final[tuple[SeedTurn, ...]] = (
 
 @pure
 def first_run_start_suggestions(chat_id: ChatId, turns: tuple[SeedTurn, ...]) -> ChatSuggestions:
-    """The suggestions a first-run chat opens with, offered under the last of the ``turns`` it was seeded on."""
+    """The suggestions a first-run chat opens with, offered under the last of the ``turns`` it was seeded on. The
+    one that starts on something to make is the recommended one."""
     return ChatSuggestions(
         after_event_id=seed_event_id(chat_id, len(turns) - 1),
         source=SuggestionSource.FIXED,
         suggestions=(
-            Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL),
+            Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL, is_recommended=True),
             Suggestion(suggestion_id="start-showcase", label=START_SHOWCASE_LABEL),
             Suggestion(suggestion_id="start-learn", label=START_LEARN_LABEL),
         ),

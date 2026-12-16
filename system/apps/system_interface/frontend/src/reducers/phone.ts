@@ -59,6 +59,35 @@ export function phoneLanding(state: DesktopState): PhoneShown {
   return pinned === null ? { kind: "home" } : { kind: "window", windowId: pinned.id };
 }
 
+/** The app the bar's chat control stands for: the pinned chat window's, else, where no such window is there, the
+ *  first openable app that pins one; null in a workspace with no chat app at all. */
+export function phoneChatAppOf(state: DesktopState): AppRecord | null {
+  const pinned = pinnedChatWindowOf(state);
+  if (pinned !== null) return appByName(state, pinned.app) ?? null;
+  return openableApps(state).find((app) => app.pin !== null) ?? null;
+}
+
+/** Whether the pinned chat window is the page on screen. */
+export function isChatShown(state: DesktopState): boolean {
+  const pinned = pinnedChatWindowOf(state);
+  return pinned !== null && shownWindowOf(state)?.id === pinned.id;
+}
+
+/** Where the bar's chat control goes back to from the chat: what the phone showed before it, the newest recorded
+ *  entry other than the chat that still means something (a window the phone still lists, or the home grid), else
+ *  the home grid. */
+export function phoneReturnFromChat(state: DesktopState): PhoneShown {
+  const chatId = pinnedChatWindowOf(state)?.id ?? null;
+  const listedIds = new Set(phoneWindows(state).map((window) => window.id));
+  for (let index = state.phone.history.length - 1; index >= 0; index -= 1) {
+    const entry = state.phone.history[index];
+    if (entry === chatId) continue;
+    if (entry === SHOWN_HOME) return { kind: "home" };
+    if (listedIds.has(entry)) return { kind: "window", windowId: entry };
+  }
+  return { kind: "home" };
+}
+
 function newestFirst(left: WindowRecord, right: WindowRecord): number {
   if (left.opened_at === right.opened_at) return 0;
   return left.opened_at < right.opened_at ? 1 : -1;

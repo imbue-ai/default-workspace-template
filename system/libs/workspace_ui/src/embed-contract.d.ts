@@ -55,6 +55,8 @@ declare module "@minds/embed-contract" {
   export const IMMERSIVE_REQUEST: "minds:immersive-request";
   export const IMMERSIVE_CHANGED: "minds:immersive-changed";
   export const MAX_IMMERSIVE_ERROR_LENGTH: number;
+  // The title-bar-wanted report (contract v25). Probed like the ones above.
+  export const TITLEBAR_WANTED: "minds:titlebar-wanted";
   // The chrome ring a workspace's tour asks for (contract v9). Probed like the ones above.
   export const HIGHLIGHT_CHROME: "minds:highlight-chrome";
   // Where one of the chrome's controls is drawn, and the ask for it (contract v21). Probed like the ones above.

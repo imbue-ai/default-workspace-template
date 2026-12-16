@@ -143,6 +143,12 @@
   @apply type-heading;
 }
 
+/* A heading that opens the text has nothing above it to be set off from: it keeps only a little air over the
+   container's own padding (a bubble's, say). */
+.markdown-content > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: --spacing(1);
+}
+
 .markdown-content ul,
 .markdown-content ol {
   margin-top: --spacing(2);
@@ -199,11 +205,13 @@
   border-radius: 0;
 }
 
+/* A quote is set off by a thin rule at its left, close to its text, which is in the subtle colour. The rule is the
+   strong border: the plain one does not show on a bubble's own fill. */
 .markdown-content blockquote {
   margin-top: --spacing(3);
   margin-bottom: --spacing(3);
-  padding-left: --spacing(3.5);
-  border-left: 2px solid var(--color-border);
+  padding-left: --spacing(2);
+  border-left: 2px solid var(--color-border-strong);
   color: var(--color-content-subtle);
 }
 
@@ -835,10 +843,10 @@
 }
 
 /* The pills of a strip of suggestions (views/SuggestionStrip.ts) rise into place above the composer as they
-   appear. They are dashed, to read as offers rather than as controls of the page, under a shadow light enough to
-   lift them off the chat without boxing them; the recommended one is the success green. Reduced motion shows them
-   in place. A pill's fill is solid, since the open pills of the strip above the composer float over the
-   transcript's text; hover and pressed are the neutral fills, which are opaque. */
+   appear. They are dashed, to read as offers rather than as controls of the page, and numbered down the list; the
+   recommended one wears the success colour as a banner does (its pale surface under its own text colour, the edge
+   further along the same ramp). Reduced motion shows them in place. A pill's fill is solid, since the pills of the
+   strip above the composer float over the transcript's text; hover and pressed are opaque too. */
 @keyframes suggestion-rise {
   from {
     opacity: 0;
@@ -850,22 +858,80 @@
   animation: suggestion-rise var(--duration-slow) var(--ease-out);
 }
 
+.suggestion-strip-pills {
+  counter-reset: suggestion;
+}
+
+/* A pill's pieces share the label's baseline, so a label that wraps keeps its number beside its first line. */
 .suggestion-pill {
+  display: flex;
+  align-items: baseline;
+  gap: --spacing(1.5);
   max-width: 100%;
   padding: --spacing(1) --spacing(2.5);
   border: 1px dashed var(--color-neutral-8);
   border-radius: var(--radius-sm);
   background-color: var(--color-surface-raised);
-  box-shadow: var(--shadow-raised);
   color: var(--color-content);
-  @apply type-caption focus-ring-edge;
+  @apply type-caption-tight focus-ring-edge;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+  counter-increment: suggestion;
   transition:
     background-color var(--duration-base) var(--ease-out),
     border-color var(--duration-base) var(--ease-out),
     transform var(--duration-fast) var(--ease-out);
+}
+
+/* A pill's number ("1."), in the pill's own colour, quieter, in the control face a pixel under the label's size.
+   It is set as an ordered list's are: right-aligned in a box the face's widest single digit and its full stop just
+   fill (12.25px at 12px), so the full stops and the labels line up down the list. The margins take back the full
+   stop's right bearing and some of the gap, which leaves about 6px of air before the label, and set the number 2px
+   into the pill's padding, so its lighter ink does not read as a deeper inset than the label's end has on the
+   right. It has no line of its own (line-height 0): it sits on the label's baseline and the pill keeps the label's
+   height. It is drawn by the page's style and is no part of the pill's words, which stay the suggestion's label;
+   the second declaration, where it is understood, keeps it from being read out. */
+.suggestion-pill::before {
+  content: counter(suggestion) ".";
+  content: counter(suggestion) "." / "";
+  flex: none;
+  min-width: 12.25px;
+  margin-right: -3px;
+  margin-left: -2px;
+  font-family: var(--font-control);
+  font-size: calc(var(--text-caption-tight) - 1px);
+  line-height: 0;
+  text-align: right;
+  opacity: 0.8;
+}
+
+.suggestion-pill-label {
+  min-width: 0;
+}
+
+/* The suggestion a reply was answered with, in the set kept under that reply: checked off. The check stands in the
+   number's own box, so the label keeps its place in the column; the pill is dimmed, and takes no pointer, so it
+   neither answers the hover nor gives when pressed. The counter still counts it, so the others keep their numbers.
+   The check is drawn 1px under where the baseline puts it, which is where it reads as level with the words. */
+.suggestion-pill--picked {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.suggestion-pill--picked::before {
+  content: none;
+}
+
+.suggestion-pill-check {
+  position: relative;
+  top: 1px;
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 12.25px;
+  margin-right: -3px;
+  margin-left: -2px;
 }
 
 .suggestion-pill:hover {
@@ -878,20 +944,104 @@
 }
 
 .suggestion-pill--recommended {
-  border-color: var(--color-content-success);
-  color: var(--color-content-success);
+  border-color: var(--color-success-8);
+  background-color: var(--color-surface-success);
+  color: var(--color-content-on-success);
 }
 
-/* The layer the open pills float in over the transcript's end (views/SuggestionLayer.ts). It takes no pointer
-   events, so a click or a selection beside and between the pills reaches the transcript underneath; each pill
-   takes its own. A list taller than the layer scrolls inside it with no scrollbar of its own, which would need
-   the pointer the layer gives up. */
+.suggestion-pill--recommended:hover {
+  background-color: var(--color-success-5);
+}
+
+.suggestion-pill--recommended:active {
+  background-color: var(--color-success-6);
+}
+
+/* The quiet line over a set of suggestions (views/SuggestionStrip.ts): what they are called, as the button that
+   folds them away, and at its far end the words that switch them off. Both are small, in the control face and the
+   subtle text colour, and darken under the pointer. The line is its own stacking context, so what is drawn behind
+   its words (below) stays behind them and in front of the transcript. */
+.suggestion-line {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: --spacing(3);
+}
+
+.suggestion-line-label,
+.suggestion-strip-disable {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  /* The chevron's own box has 3px of air each side of its glyph, so 1px leaves it 4px from the word. */
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-content-subtle);
+  font-family: var(--font-control);
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
+  white-space: nowrap;
+}
+
+.suggestion-line-toggle,
+.suggestion-strip-disable {
+  cursor: pointer;
+  @apply focus-ring-gap;
+}
+
+.suggestion-line-toggle:hover,
+.suggestion-strip-disable:hover {
+  color: var(--color-content);
+}
+
+/* 1px up: centred on the capital's height rather than on the line's. It points right while the suggestions are
+   folded away. */
+.suggestion-line-chevron {
+  display: flex;
+  translate: 0 -1px;
+  transition: rotate var(--duration-base) var(--ease-out);
+}
+
+.suggestion-line-toggle[aria-expanded="false"] .suggestion-line-chevron {
+  rotate: -90deg;
+}
+
+/* The words that switch the placement off show while the pointer is anywhere over the strip, or the keyboard's
+   focus is in it; where nothing hovers (a touchscreen) they are always there. They end 2px short of the pills'
+   edge, clear of a pill's rounded corner. */
+.suggestion-strip-disable {
+  margin-right: 2px;
+  opacity: 0;
+}
+
+.suggestion-strip:hover .suggestion-strip-disable,
+.suggestion-strip-disable:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .suggestion-strip-disable {
+    opacity: 1;
+  }
+}
+
+/* The layer the chat's strip floats in over the transcript's end (views/SuggestionLayer.ts). It takes no pointer
+   events, so a click or a selection beside the strip reaches the transcript underneath. The strip takes its own as
+   one box, the gaps between its pills included: the words that switch it off would otherwise flicker as the pointer
+   crossed from one pill to the next. A list taller than the layer scrolls inside it with no scrollbar of its own. */
 .suggestion-layer {
   pointer-events: none;
   user-select: none;
 }
 
-.suggestion-layer .suggestion-pill {
+.suggestion-layer .suggestion-strip,
+.suggestion-layer .suggestions-off-notice {
   pointer-events: auto;
 }
 
@@ -903,6 +1053,71 @@
   display: none;
 }
 
+/* What is drawn behind the floating strip: the chat's own surface at about half strength over a blur of the
+   transcript, so the transcript runs on underneath, to the composer, and shows beside the strip, but never tangles
+   with its words. Each piece is as wide as what it stands behind and 12px around it, and fades out on every side but
+   the composer's, so it has no edge. There are three pieces: one behind the pills, from their top edge down to the
+   composer; one behind the line's name, only as long as the name; and one behind the whole line, which takes the
+   name's place while the words that switch the strip off are showing. The line that says a placement was switched
+   off has one of its own. A piece stops 2px short of the composer (the column keeps 8px under the strip): the
+   composer's focus ring stands 1px proud of its box, and would be washed out and blurred under a piece. */
+.suggestion-layer .suggestion-strip-body,
+.suggestion-layer .suggestions-off-notice {
+  position: relative;
+  isolation: isolate;
+}
+
+.suggestion-layer .suggestion-strip-body::before,
+.suggestion-layer .suggestion-line::before,
+.suggestion-layer .suggestion-line-label::before,
+.suggestion-layer .suggestions-off-notice::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -16px -12px -6px;
+  background-color: color-mix(in srgb, var(--color-surface) 55%, transparent);
+  backdrop-filter: blur(10px);
+  /* Fading at the top and at both sides. */
+  mask-image:
+    linear-gradient(to bottom, transparent, black 16px),
+    linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+
+/* Behind the pills: from their top edge, under the first of them, so only its sides fade. */
+.suggestion-layer .suggestion-strip-body::before {
+  inset: 0 -12px -6px;
+  mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+}
+
+.suggestion-layer .suggestion-line::before {
+  display: none;
+}
+
+.suggestion-layer
+  .suggestion-strip:is(:hover, :has(:focus-visible))
+  .suggestion-line:has(.suggestion-strip-disable)::before {
+  display: block;
+}
+
+.suggestion-layer
+  .suggestion-strip:is(:hover, :has(:focus-visible))
+  .suggestion-line:has(.suggestion-strip-disable)
+  .suggestion-line-label::before {
+  display: none;
+}
+
+@media (hover: none) {
+  .suggestion-layer .suggestion-line:has(.suggestion-strip-disable)::before {
+    display: block;
+  }
+
+  .suggestion-layer .suggestion-line:has(.suggestion-strip-disable) .suggestion-line-label::before {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .suggestion-rise {
     animation: none;
@@ -910,6 +1125,10 @@
 
   .suggestion-pill:active {
     transform: none;
+  }
+
+  .suggestion-line-chevron {
+    transition: none;
   }
 }
 
