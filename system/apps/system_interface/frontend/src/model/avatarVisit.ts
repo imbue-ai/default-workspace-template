@@ -230,8 +230,9 @@ export class AvatarVisit {
     }
     switch (visit.kind) {
       case "held":
-        if (blocker !== null) this.slideAlone(visit.windowId);
-        else if (visit.isWaitOver || this.deps.isWindowSized(visit.windowId)) this.begin(visit.windowId);
+        if (!visit.isWaitOver && !this.deps.isWindowSized(visit.windowId)) return;
+        if (blocker === null) this.begin(visit.windowId);
+        else this.slideAlone(visit.windowId);
         return;
       case "sliding":
         return;

@@ -197,12 +197,14 @@ describe("AvatarVisit", () => {
     expect(h.frames[h.frames.length - 1]).toEqual(frameOf({ window: "held", spin: { kind: "out", step: 0 } }));
   });
 
-  it("slides the window in alone when the visit cannot start, and draws it as usual once it has", () => {
+  it("slides the window in alone, once its page has said its height, when the visit cannot start", () => {
     for (const blocker of ["no-room", "avatar-held", "avatar-not-floating-character", "tour-showing"] as const) {
       const h = harness();
       h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
       h.setBlocker(blocker);
-      expect(h.arrive(), blocker).toEqual(frameOf({ window: "sliding" }));
+      expect(h.arrive(), blocker).toEqual(frameOf({ window: "held" }));
+      h.desktop.sized.add("w-checklist");
+      expect(h.draw(), blocker).toEqual(frameOf({ window: "sliding" }));
       h.clock.advance(WINDOW_SLIDE_MS - 1);
       expect(h.visit.frame(), blocker).toEqual(frameOf({ window: "sliding" }));
       h.clock.advance(1);
@@ -210,6 +212,17 @@ describe("AvatarVisit", () => {
       h.clock.advance(VISIT_MS);
       expect(h.frames[h.frames.length - 1], blocker).toBeNull();
     }
+  });
+
+  it("slides the window in alone once the hold's wait is over when its page never says its height", () => {
+    const h = harness();
+    h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
+    h.setBlocker("avatar-not-floating-character");
+    h.arrive();
+    h.clock.advance(WINDOW_SIZE_WAIT_MS - 1);
+    expect(h.draw()).toEqual(frameOf({ window: "held" }));
+    h.clock.advance(1);
+    expect(h.visit.frame()).toEqual(frameOf({ window: "sliding" }));
   });
 
   it("holds nothing and runs nothing where motion is not welcome", async () => {
@@ -312,6 +325,8 @@ describe("AvatarVisit", () => {
       h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
       h.setBlocker("no-room");
       h.arrive();
+      h.desktop.sized.add("w-checklist");
+      expect(h.draw()).toEqual(frameOf({ window: "sliding" }));
       h.setBlocker("window-not-shown");
       expect(h.draw()).toBeNull();
       expectIdleForGood(h);

@@ -2404,6 +2404,7 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
         items,
       ]);
     await introduceTheChecklist();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
     sayTheChecklistsHeight();
     expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
     expect(speech()).toBeNull();
