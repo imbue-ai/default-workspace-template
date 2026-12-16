@@ -582,6 +582,20 @@ _PILL_NUMBERS_AND_LABEL_LEFTS_JS = """
 }))
 """
 
+# The check drawn on a pill, against the pill and its label: where it is, and whether it has any size.
+_PILL_CHECK_JS = """
+(pill) => {
+  const check = pill.querySelector('.suggestion-pill-check svg').getBoundingClientRect();
+  const label = pill.querySelector('.suggestion-pill-label').getBoundingClientRect();
+  const box = pill.getBoundingClientRect();
+  return {
+    width: check.width,
+    isInsideThePill: check.left >= box.left && check.top >= box.top && check.bottom <= box.bottom,
+    gapToTheLabel: label.left - check.right,
+  };
+}
+"""
+
 # Where what is drawn behind a piece of the strip ends: the piece's bottom edge, less the backdrop's own offset.
 _BACKDROP_BOTTOM_JS = """
 (piece) => piece.getBoundingClientRect().bottom - parseFloat(getComputedStyle(piece, '::before').bottom)
@@ -593,8 +607,11 @@ _COMPOSER_TEXT_LEFT_JS = """
 """
 
 
-def _assert_pills_are_a_numbered_list_at_the_left(pills: Locator, column: Locator) -> None:
-    """One pill to a row, all as wide as the widest, each numbered, on the left half of the column."""
+def _assert_pills_are_a_numbered_list_at_the_left(
+    pills: Locator, column: Locator, checked_index: int | None = None
+) -> None:
+    """One pill to a row, all as wide as the widest, each numbered, on the left half of the column. The pill at
+    ``checked_index`` is the one already picked: it carries a check where its number would be."""
     boxes = [_box(pills.nth(index)) for index in range(pills.count())]
     assert len(boxes) > 1
     column_box = _box(column)
@@ -607,7 +624,11 @@ def _assert_pills_are_a_numbered_list_at_the_left(pills: Locator, column: Locato
             "the pills sit at the left of the column"
         )
     drawn = pills.evaluate_all(_PILL_NUMBERS_AND_LABEL_LEFTS_JS)
-    assert all("counter(suggestion)" in pill["number"] for pill in drawn), "each pill is numbered"
+    for index, pill in enumerate(drawn):
+        if index == checked_index:
+            assert pill["number"] == "none", "a check stands in for the picked pill's number"
+        else:
+            assert "counter(suggestion)" in pill["number"], "each pill is numbered"
     assert max(pill["labelLeft"] for pill in drawn) - min(pill["labelLeft"] for pill in drawn) < 1
 
 
@@ -623,8 +644,8 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
 ) -> None:
     """A reply's suggestions float over the end of the transcript, so a set that arrives moves nothing in the
     footer. The chat app's own set shows at once, as a numbered list at the left under a quiet line; a model's waits
-    behind "Suggestions (N)". Once the reply is answered its set is the same line in the transcript, folded, and a
-    pill clicked there is sent."""
+    behind "Suggestions (N)". Once the reply is answered its set is the same line in the transcript, folded, with
+    the suggestion it was answered with checked off, and another pill clicked there is sent."""
     state = e2e_server.chat_state
     manager = state.agent_manager
     messenger = manager._messenger
@@ -691,8 +712,9 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
     expect(disable).to_have_css("opacity", "1")
     page.screenshot(path=str(tmp_path / "1-fixed-set-shown.png"))
 
-    # A turn starts: the set leaves the composer for the transcript, under its reply and hidden.
-    _append_user_turn(e2e_server.session_file, "sugg-u-1", "Plan my week")
+    # A turn starts, opened by the set's last suggestion: the set leaves the composer for the transcript, under
+    # its reply and hidden.
+    _append_user_turn(e2e_server.session_file, "sugg-u-1", fixed_labels[2])
     set_agent("RUNNING", ActivityState.THINKING)
 
     expect(answered_lines).to_have_count(1, timeout=15000)
@@ -745,7 +767,21 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
     expect(answered_toggle).to_have_text("Hide")
     expect(first_answered.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(answered_toggle)["bottom"] <= _box(answered_pills.first)["top"]
-    _assert_pills_are_a_numbered_list_at_the_left(answered_pills, chat.locator(".message-list"))
+    _assert_pills_are_a_numbered_list_at_the_left(answered_pills, chat.locator(".message-list"), checked_index=2)
+    # The suggestion the reply was answered with is checked off: a check before its words, which start where the
+    # others' do, and the pill dimmed and no longer to be clicked. The others are as they were.
+    picked = answered_pills.nth(2)
+    expect(first_answered.locator(".suggestion-pill--picked")).to_have_text([fixed_labels[2]])
+    expect(picked).to_be_disabled()
+    expect(picked).to_have_attribute("aria-pressed", "true")
+    expect(picked).to_have_css("opacity", "0.4")
+    expect(picked).to_have_css("pointer-events", "none")
+    check = picked.evaluate(_PILL_CHECK_JS)
+    assert check["width"] == 12
+    assert check["isInsideThePill"]
+    assert 2 <= check["gapToTheLabel"] <= 6
+    expect(answered_pills.nth(1)).to_be_enabled()
+    expect(answered_pills.nth(1)).to_have_css("opacity", "1")
     page.screenshot(path=str(tmp_path / "4-answered-reply-line-shown.png"))
 
     answered_pills.nth(1).click()

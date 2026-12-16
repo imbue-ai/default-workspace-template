@@ -110,6 +110,44 @@ describe("the pills of a set", () => {
     }
   });
 
+  it("checks off the suggestion that was picked: a check before its label, pressed, and not to be picked again", () => {
+    const onPick = vi.fn();
+    const root = document.createElement("div");
+    m.render(root, suggestionPills(START, onPick, START[1]));
+
+    const [first, picked, last] = pills(root);
+    expect(picked.classList.contains("suggestion-pill--picked")).toBe(true);
+    expect(picked.disabled).toBe(true);
+    expect(picked.getAttribute("aria-pressed")).toBe("true");
+    // The check is a drawing in front of the label, so the pill's text is still its suggestion's label alone.
+    expect([...picked.children].map((child) => child.className)).toEqual([
+      "suggestion-pill-check",
+      "suggestion-pill-label",
+    ]);
+    expect(picked.querySelector(".suggestion-pill-check svg")?.getAttribute("aria-hidden")).toBe("true");
+    expect(picked.textContent).toBe(START[1].label);
+    picked.click();
+    expect(onPick).not.toHaveBeenCalled();
+
+    // The others are what they were, and still to be picked.
+    for (const pill of [first, last]) {
+      expect(pill.classList.contains("suggestion-pill--picked")).toBe(false);
+      expect(pill.disabled).toBe(false);
+      expect(pill.hasAttribute("aria-pressed")).toBe(false);
+      expect(pill.querySelector(".suggestion-pill-check")).toBeNull();
+    }
+    last.click();
+    expect(onPick).toHaveBeenCalledExactlyOnceWith(START[2]);
+  });
+
+  it("checks off none of a set nothing was picked from", () => {
+    const root = document.createElement("div");
+    m.render(root, suggestionPills(START, vi.fn()));
+
+    expect(root.querySelector(".suggestion-pill--picked")).toBeNull();
+    expect(root.querySelector(".suggestion-pill-check")).toBeNull();
+  });
+
   it("draws every suggestion of a long set", () => {
     const long: Suggestion[] = ["One", "Two", "Three", "Four", "Five"].map((label) => ({
       suggestion_id: label.toLowerCase(),

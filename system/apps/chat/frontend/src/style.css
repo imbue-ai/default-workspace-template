@@ -910,6 +910,27 @@
   min-width: 0;
 }
 
+/* The suggestion a reply was answered with, in the set kept under that reply: checked off. The check stands in the
+   number's own box, so the label keeps its place in the column; the pill is dimmed, and takes no pointer, so it
+   neither answers the hover nor gives when pressed. The counter still counts it, so the others keep their numbers. */
+.suggestion-pill--picked {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.suggestion-pill--picked::before {
+  content: none;
+}
+
+.suggestion-pill-check {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 12.25px;
+  margin-right: -3px;
+  margin-left: -2px;
+}
+
 .suggestion-pill:hover {
   background-color: var(--_state-hover-neutral);
 }

@@ -75,26 +75,52 @@ const SCROLL_CLASS = "suggestion-layer-scroll suggestion-rise min-h-0 overflow-y
 
 const LINE_CLASS = "suggestion-line";
 
-/** The suggestions as pills, in order, each numbered by the page's style; a click picks that one. */
+/** The suggestion of ``suggestions`` that ``answer`` picked, or null for none: the one whose label is what was
+ *  said, alone or as its last line (a pill clicked over a draft is sent under the draft's own text). */
+export function pickedSuggestion(suggestions: readonly Suggestion[], answer: string | null): Suggestion | null {
+  if (answer === null) return null;
+  const said = answer.trim();
+  return suggestions.find((suggestion) => said === suggestion.label || said.endsWith(`\n${suggestion.label}`)) ?? null;
+}
+
+/**
+ * The suggestions as pills, in order, each numbered by the page's style; a click picks that one. ``picked`` is the
+ * one already taken, where the set has been answered: it is checked off, a check standing where its number would,
+ * dimmed, and no longer a way to say the same thing again.
+ */
 export function suggestionPills(
   suggestions: readonly Suggestion[],
   onPick: (suggestion: Suggestion) => void,
+  picked: Suggestion | null = null,
 ): m.Vnode {
   return m(
     "div",
     { class: PILLS_CLASS },
-    suggestions.map((suggestion) =>
-      m(
+    suggestions.map((suggestion) => {
+      const isPicked = suggestion.suggestion_id === picked?.suggestion_id;
+      return m(
         "button",
         {
           key: suggestion.suggestion_id,
           type: "button",
-          class: suggestion.is_recommended ? "suggestion-pill suggestion-pill--recommended" : "suggestion-pill",
+          class: [
+            "suggestion-pill",
+            suggestion.is_recommended ? "suggestion-pill--recommended" : "",
+            isPicked ? "suggestion-pill--picked" : "",
+          ]
+            .filter((name) => name !== "")
+            .join(" "),
+          ...(isPicked ? { disabled: true, "aria-pressed": "true" } : {}),
           onclick: () => onPick(suggestion),
         },
-        m("span", { class: "suggestion-pill-label" }, suggestion.label),
-      ),
-    ),
+        [
+          isPicked
+            ? m("span", { class: "suggestion-pill-check" }, m.trust(icon("check", { size: 12, strokeWidth: 2.2 })))
+            : null,
+          m("span", { class: "suggestion-pill-label" }, suggestion.label),
+        ],
+      );
+    }),
   );
 }
 

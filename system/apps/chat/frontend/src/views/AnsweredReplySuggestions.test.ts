@@ -234,6 +234,82 @@ describe("the suggestions of a reply that has been answered", () => {
     expect(toggleUnder("a-1").textContent).toBe("Hide");
   });
 
+  it("check off the one the reply was answered with, which is no longer a way to say it again", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    mocks.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    mocks.events = [userMessage("u-1"), reply("a-1"), userMessageFixture("u-2", "Change the plan"), reply("a-2")];
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    const [other, picked] = pillsUnder("a-1");
+    expect(picked.classList.contains("suggestion-pill--picked")).toBe(true);
+    expect(picked.disabled).toBe(true);
+    expect(picked.getAttribute("aria-pressed")).toBe("true");
+    expect(picked.querySelector(".suggestion-pill-check svg")).not.toBeNull();
+    expect(picked.textContent).toBe("Change the plan");
+    expect(other.classList.contains("suggestion-pill--picked")).toBe(false);
+    expect(other.disabled).toBe(false);
+
+    picked.click();
+    expect(mocks.submitSuggestion).not.toHaveBeenCalled();
+    other.click();
+    expect(mocks.submitSuggestion).toHaveBeenCalledExactlyOnceWith(CHAT, "Go ahead");
+  });
+
+  it("check off the one picked while its message is still on its way", async () => {
+    await load();
+    addOutgoing(CHAT, "Go ahead");
+    draw();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.classList.contains("suggestion-pill--picked"))).toEqual([true, false]);
+  });
+
+  it("check off the one picked over a draft, which was sent under the draft's words", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    mocks.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    mocks.events = [
+      userMessage("u-1"),
+      reply("a-1"),
+      userMessageFixture("u-2", "Keep Friday free\nGo ahead"),
+      reply("a-2"),
+    ];
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.classList.contains("suggestion-pill--picked"))).toEqual([true, false]);
+  });
+
+  it("check off the one picked by a message that carries context for the agent around the person's words", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    mocks.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    mocks.events = [
+      userMessage("u-1"),
+      reply("a-1"),
+      { ...userMessageFixture("u-2", "<context>first chat</context>\nGo ahead please"), display_body: "Go ahead" },
+      reply("a-2"),
+    ];
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.classList.contains("suggestion-pill--picked"))).toEqual([true, false]);
+  });
+
+  it("check off none when the reply was answered in the person's own words", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    answeredTwice();
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.disabled)).toEqual([false, false]);
+    expect(lineUnder("a-1")?.querySelector(".suggestion-pill-check")).toBeNull();
+  });
+
   it("keep one line under every answered reply the page knows a set for, and none under the reply waited on", async () => {
     stored.suggestions = remembering([FIRST, SECOND]);
     answeredTwice();

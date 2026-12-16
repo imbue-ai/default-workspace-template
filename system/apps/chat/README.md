@@ -1371,7 +1371,14 @@ drawn in the transcript under the assistant message it follows
 (`views/AnsweredReplySuggestions.ts`): the same line, "Suggestions (N)", always folded to
 begin with, starting where the reply's own text does, whose click shows the pills under it and
 turns it into "Hide". A pill
-clicked there is sent now, through the composer like any other, and the line stays. It offers
+clicked there is sent now, through the composer like any other, and the line stays. The
+suggestion the reply was answered with is checked off there instead: a check stands where its
+number would, and the pill is dimmed and disabled. The page reads which one that is from the
+transcript (`answerToReply`, `views/last-reply.ts`; `pickedSuggestion`,
+`views/SuggestionStrip.ts`): the suggestion whose label is the first message a person sent
+after the reply, or that message's last line, since a pill clicked over a draft is sent under
+the draft's words. So a reloaded page checks off the same one, and a reply answered in the
+person's own words has none checked. The line offers
 no way to switch the placement off. Every answered reply the page knows a set for keeps its
 line: the page keeps each set it is sent by the reply it follows (`sets`, and the stored set it
 drew above the composer, so the line is there the moment the message is sent), and draws one

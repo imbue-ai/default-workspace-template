@@ -5,15 +5,18 @@
  * set the page knows and whether each is shown, since a row of the transcript is unmounted as it scrolls out of the
  * window.
  *
- * A click on a pill sends its label through the composer now, as a pill above the composer does. The line offers no
- * way to switch the placement off: that is the strip's, above the composer.
+ * A click on a pill sends its label through the composer now, as a pill above the composer does. The one the reply
+ * was answered with is checked off instead: the pill whose label is what was said next (``views/last-reply.ts``),
+ * which the transcript says on every page that shows the chat, a reloaded one included. The line offers no way to
+ * switch the placement off: that is the strip's, above the composer.
  */
 
 import m from "mithril";
 import { getAnsweredReplySuggestions, toggleAnsweredReplySuggestions } from "../models/Suggestions";
 import { submitSuggestion } from "./MessageInput";
+import { answerToReply } from "./last-reply";
 import { nextStepFacts } from "./NextStepSuggestions";
-import { SUGGESTION_PLACEMENT_WORDS, suggestionLine, suggestionPills } from "./SuggestionStrip";
+import { pickedSuggestion, SUGGESTION_PLACEMENT_WORDS, suggestionLine, suggestionPills } from "./SuggestionStrip";
 
 // As wide as its widest pill, on the bubbles' text edge: a bubble's own padding in from the stretch's column
 // (``views/machine-bubbles.ts`` STRETCH_TEXT_EDGE_CLASS).
@@ -47,7 +50,11 @@ export function answeredReplySuggestions(chatId: string, eventIds: readonly stri
           disableName: words.disableName,
         }),
         drawn.isOpen
-          ? suggestionPills(drawn.set.suggestions, (suggestion) => submitSuggestion(chatId, suggestion.label))
+          ? suggestionPills(
+              drawn.set.suggestions,
+              (suggestion) => submitSuggestion(chatId, suggestion.label),
+              pickedSuggestion(drawn.set.suggestions, answerToReply(chatId, eventId)),
+            )
           : null,
       ],
     );
