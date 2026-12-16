@@ -49,7 +49,7 @@ _END_TURN_STOP_REASON: Final = "end_turn"
 _DETAIL_CHARS: Final = 300
 
 
-def is_ambient_grok_variable(name: str) -> bool:
+def _is_ambient_grok_variable(name: str) -> bool:
     """Whether grok would read the process's own variable ``name`` in place of an account's credential or config."""
     return name == _XAI_API_KEY_ENV_VAR or name.startswith(_AMBIENT_ENV_VAR_PREFIXES)
 
@@ -66,17 +66,26 @@ def grok_account_environment(account_dir: Path) -> dict[str, str]:
     }
 
 
-def grok_completion_environment(
-    account_dir: Path, grok_home: Path, base_environment: Mapping[str, str]
+def grok_account_process_environment(
+    account_dir: Path, base_environment: Mapping[str, str]
 ) -> dict[str, str]:
-    """``base_environment`` without grok's own variables, then on the account at ``account_dir`` with ``grok_home`` as its home."""
+    """``base_environment`` without every variable grok would read in place of the account's, then ``grok_account_environment``."""
     return {
         **{
             name: value
             for name, value in base_environment.items()
-            if not is_ambient_grok_variable(name)
+            if not _is_ambient_grok_variable(name)
         },
         **grok_account_environment(account_dir),
+    }
+
+
+def grok_completion_environment(
+    account_dir: Path, grok_home: Path, base_environment: Mapping[str, str]
+) -> dict[str, str]:
+    """``grok_account_process_environment``, with ``grok_home`` as grok's home in place of the account folder."""
+    return {
+        **grok_account_process_environment(account_dir, base_environment),
         **build_pinned_grok_environment(
             grok_home=grok_home, is_isolated_from_claude_config=True
         ),

@@ -6,7 +6,7 @@ from pathlib import Path
 from ai_integration.harnesses.grok.runner import GROK_AUTH_FILENAME
 from ai_integration.harnesses.grok.runner import GROK_AUTH_PATH_ENV_VAR
 from ai_integration.harnesses.grok.runner import grok_account_environment
-from ai_integration.harnesses.grok.runner import is_ambient_grok_variable
+from ai_integration.harnesses.grok.runner import grok_account_process_environment
 
 from imbue.chat.harnesses.account_binding import AccountBinding
 from imbue.chat.harnesses.account_binding import BindingError
@@ -34,8 +34,7 @@ class GrokAccountBinding(AccountBinding):
 
     def process_env(self, account_dir: Path) -> dict[str, str]:
         """``cli_env`` over this process's environment, less every variable grok would read in place of the account's."""
-        server_environment = {name: value for name, value in os.environ.items() if not is_ambient_grok_variable(name)}
-        return {**server_environment, **self.cli_env(account_dir)}
+        return grok_account_process_environment(account_dir, os.environ)
 
     def credential_paths(self, account_dir: Path) -> tuple[Path, ...]:
         return (_auth_path(account_dir),)
