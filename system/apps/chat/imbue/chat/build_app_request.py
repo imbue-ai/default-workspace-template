@@ -59,7 +59,6 @@ def with_build_app_request_block(message: str) -> str:
 
 @pure
 def without_build_app_request_block(text: str) -> str:
-    """Delivered text handed back to a composer (what Stop takes back, the queue a switch drains, a cancelled
-    switch's confirming message, a shoulder tap's failed resend) as the user wrote it: every copy of the block taken
-    off, since it is the app's note to the agent, not the user's words."""
+    """Delivered text handed back to a composer as the user wrote it: every copy of the block taken off, since it is
+    the app's note to the agent, not the user's words."""
     return text.replace(BUILD_APP_REQUEST_BLOCK, "")
