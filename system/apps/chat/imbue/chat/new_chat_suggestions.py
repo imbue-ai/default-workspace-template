@@ -4,8 +4,8 @@ has spoken in.
 Each is an action suggestion: a click does something other than send its label. Building an app and connecting
 data send the chat's agent a request for help, and the others show the owner where the thing is. The items, their
 order, their words and what makes one done are the workspace's (``onboarding_activity.items``), shared with the
-onboarding checklist. An item is offered while it is not done, but for the tour, which the checklist and the launcher offer
-instead, and building an app is also held back while a build was started within the past hour.
+onboarding checklist. An item is offered while it is not done, but for the tour, which the checklist and the
+launcher offer instead, and building an app is also held back while a build was started within the past hour.
 
 A fact that could not be read counts against its suggestion: with the marker directory unreadable nothing is
 offered, rather than everything. The whole set is withheld behind one gate (``reason_no_new_chat_suggestions``).
