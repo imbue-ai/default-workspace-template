@@ -6,9 +6,94 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.9] - 2026-12-16
+
+The workspace side of Imbue Studio 0.11.9. A new workspace's welcome offers describing what you want to make, seeing what others have made, or learning about Studio, and the show-around tour is redesigned as nine cards in speech bubbles, run from the onboarding checklist, which now opens once the agent has worked for a while. Chat suggestions are a numbered list above the composer. App pages can ask Imbue Studio in a browser for the microphone, so dictation works there once you allow it. On a phone, the workspace's avatar toggles the chat, and Studio's title bar gets out of the way while an app fills the screen. A failed turn's card moves the chat to another provider as soon as an account is picked. Applying an update builds its frontend bundles ahead of time, so it is no longer rolled back when memory runs low, and an idle workspace uses less CPU. The Datalib app works in a workspace shared under `imbue.space`, and the `datalib` skill installs Datalib 0.63.0.
+
+### Added
+
+- Added: `create_worker.py switch-account --name <worker>` moves a worker to the lead's account (or `--account <id>`). Workers and leads are addressed by chat id (`lead_agent`, `worker_chat_id`, with the launching agent's own id in `lead_agent_id`), so they still find each other after an account switch, and a handed-off worker stays a worker. An agent moved to another account is told so ("Moved to another account"), along with which of its workers are still on the old account.
+- Added: App pages ask Imbue Studio in a browser for a microphone their frame was refused (`minds:request-microphone`, handshake `grantsMicrophoneOnRequest`, embed contract v24). Dictation now says Studio will ask, instead of saying it cannot listen.
+- Added: On a phone, the bottom bar's last control is the workspace avatar, which toggles the chat, and "Open something" is the first row of the windows list. Inside Studio, the workspace asks Studio to hide its title bar while an app fills the screen (`minds:titlebar-wanted`, embed contract v25).
+- Added: Caslon Ionic display face (`/_static/fonts/caslon-ionic-400.woff2`), used for the first-run provider page's title.
+
+### Changed
+
+- Changed: A new workspace's welcome offers "Describe what you want to make" (recommended), "See what others have made" (opens Showcase) and "Learn about Studio" (ids `start-showcase`, `start-learn`). The scripted ideas flow is gone, and no pick starts the tour.
+- Changed: The onboarding checklist opens by itself after 15 seconds of unbroken agent work, instead of on the first message. The shell's `tour_start_ms` parameter is renamed `checklist_wait_ms`.
+- Changed: Redesigned show-around tour: nine cards in animated speech bubbles, with service logos, a phone QR code and Discord/Slack buttons. It only goes forward (no Back), no longer pauses while the agent answers, and Exit opens nothing.
+- Changed: "Build an app" (Things to try and the checklist) sends the chat "Can you help me build an app?", and the agent replies with the describe-your-problem prompt. This replaces the coach mark and the checklist card.
+- Changed: Chat suggestions are a numbered list floating above the composer, with Hide/Disable, and the answered one is checked off.
+- Changed: On a failed turn's card, "Switch to another provider" and "Sign in again" move the chat as soon as an account is picked. A handoff still asks first.
+- Changed: A new `build-app` app stays `internal` (off the launcher, the desktop and share surfaces) from scaffold until `app_build.py go-real`.
+- Changed: `update-app` sends repairs to `heal-creation`: a workaround in chat now, plus the fix from a worker started in the same turn. `AGENTS.md` applies this to apps and services as well as skills.
+- Changed: The `datalib` skill installs Datalib v0.63.0 (was v0.62.0). The search key `node:` is now `under:`, and Google Drive's `captures.native_revision_id` is gone.
+- Changed: Lower idle CPU: the in-container `mngr observe` no longer re-reads every agent every 3 seconds between its 60-second discovery polls.
+- Changed: Type-check ratchets, including the one `build-app` scaffolds, run `ty` 1.0.0 (was 0.0.87).
+- Changed: mngr is pinned to its `minds-v0.11.9` release, the one the 0.11.9 desktop app ships.
+
+### Fixed
+
+- Fixed: The update apply builds every frontend bundle in the worker instead of falling back to a live `npm ci`, which could be killed on low memory and roll the update back. It now takes `--worker-tree <work_dir>` (replacing `--worker-bundle`) and reads frontends from the npm workspace (`app_manifest`'s `npm_workspace.py`). A `workspace_voice` change now rebuilds the chat bundle.
+- Fixed: The Datalib app no longer answers every request with `421` in a workspace shared under `imbue.space` (`DATALIB_ALLOWED_HOSTS`).
+- Fixed: Opening a chat from Imbue Studio no longer fails with "Couldn't show that chat" when the workspace is busy. Layout ops now wait up to 8 seconds (`ShellLayoutClient(op_timeout_seconds=...)`).
+- Fixed: A window the shell opens by itself, such as the checklist, no longer takes the keyboard from the composer or a field.
+- Fixed: A note in a workspace's `docs/VERSION_HISTORY.md` no longer fails update-self's built-in tests.
+- Fixed: The "may not have arrived" notice clears for a visitor's message and for one merged with background-task reports.
+- Fixed: `user-package-migration relock` writes the lines it adds to `pyproject.toml` inside their own table, not below the comment heading the next table.
+
+## [minds-v0.11.8] - 2026-12-15
+
+The workspace side of Imbue Studio 0.11.8. Failures in Chat, Files, the Screen, Routines and the desktop shell read as plain sentences with next steps, and can offer "Ask an agent to fix this". Gemini can be signed in to with an API key. Routines pause while an update applies, so a run is no longer cut off by the restart. The System Monitor can stop workers, test runs and browsers and quit built-in apps. An idle workspace uses less CPU. Dictation on iPhone no longer runs out of memory, and no longer asks to load the speech model again in each chat. A window just restored, moved or resized no longer snaps back to its previous layout. The workspace's machine moves to doorway 0.1.5, whose gateway reads request bodies of up to 64 MiB, and workspaces install latchkey 3.33.2.
+
+### Added
+
+- Added: Gemini sign-in with a Gemini API key ("Use an API key"), checked with Google when pasted, optionally behind a proxy (`GEMINI_API_KEY=` / `GOOGLE_GEMINI_BASE_URL=` lines). Chats run on `agy` billed per token. `ai_integration` lists it as `api_key`: `complete()` calls the Gemini API through litellm (default `gemini-3.8-flash`), and `run_task()` runs `agy` on the key.
+- Added: "Ask an agent to fix this" on failures across the workspace. It sends an `/assist` task naming the app and window to the chat about that app, or to the main chat (`shell:ask-agent`, `askAgentToFix`). Built-in apps' failures can also offer "Report a bug" (`shell:report-bug`, embedder `opensHelp`).
+- Added: Shared failure UI in `workspace_ui`: one reader and wording for every failed request (`user_facing_message`, `detail`, `routine`, `kind`), a collapsed "See details", lasting toasts with buttons on a new `z-toast` layer, the in-page `FailureState` (and the app contract's `mountFailureState`), and `primary-inverse`/`secondary-inverse` button variants.
+- Added: `routines report-failure "<why>"` records a run as failed even though its command exited 0 or its agent answered. A run a chat's agent started records and shows that chat ("Started from a chat").
+- Added: The shell's client-activity log records onboarding events: tour, checklist and Getting Started clicks; provider page and provider sign-ins and removals; first-chat suggestions; `checklist_item_done`, `user_app_built` and `owner_arrived`. It also records `is_owner` on message and window events. They arrive through the new `shell:onboarding-activity` message and the `/api/onboarding-activity`, `/api/provider-activity` and `/api/first-chat-activity` routes, and carry no typed text, paths or account names.
+- Added: `workspace_memory.py stop` (with `--force` for something in use) and `cleanup`. The System Monitor gains Stop for workers, test runs and browsers, Quit for built-in apps and the Screen, and asks again before stopping something in use. The Caretaker's nightly check finishes deferred stops and asks about leftover or zombie processes (`oom_priority.leftovers`).
+- Added: `check-app-errors` and the Caretaker's nightly check flag a command routine that keeps succeeding while its log reports failures (`SUCCEEDS_WITH_FAILURES`), and they catch lower-case `error:`/`fatal:`/`level=error` lines.
+- Added: Launch paths may declare a `text_param`; Chat's `app-chat` path takes a `message` that is sent to the chat about the app.
+- Added: `app-manifest[testing]` shell stand-in helpers for testing app pages framed by the shell (`shell_stand_in_page`, `shell_messages`, `answer_ask_agent`).
+
+### Changed
+
+- Changed: Failures in Chat, Files, the Screen, Routines and the desktop shell read as plain sentences with next steps, replacing native alerts, "HTTP 500"-style text and internal reasons. Chat failures appear in a per-chat composer notice, a toast naming the chat, or an in-page failure state. Chat's failed-turn card names more kinds, such as a conversation too long or a model not found. The Files server answers refusals with sentences and kinds, and the Screen's browser routes with sentences.
+- Changed: Routines pause while an update applies (`routines pause-for-update` / `resume-after-update`). `update-self` uses them, so a run is no longer cut off by the restart, and a paused run goes first afterwards. Run now is refused during the pause.
+- Changed: The chat's delete and restart confirmations and the phone's "Close all" use the workspace's own dialog instead of browser pop-ups. Tool chips, Files tiles, theme tiles and other controls use the shared hover tooltip (new `tone: "danger"`) instead of the browser's `title`.
+- Changed: Antigravity (agy 1.5.x) and Codex tool chips show past-tense captions and proper icons instead of "Running tool…" and generic wrenches.
+- Changed: On an OpenAI API-key account, `complete()`, `run_task()` and the chat's one-shot calls go to the `openai_base_url` in the account's codex `config.toml`, so proxy-only keys work from code. An unreadable or invalid config makes the account unusable.
+- Changed: Built-in issue reports to Imbue leave out defects an update has since fixed and known-flaky tests that pass on rerun.
+- Changed: `preview_app.py up`/`check` and `test_user_packages_are_standalone.py` refuse a user package whose `[tool.uv.sources]` path points into a worktree or outside the checkout (as `uv add --editable <abs path>` leaves).
+- Changed: Idle CPU drops: `.claude/settings.json` no longer re-runs the status line every 2 seconds, and the Screen reads its window title over an X connection instead of spawning `xdotool`/`wmctrl` every second.
+- Changed: Workspaces and the sign-in sandbox image install latchkey 3.33.2 (was 3.33.1).
+- Changed: `assist` treats a description starting "Imbue Studio showed the user this failure" as the user's reported failure and does a named task without asking first. `update-self` rollback notices hide the restart command behind "See details".
+- Changed: mngr is pinned to its `minds-v0.11.8` release, the one the 0.11.8 desktop app ships.
+- Changed: The template names doorway 0.1.5 (`system/config/doorway.toml`), so a workspace updated to this release asks its machine for it. On 0.1.5 a machine's gateway reads request bodies of up to 64 MiB (was 32 MiB).
+
+### Fixed
+
+- Fixed: A workspace leased from the imbue-cloud pool no longer opens the "Nightly check-up" chat with the Caretaker's introduction minutes after creation (`caretaker handed-over` restarts its clock at handover).
+- Fixed: Dictation on iPhone no longer runs out of memory after a reload or two. The voice detector shares the speech model's ONNX runtime, capped at 1 GB.
+- Fixed: Dictation no longer asks to load the speech model again in each chat, and Safari asks for the microphone once per visit instead of once per chat.
+- Fixed: A window just restored, raised, moved or resized no longer snaps back to its previous layout.
+- Fixed: The onboarding checklist no longer opens on a "Starting Onboarding checklist..." page when the shell shows it by itself (`is_app_started_first`).
+- Fixed: Stopping a worker from the System Monitor no longer makes its lead treat it as a crash and restart it. Quitting an app closes its windows instead of leaving them to start it again.
+- Fixed: An `agy` call ended by a model or API failure raises `ProviderCallError` instead of `ProviderTimeoutError`.
+- Fixed: An app the user built as a wrapped server (`app-install add`) counts as built, so the checklist ticks "Build an app".
+- Fixed: On a phone, the update notice stacks its message above its buttons instead of squeezing it into a narrow column.
+
+## [minds-v0.11.7] - 2026-12-14
+
+The workspace side of Imbue Studio 0.11.7. The browser on a workspace's Screen fills it, instead of running wider than the Screen with only its left part visible. Stopping a recurring chat or flushing its queue no longer lets a recurrence start while the chat's agent restarts, and accepting cloud connections on a permission card left by an earlier recurrence no longer disturbs the current one. A share whose relay token is rejected stops logging in to every relay and retries on a slower schedule. An app whose description is too long fails to register with a clear error. The `datalib` skill installs Datalib 0.62.0, and the workspace's machine moves to doorway 0.1.4, which loads latchkey 3.33.2.
+
 ### Changed
 
 - Changed: The `datalib` skill installs Datalib v0.62.0 (was v0.61.0): a Google Chat source, `datalib-pipeline sync --no-follow`, one spelling per search key (`source:`, `node:`; `source_id:` is refused), and a step whose config entry omits `network` is no longer denied internet.
+- Changed: The template names doorway 0.1.4 (`system/config/doorway.toml`), so a workspace's update moves its machine from 0.1.3 to 0.1.4 before it changes anything in the workspace. Doorway 0.1.4 loads latchkey 3.33.2, which streams a request's body instead of holding it in memory.
+- Changed: mngr is pinned to its `minds-v0.11.7` release, the one the 0.11.7 desktop app ships.
 
 ### Fixed
 

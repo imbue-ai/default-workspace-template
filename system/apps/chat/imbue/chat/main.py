@@ -34,6 +34,7 @@ from imbue.chat.chat_records import CHAT_RECORDS_DIRNAME
 from imbue.chat.chat_records import FileChatRecordStore
 from imbue.chat.chat_settings import ChatSettingsStore
 from imbue.chat.chat_settings import SETTINGS_FILENAME
+from imbue.chat.client_activity import report_provider_connected
 from imbue.chat.cloud_connections import CONNECTOR_CHOICE_FILENAME
 from imbue.chat.cloud_connections import ConnectorChoiceStore
 from imbue.chat.cloud_connections import record_connected_in_background
@@ -218,6 +219,9 @@ def build_production_state(
         auth_flows=AuthFlowService.create(
             restart_bound_agents=agent_manager.restart_agents_on_account_in_background,
             on_signed_in=record_connected_in_background,
+            on_account_committed=lambda account, is_new_account, credential_kind: report_provider_connected(
+                shell, account.lane, is_new_account, account.seq, credential_kind
+            ),
             is_first_run_provider_step_pending=agent_manager.is_first_run_provider_step_pending,
         ),
         # Read-only: it reports claude's auth state and writes and restarts nothing, so it

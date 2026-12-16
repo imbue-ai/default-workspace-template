@@ -21,6 +21,8 @@ from ai_integration.errors import (
 )
 from ai_integration.testing import (
     UNREADABLE_INDEX_CONTENTS,
+    write_agy_gemini_api_key,
+    write_agy_gemini_base_url,
     write_agy_sign_in,
     write_ai_accounts,
     write_pi_key,
@@ -502,6 +504,27 @@ def test_list_ai_providers_lists_every_provider_in_index_order_agreeing_with_pro
     ] == [row.account_id for row in listing]
 
 
+def test_a_google_account_on_a_gemini_api_key_is_listed_as_billed_per_token(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    root = write_ai_accounts(
+        tmp_path / "accounts", [_GOOGLE_ROW, ("g2", "google", "Google")]
+    )
+    write_agy_gemini_api_key(root / "g1", "AIza-account-key-8114")
+    write_agy_sign_in(root / "g2")
+
+    accounts = list_ai_accounts(root, anthropic_snapshot_path=anthropic_snapshot_path)
+    providers = list_ai_providers(root, anthropic_snapshot_path=anthropic_snapshot_path)
+
+    assert [(row.account_id, row.billing) for row in accounts] == [
+        ("g1", AIBilling.API_KEY),
+        ("g2", AIBilling.SUBSCRIPTION),
+    ]
+    assert _listing_tuples(providers) == [
+        (AIProvider.GOOGLE, "Google", "g1", AIBilling.API_KEY, True)
+    ]
+
+
 def test_list_ai_providers_names_the_pinned_second_account_of_a_provider_where_its_first_account_sits(
     tmp_path: Path, anthropic_snapshot_path: str
 ) -> None:
@@ -750,6 +773,94 @@ def test_openai_pasted_key_is_an_api_key_credential(tmp_path: Path) -> None:
     )
 
 
+def _openai_key_account(tmp_path: Path, config_text: str | None) -> AIAccount:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "apikey", "OPENAI_API_KEY": "sk-openai"})
+    )
+    if config_text is not None:
+        (account.account_dir / "config.toml").write_text(config_text)
+    return account
+
+
+def test_openai_key_is_sent_to_openai_when_the_account_names_no_endpoint(
+    tmp_path: Path,
+) -> None:
+    account = _openai_key_account(tmp_path, 'cli_auth_credentials_store = "file"\n')
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.api_base is None
+
+
+def test_openai_key_is_sent_to_the_endpoint_the_accounts_codex_config_names(
+    tmp_path: Path,
+) -> None:
+    account = _openai_key_account(
+        tmp_path,
+        'cli_auth_credentials_store = "file"\n'
+        'openai_base_url = "http://127.0.0.1:4000/v1/"\n',
+    )
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.OPENAI_API_KEY
+    assert credential.api_base == "http://127.0.0.1:4000/v1"
+
+
+@pytest.mark.parametrize(
+    ("config_text", "problem"),
+    [
+        pytest.param("openai_base_url = \n", "cannot be read", id="not-toml"),
+        pytest.param(
+            'openai_base_url = "127.0.0.1:4000"\n',
+            "not an http\\(s\\) URL",
+            id="not-a-url",
+        ),
+    ],
+)
+def test_openai_key_account_whose_codex_config_is_unusable_raises_no_usable_account(
+    tmp_path: Path, config_text: str, problem: str
+) -> None:
+    account = _openai_key_account(tmp_path, config_text)
+
+    with pytest.raises(
+        NoUsableAccountError,
+        match=f"The OpenAI account Mine cannot be called: .*{problem}",
+    ):
+        read_ai_credential(
+            account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+        )
+
+
+@pytest.mark.parametrize(
+    "config_text",
+    [
+        pytest.param('openai_base_url = "http://127.0.0.1:4000/v1"\n', id="names-one"),
+        pytest.param("openai_base_url = \n", id="not-toml"),
+    ],
+)
+def test_openai_sign_in_is_called_without_the_endpoint_its_codex_config_names(
+    tmp_path: Path, config_text: str
+) -> None:
+    account = _account(tmp_path, AIProvider.OPENAI)
+    (account.account_dir / "auth.json").write_text(
+        json.dumps({"auth_mode": "chatgpt", "tokens": {"access_token": "x"}})
+    )
+    (account.account_dir / "config.toml").write_text(config_text)
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.OPENAI_SIGN_IN
+    assert credential.api_base is None
+
+
 def test_openai_key_without_a_mode_is_an_api_key_credential(tmp_path: Path) -> None:
     account = _account(tmp_path, AIProvider.OPENAI)
     (account.account_dir / "auth.json").write_text(
@@ -854,6 +965,55 @@ def test_google_sign_in_is_a_subscription_credential(tmp_path: Path) -> None:
     assert credential.billing is AIBilling.SUBSCRIPTION
     assert credential.api_key is None
     assert credential.pi_provider_id is None
+
+
+def test_google_account_holding_a_gemini_api_key_is_an_api_key_credential(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.GOOGLE)
+    write_agy_gemini_api_key(account.account_dir, "AIza-account-key-7302")
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GOOGLE_API_KEY
+    assert credential.billing is AIBilling.API_KEY
+    assert credential.api_key is not None
+    assert credential.api_key.get_secret_value() == "AIza-account-key-7302"
+    assert credential.api_base is None
+    assert credential.pi_provider_id is None
+
+
+def test_google_account_whose_gemini_api_key_names_an_endpoint_carries_it_as_its_api_base(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.GOOGLE)
+    write_agy_gemini_api_key(account.account_dir, "sk-proxy-key-7304")
+    write_agy_gemini_base_url(account.account_dir, "http://127.0.0.1:4000")
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GOOGLE_API_KEY
+    assert credential.api_base == "http://127.0.0.1:4000"
+
+
+def test_google_sign_in_outranks_a_gemini_api_key_in_the_same_account(
+    tmp_path: Path,
+) -> None:
+    account = _account(tmp_path, AIProvider.GOOGLE)
+    write_agy_gemini_api_key(account.account_dir, "AIza-account-key-7303")
+    write_agy_sign_in(account.account_dir)
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GOOGLE_SIGN_IN
+    assert credential.billing is AIBilling.SUBSCRIPTION
+    assert credential.api_key is None
 
 
 def test_google_account_without_its_token_is_signed_out(tmp_path: Path) -> None:

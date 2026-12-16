@@ -9,6 +9,7 @@ from caretaker.check import LOOK_AGAIN_AFTER
 from caretaker.check import WEEKLY_NOTE_EVERY
 from caretaker.check import WakeReason
 from caretaker.check import decide
+from caretaker.check import restart_clock_at_handover
 from caretaker.findings import Finding
 from caretaker.state import CaretakerState
 from caretaker.state import FindingKind
@@ -100,6 +101,18 @@ def test_the_checks_first_run_only_starts_the_clock() -> None:
     assert first.state.introduced_at is None
     assert first.state.findings == ()
     assert _decide(first.state, after=timedelta(days=1)).briefing.reasons == (WakeReason.INTRODUCTION,)
+
+
+def test_the_handover_starts_the_clock_again_once_and_never_undoes_an_introduction() -> None:
+    handed_over = restart_clock_at_handover(_started(), TEST_NOW)
+    restarted = _decide(handed_over, after=timedelta(days=2))
+
+    assert not restarted.is_waking
+    assert restarted.state.first_check_at == TEST_NOW + timedelta(days=2)
+    # A boot that finds the creator's document again, one of whose parts could not be applied, is no second handover.
+    assert restart_clock_at_handover(restarted.state, TEST_NOW + timedelta(days=2)) == restarted.state
+    introduced = _introduced()
+    assert restart_clock_at_handover(introduced, TEST_NOW).first_check_at == introduced.first_check_at
 
 
 def test_a_workspace_the_caretaker_never_met_is_woken_for_the_introduction_with_what_the_check_found() -> None:

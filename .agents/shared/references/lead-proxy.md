@@ -185,11 +185,12 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply \
     --task-file <TASK_FILE> -m "<reply, in the user's voice>"
 ```
 
-`reply` addresses the worker by the agent id `launch` stamped into the task
-file's frontmatter (`worker_agent_id`) and sends through the chat app
-(`system/scripts/message_chat.py`, which falls back to `mngr message` on its
-own when the chat app cannot take the message); never message a worker by its
-mngr name.
+`reply` addresses the worker by the chat id `launch` stamped into the task
+file's frontmatter (`worker_chat_id`), which still reaches it after a switch
+to another account has moved its chat to a new agent, and sends through the
+chat app (`system/scripts/message_chat.py`, which falls back to `mngr message`
+on its own when the chat app cannot take the message); never message a worker
+by its mngr name.
 
 To escalate, ask the user, wait for the user's reply, then forward it the same
 way.
@@ -226,7 +227,8 @@ On `type: status`:
   selector missed it): add them to the pass's single report per
   `report-built-in-issues.md`. If it lists
   `Flaky tests:`, the worker left them unfixed: a test of a built-in suite is
-  a built-in defect and goes in that same report; a test of a creation the
+  a built-in defect and goes in that same report, unless
+  `report-built-in-issues.md` leaves it out; a test of a creation the
   workspace built goes in a regular ticket (`tk create`), so it is fixed later
   rather than lost with the report. If its `Phone:` or `Sharing:` line names
   something the worker could not fix, that goes in a regular ticket the same

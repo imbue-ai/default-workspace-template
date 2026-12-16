@@ -13,10 +13,11 @@ import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { MarkdownContent } from "../markdown";
 import { getChatById } from "../models/Chats";
+import { getHarnessCatalog } from "../models/HarnessCatalog";
 import { accountForAgent, areAccountsLoaded, openProviderChooser } from "../models/Providers";
 import type { ProviderAccount, UnpickableReason } from "../models/Providers";
 import type { AssistantMessageEvent } from "../models/Response";
-import { USAGE_LIMIT_KIND, getEventsForChat } from "../models/Response";
+import { CONTEXT_TOO_LONG_KIND, USAGE_LIMIT_KIND, getEventsForChat } from "../models/Response";
 import {
   armLimitRetry,
   disarmLimitRetry,
@@ -100,13 +101,14 @@ export function isRetryArmed(event: AssistantMessageEvent, chatId: string): bool
   );
 }
 
-/** What the card says, from the failure's kind, where known the provider the chat runs on, and whether a retry is
- *  armed on it. */
+/** What the card says, from the failure's kind, where known the provider the chat runs on, whether a retry is armed
+ *  on it, and whether the chat's agent can compact its conversation. */
 export function describeFailure(
   event: AssistantMessageEvent,
   provider: string | null,
   now: Date,
   isArmed: boolean,
+  canCompact: boolean,
 ): FailureCopy {
   const who = provider ?? "The model provider";
   if (event.is_auth_error) {
@@ -138,13 +140,37 @@ export function describeFailure(
     }
     case "rate_limit":
       return { title: "Too many requests right now", detail: `${who} is limiting requests. Try again in a moment.` };
+    case CONTEXT_TOO_LONG_KIND:
+      return {
+        title: "This conversation is too long",
+        detail: canCompact
+          ? "It's too long for the model to take in. Start a new chat, or send /compact to shorten it."
+          : "It's too long for the model to take in. Start a new chat.",
+      };
+    case "request_too_large":
+      return {
+        title: "This message is too large",
+        detail: `${who} can't take this much at once. Try sending less.`,
+      };
+    case "permission":
+      return { title: "Request not allowed", detail: `${who} says this account isn't allowed to make this request.` };
+    case "not_found":
+      return { title: "Model not found", detail: `${who} couldn't find the model this chat uses.` };
     default:
-      return { title: "This reply didn't finish", detail: "The provider's message below says what went wrong." };
+      return { title: "This reply didn't finish", detail: refusedRequestDetail(event.api_error_message) };
   }
 }
 
-/** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
- *  otherwise. The chooser lists the chat's own account but refuses it, saying why. */
+/** What a refused request's card says under its title: the provider's own message for it, which is the one part of
+ *  the refusal a person can act on, when the failure carried one. */
+function refusedRequestDetail(providerMessage: string | null): string {
+  if (providerMessage === null) return "The provider's message below says what went wrong.";
+  return `The provider said: ${/[.!?]$/.test(providerMessage) ? providerMessage : `${providerMessage}.`}`;
+}
+
+/** Moves this chat to the account picked without waiting for a next send: a rebind for another account on the same
+ *  harness and lane, once picked, and a handoff otherwise, once its dialog is confirmed. The chooser lists the chat's
+ *  own account but refuses it, saying why. */
 function renderSwitchButton(chatId: string, accountId: string, reason: UnpickableReason, isPrimary: boolean): m.Vnode {
   return m(
     Button,
@@ -153,7 +179,7 @@ function renderSwitchButton(chatId: string, accountId: string, reason: Unpickabl
       extra: "provider-error-switch",
       onclick: () =>
         openProviderChooser({
-          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
+          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, "now"),
           ...(accountId ? { unpickable: { accountId, reason } } : {}),
         }),
     },
@@ -182,7 +208,7 @@ function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown:
             ? { accountId, signInTab: openReauthTab(accountId) }
             : !isChatKnown
               ? {}
-              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
+              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, "now") },
         );
       },
     },
@@ -210,9 +236,10 @@ function renderRetryButton(event: AssistantMessageEvent, chatId: string): m.Vnod
   );
 }
 
-/** The ways forward: a sign-in failure offers signing in again (an expired login is fixable) and the switch (a spent
- *  balance mostly is not); a spent plan offers the switch and a retry once it resets, since signing in would not
- *  lift it; any other failure offers the switch as a secondary way forward, its account named current rather than
+/** The ways forward, the first primary and the rest secondary: a sign-in failure offers signing in again (an expired
+ *  login is fixable) and the switch (a spent balance mostly is not); a spent plan offers the switch and a retry once it
+ *  resets, since signing in would not lift it; a conversation too long for the model offers none here, since another
+ *  provider meets the same limit; any other failure offers the switch, its account named current rather than
  *  failing. Every switch but the sign-in's lasts only until the agent replies again, which says the provider answers.
  *  All wait for the chat list, which can land after the transcript: the move needs the chat, and the retry is
  *  reported on it. */
@@ -231,7 +258,10 @@ function renderActions(event: AssistantMessageEvent, chatId: string): m.Vnode[] 
     const retry = renderRetryButton(event, chatId);
     return [renderSwitchButton(chatId, accountId, "limited", true), ...(retry === null ? [] : [retry])];
   }
-  return [renderSwitchButton(chatId, accountId, "current", false)];
+  // Another provider meets the same limit on how much a conversation can hold.
+  if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return [];
+  // The card's one way forward, so its primary.
+  return [renderSwitchButton(chatId, accountId, "current", true)];
 }
 
 function renderBadge(account: ProviderAccount | null): m.Vnode {
@@ -245,9 +275,21 @@ export function accountOfChat(chatId: string): ProviderAccount | null {
   return accountId ? accountForAgent(accountId) : null;
 }
 
+/** Whether the chat's agent can compact its conversation: false until the chat page's model menu has loaded the
+ *  harness catalogs, whose landing redraws the card. */
+export function canChatCompact(chatId: string): boolean {
+  return getHarnessCatalog(getChatById(chatId)?.active_agent.harness)?.supports_compaction === true;
+}
+
 export function renderProviderErrorCard(event: AssistantMessageEvent, chatId: string, text: string): m.Vnode {
   const account = accountOfChat(chatId);
-  const copy = describeFailure(event, account?.provider ?? null, new Date(), isRetryArmed(event, chatId));
+  const copy = describeFailure(
+    event,
+    account?.provider ?? null,
+    new Date(),
+    isRetryArmed(event, chatId),
+    canChatCompact(chatId),
+  );
   const actions = renderActions(event, chatId);
   const retryError = limitRetryRequestError(event.event_id);
   if (event.api_error_kind === USAGE_LIMIT_KIND) redrawWhenLimitLifts(event);
