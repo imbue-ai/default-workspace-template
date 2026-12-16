@@ -73,8 +73,9 @@ from ai_integration.data_types import AIEffort
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 _MAX_THINKING_TOKENS = "MAX_THINKING_TOKENS"
-# The MAX_THINKING_TOKENS that turns claude's thinking off, which is AIEffort.OFF
+# AIEffort.OFF is thinking turned off at the lowest --effort, as a model that always thinks runs it
 _NO_THINKING_TOKENS = "0"
+_OFF_EFFORT_FLAG_LEVEL = AIEffort.LOW
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
 # depth (the session-hook fix only needs MAIN_CLAUDE_SESSION_ID unset).
 _MNGR_AGENT_VARS = ("MNGR_AGENT_STATE_DIR", "MNGR_AGENT_NAME", "MNGR_HOST_DIR")
@@ -341,8 +342,9 @@ def _build_argv(
     argv = ["claude", "-p", "--output-format", "json", *extra_flags]
     if model:
         argv += ["--model", model]
-    if effort is not None and effort is not AIEffort.OFF:
-        argv += ["--effort", effort.value]
+    if effort is not None:
+        flag_level = _OFF_EFFORT_FLAG_LEVEL if effort is AIEffort.OFF else effort
+        argv += ["--effort", flag_level.value]
     if system is not None:
         argv += ["--system-prompt", system]
     if append_system is not None:
@@ -636,7 +638,7 @@ def claude_p_completion(
     # send the prompt on stdin and the system prompt in a file, so neither is bounded by
     # the OS's limit on one argument's length
     is_prompt_text_outside_argv: bool = False,
-    # --effort, or OFF for thinking turned off; None for the model's default
+    # --effort, or OFF for thinking turned off at the lowest one; None for the model's default
     effort: AIEffort | None = None,
 ) -> ClaudeResult:
     """One non-agentic completion. ``system`` is required (see module docstring)."""
@@ -689,7 +691,7 @@ def claude_p_task(
     # send the prompt on stdin and the system texts in files, so none is bounded by the
     # OS's limit on one argument's length
     is_prompt_text_outside_argv: bool = False,
-    # --effort, or OFF for thinking turned off; None for the model's default
+    # --effort, or OFF for thinking turned off at the lowest one; None for the model's default
     effort: AIEffort | None = None,
 ) -> ClaudeResult:
     """One agentic task: tools enabled, run in ``cwd`` (by default the current, repo, working dir).

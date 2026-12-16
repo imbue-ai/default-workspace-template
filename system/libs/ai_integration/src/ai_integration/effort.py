@@ -35,7 +35,7 @@ def effort_span(lowest: AIEffort, highest: AIEffort) -> tuple[AIEffort, ...]:
 EFFORT_LEVELS_BY_ROUTE: Final[Mapping[EffortRoute, tuple[AIEffort, ...]]] = (
     MappingProxyType(
         {
-            # claude's --effort takes low to max; OFF is its thinking turned off
+            # claude's --effort takes low to max; OFF is thinking turned off at low
             EffortRoute.CLAUDE: (
                 AIEffort.OFF,
                 *effort_span(AIEffort.LOW, AIEffort.MAX),

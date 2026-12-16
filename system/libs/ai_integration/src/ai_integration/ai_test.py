@@ -2221,7 +2221,7 @@ def _claude_sign_in_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
 @pytest.mark.parametrize(
     ("asked", "flag", "thinking_tokens", "ran"),
     [
-        (AIEffort.OFF, None, "0", AIEffort.OFF),
+        (AIEffort.OFF, "low", "0", AIEffort.OFF),
         ("minimal", "low", None, AIEffort.LOW),
         (AIEffort.MAX, "max", None, AIEffort.MAX),
         (None, None, None, None),

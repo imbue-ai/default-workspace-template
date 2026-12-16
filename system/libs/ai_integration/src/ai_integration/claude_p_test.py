@@ -803,7 +803,7 @@ def test_completion_leaves_thinking_as_the_environment_has_it_unless_effort_is_o
     assert observed["max_thinking_tokens"] == "31999"
 
 
-def test_completion_at_effort_off_turns_thinking_off_and_names_no_effort(
+def test_completion_at_effort_off_turns_thinking_off_at_the_lowest_effort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
@@ -815,7 +815,7 @@ def test_completion_at_effort_off_turns_thinking_off_and_names_no_effort(
     assert observed["max_thinking_tokens"] == "0"
     argv = observed["argv"]
     assert isinstance(argv, list)
-    assert "--effort" not in argv
+    assert argv[argv.index("--effort") + 1] == "low"
 
 
 @pytest.mark.parametrize("effort", [AIEffort.LOW, AIEffort.XHIGH, AIEffort.MAX])
@@ -855,4 +855,4 @@ def test_task_runs_at_the_effort_asked(
 
     observed = json.loads(result.text)
     assert observed["max_thinking_tokens"] == thinking_tokens
-    assert ("--effort" in observed["argv"]) is (effort is not AIEffort.OFF)
+    assert "--effort" in observed["argv"]
