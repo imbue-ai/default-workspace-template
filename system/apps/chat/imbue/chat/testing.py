@@ -2312,7 +2312,9 @@ def running_workspace(
                 message_handlers=chat_message_handlers,
                 suggestion_settings_path="/api/settings/suggestions",
                 cloud_connections_path="/api/cloud-connections",
-                first_run_provider_step_path="/api/first-run/provider-step" if is_first_run_provider_step_declared else None,
+                first_run_provider_step_path="/api/first-run/provider-step"
+                if is_first_run_provider_step_declared
+                else None,
                 launch_presets={
                     "main": {"target": "main_chat"},
                     "new": {"target": "new_chat"},

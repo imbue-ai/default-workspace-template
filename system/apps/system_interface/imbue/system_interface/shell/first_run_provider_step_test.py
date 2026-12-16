@@ -12,9 +12,9 @@ from flask.testing import FlaskClient
 
 from imbue.app_sdk.app_testing import OWNER_IDENTITY_HEADERS
 from imbue.app_sdk.identity import RequestIdentity
-from imbue.system_interface.shell.first_run_provider_step import NO_FIRST_RUN_PROVIDER_STEP_ANSWER
 from imbue.system_interface.shell.first_run_provider_step import FirstRunPageApp
 from imbue.system_interface.shell.first_run_provider_step import FirstRunProviderStepAnswer
+from imbue.system_interface.shell.first_run_provider_step import NO_FIRST_RUN_PROVIDER_STEP_ANSWER
 from imbue.system_interface.shell.first_run_provider_step import ask_first_run_provider_step
 from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import first_run_provider_step_app
@@ -146,7 +146,9 @@ def test_a_page_served_to_someone_who_is_not_the_owner_names_no_app_but_says_whe
     assert asked == [_STEP_PATH]
 
 
-def test_the_owners_page_carries_both_facts_from_one_request(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> None:
+def test_the_owners_page_carries_both_facts_from_one_request(
+    tmp_path: Path, broadcaster: WebSocketBroadcaster
+) -> None:
     asked: list[str] = []
     answer = {"is_pending": True, "is_avatar_hold_possible_at_load": True}
     with serve_app(first_run_provider_step_app(answer, asked, _STEP_PATH)) as served:

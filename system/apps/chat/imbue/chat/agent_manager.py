@@ -7717,7 +7717,9 @@ class AgentManager:
         chats this app lists, so a page of it may still play the welcome and hold the workspace's avatar out of
         sight from its first draw. A first-run chat that is gone says nothing, whatever its record still says."""
         with self._lock:
-            unanswered_ids = {chat_id for chat_id in self._chat_record_by_id if self._is_welcome_unanswered_locked(chat_id)}
+            unanswered_ids = {
+                chat_id for chat_id in self._chat_record_by_id if self._is_welcome_unanswered_locked(chat_id)
+            }
             if not unanswered_ids:
                 return False
             listed_ids = set(self._provisional_chats)
