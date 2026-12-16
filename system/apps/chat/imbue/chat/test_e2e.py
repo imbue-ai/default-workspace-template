@@ -611,7 +611,7 @@ def _assert_pills_are_a_numbered_list_at_the_left(pills: Locator, column: Locato
     assert max(pill["labelLeft"] for pill in drawn) - min(pill["labelLeft"] for pill in drawn) < 1
 
 
-def _assert_pill_words_start_where_the_composers_text_does(pills: Locator, chat: Locator) -> None:
+def _assert_pill_words_start_where_the_composers_text_does(pills: Locator, chat: FrameLocator) -> None:
     text_left = chat.locator(".message-input-textbox").evaluate(_COMPOSER_TEXT_LEFT_JS)
     for pill in pills.evaluate_all(_PILL_NUMBERS_AND_LABEL_LEFTS_JS):
         assert abs(pill["labelLeft"] - text_left) < 1, "a pill's words start where the composer's text does"
