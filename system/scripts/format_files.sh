@@ -28,6 +28,7 @@ EXCLUDE+='|^system/apps/system_interface/workspace_routes_api_frozen/'
 EXCLUDE+='|^system/libs/workspace_initial_data/src/workspace_initial_data/workspace_initial_data_contract\.json$'
 EXCLUDE+='|^catalog/new-tab-templates\.json$'
 EXCLUDE+='|^system/apps/chat/imbue/chat/harnesses/claude/(baked_model_catalog|statusline_payload)_v[0-9_]+\.json$'
+EXCLUDE+='|^docs/system/blueprint/live-model-state/statusline-payload-v[0-9.]+\.json$'
 EXCLUDE+='|\.min\.[a-z]+$'
 # Markdown is formatted only in the design documents: the rest is read by a
 # workspace's agents, and tidy pads table columns with whitespace they pay for.
