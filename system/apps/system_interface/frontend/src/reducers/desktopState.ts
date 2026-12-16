@@ -79,7 +79,8 @@ export interface DesktopState {
 /** What the phone layout puts on the screen: the home grid, or one window's page. */
 export type PhoneShown = { readonly kind: "home" } | { readonly kind: "window"; readonly windowId: string };
 
-/** The phone's sheets: the windows sheet the pill opens, and the start sheet the plus opens. */
+/** The phone's sheets: the windows sheet the pill opens, and the start sheet its "Open something" row opens (the
+ *  bar's plus, in a workspace with no pinned chat). */
 export type PhoneSheet = "windows" | "start";
 
 export interface PhoneState {
