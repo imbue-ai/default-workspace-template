@@ -1,0 +1,1 @@
+The Datalib app's README and launcher now say which `datalib-http` still needs the list of sharing domains in `DATALIB_ALLOWED_HOSTS`: v0.62.0 and older. v0.63.0, the release the `datalib` skill now installs, answers any name when the request carries its token. The list stays for workspaces that have not moved to it yet; nothing the launcher does changed.
