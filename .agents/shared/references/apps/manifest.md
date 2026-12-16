@@ -33,6 +33,10 @@ uv run --no-sync app-manifest validate-manifest system/apps/<package>/app.toml
 - `priority = "user"`: the app is shed before any built-in under memory
   pressure.
 - `program`: its supervisord program.
+- `internal = true`: the app is on no launcher, desktop or share surface. A
+  new app is a UI sketch until it goes real, and `build-app`'s `go-real`
+  deletes this line as the real app takes the sketch's place: leave it to
+  that.
 - `stop_when_no_windows = true`: see the next section.
 - A `[preview]` table: how `update-app`'s `preview_app.py` boots a throwaway
   instance of the app, on a free port over a scratch copy of its data.
