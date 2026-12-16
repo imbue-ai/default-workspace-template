@@ -13,6 +13,7 @@ import { ONLY_DESKTOP_REASON } from "../model/failures";
 import type { Desktop, DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
+  AVATAR_FLIGHT_FRESH_MS,
   AVATAR_FLIGHT_MS,
   SHELL_AGENT_WORKING,
   SHELL_AVATAR_FLIGHT,
@@ -2182,14 +2183,17 @@ describe("the agent's character flown from a page into the floating avatar", () 
     );
   }
 
-  /** Ask from win-1's page to fly the character it draws in ``box``; answers what the page was told. */
-  function askToFly(box: { left: number; top: number; width: number; height: number }): unknown[] {
+  /** Ask from win-1's page, at ``sentAt``, to fly the character it draws in ``box``; answers what the page was told. */
+  function askToFly(
+    box: { left: number; top: number; width: number; height: number },
+    sentAt: number = Date.now(),
+  ): unknown[] {
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
     const answers: unknown[] = [];
     (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
       if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
     }) as Window["postMessage"];
-    fromPage({ type: SHELL_AVATAR_FLIGHT, box });
+    fromPage({ type: SHELL_AVATAR_FLIGHT, box, sentAt });
     return answers;
   }
 
@@ -2219,6 +2223,16 @@ describe("the agent's character flown from a page into the floating avatar", () 
 
     vi.advanceTimersByTime(AVATAR_FLIGHT_MS);
     m.redraw.sync();
+    expect(flier()).toBeNull();
+    expect(entry.classList).not.toContain("invisible");
+  });
+
+  it("refuses a flight it hears too long after the page asked, as the page may have given up on the answer", () => {
+    const entry = floatTheCharacter();
+
+    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 }, Date.now() - AVATAR_FLIGHT_FRESH_MS - 1)).toEqual([
+      false,
+    ]);
     expect(flier()).toBeNull();
     expect(entry.classList).not.toContain("invisible");
   });

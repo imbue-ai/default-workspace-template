@@ -50,8 +50,11 @@ import {
   coachCardPlaceOf,
   connectToShell,
   followShellTheme,
+  isAvatarFlightFresh,
   pageBoxOf,
   reportedFailureOf,
+  AVATAR_FLIGHT_ANSWER_WAIT_MS,
+  AVATAR_FLIGHT_FRESH_MS,
 } from "./app_contract";
 import type { ShellConnection } from "./app_contract";
 
@@ -94,6 +97,7 @@ function sentAfterConnect(parent: { postMessage: ReturnType<typeof vi.fn> }): un
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   connection?.disconnect();
   connection = null;
   Object.defineProperty(window, "parent", { value: window, configurable: true });
@@ -319,6 +323,7 @@ describe("connectToShell", () => {
   });
 
   it("posts focused, location, openPath, the text start, the ask, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, reportOnboardingActivity, sendMessage, and openLink with the contract shapes", () => {
+    vi.useFakeTimers({ now: 1_700_000_000_000 });
     const parent = shellFramed();
     const live = connection as ShellConnection;
 
@@ -360,7 +365,14 @@ describe("connectToShell", () => {
       [{ type: SHELL_AGENT_WORKING, isWorking: true }, "*"],
       [{ type: SHELL_AGENT_WORKING, isWorking: false }, "*"],
       [{ type: SHELL_AVATAR_HOLD, isHeld: true }, "*"],
-      [{ type: SHELL_AVATAR_FLIGHT, box: { left: 12.5, top: 40, width: 19.2, height: 19.2 } }, "*"],
+      [
+        {
+          type: SHELL_AVATAR_FLIGHT,
+          box: { left: 12.5, top: 40, width: 19.2, height: 19.2 },
+          sentAt: 1_700_000_000_000,
+        },
+        "*",
+      ],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
@@ -1220,6 +1232,23 @@ describe("a box put in the framing document's viewport", () => {
       width: 20,
       height: 20,
     });
+  });
+});
+
+describe("how long a flight's ask stays fresh", () => {
+  const ASKED = 1_700_000_000_000;
+
+  it("is fresh up to half the page's wait for the answer, and stale after", () => {
+    expect(AVATAR_FLIGHT_FRESH_MS).toBe(AVATAR_FLIGHT_ANSWER_WAIT_MS / 2);
+    expect(isAvatarFlightFresh(ASKED, ASKED)).toBe(true);
+    expect(isAvatarFlightFresh(ASKED, ASKED + AVATAR_FLIGHT_FRESH_MS)).toBe(true);
+    expect(isAvatarFlightFresh(ASKED, ASKED + AVATAR_FLIGHT_FRESH_MS + 1)).toBe(false);
+  });
+
+  it("is stale with no time to go by", () => {
+    for (const sentAt of [undefined, null, "1700000000000", Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(isAvatarFlightFresh(sentAt, ASKED)).toBe(false);
+    }
   });
 });
 

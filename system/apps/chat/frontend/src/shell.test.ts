@@ -556,7 +556,8 @@ describe("what the page tells and asks the shell of the welcome's character", ()
       vi.useRealTimers();
     });
 
-    it("asks with the box and takes the shell's answer, once", async () => {
+    it("asks with the box and when it asked, and takes the shell's answer, once", async () => {
+      vi.useFakeTimers({ now: 1_700_000_000_000 });
       const parent = framed();
       const shell = await loadConnectedShell();
       deliver(HANDSHAKE, parent);
@@ -569,6 +570,7 @@ describe("what the page tells and asks the shell of the welcome's character", ()
       expect(parent.postMessage.mock.calls.map(([data]) => data)).toContainEqual({
         type: "shell:avatar-flight",
         box: BOX,
+        sentAt: 1_700_000_000_000,
       });
       expect(answers).toEqual([true]);
     });
