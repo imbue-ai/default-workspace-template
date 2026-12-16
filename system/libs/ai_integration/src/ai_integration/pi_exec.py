@@ -315,28 +315,25 @@ def run_pi(
 
 
 def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
-    """The error a pi that exited non-zero raises: the failure its stdout records when that names a kind, else its stderr's."""
+    """The error a pi that exited non-zero raises: the failure its stdout records, then the end of its stderr.
+
+    With nothing on stdout, or an answer there, its stderr says what failed. The recorded
+    failure's kind wins, and stderr's decides when it names none.
+    """
     prefix = f"pi exited {finished.returncode}"
     stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]
-    try:
-        parse_pi_json_output(finished.stdout)
-        recorded = None
-    except ProviderCallError as e:
-        recorded = e
-    if recorded is not None and recorded.kind is not None:
-        stderr_suffix = f"; stderr: {stderr_tail}" if stderr_tail else ""
-        return provider_call_error(
-            f"{prefix}: {recorded}{stderr_suffix}", recorded.kind
-        )
-    if stderr_tail:
-        return provider_call_error(
-            f"{prefix}: {stderr_tail}", classify_pi_failure(stderr_tail)
-        )
-    if recorded is not None:
-        return provider_call_error(f"{prefix}: {recorded}", recorded.kind)
-    return ProviderCallError(
-        f"{prefix}: {finished.stdout.strip()[-_STDERR_DETAIL_CHARS:] or 'no output'}"
-    )
+    stderr_kind = classify_pi_failure(stderr_tail)
+    stdout = finished.stdout.strip()
+    if stdout:
+        try:
+            parse_pi_json_output(finished.stdout)
+        except ProviderCallError as e:
+            stderr_suffix = f"; stderr: {stderr_tail}" if stderr_tail else ""
+            return provider_call_error(
+                f"{prefix}: {e}{stderr_suffix}", e.kind or stderr_kind
+            )
+    detail = stderr_tail or stdout[-_STDERR_DETAIL_CHARS:] or "no output"
+    return provider_call_error(f"{prefix}: {detail}", stderr_kind)
 
 
 def pi_complete(
