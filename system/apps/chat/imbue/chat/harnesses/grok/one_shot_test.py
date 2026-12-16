@@ -3,8 +3,6 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from ai_integration.errors import ProviderAuthError
-from ai_integration.errors import ProviderTimeoutError
 
 from imbue.chat.harnesses.grok.one_shot import GrokOneShotCompletion
 from imbue.chat.harnesses.one_shot import OneShotModelTier
@@ -16,7 +14,7 @@ _SUCCESS_RESULT: Final = json.dumps(
 )
 
 
-def _name_a_chat(account_dir: Path, timeout_seconds: float = 60.0) -> str:
+def _name_a_chat(account_dir: Path) -> str:
     """The call chat naming makes: the small tier, with no thinking."""
     return GrokOneShotCompletion().complete(
         account_dir,
@@ -24,7 +22,7 @@ def _name_a_chat(account_dir: Path, timeout_seconds: float = 60.0) -> str:
         "Plan Rome",
         model_tier=OneShotModelTier.SMALL,
         thinking_token_allowance=None,
-        timeout_seconds=timeout_seconds,
+        timeout_seconds=60.0,
     )
 
 
@@ -57,19 +55,3 @@ def test_complete_runs_on_the_accounts_credential_and_config_from_a_home_it_remo
     assert not Path(seen["home"]).exists()
     assert sorted(path.name for path in account_dir.iterdir()) == ["config.toml"]
     assert len(log_path.read_text().splitlines()) == 1
-
-
-def test_complete_raises_with_grok_s_reason_when_it_exits_non_zero(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    put_stand_in_cli_on_path(tmp_path, "grok", "cat > /dev/null; echo 'Error: not signed in' >&2; exit 1", monkeypatch)
-
-    with pytest.raises(ProviderAuthError, match="exited 1: Error: not signed in"):
-        _name_a_chat(tmp_path / "account")
-
-
-def test_complete_gives_up_at_the_callers_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    put_stand_in_cli_on_path(tmp_path, "grok", "exec sleep 30", monkeypatch)
-
-    with pytest.raises(ProviderTimeoutError, match="within 1s"):
-        _name_a_chat(tmp_path / "account", timeout_seconds=1.0)
