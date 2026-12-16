@@ -1,0 +1,1 @@
+The first run's welcome character is drawn on canvases, as the desktop's imbue character now is, and holds still while it is hidden (before its first move, and once the shell has flown it to the desktop) instead of animating unseen. It looks and moves as before.
