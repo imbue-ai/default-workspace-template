@@ -101,9 +101,7 @@ def test_the_page_names_no_app_unless_the_app_says_the_provider_page_is_owed(
     assert asked == [_STEP_PATH]
 
 
-def test_the_page_is_served_without_the_tag_when_the_app_is_not_running(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster
-) -> None:
+def test_the_page_names_no_app_when_the_app_is_not_running(tmp_path: Path, broadcaster: WebSocketBroadcaster) -> None:
     with serve_app(first_run_provider_step_app({"is_pending": True}, [], _STEP_PATH)) as served:
         stopped_url = served.http_url
     client = _shell_page_client(tmp_path, broadcaster, _owing_row(stopped_url))
@@ -116,7 +114,7 @@ def test_the_page_is_served_without_the_tag_when_the_app_is_not_running(
     assert "the desktop" in response.text
 
 
-def test_the_page_is_served_without_the_tag_when_the_apps_registered_url_does_not_parse(
+def test_the_page_names_no_app_when_the_apps_registered_url_does_not_parse(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
     client = _shell_page_client(tmp_path, broadcaster, _owing_row("http://localhost:not-a-port"))
