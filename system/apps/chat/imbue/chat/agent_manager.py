@@ -7351,7 +7351,14 @@ class AgentManager:
         with self._lock:
             if not is_provider_step_pending(self._chat_files_root):
                 return False
-            if was_provider_step_shown(self._chat_files_root) or not read_index().accounts:
+            if was_provider_step_shown(self._chat_files_root):
+                return True
+            try:
+                is_any_account_connected = bool(read_index().accounts)
+            except AccountError as e:
+                _loguru_logger.warning("Kept the first run's provider step owed: the accounts could not be read: {}", e)
+                return True
+            if not is_any_account_connected:
                 return True
             finish_provider_step(self._chat_files_root)
         _loguru_logger.info("Ended the first run's provider step: a provider was connected before the page was shown")

@@ -509,6 +509,20 @@ def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_
     assert shell.provider_activities == []
 
 
+def test_the_provider_step_is_answered_owed_though_the_account_index_cannot_be_read(tmp_path: Path) -> None:
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))
+    with _client_for(state) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        index_path().parent.mkdir(parents=True, exist_ok=True)
+        index_path().write_text("not an index", encoding="utf-8")
+
+        assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
+
+    assert agent_manager.is_first_run_provider_step_pending() is True
+
+
 def test_aborting_a_flow_leaves_no_account_behind(tmp_path: Path) -> None:
     with _client(_signed_in_service(tmp_path)) as client:
         flow_id = client.post("/api/accounts", json={"lane_id": "opencode-go", "method_id": "api_key"}).get_json()[
