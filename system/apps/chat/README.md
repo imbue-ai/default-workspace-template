@@ -1363,7 +1363,9 @@ an empty draft, else the draft's text, a newline, and the label, with the draft'
 it queues behind a running turn, launches a chat awaiting its first message, and carries out an
 armed switch, as a typed message does. With no provider signed in, or the chat's account signed
 out, the click opens the provider chooser and sends nothing, and the suggestions stay for a
-second click; while a switch is being prepared or dictation owns the box it does nothing.
+second click; while a switch is being prepared it does nothing. A click while dictating ends the
+dictation as a press of Send does, and the label goes out after the words heard so far, on a line
+of its own.
 
 The suggestions belong to the reply they were made for. When a message is sent, by a suggestion
 or by typing, or a turn starts from anywhere else, the set leaves the composer at once and is

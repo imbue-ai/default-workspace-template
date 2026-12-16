@@ -673,7 +673,9 @@ def test_unknown_config_field_degrades_to_a_warning_not_a_failure(
 
 def _count_live_mngr_contexts() -> int:
     gc.collect()
-    return sum(1 for candidate in gc.get_objects() if isinstance(candidate, MngrContext))
+    # Compared by exact type: isinstance against a pydantic model reads attributes off every object in the heap,
+    # and a dead weakref.proxy raises ReferenceError on that read.
+    return sum(1 for candidate in gc.get_objects() if type(candidate) is MngrContext)
 
 
 def test_listing_agents_keeps_no_mngr_context_alive(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
