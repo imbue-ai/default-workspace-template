@@ -489,12 +489,29 @@ def test_conversation_and_composer_render(e2e_server: RunningWorkspace, page: Pa
     expect(send_button).to_be_enabled()
 
 
+# A quote's design tokens as the chat page resolves them.
+_QUOTE_TOKENS_JS = """
+() => {
+  const probe = document.createElement("div");
+  probe.style.color = "var(--color-content-subtle)";
+  probe.style.borderLeftColor = "var(--color-border-strong)";
+  document.body.appendChild(probe);
+  const style = getComputedStyle(probe);
+  const tokens = { text: style.color, rule: style.borderLeftColor };
+  probe.remove();
+  return tokens;
+}
+"""
+
+
 @pytest.mark.timeout(60, func_only=False)
-def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble(
-    e2e_server: RunningWorkspace, page: Page
+def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble_and_a_quote_is_ruled_at_its_left(
+    e2e_server: RunningWorkspace, page: Page, tmp_path: Path
 ) -> None:
-    """A heading is set off from the text above it by 20px; one that opens a reply has none above it, and keeps 4px."""
-    reply = [{"type": "text", "text": "## Describe the problem\n\nGo ahead.\n\n## Then what\n\nWe build it."}]
+    """A heading is set off from the text above it by 20px; one that opens a reply has none above it, and keeps 4px.
+    A quote is subtle text behind a 2px rule at its left, 4px from it."""
+    text = "## Describe the problem\n\nGo ahead.\n\n> Example: I feel scattered.\n\n## Then what\n\nWe build it."
+    reply = [{"type": "text", "text": text}]
     with open(e2e_server.session_file, "a") as handle:
         handle.write(json.dumps(assistant_record("heading-a-1", "2026-01-01T00:02:00Z", reply, "end_turn")) + "\n")
     _open_fixture_chat(page, e2e_server)
@@ -503,6 +520,16 @@ def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble(
     expect(headings).to_have_text(["Describe the problem", "Then what"], timeout=15000)
     expect(headings.first).to_have_css("margin-top", "4px")
     expect(headings.last).to_have_css("margin-top", "20px")
+
+    quote = _chat(page).locator(".message-assistant").last.locator(".markdown-content blockquote")
+    expect(quote).to_have_text("Example: I feel scattered.")
+    expect(quote).to_have_css("border-left-width", "2px")
+    expect(quote).to_have_css("border-left-style", "solid")
+    expect(quote).to_have_css("padding-left", "4px")
+    tokens = _chat_frame(page).evaluate(_QUOTE_TOKENS_JS)
+    expect(quote).to_have_css("color", tokens["text"])
+    expect(quote).to_have_css("border-left-color", tokens["rule"])
+    page.screenshot(path=str(tmp_path / "heading-and-quote.png"))
 
 
 def _set_fixture_agent(server: RunningWorkspace, agent_state: str, activity_state: ActivityState) -> None:
