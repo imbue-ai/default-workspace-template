@@ -1,1 +1,0 @@
-The publish-template skill's tests run git without the global or system git config, so they pass in a workspace with GitHub sync on (a global `core.hooksPath`) and under a developer's global `commit.gpgsign`.

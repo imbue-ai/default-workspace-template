@@ -1,1 +1,0 @@
-The test suite runs git without the global or system git config, so it passes in a workspace with GitHub sync on, whose global `core.hooksPath` and github.com URL rewrite would otherwise reach the repositories the tests make.

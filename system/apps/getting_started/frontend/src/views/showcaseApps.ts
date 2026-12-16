@@ -275,7 +275,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
   {
     slug: "zenbox",
     title: "Zenbox",
-    author: "pseay",
+    author: "Preston",
     repositoryUrl: "https://github.com/imbue-ai/zenbox-mind-template",
     kind: "template",
     summary: "A calm 3D garden that turns your unread Slack messages into plants.",
@@ -555,7 +555,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
   {
     slug: "orchard",
     title: "Orchard",
-    author: "Imbue",
+    author: "Ming",
     repositoryUrl: "https://github.com/imbue-ai/orchard-mind-template",
     kind: "template",
     summary: "A simple outreach board that sends your emails and knows when they're opened.",
@@ -583,6 +583,118 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       {
         file: "apps/14-orchard/images/3-knows-when-they-open.png",
         caption: "Send from the app and see the moment they open it",
+      },
+    ],
+  },
+  {
+    slug: "margin",
+    title: "Margin",
+    author: "Rose",
+    repositoryUrl: "https://github.com/roseshannon/margin",
+    kind: "template",
+    summary: "A simple back office for freelancers that turns tracked hours into invoices.",
+    description:
+      "Time tracking, clients, contracts and monthly invoices for freelancers in one window: start a timer as you work, keep each client's rate and weekly cap straight, and on the first of the month get a correct invoice and its email ready to send.",
+    bullets: [
+      "Start a timer and watch your week fill in",
+      "Each contract's rate and weekly hour cap, kept straight",
+      "Invoices made from your hours on the first of the month",
+      "Describe a contract in plain words and it fills the form",
+    ],
+    tags: ["Work", "Finance"],
+    connectsTo: [],
+    cardImage: "apps/15-margin/card.png",
+    video: { file: "apps/15-margin/video.mp4", poster: "apps/15-margin/video-poster.png" },
+    images: [
+      {
+        file: "apps/15-margin/images/1-timer-and-week.png",
+        caption: "A timer running on a contract, and the week's hours filling in beside it",
+      },
+      {
+        file: "apps/15-margin/images/2-rates-and-caps.png",
+        caption: "Every client's contracts with their rate, weekly hour cap, end date and what's unpaid",
+      },
+      {
+        file: "apps/15-margin/images/3-fill-in-for-me.png",
+        caption: "Describe a contract in plain words and Fill in for me fills the form",
+      },
+      {
+        file: "apps/15-margin/images/4-invoice-from-your-hours.png",
+        caption: "November's invoice, made from the tracked hours and ready to send",
+      },
+    ],
+  },
+  {
+    slug: "reel-maker",
+    title: "Reel Maker",
+    author: "Bowei",
+    repositoryUrl: "https://github.com/boweiliu/reel-maker-template",
+    kind: "app",
+    summary: "Turn an app you built into a short vertical reel, script to final cut.",
+    description:
+      "A guided way to make a Reels, TikTok or Shorts video about an app you built: answer a few questions, watch the script play as a storyboard, film your take on your phone, and get the finished reel back ready to share.",
+    bullets: [
+      "Answer a few questions and pick a tone",
+      "Watch your script play as a storyboard",
+      "Film on your phone or webcam, script beside you",
+      "Get a finished reel back, ready to share",
+    ],
+    tags: ["Creativity", "Fun"],
+    connectsTo: ["Camera", "Microphone"],
+    cardImage: "apps/16-reel-maker/card.png",
+    video: { file: "apps/16-reel-maker/video.mp4", poster: "apps/16-reel-maker/video-poster.png" },
+    images: [
+      {
+        file: "apps/16-reel-maker/images/1-studio-guesses-your-answers.png",
+        caption:
+          "The interview: Studio finds your own first prompt and guesses each answer; one click takes the guess",
+      },
+      {
+        file: "apps/16-reel-maker/images/2-script-as-storyboard.png",
+        caption:
+          "The script plays as a phone-shaped storyboard, beat by beat, with captions and the line being said (here its last beat, the end card)",
+      },
+      {
+        file: "apps/16-reel-maker/images/3-check-the-footage.png",
+        caption: "Screen footage Studio filmed of your app on made-up data, to check before filming",
+      },
+      {
+        file: "apps/16-reel-maker/images/4-your-reel-on-your-phone.png",
+        caption: "The finished reel on your phone, ready to save and share",
+      },
+    ],
+  },
+  {
+    slug: "dither",
+    title: "Dither",
+    author: "Rose",
+    repositoryUrl: "https://github.com/roseshannon/dither",
+    kind: "template",
+    summary: "A simple drawing canvas where everything you draw comes out in crisp dots.",
+    description:
+      "An endless black-and-white drawing canvas made for iPad and Apple Pencil: every mark comes out in crisp dots like an old paint program, pressing harder lays down denser ink, and any drawing can switch to glyphs, a grid or new colours.",
+    bullets: [
+      "Press harder with Apple Pencil and the ink gets denser",
+      "Smudge with the blender to soften edges into dot gradients",
+      "Switch a whole drawing to glyphs, a grid or new colours",
+      "Export any drawing as a picture at up to 4x size",
+    ],
+    tags: ["Creativity", "Fun"],
+    connectsTo: ["iPad", "Apple Pencil"],
+    cardImage: "apps/17-dither/card.png",
+    video: { file: "apps/17-dither/video.mp4", poster: "apps/17-dither/video-poster.png" },
+    images: [
+      {
+        file: "apps/17-dither/images/1-draw-in-dots.png",
+        caption: "Every mark comes out as crisp black-and-white dots, shaded by density",
+      },
+      {
+        file: "apps/17-dither/images/2-gallery.png",
+        caption: "A gallery of drawings, each with its own texture and colours",
+      },
+      {
+        file: "apps/17-dither/images/3-change-the-texture.png",
+        caption: "Switch a drawing to glyphs or a grid, or new colours, and it all re-renders",
       },
     ],
   },
