@@ -5448,12 +5448,11 @@ _TOUR_CARD_IDS_BEFORE_THE_LAST = [
     "share",
     "devices",
     "feedback",
-    "durable",
 ]
 _TOUR_LAST_CARD_PARAGRAPHS = [
-    "That\u2019s the tour.",
-    "You can take it again anytime from the launcher.",
-    "Click on any of the entries in the onboarding checklist to learn more!",
+    "You\u2019re all set!",
+    "Try something from your checklist, or just ask me anything.",
+    "Replay this anytime: \u201cShow me around\u201d, in the launcher.",
 ]
 _BUILD_APP_COACH_TEXT = (
     "Provide some context on a problem you're facing and tell the agent to build an app to help with it."
@@ -5563,8 +5562,8 @@ def _new_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace, Non
 
 
 def _size_the_page_for_the_tour(page: Page) -> None:
-    """Give the page a desktop's size, and refuse the tour's pictures, the one thing a card loads from outside the
-    workspace."""
+    """Give the page a desktop's size, and refuse the pictures a card may show, the one thing a card can load from
+    outside the workspace."""
     page.set_viewport_size(_DESKTOP_VIEWPORT)
     page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
 
@@ -5589,8 +5588,8 @@ _TOUR_CARD_CHAT_CONTROLS = {"providers": "model-picker", "connect": "composer-pl
 
 def _wait_for_the_tour_card_at_what_it_is_about(page: Page, card_id: str) -> None:
     """A card about a control of the chat's stands by the chat's window until the chat's page says where the control
-    is, and slides to it then. Its Next is pressed once it is there, as a person would: a press sent as the card
-    leaves lands in the page that was under it, and no card follows."""
+    is, and slides to it then. Its Next is pressed once it is there with its words shown, as a person would: a press
+    sent as the card leaves lands in the page that was under it, and no card follows."""
     control = _TOUR_CARD_CHAT_CONTROLS.get(card_id)
     if control is not None:
         expect(page.locator(f'[data-tour-ring="{control}"]')).to_be_visible(timeout=10000)
@@ -5703,12 +5702,14 @@ def _run_the_tour_from_the_checklist_to_its_end(page: Page, checklist_id: str, t
     return card
 
 
-# Whether the tour's box (a card, the exit badge, the pause notice or a coach card) is drawn and has stopped sliding
-# to where it belongs.
+# Whether the tour's box (a card of the tour's or a page's coach card) is drawn, has stopped sliding to where it
+# belongs, and shows its words, which are away while its bubble travels from one card's place to the next.
 _TOUR_BOX_IS_IN_PLACE_JS = """
 () => {
-  const box = document.querySelector('[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]');
-  return box !== null && box.getAnimations().length === 0;
+  const box = document.querySelector('[data-tour-card], [data-tour-coach]');
+  if (box === null || box.getAnimations().length !== 0) return false;
+  const words = box.querySelector('[data-tour-words]');
+  return words !== null && !words.inert && getComputedStyle(words).opacity === '1';
 }
 """
 
@@ -5759,7 +5760,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         page.screenshot(path=str(tmp_path / "tour-card-about-the-chat.png"))
         _press_next_through_the_tour(page, card, "connect")
         expect(page.locator('[data-tour-ring="composer-plus"]')).to_be_visible(timeout=10000)
-        _press_next_through_the_tour(page, card, "durable")
+        _press_next_through_the_tour(page, card, "feedback")
         expect(page.locator("[data-tour-ring]")).to_have_count(0)
         boxes_before = page.evaluate(_WINDOW_BOXES_JS)
         assert set(boxes_before) == {*boxes_at_the_start, chat_id}
@@ -5775,6 +5776,9 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         expect(card).to_have_attribute("data-tour-card", "done")
         expect(card.locator("p")).to_have_text(_TOUR_LAST_CARD_PARAGRAPHS)
         expect(card.locator("[data-tour-next]")).to_have_text("Done")
+        # The last card has its one button alone, and the launcher's field it points at ringed.
+        expect(card.locator("[data-tour-exit], [data-tour-count]")).to_have_count(0)
+        expect(page.locator('[data-tour-ring="launcher"]')).to_be_visible()
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
         _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
@@ -6024,14 +6028,11 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_the_bottom_left(
-    tmp_path: Path, page: Page
-) -> None:
-    """Exit on the tour's first card leaves the badge pointing at the launcher's field and opens the checklist's
-    window at the desktop's bottom-left, in front, the badge over it and clear of the taskbar. Once Got it puts the
-    badge away, the checklist's new-chat entry brings up the chat list, which nothing had shown yet, pointing at its
-    New chat button; the checklist's taskbar entry brings it back, and its build-an-app entry has the avatar say a
-    card."""
+def test_leaving_the_tour_on_its_first_card_puts_it_away_and_opens_nothing(tmp_path: Path, page: Page) -> None:
+    """Exit on the tour's first card puts the tour away and nothing comes up in its place: no card, no ring, no
+    checklist and no notice. In the checklist, opened from the launcher, the new-chat entry then brings up the chat
+    list, which nothing had shown yet, pointing at its New chat button; the checklist's taskbar entry brings it back,
+    and its build-an-app entry has the avatar say a card."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         card = _start_the_tour(page)
@@ -6039,18 +6040,19 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
 
         card.locator("[data-tour-exit]").click()
 
-        badge = page.locator("[data-tour-badge]")
-        expect(badge).to_be_visible()
-        checklist_id = _checklist_window_id(server)
-        checklist = _page_of_window(page, checklist_id)
-        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
-        _wait_for_the_tour_box_in_place(page)
-        _assert_points_at_the_launcher_field(page, badge)
-        assert _gap_between(badge, page.locator("[data-taskbar]")) > 0
+        expect(card).to_have_count(0)
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_finished"] is True, 10.0, "the tour being finished"
+        )
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
         expect(page.locator("[data-toast]")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "tour-left-early.png"))
-        badge.locator("[data-tour-next]").click()
-        expect(badge).to_have_count(0)
+
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        checklist = _page_of_window(page, checklist_id)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
 
         chat_id = _pinned_chat_window_id(server)
         expect(page.locator(f'[data-window-id="{chat_id}"]')).to_have_count(0)
@@ -6096,19 +6098,24 @@ def _land_mid_first_conversation(page: Page, server: RunningWorkspace, said: Seq
     return first_run_chat_id
 
 
-def _put_an_agent_to_work(server: RunningWorkspace) -> None:
-    """Have the shell's avatar read an agent as running, off the agent events it follows."""
+def _say_the_agents_are(server: RunningWorkspace, state: str) -> None:
+    """Have the shell's avatar read the workspace's agents in ``state``, off the agent events it follows."""
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f000Z")
     lines = [
         {
             "timestamp": now,
             "type": "AGENT_STATE",
-            "agent": {"id": "services", "state": "RUNNING", "labels": {"is_primary": "true"}},
+            "agent": {"id": "services", "state": state, "labels": {"is_primary": "true"}},
         },
-        {"timestamp": now, "type": "AGENT_STATE", "agent": {"id": "worker", "state": "RUNNING", "labels": {}}},
+        {"timestamp": now, "type": "AGENT_STATE", "agent": {"id": "worker", "state": state, "labels": {}}},
     ]
     with (server.state_dir / "agent-events.jsonl").open("a") as stream:
         stream.writelines(json.dumps(line) + "\n" for line in lines)
+
+
+def _put_an_agent_to_work(server: RunningWorkspace) -> None:
+    """Have the shell's avatar read an agent as running."""
+    _say_the_agents_are(server, "RUNNING")
 
 
 @_needs_the_checklist_frontend
@@ -6285,7 +6292,8 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
     tmp_path: Path, page: Page
 ) -> None:
     """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
-    tour's first card and opens no checklist, which opens as the tour ends."""
+    tour's first card and opens no checklist. Exit puts the tour away and opens none either; the checklist comes with
+    the agent's next work, as it would have had no tour been asked for."""
     with _new_onboarding_workspace(tmp_path) as server:
         first_run_chat_id = _land_mid_first_conversation(page, server)
 
@@ -6305,6 +6313,22 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
         page.screenshot(path=str(tmp_path / "tour-started-by-the-first-conversation.png"))
 
         card.locator("[data-tour-exit]").click()
+
+        expect(card).to_have_count(0)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_finished"] is True, 10.0, "the tour being finished"
+        )
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert get_json(f"{server.shell_url}/api/tour") == {
+            **_NEW_WORKSPACE_TOUR_RECORD,
+            "is_seen": True,
+            "is_finished": True,
+        }
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+
+        _say_the_agents_are(server, "WAITING")
+        expect(_avatar_entry(page)).to_have_attribute("data-mood", "idle", timeout=15000)
+        _put_an_agent_to_work(server)
 
         checklist_id = _checklist_window_id(server)
         _wait_for_window_at_the_bottom_left(page, checklist_id)
@@ -6408,7 +6432,8 @@ def test_a_tour_run_from_the_launcher_and_left_early_is_logged_card_by_card_with
 
         card.locator("[data-tour-exit]").click()
 
-        expect(page.locator("[data-tour-badge]")).to_be_visible()
+        # Exit puts the tour away and leaves nothing behind.
+        expect(card).to_have_count(0)
         _wait_for_logged_activity(server, "tour_ended")
         _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index=1, outcome="exited")
 

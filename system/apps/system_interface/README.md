@@ -181,9 +181,11 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - The show-around tour's record (`GET` and `POST /api/tour`, `{"is_seen",
   "resume_card_id", "is_finished", "is_checklist_offered"}`): whether the tour
   of the desktop (`frontend/src/model/tourCards.ts`) has run in this
-  workspace, the id of the card it resumes at, whether it has nothing left to
+  workspace, the id of the card a tour was to resume at (which only a
+  release whose tour the agent's reply paused wrote: the page reads past it
+  and writes `null`), whether it has nothing left to
   show, and whether the shell has put the onboarding checklist on screen by
-  itself. A tour that waits to resume is not finished. A record written with
+  itself. A record written with
   `is_finished` true also sets the `tour_finished` marker (see the state
   paragraph below), which outlives a later record that asks for the tour
   again. The first time the agent of a new workspace (one the bootstrap
@@ -193,8 +195,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   query parameter makes it wait for a task that is taking a while instead).
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
-  the tour has never run; the agent answering interrupts it, and the next
-  time the agent works it resumes from the card that would have come next.
+  the tour has never run. A tour on screen stays there whatever the agent
+  does: the person taking it ends it, with Done or Exit.
   An agent is at work while the avatar's status says so or a page the shell
   frames does (`frontend/src/model/agentWorking.ts`): the status follows
   mngr's agent events, which are prompt only for an agent that reports its
@@ -216,10 +218,23 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
-  in a pulled-out window. Each card points an arrow at what it is about. A
-  card the avatar says stands beside the avatar, as a speech bubble. A card
+  in a pulled-out window. The tour only goes forward: a card has Exit and
+  Next, the last one Done alone. Each card is a speech bubble in an outline
+  of every hue, turning slowly, with a tail joined to it that points at what
+  the card is about; from one card to the next, where motion is welcome, the
+  bubble travels to the next card's place and takes its size, the last
+  card's words fading out as it sets off and the next card's coming in, with
+  the tail and the ring, once it is there. A card holds a title, a short
+  description, and what it carries under them: the row of service logos
+  (Imbue Studio's own icon set, fetched with the mngr assets), a code that
+  opens the workspace on a phone (the shell app's sharing address; a
+  workspace with none is told how to get one instead), or a link out with a
+  code to follow it from a phone. A
+  card the avatar says stands beside the avatar. A card
   about a control of the Imbue Studio chrome asks the chrome to ring it
-  (`minds:highlight-chrome`) and stands under it, its arrow at where the
+  (`minds:highlight-chrome`; once the card's bubble has arrived, when it
+  travelled there, `frontend/src/model/chromeRing.ts`) and stands under it,
+  its arrow at where the
   chrome says the control is (`minds:locate-chrome-anchor`, answered with
   `minds:chrome-anchor-box`; the shell asks about every control as the
   tour's box comes up and every 400 ms while it is up). A chrome that does
@@ -240,9 +255,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (minimized, or pulled out), the avatar says the card and nothing is ringed.
   The page records the tour as finished as its last card shows and when Exit
   is pressed, and the owner's page does so for a record that reads seen with
-  nothing to resume, when it is a page the tour could begin on (the desktop
-  layout, not a pulled-out window). As the last card shows, and when
-  Exit is pressed on a card before it, the page writes the record and
+  no tour on screen, when it is a page the tour could begin on (the desktop
+  layout, not a pulled-out window). Exit puts the tour away and brings
+  nothing up in its place; a checklist the shell has yet to put up comes with
+  the agent's next work. As the last card shows, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
   the checklist reads its tour item done. The relay asks the shell to start
   the checklist's app first when it is stopped, and to wait for it, so a
@@ -253,8 +269,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   says its windows first open (the desktop's bottom-left corner), and one
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
-  The last card and the exit badge stand above the launcher field, their
-  arrow at it, which puts them over the checklist window while they are up.
+  The last card stands above the launcher field, its tail at it, which puts
+  it over the checklist window while it is up, and rings the field.
   The shell holds the message's type, never an app's name, nothing happens
   when no app registered it, and a relay that fails is logged to the console
   with no notice.
@@ -287,9 +303,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   agent's avatar (`target: "avatar"`), beside it with its arrow at it, whose
   window the shell first brings forward. It is drawn in the tour's box: while
   the tour shows nothing, in place of a coach card that is up, and in place of
-  the tour's last card or its exit badge, which it closes as that card's own
-  button would. During any other tour card, or the pause notice, it is
-  dropped, and it gives way to a tour that starts. The phone layout and a
+  the tour's last card, which it closes as Done would. During any other tour
+  card it is dropped, and it gives way to a tour that starts. The phone layout and a
   pulled-out window's own shell draw no such box, so a request there is
   dropped. A text that is empty or longer than 500 characters, or a place
   that is not exactly one the shell knows, is dropped. The shell names no app
@@ -300,7 +315,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
 offered), `shortcut_names.json` (what each shortcut's app and launch path were

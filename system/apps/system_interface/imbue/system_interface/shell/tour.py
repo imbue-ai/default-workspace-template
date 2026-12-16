@@ -1,5 +1,6 @@
 """What the workspace's show-around tour has done (the new-onboarding spec, section 3.4): whether it has started, the
-card it resumes at when the agent's reply interrupted it, whether it has nothing left to show, and whether the shell
+card it was to resume at (which only a page from a release whose tour the agent's reply paused writes: this release's
+page reads past it and writes none), whether it has nothing left to show, and whether the shell
 has put the onboarding checklist on screen for the agent's first work, in ``tour.json`` under the shell's state
 directory.
 Absent or unusable means it has not run, nothing waits to resume and the checklist has not been put up in a workspace
@@ -45,13 +46,13 @@ class TourProgress(FrozenModel):
     resume_card_id: str | None = Field(
         default=None,
         min_length=1,
-        description="The id of the card the tour resumes at once the agent is working again, after its reply "
-        "interrupted the tour; None when nothing waits to resume",
+        description="The id of the card a tour was to resume at, as a page of a release whose tour the agent's reply "
+        "paused wrote it; None from this release's page, whose tour does not pause",
     )
     is_finished: bool = Field(
         default=False,
         description="Whether the tour has nothing left to show: it was seen to its end or left, or it was seen and "
-        "nothing waits to resume. A tour that waits to resume is not finished",
+        "is on no screen",
     )
     is_checklist_offered: bool = Field(
         default=True,
@@ -64,9 +65,9 @@ class TourProgress(FrozenModel):
 UNSEEN_TOUR: Final[TourProgress] = TourProgress(is_seen=False, resume_card_id=None, is_checklist_offered=False)
 UNOFFERED_TOUR: Final[TourProgress] = TourProgress(is_seen=True, resume_card_id=None)
 
-# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS``, ``_TourDocument.resume_index`` and ``_resume_card_id`` around late
-# February 2027, once a tour paused before this release has had time to resume (the write as it resumes drops the
-# position; files written since never hold one).
+# CLEANUP: drop ``_LEGACY_RESUME_CARD_IDS``, ``_TourDocument.resume_index``, ``_resume_card_id`` and
+# ``TourProgress.resume_card_id`` around late February 2027: the page no longer pauses or resumes a tour, reads past
+# the card a record names and writes none, so they serve only a page of an earlier release that is still loaded.
 # The card each position of a ``resume_index`` resumes at, counting the cards as they stood before the opening card
 # was folded into the agent's and the chat window's and the apps' cards were dropped. A dropped card's position
 # resumes where this tour goes on after the cards before it, so no card that tour had yet to show is skipped.
@@ -82,7 +83,7 @@ _LEGACY_RESUME_CARD_IDS: Final[tuple[str, ...]] = (
     "devices",
     "feedback",
     "providers",
-    "durable",
+    "done",
     "done",
 )
 
