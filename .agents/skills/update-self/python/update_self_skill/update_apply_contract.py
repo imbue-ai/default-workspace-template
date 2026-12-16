@@ -193,8 +193,8 @@ class ApplyMarker:
     merge_ref: str
     target_ref: str | None
     ff_only: bool
-    # The worker's already-built bundles, by the app they belong to (every app's, or none).
-    worker_bundles: dict[str, str] | None
+    # The worker's checkout, whose already-built bundles the apply installs (or none).
+    worker_tree: str | None
     phase: str
     pid: int
     started_at: float
@@ -223,7 +223,7 @@ class ApplyMarker:
             "merge_ref": self.merge_ref,
             "target_ref": self.target_ref,
             "ff_only": self.ff_only,
-            "worker_bundles": self.worker_bundles,
+            "worker_tree": self.worker_tree,
             "phase": self.phase,
             "pid": self.pid,
             "started_at": self.started_at,
@@ -254,7 +254,7 @@ class ApplyMarker:
             merge_ref=str(raw["merge_ref"]),
             target_ref=raw.get("target_ref"),
             ff_only=bool(raw.get("ff_only", False)),
-            worker_bundles=raw.get("worker_bundles"),
+            worker_tree=raw.get("worker_tree"),
             phase=str(raw.get("phase", PHASE_STARTED)),
             pid=int(raw.get("pid", 0)),
             started_at=float(raw.get("started_at", 0.0)),

@@ -221,14 +221,12 @@ needed nontrivial merge work there.**
 
 For the shell, build the frontends in your worktree: `uv sync
 --all-packages`, then `uv run --no-sync app-manifest ensure-frontends`. One npm
-workspace emits all eight bundles: the shell's, the chat app's, the Getting
-Started app's, the Files app's, the Routines app's, the Screen's, the Style
-Guide's, and the Onboarding checklist's. Before you drive it, read
+workspace emits every app's bundle. Before you drive it, read
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/web-frontend-testing.md`.
 
-Those eight bundles are what the lead's apply installs live
-(`--worker-bundle`, one per app, installed only as a set), so name all eight
-locations in your report.
+Those bundles are what the lead's apply installs live (`--worker-tree`,
+installed only as a set), so name your work_dir under built frontend bundles
+in your report, as `worker/report.md` lays out.
 
 ## Customization survival
 
