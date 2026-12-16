@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from ai_integration.codex_models import codex_model_options_path
 from flask.testing import FlaskClient
 
 from imbue.chat.accounts import account_dir
@@ -23,7 +24,6 @@ from imbue.chat.agent_manager import AgentManager
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.harnesses.antigravity.account_binding import write_gemini_api_key
 from imbue.chat.harnesses.auth_flows import AuthFlowService
-from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.main_chat import MAIN_CHAT_NAME
