@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderCallError
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.chat_naming import CHAT_NAMING_FILENAME
@@ -18,7 +20,6 @@ from imbue.chat.chat_naming import shortened_chat_name
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
@@ -48,7 +49,7 @@ class _NamingHarness:
         self,
         tmp_path: Path,
         display_name: str,
-        answers: list[str | OneShotCompletionError],
+        answers: list[str | AICallError],
         executor: Executor | None = None,
     ) -> None:
         self.agent_info: AgentInfo | None = _agent_info(display_name, tmp_path)
@@ -212,9 +213,9 @@ def test_a_message_with_no_subject_leaves_the_minted_name_and_the_next_message_n
 
 
 def test_naming_stops_trying_after_the_attempt_limit(tmp_path: Path) -> None:
-    answers: list[str | OneShotCompletionError] = [
+    answers: list[str | AICallError] = [
         "NONE",
-        OneShotCompletionError("claude -p exited 1"),
+        ProviderCallError("claude -p exited 1"),
         "Rome trip: plan five days in May",
     ]
     harness = _NamingHarness(tmp_path, "Chat 3", answers)

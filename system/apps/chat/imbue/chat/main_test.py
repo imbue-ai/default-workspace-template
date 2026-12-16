@@ -200,10 +200,19 @@ def _distribution_closure(distribution: str) -> set[str]:
     return closure
 
 
+# The library's grok runner imports mngr's grok plugin by design; the chat loads that plugin at start for its own grok
+# binding whatever the library does.
+_LIBRARY_MODULES_ON_MNGR_GROK: Final = frozenset({"ai_integration.harnesses.grok.runner"})
+
+
 @pytest.mark.timeout(60)
 def test_the_ai_library_brings_no_third_party_package_into_the_chats_start_beyond_pydantic_and_imbue_common() -> None:
     at_start = _modules_loaded_by_importing(["imbue.chat.main"])
-    library_modules = sorted(module for module in at_start if module.partition(".")[0] == "ai_integration")
+    library_modules = sorted(
+        module
+        for module in at_start
+        if module.partition(".")[0] == "ai_integration" and module not in _LIBRARY_MODULES_ON_MNGR_GROK
+    )
     loaded_by_library = _modules_loaded_by_importing(library_modules)
     distributions_by_module = importlib.metadata.packages_distributions()
     allowed = _distribution_closure("pydantic") | _distribution_closure("imbue-common")

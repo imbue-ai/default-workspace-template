@@ -26,6 +26,7 @@ from contextlib import contextmanager
 from typing import Any
 from typing import Final
 
+from ai_integration.errors import AICallError
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import PrivateAttr
@@ -40,7 +41,6 @@ from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.models import ChatAccountBinding
 from imbue.chat.models import ChatSnapshot
@@ -422,7 +422,7 @@ class SuggestionGenerator(MutableModel):
         with self._marked_pending(chat_id, end.reply_event_id):
             try:
                 answer = ask()
-            except OneShotCompletionError as e:
+            except AICallError as e:
                 logger.warning("Failed to work out suggestions for chat {}: {}", chat_id, e)
                 answer = ""
         if self._is_answer_overtaken(chat_id, end.reply_event_id):

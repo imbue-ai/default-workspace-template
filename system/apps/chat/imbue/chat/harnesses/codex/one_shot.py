@@ -7,18 +7,14 @@ unless the call is allowed to think; an account offering none runs on its defaul
 """
 
 import re
-import tempfile
-import time
 from collections.abc import Mapping
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from ai_integration.errors import AICallError
-from ai_integration.errors import ProviderTimeoutError
 from ai_integration.harnesses.codex.runner import CodexConfigError
-from ai_integration.harnesses.codex.runner import CodexSandboxMode
+from ai_integration.harnesses.codex.runner import CodexRunner
 from ai_integration.harnesses.codex.runner import read_codex_base_url
-from ai_integration.harnesses.codex.runner import run_codex_exec
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
@@ -27,12 +23,9 @@ from imbue.chat.harnesses.codex.account_models import probe_codex_account_models
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import read_codex_model_options
 from imbue.chat.harnesses.codex.model import write_codex_model_options
-from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
-from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
+from imbue.chat.harnesses.one_shot import HarnessOneShotCompletion
+from imbue.chat.harnesses.one_shot import OneShotCandidate
 from imbue.chat.harnesses.one_shot import OneShotModelTier
-from imbue.chat.harnesses.one_shot import answer_on_first_model
-from imbue.chat.harnesses.one_shot import describe_model_name
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from imbue.mngr_codex.app_server_client import CodexModel
@@ -49,7 +42,6 @@ _MODEL_FAMILY_BY_TIER: Final[Mapping[OneShotModelTier, str]] = {
 _EFFORT_LADDER: Final[tuple[str, ...]] = ("none", "minimal", "low", "medium", "high", "xhigh")
 # The effort a call that is allowed to think runs at: codex takes an effort, not a count of tokens.
 _THINKING_EFFORT: Final = "medium"
-_SLOW_WARNING_SECONDS: Final = 15.0
 
 
 class CodexOneShotChoice(FrozenModel):
@@ -125,56 +117,19 @@ def _account_base_url(account_dir: Path) -> str | None:
         return None
 
 
-class CodexOneShotCompletion(OneShotCompletion):
+class CodexOneShotCompletion(HarnessOneShotCompletion):
     """Runs ``codex exec`` from an empty directory with no tools that can write, and no session kept."""
 
-    def complete(
-        self,
-        account_dir: Path,
-        system_prompt: str,
-        prompt: str,
-        *,
-        model_tier: OneShotModelTier,
-        thinking_token_allowance: int | None,
-        timeout_seconds: float,
-    ) -> str:
-        """The answer on the account's model of the tier; on the default model when that one is refused."""
+    def candidates(
+        self, account_dir: Path, model_tier: OneShotModelTier, thinking_token_allowance: int | None
+    ) -> Sequence[OneShotCandidate]:
+        """The account's model of the tier, then its default model, since the model list read earlier may name a
+        model the account no longer offers."""
         choice = choose_codex_one_shot_model(_account_models(account_dir), model_tier, thinking_token_allowance)
         base_url = _account_base_url(account_dir)
-        # codex exec takes no system prompt of its own, so the instructions lead the prompt.
-        full_prompt = f"{system_prompt}\n\n{prompt}"
-        # The model list read earlier may name a model the account no longer offers.
-        choices = (choice,) if choice.model is None else (choice, CodexOneShotChoice())
-        return answer_on_first_model(
-            choices,
-            lambda each: self._complete_on(each, account_dir, base_url, full_prompt, timeout_seconds),
-            lambda each: describe_model_name(each.model),
+        chosen = OneShotCandidate(
+            runner=CodexRunner(reasoning_effort=choice.effort, base_url=base_url), model=choice.model
         )
-
-    def _complete_on(
-        self, choice: CodexOneShotChoice, account_dir: Path, base_url: str | None, prompt: str, timeout_seconds: float
-    ) -> str:
-        started_at = time.monotonic()
-        try:
-            with tempfile.TemporaryDirectory(prefix="chat_one_shot_") as isolated_dir:
-                outcome = run_codex_exec(
-                    prompt,
-                    account_dir=account_dir,
-                    model=choice.model,
-                    sandbox_mode=CodexSandboxMode.READ_ONLY,
-                    working_dir=Path(isolated_dir),
-                    timeout_seconds=timeout_seconds,
-                    reasoning_effort=choice.effort,
-                    base_url=base_url,
-                )
-        # Ahead of OSError, which a ProviderTimeoutError (a TimeoutError) also is.
-        except ProviderTimeoutError as e:
-            raise OneShotCompletionTimeoutError(str(e)) from e
-        except AICallError as e:
-            raise OneShotCompletionError(str(e)) from e
-        except OSError as e:
-            raise OneShotCompletionError(f"codex exec could not run: {e}") from e
-        elapsed_seconds = time.monotonic() - started_at
-        if elapsed_seconds > _SLOW_WARNING_SECONDS:
-            logger.warning("codex one-shot completion took {:.1f}s", elapsed_seconds)
-        return outcome.text.strip()
+        if choice.model is None:
+            return (chosen,)
+        return (chosen, OneShotCandidate(runner=CodexRunner(base_url=base_url), model=None))

@@ -2,10 +2,12 @@ import json
 from pathlib import Path
 
 import pytest
+from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderAuthError
+from ai_integration.errors import ProviderTimeoutError
+from ai_integration.errors import ProviderUsageLimitError
 
 from imbue.chat.harnesses.claude.one_shot import ClaudeOneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
-from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.testing import put_stand_in_cli_on_path
 
@@ -117,17 +119,57 @@ def test_complete_moves_down_the_preference_list_to_the_accounts_default(
 def test_complete_raises_with_every_models_failure_when_none_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    put_stand_in_cli_on_path(tmp_path, "claude", "echo 'Not logged in' >&2; exit 1", monkeypatch)
+    log_path = put_stand_in_cli_on_path(
+        tmp_path, "claude", "echo 'API Error: 529 Overloaded' >&2; exit 1", monkeypatch
+    )
 
-    with pytest.raises(OneShotCompletionError, match="haiku: .*default model: .*Not logged in"):
+    with pytest.raises(AICallError, match="haiku: .*default model: .*529 Overloaded"):
         _name_a_chat(tmp_path / "account")
+
+    assert len(log_path.read_text().splitlines()) == 2
+
+
+# What claude -p prints for a plan at its usage limit (2.1.328): an error result on stdout, nothing on stderr.
+_USAGE_LIMIT_RESULT = json.dumps(
+    {
+        "type": "result",
+        "subtype": "success",
+        "is_error": True,
+        "api_error_status": 429,
+        "api_error": "usage_limit_reached",
+        "result": "You've hit your 5-hour limit · resets 1:50pm (America/Los_Angeles)",
+        "total_cost_usd": 0,
+    }
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "raised"),
+    [
+        pytest.param('cat "$STUB_RESULT_PATH"; exit 1', ProviderUsageLimitError, id="usage-limit"),
+        pytest.param("echo 'Not logged in' >&2; exit 1", ProviderAuthError, id="signed-out"),
+    ],
+)
+def test_a_failure_the_account_itself_causes_is_raised_without_asking_another_model(
+    body: str, raised: type[AICallError], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The account's default model would fail the same way, so asking it only makes the caller wait."""
+    result_path = tmp_path / "result.json"
+    result_path.write_text(_USAGE_LIMIT_RESULT)
+    monkeypatch.setenv("STUB_RESULT_PATH", str(result_path))
+    log_path = put_stand_in_cli_on_path(tmp_path, "claude", body, monkeypatch)
+
+    with pytest.raises(raised):
+        _name_a_chat(tmp_path / "account")
+
+    assert len(log_path.read_text().splitlines()) == 1
 
 
 def test_complete_raises_for_an_error_result_on_every_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     error_result = json.dumps({"type": "result", "subtype": "error_during_execution", "is_error": True})
     log_path = put_stand_in_cli_on_path(tmp_path, "claude", f"echo '{error_result}'", monkeypatch)
 
-    with pytest.raises(OneShotCompletionError, match="haiku: .*error result.*default model: .*error result"):
+    with pytest.raises(AICallError, match="haiku: .*error result.*default model: .*error result"):
         _name_a_chat(tmp_path / "account")
 
     assert len(log_path.read_text().splitlines()) == 2
@@ -140,9 +182,7 @@ def test_complete_raises_with_every_models_failure_when_claude_is_not_installed(
     empty_bin_dir.mkdir()
     monkeypatch.setenv("PATH", str(empty_bin_dir))
 
-    with pytest.raises(
-        OneShotCompletionError, match="haiku: claude -p could not run: .*default model: claude -p could"
-    ):
+    with pytest.raises(AICallError, match="haiku: could not start claude: .*default model: could not start claude"):
         _name_a_chat(tmp_path / "account")
 
 
@@ -152,7 +192,7 @@ def test_complete_gives_up_at_the_callers_timeout_without_asking_another_model(
 ) -> None:
     log_path = put_stand_in_cli_on_path(tmp_path, "claude", "exec sleep 30", monkeypatch)
 
-    with pytest.raises(OneShotCompletionTimeoutError, match="within 1s"):
+    with pytest.raises(ProviderTimeoutError, match="within 1s"):
         ClaudeOneShotCompletion().complete(
             tmp_path / "account",
             "Name this chat.",

@@ -6,6 +6,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderCallError
+from ai_integration.errors import ProviderTimeoutError
 
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.chat_seed import SeedRole
@@ -15,7 +18,6 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.models import ActiveAgentSnapshot
 from imbue.chat.models import ChatAccountBinding
@@ -360,7 +362,7 @@ _TWO_SUGGESTIONS = (
 class _GenerationHarness:
     """The generator's collaborators, as a test drives them: one chat, its transcript, and a scripted model."""
 
-    def __init__(self, tmp_path: Path, answers: list[str | OneShotCompletionError]) -> None:
+    def __init__(self, tmp_path: Path, answers: list[str | AICallError]) -> None:
         self.chat_files_root = tmp_path / "chats"
         self.settings = ChatSettings()
         self.snapshot: ChatSnapshot | None = make_chat_snapshot(str(_CHAT_ID))
@@ -503,7 +505,7 @@ def test_an_answer_with_no_suggestions_tells_the_pages_nothing_when_no_set_was_s
 
 
 def test_a_failed_call_leaves_no_set_and_is_not_tried_again_for_the_same_reply(tmp_path: Path) -> None:
-    harness = _GenerationHarness(tmp_path, [OneShotCompletionError("claude -p exited 1"), _TWO_SUGGESTIONS])
+    harness = _GenerationHarness(tmp_path, [ProviderCallError("claude -p exited 1"), _TWO_SUGGESTIONS])
     harness.store_a_set_after("a0")
 
     harness.end_turn()
@@ -515,7 +517,7 @@ def test_a_failed_call_leaves_no_set_and_is_not_tried_again_for_the_same_reply(t
 
 
 def test_the_next_reply_is_asked_about_after_a_failed_call(tmp_path: Path) -> None:
-    harness = _GenerationHarness(tmp_path, [OneShotCompletionError("timed out"), _TWO_SUGGESTIONS])
+    harness = _GenerationHarness(tmp_path, [ProviderTimeoutError("timed out"), _TWO_SUGGESTIONS])
     harness.end_turn()
     assert harness.events is not None
     harness.events.extend([_user("u2", "Yes please"), _assistant("a2", "Reminders are on.")])

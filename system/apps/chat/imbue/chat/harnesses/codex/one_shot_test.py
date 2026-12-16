@@ -2,14 +2,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderAuthError
+from ai_integration.errors import ProviderTimeoutError
 
 from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import write_codex_model_options
 from imbue.chat.harnesses.codex.one_shot import CodexOneShotChoice
 from imbue.chat.harnesses.codex.one_shot import CodexOneShotCompletion
 from imbue.chat.harnesses.codex.one_shot import choose_codex_one_shot_model
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
-from imbue.chat.harnesses.one_shot import OneShotCompletionTimeoutError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.testing import put_stand_in_cli_on_path
 from imbue.mngr_codex.app_server_client import CodexModel
@@ -228,7 +229,7 @@ def test_complete_raises_when_codex_answers_nothing(tmp_path: Path, monkeypatch:
     account_dir = _account_offering(tmp_path, _model("gpt-6-sol", is_default=True))
     put_stand_in_cli_on_path(tmp_path, "codex", "cat > /dev/null\n" + _EMPTY_ANSWER_EVENTS, monkeypatch)
 
-    with pytest.raises(OneShotCompletionError, match="no answer"):
+    with pytest.raises(AICallError, match="no answer"):
         _name_a_chat(account_dir)
 
 
@@ -236,10 +237,26 @@ def test_complete_raises_with_both_models_failures_when_neither_answers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
-    put_stand_in_cli_on_path(tmp_path, "codex", 'cat > /dev/null; echo "401 Unauthorized" >&2; exit 1', monkeypatch)
+    put_stand_in_cli_on_path(
+        tmp_path, "codex", 'cat > /dev/null; echo "500 Internal Server Error" >&2; exit 1', monkeypatch
+    )
 
-    with pytest.raises(OneShotCompletionError, match="gpt-6-luna: .*401.*default model: .*401"):
+    with pytest.raises(AICallError, match="gpt-6-luna: .*500.*default model: .*500"):
         _name_a_chat(account_dir)
+
+
+def test_a_refused_sign_in_is_raised_without_asking_the_default_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
+    log_path = put_stand_in_cli_on_path(
+        tmp_path, "codex", 'cat > /dev/null; echo "401 Unauthorized" >&2; exit 1', monkeypatch
+    )
+
+    with pytest.raises(ProviderAuthError, match="401 Unauthorized"):
+        _name_a_chat(account_dir)
+
+    assert len(log_path.read_text().splitlines()) == 1
 
 
 def test_complete_gives_up_at_the_callers_timeout_without_asking_the_default_model(
@@ -248,7 +265,7 @@ def test_complete_gives_up_at_the_callers_timeout_without_asking_the_default_mod
     account_dir = _account_offering(tmp_path, _model("gpt-6-luna"))
     log_path = put_stand_in_cli_on_path(tmp_path, "codex", "exec sleep 30", monkeypatch)
 
-    with pytest.raises(OneShotCompletionTimeoutError, match="within 1s"):
+    with pytest.raises(ProviderTimeoutError, match="within 1s"):
         CodexOneShotCompletion().complete(
             account_dir,
             "Name this chat.",

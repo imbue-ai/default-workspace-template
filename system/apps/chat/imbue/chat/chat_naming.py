@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
+from ai_integration.errors import AICallError
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import PrivateAttr
@@ -34,7 +35,6 @@ from pydantic import ValidationError
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
@@ -355,7 +355,7 @@ class ChatNamer(MutableModel):
                 thinking_token_allowance=None,
                 timeout_seconds=_COMPLETION_TIMEOUT_SECONDS,
             )
-        except OneShotCompletionError as e:
+        except AICallError as e:
             logger.warning("Failed to generate a name for chat {}: {}", chat_id, e)
             self._record_attempt(chat_dir)
             return

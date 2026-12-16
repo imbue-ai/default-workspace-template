@@ -1,15 +1,16 @@
 from collections.abc import Callable
 from pathlib import Path
 
+from ai_integration.errors import AICallError
+
 from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 
 
 class ScriptedOneShotCompletion(OneShotCompletion):
     """Answers each call with the next scripted answer (an exception is raised instead), recording what was asked."""
 
-    def __init__(self, answers: list[str | OneShotCompletionError]) -> None:
+    def __init__(self, answers: list[str | AICallError]) -> None:
         self.answers = answers
         self.prompts: list[str] = []
         self.system_prompts: list[str] = []
@@ -37,6 +38,6 @@ class ScriptedOneShotCompletion(OneShotCompletion):
         if self.on_call is not None:
             self.on_call()
         answer = self.answers.pop(0)
-        if isinstance(answer, OneShotCompletionError):
+        if isinstance(answer, AICallError):
             raise answer
         return answer
