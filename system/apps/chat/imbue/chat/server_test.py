@@ -109,7 +109,8 @@ from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.claude.activity import CLAUDE_STARTUP_READY_MARKER
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
@@ -5377,7 +5378,7 @@ def test_launching_the_first_run_chat_by_its_first_message_is_no_second_chat(
     seeded = _first_run_chat_id(state_of(app).agent_manager)
 
     launched = client.post(
-        "/api/chats/create", json={"chat_id": seeded, "message": "See what Studio can do", "client_id": "client-1"}
+        "/api/chats/create", json={"chat_id": seeded, "message": START_LEARN_LABEL, "client_id": "client-1"}
     )
     _wait_for_creates_to_finish(state_of(app).agent_manager)
 
@@ -5540,14 +5541,14 @@ def test_a_first_run_chat_awaiting_its_first_agent_answers_its_start_suggestions
                 "is_recommended": False,
             },
             {
-                "suggestion_id": "start-ideas",
-                "label": "Get ideas for what to make",
+                "suggestion_id": "start-showcase",
+                "label": "See what others have made",
                 "action": None,
                 "is_recommended": False,
             },
             {
-                "suggestion_id": "start-features",
-                "label": "See what Studio can do",
+                "suggestion_id": "start-learn",
+                "label": "Learn about Studio",
                 "action": None,
                 "is_recommended": False,
             },
@@ -5576,11 +5577,11 @@ def test_a_first_message_that_launches_the_first_run_chat_moves_its_tree(
     chat_id = _first_run_chat_id(manager)
     assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.START
 
-    response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": "Get ideas for what to make"})
+    response = client.post("/api/chats/create", json={"chat_id": chat_id, "message": START_SHOWCASE_LABEL})
     wait_until_true(lambda: manager.get_provisional_chat(chat_id) is None, 10, "the provisional chat's completion")
 
     assert response.status_code == 201
-    assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.CATEGORIES
+    assert manager.get_first_run_tree_step(ChatId(chat_id)) is FirstRunTreeStep.DONE
 
 
 def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_one_does_not(
@@ -5594,18 +5595,18 @@ def test_a_send_held_for_the_first_run_chats_agent_moves_its_tree_and_a_refused_
     chat_id = ChatId(_first_run_chat_id(manager))
 
     # Awaiting its first send, the chat has no agent to take a message through this route.
-    refused = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    refused = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
     step_after_the_refusal = manager.get_first_run_tree_step(chat_id)
     with manager._lock:
         manager._provisional_chats[chat_id] = manager._provisional_chats[chat_id].model_copy_update(
             to_update(manager._provisional_chats[chat_id].field_ref().phase, ProvisionalChatPhase.CREATING)
         )
-    held = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    held = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
 
     assert refused.status_code == 404
     assert step_after_the_refusal is FirstRunTreeStep.START
     assert held.status_code == 202
-    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
 
 
 def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
@@ -5620,15 +5621,16 @@ def test_a_first_run_chats_tree_moves_with_a_delivered_send_and_with_an_intakes(
     mark_first_run_seed(manager.chat_files_root / chat_id)
     write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
-    sent = client.post(f"/api/chats/{chat_id}/message", json={"message": "Get ideas for what to make"})
+    sent = client.post(f"/api/chats/{chat_id}/message", json={"message": START_SHOWCASE_LABEL})
     step_after_the_send = manager.get_first_run_tree_step(chat_id)
-    intake = _intake(client, message="Sales, Money, ", target="chat_selector", is_delivery_awaited=True)
+    write_first_run_tree(manager.chat_files_root / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
+    intake = _intake(client, message=START_LEARN_LABEL, target="chat_selector", is_delivery_awaited=True)
 
     assert sent.status_code == 200
-    assert step_after_the_send is FirstRunTreeStep.CATEGORIES
+    assert step_after_the_send is FirstRunTreeStep.DONE
     assert intake.status_code == 200
-    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CONNECTORS
-    assert messenger.sent == [(chat_id, "Get ideas for what to make"), (chat_id, "Sales, Money, ")]
+    assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+    assert messenger.sent == [(chat_id, START_SHOWCASE_LABEL), (chat_id, START_LEARN_LABEL)]
 
 
 _NO_SUGGESTIONS: Final[dict[str, Any]] = {
@@ -6722,8 +6724,8 @@ def test_a_chat_discarded_while_a_page_connects_is_replayed_as_its_record_then_i
 def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stands_and_whether_it_asked_for_the_tour(
     app: Flask, client: FlaskClient
 ) -> None:
-    """The chat root tells the shell from this, so a page that connects mid-tree, or after the tree ended asking
-    for the tour, learns it without a push."""
+    """The chat root tells the shell from this, so a page that connects mid-tree, or after an older build ended the
+    tree asking for the tour, learns it without a push."""
     chat_id = _first_run_chat_id(state_of(app).agent_manager)
 
     def replayed_chat_list() -> dict[str, Any]:
@@ -6741,7 +6743,9 @@ def test_the_chat_list_a_page_connects_to_says_where_the_first_conversation_stan
         return chat_list["is_first_conversation_pending"], chat_list["is_tour_asked_by_first_conversation"]
 
     replayed_at_the_start = replayed_chat_list()
-    state_of(app).agent_manager.advance_first_run_tree(ChatId(chat_id), START_FEATURES_LABEL)
+    write_first_run_tree(
+        state_of(app).agent_manager.chat_files_root / chat_id, FirstRunTreeStep.DONE, is_tour_asked=True
+    )
 
     assert pending_and_tour_asked(replayed_at_the_start) == (True, False)
     assert pending_and_tour_asked(replayed_chat_list()) == (False, True)

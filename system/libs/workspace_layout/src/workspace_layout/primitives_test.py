@@ -88,10 +88,28 @@ def test_participant_keys_refuse_what_a_file_name_or_a_path_segment_cannot_carry
 
 
 def test_a_first_chat_suggestion_id_is_one_of_the_first_conversations_own_and_never_words() -> None:
-    for value in ("start-describe", "start-ideas", "start-features", "show-ideas", "more-ideas", "something-else"):
+    for value in (
+        "start-describe",
+        "start-showcase",
+        "start-learn",
+        "start-ideas",
+        "start-features",
+        "show-ideas",
+        "more-ideas",
+        "something-else",
+    ):
         assert FirstChatSuggestionId(value) == value
     assert FirstChatSuggestionId("idea-1") == "idea-1"
     assert FirstChatSuggestionId("idea-12") == "idea-12"
-    for other in ("Show me some ideas", "generated-1", "build_app", "idea-0", "idea-100", "", "start-ideas "):
+    for other in (
+        "Show me some ideas",
+        "generated-1",
+        "build_app",
+        "idea-0",
+        "idea-100",
+        "",
+        "start-ideas ",
+        "start-other",
+    ):
         with pytest.raises(InvalidLayoutValueError):
             FirstChatSuggestionId(other)

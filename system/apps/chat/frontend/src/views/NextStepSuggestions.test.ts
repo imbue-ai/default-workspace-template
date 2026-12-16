@@ -72,13 +72,13 @@ function reply(eventId: string): TranscriptEvent {
 }
 
 function userMessage(eventId: string, display?: "skill_expansion"): TranscriptEvent {
-  return userMessageFixture(eventId, "See what Studio can do", display);
+  return userMessageFixture(eventId, "Learn about Studio", display);
 }
 
 const START_SUGGESTIONS = [
   { suggestion_id: "start-describe", label: "Describe what you want to make", is_recommended: false },
-  { suggestion_id: "start-ideas", label: "Get ideas for what to make", is_recommended: false },
-  { suggestion_id: "start-features", label: "See what Studio can do", is_recommended: false },
+  { suggestion_id: "start-showcase", label: "See what others have made", is_recommended: false },
+  { suggestion_id: "start-learn", label: "Learn about Studio", is_recommended: false },
 ];
 
 /** What the chat app answers with one set stored, which is also all it remembers. */
@@ -233,7 +233,7 @@ describe("whether the chat's turn is done, for its suggestions", () => {
     expect(isTurnDoneForSuggestions(CHAT)).toBe(false);
     mocks.isLaunchInFlight = false;
 
-    addOutgoing(CHAT, "See what Studio can do");
+    addOutgoing(CHAT, "Learn about Studio");
     expect(isTurnDoneForSuggestions(CHAT)).toBe(false);
   });
 
@@ -251,7 +251,7 @@ describe("whether the chat's turn is done, for its suggestions", () => {
     mocks.provisional = provisionalChatFixture(CHAT, {
       phase: "creating",
       is_seeded: true,
-      message: "See what Studio can do",
+      message: "Learn about Studio",
     });
     expect(isTurnDoneForSuggestions(CHAT)).toBe(false);
 
@@ -259,7 +259,7 @@ describe("whether the chat's turn is done, for its suggestions", () => {
     mocks.provisional = provisionalChatFixture(CHAT, {
       phase: "creating",
       is_seeded: true,
-      held_sends: [{ message_id: "m-1", text: "See what Studio can do" }],
+      held_sends: [{ message_id: "m-1", text: "Learn about Studio" }],
     });
     expect(isTurnDoneForSuggestions(CHAT)).toBe(false);
 
@@ -268,7 +268,7 @@ describe("whether the chat's turn is done, for its suggestions", () => {
     expect(isTurnDoneForSuggestions(CHAT)).toBe(false);
     mocks.isLaunchInFlight = false;
 
-    addOutgoing(CHAT, "See what Studio can do");
+    addOutgoing(CHAT, "Learn about Studio");
     expect(isTurnDoneForSuggestions(CHAT)).toBe(false);
   });
 
@@ -410,13 +410,13 @@ describe("the next-step strip", () => {
     click(".suggestion-pill:nth-child(2)");
 
     expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
-    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Get ideas for what to make");
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "See what others have made");
   });
 
   it("leaves the composer at once when a message is sent, with nothing left there to open it by", async () => {
     await load();
 
-    addOutgoing(CHAT, "See what Studio can do");
+    addOutgoing(CHAT, "Learn about Studio");
     draw();
 
     expect(pillLabels()).toEqual([]);
@@ -437,7 +437,7 @@ describe("the next-step strip", () => {
 
   it("stays away when the turn the send opened ends, and shows nothing for a reply the stored set is not for", async () => {
     await load();
-    addOutgoing(CHAT, "See what Studio can do");
+    addOutgoing(CHAT, "Learn about Studio");
     draw();
     expect(root.querySelector(".suggestion-strip")).toBeNull();
 
