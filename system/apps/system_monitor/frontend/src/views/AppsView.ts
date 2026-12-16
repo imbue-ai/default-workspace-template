@@ -37,12 +37,23 @@ function appSize(bytes: number): string {
   return bytes > 0 && bytes < MB / 2 ? "<1 MB" : size(bytes);
 }
 
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+/** The icon's markup with the SVG namespace on its root: an image is read as XML and draws nothing without it, and
+ * the registry accepts a bare ``<svg>`` (which the launcher inlines as HTML). */
+export function imageSvg(icon: string): string {
+  const markup = icon.trim();
+  const openingTag = /^<svg\b[^>]*>/.exec(markup)?.[0] ?? "";
+  if (/\sxmlns\s*=/.test(openingTag)) return markup;
+  return markup.replace(/^<svg\b/, `<svg xmlns="${SVG_NAMESPACE}"`);
+}
+
 function appIcon(app: AppEntry): m.Children {
   if (app.icon === "") return m("span", { class: "inline-block size-7 shrink-0 rounded-md bg-surface-sunken" });
   // An image, so the manifest's SVG is drawn and never run.
   return m("img", {
     class: "size-7 shrink-0",
-    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(app.icon)}`,
+    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(imageSvg(app.icon))}`,
     alt: "",
   });
 }

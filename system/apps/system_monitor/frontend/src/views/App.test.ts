@@ -10,6 +10,7 @@ import type { AppEntry, AppsResponse, DiskResponse, StatsResponse } from "../mod
 import { EVERY_MS, MonitorModel, SCANNING_EVERY_MS, viewOf, type MonitorHost } from "../models/monitor";
 import { GB, MB, diskOf, scanOf, statsOf } from "../testing/records";
 import { App } from "./App";
+import { imageSvg } from "./AppsView";
 
 const requests: string[] = [];
 const bodies: unknown[] = [];
@@ -490,6 +491,13 @@ describe("the apps view", () => {
     memory_bytes: null,
     disk_bytes: null,
   };
+
+  it("draws an icon registered without the SVG namespace as an image that has it", () => {
+    expect(imageSvg('<svg viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>')).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 2h20v20H2z"/></svg>',
+    );
+    expect(imageSvg(bookTracker.icon)).toBe(bookTracker.icon);
+  });
 
   it("is reached from the overview", async () => {
     const { root } = await openPage("/");
