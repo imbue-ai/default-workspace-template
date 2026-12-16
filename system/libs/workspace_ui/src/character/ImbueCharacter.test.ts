@@ -4,7 +4,7 @@ import { drawnBody, drawnShadow, paintCount } from "../testing/canvas";
 import { mountView, unmountViews } from "../testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Reach, readInk, SHADOW_REACH } from "./characterView";
+import { BODY_REACH, type Reach, readInk, SHADOW_REACH } from "./characterView";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";
 
 /** A media query whose answer a test sets. */
@@ -201,6 +201,58 @@ describe("the character", () => {
     await runFrames(40);
     expect(paintCount(root)).toBeGreaterThan(held + 20);
     expect(bodyPath(root)).not.toEqual(heldPath);
+  });
+});
+
+describe("its canvases", () => {
+  function canvasesOf(root: HTMLElement): { body: Element | null; shadow: Element | null } {
+    return {
+      body: root.querySelector("[data-character-body]"),
+      shadow: root.querySelector("[data-character-shadow]"),
+    };
+  }
+
+  it("carry the pixels its laid-out box needs on this screen, and more for a magnification", () => {
+    const reportWidth = layOutAt();
+    vi.stubGlobal("devicePixelRatio", 2);
+    let magnification = 1;
+    const root = mountView(() => m(ImbueCharacter, { size: 100, mood: "idle", magnification }));
+    reportWidth(100);
+    // 100 CSS px across two radii, at two device pixels to one.
+    const { body, shadow } = canvasesOf(root);
+    expect(backingOf(body)).toEqual(backingFor(BODY_REACH, 100));
+    expect(backingOf(shadow)).toEqual(backingFor(SHADOW_REACH, 100));
+
+    magnification = 1.5;
+    m.redraw.sync();
+    expect(backingOf(body)).toEqual(backingFor(BODY_REACH, 150));
+    expect(backingOf(shadow)).toEqual(backingFor(SHADOW_REACH, 150));
+  });
+
+  it("refit when the screen's pixel density changes, and watch for the next change", () => {
+    const reportWidth = layOutAt();
+    const queries = new Map<string, ReturnType<typeof stubQuery>>();
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((media: string) => {
+        const query = stubQuery(false);
+        queries.set(media, query);
+        return query;
+      }),
+    );
+    vi.stubGlobal("devicePixelRatio", 1);
+    const root = render({ size: 100 });
+    reportWidth(100);
+    const { body } = canvasesOf(root);
+    expect(backingOf(body)).toEqual(backingFor(BODY_REACH, 50));
+
+    // The window moved to a denser screen: the query for the old density stops matching.
+    vi.stubGlobal("devicePixelRatio", 2);
+    const was = queries.get("(resolution: 1dppx)");
+    for (const listener of [...(was?.listeners ?? [])]) listener();
+    expect(backingOf(body)).toEqual(backingFor(BODY_REACH, 100));
+    expect(was?.listeners.size).toBe(0);
+    expect(queries.get("(resolution: 2dppx)")?.listeners.size).toBe(1);
   });
 });
 
