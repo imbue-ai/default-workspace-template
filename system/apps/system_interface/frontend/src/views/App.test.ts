@@ -2394,7 +2394,7 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     expect(animations.map((animation) => animation.element)).toContain(avatar());
   });
 
-  it("slides the window in alone when the avatar is docked in the taskbar", async () => {
+  it("slides the window in alone when the avatar is in the taskbar", async () => {
     desktopWithTheChecklistPutAway();
     socket
       .deliver()

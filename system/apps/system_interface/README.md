@@ -205,7 +205,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   introduced the same way; one already on screen is not. A press on the
   desktop, the tour, a page holding or flying the avatar, or the window
   leaving the screen ends the visit at once, the avatar home; when the
-  avatar cannot visit (docked, an image design, or no room beside the
+  avatar cannot visit (in the taskbar, an image design, or no room beside the
   window) the window slides in alone, and with reduced motion asked for
   nothing of it happens. The
   tour's own begin below waits for nothing.

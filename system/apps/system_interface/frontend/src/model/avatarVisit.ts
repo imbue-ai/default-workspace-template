@@ -104,7 +104,7 @@ export interface VisitConditions {
   readonly isWindowShown: boolean;
   readonly isMotionWelcome: boolean;
   readonly isDocumentVisible: boolean;
-  /** The avatar floats over the desktop drawn as the agent's character: not docked, and no image design. */
+  /** The avatar floats over the desktop drawn as the agent's character: not moved to the taskbar, and no image design. */
   readonly isAvatarFloatingCharacter: boolean;
   /** A page draws the character itself (``shell:avatar-hold``). */
   readonly isAvatarHeld: boolean;
