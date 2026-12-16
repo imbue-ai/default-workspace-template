@@ -591,6 +591,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Margin",
     author: "Rose",
     repositoryUrl: "https://github.com/roseshannon/margin",
+    kind: "template",
     summary: "A simple back office for freelancers that turns tracked hours into invoices.",
     description:
       "Time tracking, clients, contracts and monthly invoices for freelancers in one window: start a timer as you work, keep each client's rate and weekly cap straight, and on the first of the month get a correct invoice and its email ready to send.",
@@ -628,6 +629,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Reel Maker",
     author: "Bowei",
     repositoryUrl: "https://github.com/boweiliu/reel-maker-template",
+    kind: "app",
     summary: "Turn an app you built into a short vertical reel, script to final cut.",
     description:
       "A guided way to make a Reels, TikTok or Shorts video about an app you built: answer a few questions, watch the script play as a storyboard, film your take on your phone, and get the finished reel back ready to share.",
@@ -667,6 +669,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Dither",
     author: "Rose",
     repositoryUrl: "https://github.com/roseshannon/dither",
+    kind: "template",
     summary: "A simple drawing canvas where everything you draw comes out in crisp dots.",
     description:
       "An endless black-and-white drawing canvas made for iPad and Apple Pencil: every mark comes out in crisp dots like an old paint program, pressing harder lays down denser ink, and any drawing can switch to glyphs, a grid or new colours.",
