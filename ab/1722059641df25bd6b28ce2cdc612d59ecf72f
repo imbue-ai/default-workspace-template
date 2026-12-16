@@ -1,6 +1,6 @@
 {
   "recipe:417361125162e32e": {
-    "image_id": "im-6Alre5PP7zEDSZZMqvOmXF",
+    "image_id": "im-omDIeN0va6y6h9y0N2jQaP",
     "recipe": {
       "builder": {
         "modal": {
@@ -23,6 +23,6 @@
     },
     "config_path": "offload-modal.toml",
     "offload_version": "0.10.0",
-    "built_at": "2026-12-16T19:49:22Z"
+    "built_at": "2026-12-16T19:56:52Z"
   }
 }
