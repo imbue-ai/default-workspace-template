@@ -5206,6 +5206,39 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_an_empty_phone_composer_stays_one_line_under_a_placeholder_too_wide_for_it(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """On a phone, a working agent's composer shows its stop button and the placeholder "Type to queue more
+    messages...", which is wider than the box left beside its buttons. The empty composer keeps its buttons beside
+    the box, one line tall, and cuts the placeholder short rather than wrapping it."""
+    _open_phone_chat_root(page, e2e_server)
+    chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
+    textarea = chat.locator(".message-input-textbox")
+    expect(textarea).to_be_visible(timeout=15000)
+
+    def is_shown_working() -> bool:
+        # Announced again until the chat's page shows it: the page may not be listening yet when it is first sent.
+        _set_fixture_agent(e2e_server, "RUNNING", ActivityState.THINKING)
+        return textarea.get_attribute("placeholder") == "Type to queue more messages..."
+
+    wait_for(
+        is_shown_working, timeout=15.0, poll_interval=0.5, error_message="the chat never showed its agent working"
+    )
+    expect(chat.locator(".message-input-stop-button")).to_be_visible()
+
+    expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
+    line_height_px = textarea.evaluate("(box) => parseFloat(getComputedStyle(box).lineHeight)")
+    assert textarea.evaluate("(box) => box.clientHeight - box.scrollHeight") == 0
+    assert _box(textarea)["bottom"] - _box(textarea)["top"] < 2 * line_height_px
+
+    # A draft as wide as the placeholder is text, and still wraps under the buttons.
+    textarea.fill("Type to queue more messages...")
+    expect(chat.locator(".message-input-row")).to_have_attribute("data-stacked", "")
+    textarea.fill("")
+    expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
+
+
 def test_a_phone_send_leaves_the_focus_in_the_composer(e2e_server: RunningWorkspace, page: Page) -> None:
     """On a phone, a tap on the send button sends without taking the focus from the composer: moving it to the button
     would close the on-screen keyboard, only for the composer to raise it again once the message is away."""
