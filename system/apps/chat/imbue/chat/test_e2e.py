@@ -1120,8 +1120,8 @@ _RECORD_WHETHER_THE_WELCOME_IS_STAGED_JS = """
 
 _WELCOME_MESSAGE_STARTS = ("Hi, I'm your Studio agent.", "With Studio you can", "How do you want to start?")
 
-# The ink the welcome character's body is painted with, and the primary colour the chat page resolves, which is the workspace
-# colour's.
+# The ink the welcome character's body is painted with, and the primary colour the chat page resolves, which is the
+# workspace colour's.
 _WELCOME_CHARACTER_AND_PRIMARY_FILLS_JS = """
 () => {
   const body = document.querySelector('[data-welcome-character] [data-character-body]');
