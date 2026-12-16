@@ -2,8 +2,9 @@
  * What the avatar says while it visits a window (``model/avatarVisit.ts``): a speech bubble at the avatar's right,
  * centred on it, its tail pointing back at it, drawn as the tour's bubble is (``bubbleView``) and holding no control.
  * It lies in the floating entries' layer, placed from the avatar's own box, so it moves with the avatar, and takes no
- * press. A polite live region is there for the whole visit, so each line is read out as it is said. Each line fades in
- * as it is said; every line's height is measured from the start, so the bubble takes each one's size as it comes.
+ * press. A polite live region is there from the avatar's arrival at the window, before its first line, until it
+ * leaves, so each line is read out as it is said. Each line fades in as it is said; every line's height is measured
+ * from the start, so the bubble takes each one's size as it comes.
  */
 
 import m from "mithril";
