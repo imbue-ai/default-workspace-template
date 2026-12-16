@@ -127,8 +127,9 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   `codex exec` runs with that config ignored, so it is given the endpoint as
   `-c openai_base_url=...`. A `config.toml` that cannot be read, or names
   something that is not an http(s) URL, makes the account unusable. A ChatGPT
-  sign-in is only ever used by `codex exec`, with `CODEX_HOME` set to the
-  account folder; the library never reads its tokens or its endpoint.
+  sign-in is only ever used by `codex exec`, and by `codex app-server` asked
+  for the account's models, with `CODEX_HOME` set to the account folder; the
+  library never reads its tokens or its endpoint.
 - **Google.** The account folder holds a sign-in
   (`.gemini/antigravity-cli/antigravity-oauth-token`) or a Gemini API key
   (`gemini_api_key`); the sign-in outranks the key, and an account with neither
@@ -164,8 +165,8 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   workspace's default Anthropic account.
 - A call that cannot be made fails with a typed error (`NoUsableAccountError`,
   `UnsupportedProviderError`, `AccountAndProviderBothNamedError`,
-  `EmptySystemPromptError`, `ModelRequiredError`, `ProviderCallError`,
-  `ProviderTimeoutError`) rather than hanging.
+  `EmptySystemPromptError`, `UnknownEffortError`, `ModelRequiredError`,
+  `ProviderCallError`, `ProviderTimeoutError`) rather than hanging.
 
 ## The mngr `claude -p` session-hook bug
 
@@ -190,8 +191,8 @@ scaling a flow.
 `CODEX_API_KEY` in a `codex exec` process's environment (not `OPENAI_API_KEY`)
 silently switches it to API billing on that key, whatever the account folder
 holds. The library removes `CODEX_API_KEY`, `OPENAI_API_KEY` and
-`CODEX_ACCESS_TOKEN` from the codex child's environment, so only the account
-folder decides how a codex call is billed.
+`CODEX_ACCESS_TOKEN` from the environment of every codex it runs, so only the
+account folder decides how a codex call is billed.
 
 A provider key in a `pi` child's environment (`GROQ_API_KEY`,
 `ANTHROPIC_API_KEY`, ...) can take the call off the account, and

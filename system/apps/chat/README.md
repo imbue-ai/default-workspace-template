@@ -1135,19 +1135,18 @@ that thread, one chat at a time. It asks a model only when all of these hold: ne
 suggestions are switched on; the chat is an agent chat a person talks to (not a room, and not
 one an agent started); the chat is idle, with no permission request, background task, or switch
 pending and nothing queued; the transcript ends on an assistant message that has text and is not
-a provider failure; the stored set is not already for that message; and the chat's harness has a
-`OneShotCompletion`. Whether a page is showing the chat plays no part, so a chat's suggestions
-are there when its user comes back to it.
+a provider failure; the stored set is not already for that message; and the chat runs on an
+account. Whether a page is showing the chat plays no part, so a chat's suggestions are there when
+its user comes back to it.
 
-The question goes to the account the chat runs on, as chat naming's does, and never enters the
-chat's transcript. It runs on a mid-sized model (the one-shot call's `medium` tier: the `sonnet`
-alias for Claude, the newest "terra" model of the account's list for Codex, each falling back to
-the account's default model; for Grok, Antigravity and Pi, the model ai_integration defaults to for
-the account) with an allowance of 20,000 tokens for thinking (for Codex, a `medium` reasoning effort
-where the model offers one; Grok and Antigravity run at their model's own effort, and Pi with
-thinking off), and each model it is asked on has 120 seconds to answer. The system prompt asks
-for a draft,
-a critique, and a shorter second list, usually two or three suggestions, each as a
+The question goes to the account the chat runs on, as chat naming's does, through
+ai_integration's `complete()`, and never enters the chat's transcript. It is asked at `medium`
+effort, which each account runs at its nearest level, with 120 seconds to answer: on an Anthropic
+account on Sonnet (`claude-sonnet-5-5`, the model the pinned Claude Code's `sonnet` alias
+resolves to, an id both `claude -p` and litellm take), and on every other account on the model
+`complete()` picks for it (on a ChatGPT sign-in, the newest "luna" model the account offers). The
+`use-ai-integration` skill's `providers.md` has each account type's model and effort levels. The
+system prompt asks for a draft, a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
 question has a few possible answers gets those answers themselves. The prompt is the end of
 the conversation as tagged turns: the reply, always whole, under up to five turns before it,
@@ -1541,28 +1540,15 @@ ideas" is said, at the list of ideas.
 ## Chat names
 
 A new chat is minted as "Chat N". Its first message is sent, in the background
-and outside the chat, to the cheapest model the chat's account offers
-(`chat_naming.py`, through the harness's `OneShotCompletion`, from an empty
-directory with no session kept, given 60 seconds to answer), and the answer, a
-short title such as "Simple map app", renames the chat the way the rail's
-rename does. Models are named
-by family rather than by id, so a change to a provider's model list moves the
-call to the new model instead of breaking it:
-
-- Claude: `claude -p` with no tools and thinking off, on the `haiku` alias; the
-  account's default model when it refuses that.
-- Codex: `codex exec`, read-only and ignoring the account's config, on the newest
-  "luna" model in the account's own model list (the sidecar a model probe keeps
-  in the account folder, probed once when there is none) at its lowest reasoning
-  effort; the account's default model when it offers no luna, or refuses it.
-- Grok, Antigravity and Pi: ai_integration's `complete()` on the account the
-  chat's folder holds (`harnesses/account_default_one_shot.py`), on the model it
-  defaults to for that account: `grok -p` with no tools for one turn on the
-  account's default model; `agy` on a Google sign-in's default model, an agent
-  turn that keeps the tools needing no approval, such as fetching web pages, or
-  the Gemini API on a Gemini key's small default;
-  `pi` with no tools on its default model for the key's provider. The
-  `use-ai-integration` skill's `providers.md` has each in full.
+and outside the chat, through ai_integration's `complete()` on the chat's
+account (`chat_naming.py`), with effort `off` and 60 seconds to answer, and the
+answer, a short title such as "Simple map app", renames the chat the way the
+rail's rename does. The model is the one `complete()` picks for the account, a
+small one where it picks: `claude-haiku-4-5` with thinking off on a Claude
+sign-in, the newest "luna" model the account offers on a ChatGPT sign-in
+(the account's default when it offers none, or refuses it), and the account's
+or the provider's default elsewhere. The `use-ai-integration` skill's
+`providers.md` has each account type in full.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model
@@ -1598,8 +1584,8 @@ name nobody chose is renamed: exactly "Chat N", or a seed title other than
 user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
-nor retries past the limit. A harness with no `OneShotCompletion` (OpenCode)
-keeps the minted name, and a secondary chat names nothing.
+nor retries past the limit. A chat with no account to ask on keeps the minted
+name, and a secondary chat names nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
 rename runs, the chat no longer counts as wearing a placeholder name, so no

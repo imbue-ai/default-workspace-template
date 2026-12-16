@@ -118,8 +118,7 @@ folder: [references/providers.md](references/providers.md).
   published app that keeps this dependency runs only inside an Imbue Studio
   workspace.
 
-New code imports the library rather than copying `claude_p.py`; existing
-copies keep working.
+New code imports the library rather than copying `claude_p.py`.
 
 ## Scenario 1: one-shot completion
 
@@ -147,7 +146,9 @@ print(result.text, result.billing, result.usage)
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant beside the
   provider's, plus a `--model` override, independent of the chat's `/model`.
-  Each account type's default for `None` is in providers.md.
+- **Effort**: `effort=` (`"off"` to `"max"`) runs at the nearest level the
+  account takes, reported in `result.effort`; `None` keeps the model's own.
+  Default models and levels by account type: providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
   through litellm, but a few on an account a CLI calls, where each worker is a
@@ -157,9 +158,9 @@ print(result.text, result.billing, result.usage)
 - **Errors** (`ai_integration.errors`): `AICallError` and its
   subclasses `NoUsableAccountError`, `UnsupportedProviderError` (an account
   type code cannot call, or an unknown `provider`), `AccountAndProviderBothNamedError`,
-  `EmptySystemPromptError`, `ModelRequiredError` (a `pi` provider with no
-  default model), `ProviderCallError` and `ProviderTimeoutError`. Let them
-  fail the step loudly.
+  `EmptySystemPromptError`, `UnknownEffortError`, `ModelRequiredError` (a `pi`
+  provider with no default model), `ProviderCallError` and
+  `ProviderTimeoutError`. Let them fail the step loudly.
 
 ## Scenario 2: one-shot agentic task
 
@@ -186,9 +187,8 @@ fewer, larger calls rather than one call per item.
 
 ## Scenario 3: full agent
 
-A `launch-task` worker gives the run its own branch and worktree; scenario 2
-runs in the caller's own working directory. Launch the worker synchronously and collect its structured result -- do not wrap
-it; call the script directly:
+A `launch-task` worker gives the run its own branch and worktree. Launch it
+synchronously by calling the script directly, not wrapped:
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch-sync \
@@ -198,8 +198,7 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch-sync
   --timeout 30m --result-json data/.apps/email-triage/fix-123/result.json
 ```
 
-It launches, waits for the worker's finish report in the foreground, writes a JSON
-result (`timed_out`, `type`, `name`, `body`, `branch`, `raw_report`,
+It waits for the worker's finish report, writes a JSON result (`timed_out`, `type`, `name`, `body`, `branch`, `raw_report`,
 `destroy_failed`) to `--result-json`, and destroys the worker and any
 sub-workers it launched (the `mngr/<name>` branch survives; a destroy that
 left something behind sets `destroy_failed` and exits non-zero, with the
@@ -260,8 +259,7 @@ Tell the user before turning on a volume flow, worded by `result.billing`:
   150 would take about 6 minutes and cost about $0.40 on your API key."
 
 Only when the user asks what a subscription flow would cost on a key,
-reprice `result.usage` with litellm's `cost_per_token` for a named model, as an
-estimate.
+estimate it by repricing `result.usage` with litellm's `cost_per_token`.
 
 See [references/billing-and-credentialing.md](references/billing-and-credentialing.md)
 for the billing buckets, whose use a plan sign-in covers, how credentials are
