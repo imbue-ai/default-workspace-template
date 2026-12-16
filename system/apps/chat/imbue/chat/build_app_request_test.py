@@ -49,6 +49,7 @@ def test_text_handed_back_to_a_composer_loses_every_block_and_keeps_the_rest() -
     assert without_build_app_request_block("Reply with anything.\nhello") == "Reply with anything.\nhello"
 
 
+@pytest.mark.frontend
 def test_the_checklist_sends_the_words_the_chat_app_answers() -> None:
     """The checklist's request comes from the shared page library, and the chat app matches the words it delivers:
     one contract kept in two files."""
