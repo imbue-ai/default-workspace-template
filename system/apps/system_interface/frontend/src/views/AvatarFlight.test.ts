@@ -63,7 +63,7 @@ describe("the character in flight", () => {
     expect(element.classList).toContain("fixed");
     expect(element.classList).toContain("z-floating");
     expect(element.getAttribute("aria-hidden")).toBe("true");
-    expect(element.querySelector("svg")).not.toBeNull();
+    expect(element.querySelector('[data-avatar-kind="character"]')).not.toBeNull();
   });
 
   it("flies along its curve into the avatar over the flight's time, easing in and out, and stays landed", () => {
@@ -85,8 +85,8 @@ describe("the character in flight", () => {
   it("brings its shadow in only once it nears the ground, over the same time", () => {
     const root = mountView(() => m(AvatarFlight, { from: FROM, to: TO, mood: "idle" }));
 
-    const shadowGroup = root.querySelector("[data-character-shadow]")?.parentElement;
-    const fade = started.find((animation) => animation.element === shadowGroup);
+    const shadow = root.querySelector("[data-character-shadow]");
+    const fade = started.find((animation) => animation.element === shadow);
     expect(fade?.keyframes).toEqual([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }]);
     expect(fade?.options.duration).toBe(AVATAR_FLIGHT_MS);
     expect(fade?.options.fill).toBe("forwards");

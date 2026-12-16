@@ -59,7 +59,8 @@ describe("AvatarChooserDialog", () => {
     // workspace's own character drawn live, in the theme's avatar colour, and every other design as its image.
     expect([...cells].map((cell) => cell.getAttribute("data-part"))).toEqual(["tile", "tile", "tile"]);
     const pictures = [...cells].map((cell) => cell.querySelector('[data-part="avatar"]')!);
-    expect(pictures.map((picture) => picture.tagName.toLowerCase())).toEqual(["svg", "img", "img"]);
+    expect(pictures.map((picture) => picture.tagName.toLowerCase())).toEqual(["span", "img", "img"]);
+    expect(pictures[0].querySelector("canvas[data-character-body]")).not.toBeNull();
     expect(pictures.map((picture) => picture.getAttribute("data-avatar-kind"))).toEqual([
       "character",
       "image",
@@ -67,7 +68,7 @@ describe("AvatarChooserDialog", () => {
     ]);
     expect(cells[0].querySelector("img")).toBeNull();
     // Drawn live, the character spans as much of its 56 px box as a still's body does of the stills beside it.
-    expect(Number(pictures[0].getAttribute("width"))).toBeCloseTo(56 * STILL_BODY_SPAN);
+    expect(parseFloat((pictures[0] as HTMLElement).style.width)).toBeCloseTo(56 * STILL_BODY_SPAN);
     cells[1].click();
     expect(onSelect).toHaveBeenCalledWith("gummy-seal");
     const source = dialog.querySelector("[data-avatar-source]") as HTMLAnchorElement;

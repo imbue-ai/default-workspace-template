@@ -45,9 +45,8 @@ export const AvatarFlight: m.ClosureComponent<AvatarFlightAttrs> = () => {
           timing,
         ),
       ];
-      // The shadow's group, not the shadow: the character's own loop writes the shadow's opacity every frame.
-      const floor = element.querySelector("[data-character-shadow]")?.parentElement;
-      if (floor != null) {
+      const floor = element.querySelector<HTMLElement>("[data-character-shadow]");
+      if (floor !== null) {
         animations.push(floor.animate([{ opacity: 0 }, { opacity: 0, offset: SHADOW_FROM }, { opacity: 1 }], timing));
       }
     },
@@ -72,7 +71,15 @@ export const AvatarFlight: m.ClosureComponent<AvatarFlightAttrs> = () => {
           },
           "aria-hidden": "true",
         },
-        m(ImbueCharacter, { size: to.width, mood, isAttending: true, interactive: false }),
+        // Laid out at the avatar's size and scaled up from the page's at the start, so it is drawn with the pixels
+        // the bigger of the two needs.
+        m(ImbueCharacter, {
+          size: to.width,
+          mood,
+          isAttending: true,
+          interactive: false,
+          magnification: Math.max(1, from.width / to.width),
+        }),
       );
     },
   };

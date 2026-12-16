@@ -1,31 +1,44 @@
 // @vitest-environment jsdom
 import "../testing/dom";
+import { drawnBody, drawnShadow, paintCount } from "../testing/canvas";
 import { mountView, unmountViews } from "../testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";
 
-/** jsdom has no matching media, and the component asks about reduced motion
- *  at mount; each test says which answer it wants. What this returns changes
- *  the answer later, as the user changing the setting would. */
-function setReducedMotion(isReduced: boolean): (isNowReduced: boolean) => void {
+/** A media query whose answer a test sets. */
+function stubQuery(matches: boolean): {
+  matches: boolean;
+  listeners: Set<() => void>;
+  addEventListener: (type: string, listener: () => void) => void;
+  removeEventListener: (type: string, listener: () => void) => void;
+} {
   const listeners = new Set<() => void>();
-  const query = {
-    matches: isReduced,
-    addEventListener: (_type: string, listener: () => void) => {
+  return {
+    matches,
+    listeners,
+    addEventListener: (_type, listener) => {
       listeners.add(listener);
     },
-    removeEventListener: (_type: string, listener: () => void) => {
+    removeEventListener: (_type, listener) => {
       listeners.delete(listener);
     },
   };
+}
+
+/** jsdom has no matching media, and the component asks about reduced motion
+ *  at mount; each test says which answer it wants. What this returns changes
+ *  the answer later, as the user changing the setting would. Every other query
+ *  (the screen's pixel density) is its own, and never changes. */
+function setReducedMotion(isReduced: boolean): (isNowReduced: boolean) => void {
+  const query = stubQuery(isReduced);
   vi.stubGlobal(
     "matchMedia",
-    vi.fn(() => query),
+    vi.fn((media: string) => (media.includes("prefers-reduced-motion") ? query : stubQuery(false))),
   );
   return (isNowReduced) => {
     query.matches = isNowReduced;
-    for (const listener of listeners) listener();
+    for (const listener of [...query.listeners]) listener();
   };
 }
 
@@ -42,17 +55,20 @@ function render(overrides: Partial<ImbueCharacterAttrs> = {}): HTMLElement {
 }
 
 function bodyPath(root: HTMLElement): string {
-  return root.querySelector("[data-character-path]")?.getAttribute("d") ?? "";
+  return drawnBody(root)?.d ?? "";
 }
 
-/** The highest the body got off its resting spot over `count` frames, in viewBox units. */
+/** The box that takes a press: the element itself, since the canvases over it take none. */
+function boxOf(root: HTMLElement): HTMLElement {
+  return root.querySelector('[data-part="avatar"]') as HTMLElement;
+}
+
+/** The highest the body got off its resting spot over `count` frames, in the rig's units. */
 async function highestOver(root: HTMLElement, count: number): Promise<number> {
   let highest = 0;
   for (let i = 0; i < count; i++) {
     await runFrames(1);
-    const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
-    const y = Number(/translate\(-?[\d.]+ (-?[\d.]+)\)/.exec(transform)?.[1] ?? 0);
-    highest = Math.max(highest, -y);
+    highest = Math.max(highest, -(drawnBody(root)?.y ?? 0));
   }
   return highest;
 }
@@ -86,9 +102,8 @@ describe("the character", () => {
   it("answers a press", async () => {
     const root = render();
     await runFrames(2);
-    const svg = root.querySelector("svg") as SVGSVGElement;
     const untouched = bodyPath(root);
-    svg.dispatchEvent(new window.PointerEvent("pointerdown", { pointerId: 1, bubbles: true }));
+    boxOf(root).dispatchEvent(new window.PointerEvent("pointerdown", { pointerId: 1, bubbles: true }));
     await runFrames(3);
     expect(bodyPath(root)).not.toEqual(untouched);
   });
@@ -107,39 +122,76 @@ describe("the character", () => {
   it("stops animating when it goes away", async () => {
     const root = render();
     await runFrames(2);
-    const path = root.querySelector("[data-character-path]") as SVGPathElement;
+    const body = root.querySelector("[data-character-body]") as HTMLCanvasElement;
+    const holder = document.createElement("div");
     unmountViews();
-    const parked = path.getAttribute("d");
+    holder.append(body);
+    const parked = paintCount(holder);
     await runFrames(20);
-    expect(path.getAttribute("d")).toEqual(parked);
+    expect(paintCount(holder)).toEqual(parked);
+  });
+
+  it("holds its last frame while it is out of sight, and moves on once it is back", async () => {
+    let isShown = true;
+    const root = mountView(() => m(ImbueCharacter, { size: 120, mood: "idle", isShown }));
+    await runFrames(2);
+    isShown = false;
+    m.redraw.sync();
+    const held = paintCount(root);
+    const heldPath = bodyPath(root);
+    await runFrames(40);
+    expect(paintCount(root)).toEqual(held);
+    expect(bodyPath(root)).toEqual(heldPath);
+
+    isShown = true;
+    m.redraw.sync();
+    await runFrames(40);
+    expect(paintCount(root)).toBeGreaterThan(held + 20);
+    expect(bodyPath(root)).not.toEqual(heldPath);
   });
 });
 
 describe("wearing the theme", () => {
   it("is the avatar part, drawn in the theme's avatar colours unless told a colour", () => {
     const themed = render();
-    const svg = themed.querySelector("svg") as SVGSVGElement;
-    expect(svg.getAttribute("data-part")).toBe("avatar");
-    expect(svg.getAttribute("data-avatar-kind")).toBe("character");
-    expect((themed.querySelector("[data-character-path]") as SVGPathElement).style.fill).toContain(
+    const box = boxOf(themed);
+    expect(box.getAttribute("data-avatar-kind")).toBe("character");
+    expect(box.getAttribute("role")).toBe("img");
+    expect(box.getAttribute("aria-label")).toBe("imbue character");
+    expect((themed.querySelector("[data-character-body]") as HTMLElement).style.color).toContain(
       "var(--desk-avatar-color",
     );
-    expect((themed.querySelector("stop") as SVGStopElement).style.stopColor).toContain(
+    expect((themed.querySelector("[data-character-shadow]") as HTMLElement).style.color).toContain(
       "var(--desk-avatar-shadow-color",
     );
     unmountViews();
 
     const told = render({ color: "#123456" });
-    expect((told.querySelector("[data-character-path]") as SVGPathElement).style.fill).toBe("rgb(18, 52, 86)");
+    expect((told.querySelector("[data-character-body]") as HTMLElement).style.color).toBe("rgb(18, 52, 86)");
+  });
+
+  it("paints in the ink the page resolves, and again when the page's ink changes", async () => {
+    const root = render();
+    await runFrames(2);
+    const body = root.querySelector("[data-character-body]") as HTMLCanvasElement;
+    const shadow = root.querySelector("[data-character-shadow]") as HTMLCanvasElement;
+    // jsdom resolves no custom property, so the page's resolved ink is set on the canvases directly, as a theme's
+    // stylesheet arriving would leave it, and the transition's end is what reports it.
+    body.style.color = "rgb(1, 2, 3)";
+    shadow.style.color = "rgb(4, 5, 6)";
+    body.dispatchEvent(new window.Event("transitionend"));
+    expect(drawnBody(root)?.fill).toBe("rgb(1, 2, 3)");
+    expect(drawnShadow(root)?.ink).toBe("rgb(4, 5, 6)");
+    // The loop paints with it from then on, not with what it read at mount.
+    await runFrames(3);
+    expect(drawnBody(root)?.fill).toBe("rgb(1, 2, 3)");
   });
 });
 
 describe("the user arriving", () => {
   /** The lean the frame's transform is holding, in degrees. */
   function leanOf(root: HTMLElement): number {
-    const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
-    const match = /rotate\((-?[\d.]+)/.exec(transform);
-    return match === null ? 0 : Number(match[1]);
+    return drawnBody(root)?.tiltDeg ?? 0;
   }
 
   it("draws the character up, and slouches it back when the user leaves", async () => {
@@ -182,7 +234,7 @@ describe("being chosen", () => {
 });
 
 describe("being told to move", () => {
-  /** The least height the body's outline had over `count` frames, in viewBox units. */
+  /** The least height the body's outline had over `count` frames, in the rig's units. */
   async function flattestOver(root: HTMLElement, count: number): Promise<number> {
     let flattest = Infinity;
     for (let i = 0; i < count; i++) {
@@ -259,58 +311,57 @@ describe("being told to move", () => {
 });
 
 describe("a mouse resting on it", () => {
-  /** Where the body is drawn, in viewBox units. */
+  /** Where the body is drawn, in the rig's units. */
   function placeOf(root: HTMLElement): { x: number; y: number } {
-    const transform = root.querySelector("[data-character-body]")?.getAttribute("transform") ?? "";
-    const match = /translate\((-?[\d.]+) (-?[\d.]+)\)/.exec(transform);
-    return { x: Number(match?.[1] ?? 0), y: Number(match?.[2] ?? 0) };
+    const body = drawnBody(root);
+    return { x: body?.x ?? 0, y: body?.y ?? 0 };
   }
 
-  /** Mount it at 100px square, so a pixel is two viewBox units. */
-  function sized(): { root: HTMLElement; svg: SVGSVGElement } {
+  /** Mount it at 100px square, so a pixel is two of the rig's units. */
+  function sized(): { root: HTMLElement; box: HTMLElement } {
     const root = render({ size: 100 });
-    const svg = root.querySelector("svg") as SVGSVGElement;
-    svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect;
-    return { root, svg };
+    const box = boxOf(root);
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect;
+    return { root, box };
   }
 
-  function pointer(svg: SVGSVGElement, type: string, pointerType: string, x: number, y: number): void {
-    svg.dispatchEvent(new window.PointerEvent(type, { pointerId: 1, pointerType, clientX: x, clientY: y }));
+  function pointer(box: HTMLElement, type: string, pointerType: string, x: number, y: number): void {
+    box.dispatchEvent(new window.PointerEvent(type, { pointerId: 1, pointerType, clientX: x, clientY: y }));
   }
 
   it("nudges the body away from it, and lets go when it leaves", async () => {
-    const { root, svg } = sized();
+    const { root, box } = sized();
     await runFrames(2);
     const rest = placeOf(root).x;
     // In from the right edge: the body moves left by about 2px, 4 units.
-    pointer(svg, "pointerenter", "mouse", 100, 50);
+    pointer(box, "pointerenter", "mouse", 100, 50);
     await runFrames(60);
     expect(placeOf(root).x - rest).toBeLessThan(-3);
     expect(placeOf(root).x - rest).toBeGreaterThan(-5);
 
-    pointer(svg, "pointerleave", "mouse", 100, 50);
+    pointer(box, "pointerleave", "mouse", 100, 50);
     await runFrames(60);
     expect(Math.abs(placeOf(root).x - rest)).toBeLessThan(0.5);
   });
 
   it("holds where the mouse came in, however it moves across", async () => {
-    const { root, svg } = sized();
+    const { root, box } = sized();
     await runFrames(2);
-    pointer(svg, "pointerenter", "mouse", 100, 50);
+    pointer(box, "pointerenter", "mouse", 100, 50);
     await runFrames(60);
     const held = placeOf(root);
     // Across to the left edge: still shied leftward from the right, where it came in.
-    pointer(svg, "pointermove", "mouse", 50, 50);
-    pointer(svg, "pointermove", "mouse", 0, 50);
+    pointer(box, "pointermove", "mouse", 50, 50);
+    pointer(box, "pointermove", "mouse", 0, 50);
     await runFrames(60);
     expect(placeOf(root).x).toBeCloseTo(held.x, 0);
   });
 
   it("is a mouse's alone: a finger does not hover", async () => {
-    const { root, svg } = sized();
+    const { root, box } = sized();
     await runFrames(2);
     const rest = placeOf(root).x;
-    pointer(svg, "pointerenter", "touch", 100, 50);
+    pointer(box, "pointerenter", "touch", 100, 50);
     await runFrames(60);
     expect(Math.abs(placeOf(root).x - rest)).toBeLessThan(0.5);
   });
@@ -331,9 +382,8 @@ describe("reduced motion", () => {
     setReducedMotion(true);
     const root = render();
     await runFrames(2);
-    const svg = root.querySelector("svg") as SVGSVGElement;
     const held = bodyPath(root);
-    svg.dispatchEvent(new window.PointerEvent("pointerdown", { pointerId: 1, bubbles: true }));
+    boxOf(root).dispatchEvent(new window.PointerEvent("pointerdown", { pointerId: 1, bubbles: true }));
     await runFrames(5);
     expect(bodyPath(root)).toEqual(held);
   });

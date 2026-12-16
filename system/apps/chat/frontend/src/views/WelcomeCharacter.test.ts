@@ -240,8 +240,8 @@ describe("the welcome's character", () => {
   it("is drawn in the desktop character's colour, the workspace colour's primary where no theme fixes it", () => {
     mountWelcome();
     send(MIDDLE);
-    const body = character().querySelector<SVGPathElement>("[data-character-path]");
-    expect(body?.style.fill).toBe("var(--desk-avatar-color, var(--color-surface-primary-bold))");
+    const body = character().querySelector<HTMLElement>("[data-character-body]");
+    expect(body?.style.color).toBe("var(--desk-avatar-color, var(--color-surface-primary-bold))");
   });
 
   it("fades out as the chat's picture takes over", () => {

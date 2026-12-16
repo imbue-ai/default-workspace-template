@@ -337,6 +337,15 @@
   }
 }
 
+/* The imbue character's canvases (character/ImbueCharacter.ts) are styled with their ink as `color`, which a canvas
+ * never paints with. A theme's stylesheet changes that ink without telling the component, so the change is given a
+ * transition too short to see, and its end is what tells the component to read the ink again. */
+[data-character-ink] {
+  transition:
+    color 1ms,
+    shape-rendering 1ms allow-discrete;
+}
+
 /* While a keystroke edits text, the pointer is hidden until it moves, so it never sits over what
  * is being typed (hideCursorWhileTyping.ts toggles the class). ``*`` with ``!important`` because
  * fields, links, buttons, and the window drag handle set their own cursors, which would otherwise
