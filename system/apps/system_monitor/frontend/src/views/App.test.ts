@@ -17,6 +17,8 @@ let stats: () => StatsResponse = () => statsOf();
 let disk: () => DiskResponse = () => diskOf();
 let apps: () => AppsResponse = () => ({ apps: [] });
 const startedChats: string[] = [];
+/** What the shell answers a chat started from the page. */
+let chatOutcome: StartOutcome = { isOpened: true };
 /** Scripted answers by "METHOD path": a status and a body, in place of the defaults. */
 let scripted: Record<string, { status: number; body: unknown }> = {};
 let isUnreachable = false;
@@ -49,7 +51,7 @@ function visibleHost(): MonitorHost & { hide: () => void; show: () => void } {
     onVisibilityChange: (next) => (listener = next),
     startWithText: (text: string): Promise<StartOutcome> => {
       startedChats.push(text);
-      return Promise.resolve({ isOpened: true });
+      return Promise.resolve(chatOutcome);
     },
     hide: () => {
       isHidden = true;
@@ -96,6 +98,7 @@ beforeEach(() => {
   disk = () => diskOf();
   apps = () => ({ apps: [] });
   startedChats.length = 0;
+  chatOutcome = { isOpened: true };
   scripted = {};
   isUnreachable = false;
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -544,5 +547,22 @@ describe("the apps view", () => {
     await vi.advanceTimersByTimeAsync(EVERY_MS);
     await settle();
     expect(text(root, "[data-app='sensor-watch'] .uninstall-button")).toBe("Uninstall");
+  });
+
+  it("leaves the app's Uninstall button as it was when the shell could not open the chat", async () => {
+    apps = () => ({ apps: [bookTracker, sensorWatch] });
+    chatOutcome = { isOpened: false, failure: { message: "No answer.", details: null, isHelpOwed: false } };
+    const { root, model } = await openPage("/apps");
+
+    model.askToUninstall(sensorWatch);
+    await model.confirmUninstall();
+    m.redraw.sync();
+
+    expect(startedChats).toEqual(["Uninstall the Sensor Watch app (sensor-watch)."]);
+    expect(model.uninstallQuestion).toBeNull();
+    expect(model.removing.size).toBe(0);
+    const button = root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button");
+    expect(button?.textContent).toBe("Uninstall");
+    expect(button?.disabled).toBe(false);
   });
 });
