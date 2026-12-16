@@ -123,7 +123,8 @@ class HarnessOneShotCompletion(OneShotCompletion):
                 )
             except (ProviderTimeoutError, ProviderUsageLimitError, ProviderAuthError):
                 raise
-            except AICallError as e:
+            # OSError: a runner's scratch directory could not be made, before its CLI ran.
+            except (AICallError, OSError) as e:
                 logger.info("One-shot completion on {} failed: {}", describe_model_name(candidate.model), e)
                 failures.append(f"{describe_model_name(candidate.model)}: {e}")
                 continue

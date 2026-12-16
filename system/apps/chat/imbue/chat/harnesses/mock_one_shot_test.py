@@ -1,8 +1,14 @@
 from collections.abc import Callable
+from collections.abc import Sequence
 from pathlib import Path
 
 from ai_integration.errors import AICallError
+from ai_integration.harnesses.runner import HarnessAnswer
+from ai_integration.harnesses.runner import HarnessCompletion
+from ai_integration.harnesses.runner import HarnessRunner
 
+from imbue.chat.harnesses.one_shot import HarnessOneShotCompletion
+from imbue.chat.harnesses.one_shot import OneShotCandidate
 from imbue.chat.harnesses.one_shot import OneShotCompletion
 from imbue.chat.harnesses.one_shot import OneShotModelTier
 
@@ -41,3 +47,27 @@ class ScriptedOneShotCompletion(OneShotCompletion):
         if isinstance(answer, AICallError):
             raise answer
         return answer
+
+
+class ScriptedHarnessRunner(HarnessRunner):
+    """A runner that answers every completion with ``answer``, or raises it when it is an exception."""
+
+    def __init__(self, answer: str | Exception) -> None:
+        self.answer = answer
+
+    def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return HarnessAnswer(text=self.answer, usage=None, cost_usd=None, raw={})
+
+
+class FixedCandidatesOneShotCompletion(HarnessOneShotCompletion):
+    """Asks the same candidates whatever the account, tier or thinking allowance."""
+
+    def __init__(self, candidates: Sequence[OneShotCandidate]) -> None:
+        self.fixed_candidates = tuple(candidates)
+
+    def candidates(
+        self, account_dir: Path, model_tier: OneShotModelTier, thinking_token_allowance: int | None
+    ) -> Sequence[OneShotCandidate]:
+        return self.fixed_candidates
