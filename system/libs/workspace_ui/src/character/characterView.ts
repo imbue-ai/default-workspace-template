@@ -67,11 +67,12 @@ export interface CharacterCanvases {
  */
 export function readInk(canvases: CharacterCanvases): CharacterInk {
   const body = getComputedStyle(canvases.body);
-  const shape = body.getPropertyValue("shape-rendering");
+  // A keyword is case-insensitive, and the computed value is serialized in lowercase (`crispedges`).
+  const shape = body.getPropertyValue("shape-rendering").toLowerCase();
   return {
     body: body.color,
     shadow: canvases.shadow === null ? "transparent" : getComputedStyle(canvases.shadow).color,
-    isCrisp: shape === "crispEdges" || shape === "optimizeSpeed",
+    isCrisp: shape === "crispedges" || shape === "optimizespeed",
   };
 }
 
