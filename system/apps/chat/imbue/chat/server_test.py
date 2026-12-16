@@ -8963,16 +8963,21 @@ def test_stop_hands_a_held_build_app_request_back_to_the_composer_as_its_words()
     assert response.get_json() == {"block": f"first\n{BUILD_APP_REQUEST_TEXT}"}
 
 
-def test_stop_hands_a_queued_build_app_request_back_to_the_composer_as_its_words(tmp_path: Path) -> None:
+@pytest.mark.parametrize("route", ["drain-to-composer", "shoulder-tap-atomic"])
+def test_a_queued_build_app_request_handed_back_to_the_composer_comes_back_as_its_words(
+    tmp_path: Path, route: str
+) -> None:
+    """Stop's interrupt and a shoulder tap whose resend failed both hand the queue back for the composer."""
     agent_id = "codex-agent-11"
     agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
-    ledger = _FakeCodexLedger(interrupt_block=f"fix the header\n{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}")
+    queue = f"fix the header\n{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    ledger = _FakeCodexLedger(interrupt_block=queue, tap_returned_block=queue)
     client = _codex_client(agent_info)
     with (
         patch("imbue.chat.server._find_active_agent", return_value=agent_info),
         patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(ledger)),
     ):
-        response = client.post(f"/api/chats/{agent_id}/drain-to-composer")
+        response = client.post(f"/api/chats/{agent_id}/{route}")
 
     assert response.get_json()["block"] == f"fix the header\n{BUILD_APP_REQUEST_TEXT}"
 
