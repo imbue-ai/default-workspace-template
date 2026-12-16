@@ -3,8 +3,8 @@
 A chat is minted as "Chat N". Its first message is sent, with thinking off, through
 ai_integration's ``complete()`` on the account the chat runs on (on Haiku for a Claude chat, else on
 the model ``complete()`` picks), outside the chat's transcript, and the answer replaces the minted
-name through the ordinary rename. The name is
-set once and never follows the chat as its topic drifts, so it stays where the user learned it. A chat whose
+name through the ordinary rename. The name is set once and never follows the chat as its topic
+drifts, so it stays where the user learned it. A chat whose
 opening message has no clear subject ("hi") keeps its minted name and is tried again on its
 next message, up to ``MAX_NAMING_ATTEMPTS`` messages. A seeded chat wearing an older Mind app's
 "Welcome" is named the same way from the first message the user sends in it; the main chat's
