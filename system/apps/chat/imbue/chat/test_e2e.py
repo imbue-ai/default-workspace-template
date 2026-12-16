@@ -509,7 +509,7 @@ def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble_and_a_
     e2e_server: RunningWorkspace, page: Page, tmp_path: Path
 ) -> None:
     """A heading is set off from the text above it by 20px; one that opens a reply has none above it, and keeps 4px.
-    A quote is subtle text behind a 2px rule at its left, 6px from it."""
+    A quote is subtle text behind a 2px rule at its left, 8px from it."""
     text = "## Describe the problem\n\nGo ahead.\n\n> Example: I feel scattered.\n\n## Then what\n\nWe build it."
     reply = [{"type": "text", "text": text}]
     with open(e2e_server.session_file, "a") as handle:
@@ -525,7 +525,7 @@ def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble_and_a_
     expect(quote).to_have_text("Example: I feel scattered.")
     expect(quote).to_have_css("border-left-width", "2px")
     expect(quote).to_have_css("border-left-style", "solid")
-    expect(quote).to_have_css("padding-left", "6px")
+    expect(quote).to_have_css("padding-left", "8px")
     tokens = _chat_frame(page).evaluate(_QUOTE_TOKENS_JS)
     expect(quote).to_have_css("color", tokens["text"])
     expect(quote).to_have_css("border-left-color", tokens["rule"])
