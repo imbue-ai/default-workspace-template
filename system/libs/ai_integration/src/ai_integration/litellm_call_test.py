@@ -228,6 +228,17 @@ def _status_error(
             AIFailureKind.RATE_LIMIT,
             id="throttled",
         ),
+        # litellm raises Anthropic's refusal as a ContextWindowExceededError, a 400 that keeps its wording.
+        pytest.param(
+            _status_error(
+                openai.BadRequestError,
+                400,
+                'AnthropicError - {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 214332 tokens > 200000 maximum"}}',
+            ),
+            ProviderCallError,
+            AIFailureKind.CONTEXT_TOO_LONG,
+            id="conversation-too-long",
+        ),
     ],
 )
 def test_a_failed_call_raises_the_error_the_providers_answer_names(

@@ -158,7 +158,7 @@ def kind_for_status(status: int | None) -> AIFailureKind | None:
 def is_anthropic_context_too_long_text(text: str) -> bool:
     """Whether ``text`` is Anthropic, or Claude Code, refusing a conversation too long for the model.
 
-    Only a harness that relays Anthropic's text reads this, since other providers word it
+    Only a reader of text that may be Anthropic's calls this, since other providers word it
     differently. It does not screen the auth family, so the caller settles that first.
     """
     return _ANTHROPIC_CONTEXT_TOO_LONG_RE.search(text) is not None
@@ -167,9 +167,15 @@ def is_anthropic_context_too_long_text(text: str) -> bool:
 def classify_failure_text(
     text: str, *, status: int | None = None
 ) -> AIFailureKind | None:
-    """The kind of a failure known only by its text and, when there is one, its HTTP status."""
+    """The kind of a failure known only by its text and, when there is one, its HTTP status.
+
+    Anthropic refuses a conversation too long for the model as an ordinary 400, so its wording
+    is read before the status.
+    """
     if status == _UNAUTHORIZED_STATUS or is_auth_error_text(text):
         return AIFailureKind.AUTH
+    if is_anthropic_context_too_long_text(text):
+        return AIFailureKind.CONTEXT_TOO_LONG
     return kind_for_status(status) or classify_api_error(text)
 
 
