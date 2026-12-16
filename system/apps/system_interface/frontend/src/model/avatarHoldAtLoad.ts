@@ -15,6 +15,7 @@ export const AVATAR_FIRST_WORD_WAIT_MS = 10_000;
 /** Whether this page says a page may hold the avatar from its first draw (``AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME``). */
 export function isAvatarHoldPossibleAtLoad(): boolean {
   return (
-    document.querySelector(`meta[name="${AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME}"]`)?.getAttribute("content") === "true"
+    document.querySelector(`meta[name="${AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME}"]`)?.getAttribute("content") ===
+    "true"
   );
 }
