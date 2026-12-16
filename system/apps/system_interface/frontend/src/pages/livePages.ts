@@ -1678,8 +1678,8 @@ export class LivePagesLayer implements PageDriver {
   /** ``shell:avatar-flight {box, sentAt}`` from a page: the character it draws in that box of its viewport
    *  flies into the avatar, put in the shell's viewport by where the page's frame is drawn. The page is told whether
    *  the flight was taken: no for a page that is not shown or that a window in front covers, a box that is not one, a
-   *  request heard too long after ``sentAt`` (``isAvatarFlightFresh``: the page may give up on the answer), and a
-   *  flight ``flyAvatar`` does not take. The frame has to be one the shell created. */
+   *  request heard too long after ``sentAt`` (``isAvatarFlightFresh``), and a flight ``flyAvatar`` does not take.
+   *  The frame has to be one the shell created. */
   private takeAvatarFlight(frame: HTMLIFrameElement, payload: Record<string, unknown>): void {
     const page = this.pageOfFrame(frame);
     if (page === undefined) return;
