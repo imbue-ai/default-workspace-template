@@ -23,6 +23,7 @@ const HANDSHAKE: ShellHandshake = {
   opensWorkspaceSettings: false,
   showsCoachMarks: false,
   declinesProviderRelay: false,
+  grantsMicrophoneOnRequest: false,
   drawsContextMenus: false,
   isViewing: false,
   shellId: "shell-1",

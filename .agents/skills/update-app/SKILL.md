@@ -33,15 +33,16 @@ window keeps showing the old page until it is refreshed. The live change loop
   is an app whose manifest says `critical = true` (the shell
   `system_interface`, the chat, the terminal, and any user app that declares
   it), or a change under a library they share: `system/libs/workspace_ui/`
-  (both critical bundles build from it), `system/libs/workspace_layout/`
-  (the layout wire contract), `system/libs/workspace_themes/` (the theme
-  catalog and route) or `system/libs/ai_integration/` (the chat's model
-  calls). A critical app is never edited in the served tree. When the
-  change also touches an ordinary app or a skill, those go through that flow
-  with it. That flow has you lead its harden worker yourself: from its step 3,
-  follow `.agents/shared/references/lead-proxy.md` to poll and answer the
-  worker, and `.agents/shared/references/harden-contention.md` when its step 4
-  finds the pass stale.
+  or `system/libs/workspace_voice/` (what the critical bundles build from),
+  `system/libs/workspace_layout/` (the layout wire contract),
+  `system/libs/workspace_themes/` (the theme catalog) or
+  `system/libs/ai_integration/` (the chat's model calls). A critical app is
+  never edited in the served tree. When the change also touches an ordinary
+  app or a skill, those go through that flow with it. That flow has you lead
+  its harden worker yourself: from its step 3, follow
+  `.agents/shared/references/lead-proxy.md` to poll and answer the worker,
+  and `.agents/shared/references/harden-contention.md` when its step 4 finds
+  the pass stale.
 - **A new app**: the `build-app` skill.
 - **A newer version of an app installed from someone else's repository**: the
   `update-installed-app` skill. Changing such an app yourself is this skill,

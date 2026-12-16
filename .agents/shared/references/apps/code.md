@@ -108,6 +108,8 @@ the runner), a module script that:
   (`.agents/shared/references/element-references.md`,
   `docs/system/blueprint/element-reference-menu/`);
 - opens the page's links where the workspace opens them;
+- asks Imbue Studio for the microphone when the window around the page held it
+  back (an app whose pages listen declares `uses_microphone`, `manifest.md`);
 - tells the UI sketch frame about a control marked `data-not-built`, which
   the frame labels "Not built yet" on hover and answers when it is clicked,
   and keeps the click from the control (the `build-app` skill's sketch; a real

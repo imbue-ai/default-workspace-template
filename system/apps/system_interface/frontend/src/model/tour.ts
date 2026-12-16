@@ -3,15 +3,15 @@
  * controller that runs it in the shell. Once the workspace's agent has worked for ``checklistWaitMs`` without a
  * break, so the user has something to look at while a task takes a while, the controller has the onboarding checklist
  * put on screen (``show-onboarding-checklist``), once per workspace. The tour itself begins by itself only after a
- * first conversation that asked to see what Studio can do, in the checklist's place and as soon as the agent works;
- * otherwise it runs from the checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me
- * around". A tour on screen stays there whatever the agent does: the person taking it ends it, with Done on its last
- * card or Exit on any before it, which simply puts it away. Nothing begins by itself while a page says the
- * workspace's first conversation is still following its script (``shell:first-conversation-step``), nor before any
- * page has said anything of it, for up to ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller
- * reads and writes the workspace's tour record through ``/api/tour``, tells the Imbue Studio chrome which of its
- * controls to ring while a card is about one, and has the avatar's window put on screen in front as a card about a
- * control in it shows.
+ * first conversation that asked to see what Studio can do (an older welcome's pick, which an older build recorded),
+ * in the checklist's place and as soon as the agent works; otherwise it runs from the checklist's "Take a quick tour"
+ * (``shell:start-tour``) and the launcher's "Show me around". A tour on screen stays there whatever the agent does:
+ * the person taking it ends it, with Done on its last card or Exit on any before it, which simply puts it away. Nothing
+ * begins by itself while a page says the workspace's first conversation is still following its script
+ * (``shell:first-conversation-step``), nor before any page has said anything of it, for up to
+ * ``FIRST_CONVERSATION_WORD_WAIT_MS`` from the record's read. The controller reads and writes the workspace's tour
+ * record through ``/api/tour``, tells the Imbue Studio chrome which of its controls to ring while a card is about one,
+ * and has the avatar's window put on screen in front as a card about a control in it shows.
  *
  * The record also says whether the tour is finished, which the rest of the workspace reads as "nothing of the tour is
  * left to show" (and the checklist as its tour item done): written as the last card shows, when Exit is pressed, and

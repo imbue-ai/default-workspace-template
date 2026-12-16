@@ -1,10 +1,12 @@
 import json
+import re
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 
 from loguru import logger
 
+from imbue.chat.build_app_request import BUILD_APP_REPLY
 from imbue.chat.chat_seed import FIRST_RUN_MARK_FILENAME
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
@@ -25,12 +27,9 @@ from imbue.chat.chat_seed import seed_event_id
 from imbue.chat.chat_seed import seed_events
 from imbue.chat.chat_seed import write_seed_file
 from imbue.chat.chat_seed import write_seed_first_message
-from imbue.chat.first_run_tree import MORE_IDEAS_LABEL
-from imbue.chat.first_run_tree import SHOW_IDEAS_LABEL
-from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import idea_names
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
@@ -241,8 +240,8 @@ def test_the_start_suggestions_follow_the_welcomes_last_turn_and_recommend_none(
     assert suggestions.after_event_id == seed_events(_CHAT_ID, FIRST_RUN_WELCOME, _CREATED_AT)[-1]["event_id"]
     assert [(each.suggestion_id, each.label, each.is_recommended) for each in suggestions.suggestions] == [
         ("start-describe", "Describe what you want to make", False),
-        ("start-ideas", "Get ideas for what to make", False),
-        ("start-features", "See what Studio can do", False),
+        ("start-showcase", "See what others have made", False),
+        ("start-learn", "Learn about Studio", False),
     ]
 
 
@@ -252,7 +251,7 @@ def test_a_first_run_chats_first_send_tells_the_agent_to_follow_the_onboarding_s
     chat_dir = _seeded_chat_dir(tmp_path, FIRST_RUN_WELCOME)
     mark_first_run_seed(chat_dir)
 
-    launch = seed_context_message(chat_dir, START_FEATURES_LABEL)
+    launch = seed_context_message(chat_dir, START_LEARN_LABEL)
 
     paragraph = (
         "This is the user's first conversation in a new workspace. Before replying, read "
@@ -263,7 +262,7 @@ def test_a_first_run_chats_first_send_tells_the_agent_to_follow_the_onboarding_s
     decision = classify_user_message(launch)
     assert decision is not None
     assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
-    assert decision.display_body == "See what Studio can do"
+    assert decision.display_body == "Learn about Studio"
 
 
 def test_a_seeded_chat_that_is_not_a_first_runs_is_not_sent_to_the_onboarding_skill(tmp_path: Path) -> None:
@@ -283,32 +282,58 @@ def test_the_onboarding_skill_answers_every_start_suggestion_by_its_exact_words(
     assert FIRST_RUN_WELCOME[-1].text in skill
 
 
-def test_the_onboarding_skill_answers_describe_what_you_want_to_make_with_an_example() -> None:
+def test_the_onboarding_skill_answers_describe_what_you_want_to_make_with_the_build_app_reply() -> None:
+    """The agent is asked for the same reply to the request for help building an app, with the text the chat app
+    carries, so path A's reply and that text are one contract kept in two files."""
     skill = (_REPO_ROOT / FIRST_RUN_SKILL_PATH).read_text()
     path_a = skill.split(f'## Path A: "{START_DESCRIBE_LABEL}"', 1)[1].split("## Path B", 1)[0]
 
-    assert (
-        "```\n"
-        "## Describe the problem you want to solve. Provide lots of context!\n"
-        "\n"
-        "What’s annoying, overwhelming, or tedious in your digital life? Go ahead and complain--I’ll help you build "
-        "something that makes it better.\n"
-        "\n"
-        "*Example: I feel scattered. My todos are in a million different places, and I can never find things when I "
-        "need them. I want a command center that pulls everything into one place and tells me what to do next.*\n"
-        "\n"
-        "**Prefer to talk? Tap the mic and think out loud.**\n"
-        "```\n"
-    ) in path_a
+    (reply,) = re.findall(r"^```\n(.*?)\n```$", path_a, flags=re.MULTILINE | re.DOTALL)
+    assert reply == BUILD_APP_REPLY
+    assert BUILD_APP_REPLY.startswith("## Describe the problem you want to solve. Provide lots of context!\n")
 
 
-def test_the_onboarding_skill_and_the_tree_agree_on_the_replies_offered_under_the_ideas() -> None:
-    """The chat app reads each idea's name from the form the skill has the agent write, and offers the two fixed
-    replies the skill answers: one contract kept in two files."""
+def _skill_path(heading_label: str, next_heading: str | None) -> str:
+    """The section of the onboarding skill under the path heading named by ``heading_label``."""
     skill = (_REPO_ROOT / FIRST_RUN_SKILL_PATH).read_text()
+    section = skill.split(f'"{heading_label}"\n', 1)[1]
+    return section if next_heading is None else section.split(next_heading, 1)[0]
 
-    (item_form,) = [line for line in skill.splitlines() if line.startswith("- **<idea name>**")]
-    assert idea_names(item_form) == ("<idea name>",)
-    for label in (SHOW_IDEAS_LABEL, MORE_IDEAS_LABEL, SOMETHING_ELSE_LABEL):
-        assert f"`{label}`" in skill
-    assert (_REPO_ROOT / FIRST_RUN_SKILL_PATH).with_name("references").joinpath("app-ideas.md").is_file()
+
+_SHOWCASE_PARAGRAPH = (
+    "It has some simple ways to get started, as well as templates and apps other people built that you can get "
+    "started with immediately or use as a starting point for your own apps and ideas."
+)
+
+
+def test_the_onboarding_skill_answers_see_what_others_have_made_by_opening_showcase() -> None:
+    """The reply says the app was opened, so it is sent only after the command that opens it, and a failed open
+    gets a reply that says how to open it instead."""
+    path_b = _skill_path(START_SHOWCASE_LABEL, "## Path C")
+
+    command = "```bash\nuv run --no-sync workspace-layout open getting-started\n```\n"
+    opened = f"```\nI've opened the **Showcase** app in its own window. {_SHOWCASE_PARAGRAPH}\n```\n"
+    not_opened = (
+        "```\nYou can open the **Showcase** app from its shortcut on your desktop, or from the launcher. "
+        f"{_SHOWCASE_PARAGRAPH}\n```\n"
+    )
+    assert command in path_b and opened in path_b and not_opened in path_b
+    assert path_b.index(command) < path_b.index(opened) < path_b.index(not_opened)
+
+
+def test_the_onboarding_skill_answers_learn_about_studio_with_the_features_alone() -> None:
+    path_c = _skill_path(START_LEARN_LABEL, None)
+    (reply,) = re.findall(r"^```\n(.*?)^```\n", path_c, re.MULTILINE | re.DOTALL)
+
+    assert reply.startswith("Sure! Here is a list of some of the features in Studio:\n\n")
+    assert reply.endswith("\n\nFeel free to ask me for more details about any of them!\n")
+    assert re.findall(r"^- \*\*([^*]+)\*\*:", reply, re.MULTILINE) == [
+        "Apps",
+        "Your data",
+        "Routines",
+        "Parallel work",
+        "Sharing",
+        "Any AI",
+        "Yours to change",
+    ]
+    assert "Showcase" not in path_c and "workspace-layout" not in path_c

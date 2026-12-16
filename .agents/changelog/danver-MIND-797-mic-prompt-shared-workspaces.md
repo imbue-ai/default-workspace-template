@@ -1,0 +1,1 @@
+- The app manifest reference describes `uses_microphone`: the shell hands the microphone only to the frames of an app that declares it, and Imbue Studio in a browser asks the user before a workspace's pages may use it. The app code reference says the shell page script asks Studio for a microphone the window around the page held back.

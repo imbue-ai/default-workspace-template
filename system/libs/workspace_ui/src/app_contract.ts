@@ -38,6 +38,17 @@
  * A call that names a frame of the page stays the browser's, and one that names ``_self`` follows
  * the rule for a plain click: the page's own origin navigates the page, any other link goes to the
  * shell.
+ *
+ * Its microphone requests (``navigator.mediaDevices.getUserMedia``) ask the chrome for a microphone the frame refuses.
+ * Imbue Studio in a browser frames a workspace without the microphone until the user allows it there, and asks the
+ * user when a page asks it for the microphone (``minds:request-microphone``, embed contract v24): on Allow it loads
+ * the workspace again with the microphone. So a request the frame refuses sends that message, and still fails as the
+ * browser failed it: to the shell, which passes it up to the chrome unchanged, when the shell's handshake says the
+ * chrome grants the microphone on request (``grantsMicrophoneOnRequest``, said only to a page whose frame the shell
+ * hands the microphone), and to a parent that greeted the page with no handshake, which may be the chrome itself
+ * framing an app directly (the chrome takes the request only for a frame it held the microphone back from). It is
+ * the one embed contract message sent from here, since the served file bundles no embed module, so that every app
+ * page asks without code of its own.
  */
 
 import { icon } from "./components/icons";
@@ -45,6 +56,9 @@ import { icon } from "./components/icons";
 /** Shell to app: sent after every `load` of the frame; says which window, desktop, path, and client this page is in,
  *  and whether "Report a bug" can work here (the embedder opens a bug report and the page's app is built in). */
 export const SHELL_HANDSHAKE = "shell:handshake";
+/** App to chrome, passed up unchanged by the shell (embed contract v24 ``REQUEST_MICROPHONE``): the page asked for a
+ *  microphone its frame was not given. No payload. */
+const REQUEST_MICROPHONE = "minds:request-microphone";
 /** Shell to app: the window became visible in this client. */
 export const SHELL_SHOWN = "shell:shown";
 /** Shell to app: the window stopped being visible in this client. */
@@ -125,7 +139,8 @@ export const SHELL_FIRST_RUN_PROVIDER_STEP = "shell:first-run-provider-step";
  *  that is greeted says it again; while any page says the conversation is under way, the shell shows nothing by
  *  itself on the agent's work (neither the onboarding checklist nor its show-around tour), and once it is over, a
  *  conversation that asked to see what Studio can do has the shell run its tour where it would otherwise put the
- *  checklist on screen. */
+ *  checklist on screen. Only a conversation an older build ended on its welcome's "See what Studio can do" asks it:
+ *  no pick of today's welcome does. */
 export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
 
 /** App to shell: run the show-around tour from its first card, whether or not it has run before, as the launcher's
@@ -368,6 +383,10 @@ export interface ShellHandshake {
   /** Whether the chrome said it relays no provider sign-in, so a page that signs in opens the provider's page
    *  itself and asks for no relay. False under a chrome that relays, and under one that never said. */
   declinesProviderRelay: boolean;
+  /** Whether the chrome said it held the microphone back from the workspace's frame and asks the user for it when a
+   *  page asks (``minds:request-microphone``). False under a chrome that gave the frame the microphone, and under
+   *  one that never said. */
+  grantsMicrophoneOnRequest: boolean;
   /** Whether a native menu shows for a right-click the page leaves alone (element-reference-menu plan section 11):
    *  the Imbue Studio desktop app's, or the browser's when the shell is in a browser tab. The element menu then
    *  leaves it those on text being edited, the selection, plain links and, on macOS, text. */
@@ -526,6 +545,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     opensWorkspaceSettings,
     showsCoachMarks,
     declinesProviderRelay,
+    grantsMicrophoneOnRequest,
     drawsContextMenus,
     isViewing,
     shellId,
@@ -542,6 +562,7 @@ function readHandshake(data: Record<string, unknown>): ShellHandshake | null {
     opensWorkspaceSettings: opensWorkspaceSettings === true,
     showsCoachMarks: showsCoachMarks === true,
     declinesProviderRelay: declinesProviderRelay === true,
+    grantsMicrophoneOnRequest: grantsMicrophoneOnRequest === true,
     drawsContextMenus: drawsContextMenus === true,
     isViewing: isViewing === true,
     shellId: optionalString(shellId),
@@ -674,6 +695,27 @@ function followLinkClick(
   send(SHELL_OPEN_LINK, { url: url.href });
 }
 
+/** The names a ``getUserMedia`` refusal goes by: the browser's, and an older Chrome's. */
+const REFUSAL_NAMES: readonly string[] = ["NotAllowedError", "PermissionDeniedError", "SecurityError"];
+
+/** Whether a failed ``getUserMedia`` asked for the microphone and was refused for want of it in the page's frame:
+ *  a refusal of a request for audio that the page's permissions policy does not show allowed, which under a chrome
+ *  that held the microphone back is the frame's, where the browser can say nothing of the policy too. */
+function isMicrophoneRefusedByFrame(constraints: unknown, error: unknown, document: Document): boolean {
+  if (typeof constraints !== "object" || constraints === null) return false;
+  const audio: unknown = (constraints as { audio?: unknown }).audio;
+  if (audio === undefined || audio === false) return false;
+  const name: unknown = typeof error === "object" && error !== null ? (error as { name?: unknown }).name : undefined;
+  if (typeof name !== "string" || !REFUSAL_NAMES.includes(name)) return false;
+  const policy = (document as Document & { featurePolicy?: { allowsFeature(feature: string): boolean } })
+    .featurePolicy;
+  try {
+    return policy?.allowsFeature("microphone") !== true;
+  } catch {
+    return true;
+  }
+}
+
 /** What the shell is sent for a ``window.open(url, windowName)`` a framed page's script calls (see the module docs),
  *  or null for one the browser's own ``window.open`` opens. */
 function popupHandedOn(
@@ -735,6 +777,9 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     send(type, { text, requestId, ...(delivery === "app-chat" ? {} : { delivery }) });
     return outcome;
   }
+  // Whether the chrome held the microphone back from the workspace's frame and asks the user for it on request, as
+  // the shell's handshake says for this page.
+  let isMicrophoneGrantedOnRequest = false;
   const takenHandOvers = new Set<string>();
 
   function onMessage(event: MessageEvent): void {
@@ -750,6 +795,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         canReportBug = handshake.canReportBug;
         if (shellId !== null && handshake.shellId !== shellId) settlePendingStartsAsNotAnswered();
         shellId = handshake.shellId;
+        isMicrophoneGrantedOnRequest = handshake.grantsMicrophoneOnRequest;
         sendContentSize();
         handlers.onHandshake?.(handshake);
         return;
@@ -867,6 +913,25 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     },
   });
 
+  // Absent where the page is not a secure context.
+  const mediaDevices = boundWindow.navigator.mediaDevices as MediaDevices | undefined;
+  const nativeGetUserMedia = mediaDevices?.getUserMedia;
+  const askingGetUserMedia =
+    nativeGetUserMedia === undefined
+      ? undefined
+      : new Proxy(nativeGetUserMedia, {
+          apply(target, thisArg, args: unknown[]) {
+            const opening = Reflect.apply(target, thisArg, args) as Promise<MediaStream>;
+            return opening.catch((error: unknown) => {
+              const isAskable = !hasShell || isMicrophoneGrantedOnRequest;
+              if (isAskable && isMicrophoneRefusedByFrame(args[0], error, boundWindow.document)) {
+                send(REQUEST_MICROPHONE, {});
+              }
+              throw error;
+            });
+          },
+        });
+
   boundWindow.addEventListener("message", onMessage);
   if (isFramed) {
     boundWindow.addEventListener("click", onLinkClick);
@@ -875,6 +940,7 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
       boundWindow.addEventListener(type, onInput, { capture: true, passive: true });
     }
     boundWindow.open = routedOpen;
+    if (mediaDevices !== undefined && askingGetUserMedia !== undefined) mediaDevices.getUserMedia = askingGetUserMedia;
   }
   send(SHELL_CAPABILITIES, { navigation: capabilities.navigation, closeChord: capabilities.closeChord });
   return {
@@ -911,6 +977,13 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
         boundWindow.removeEventListener(type, onInput, { capture: true });
       }
       if (boundWindow.open === routedOpen) boundWindow.open = nativeOpen;
+      if (
+        mediaDevices !== undefined &&
+        nativeGetUserMedia !== undefined &&
+        mediaDevices.getUserMedia === askingGetUserMedia
+      ) {
+        mediaDevices.getUserMedia = nativeGetUserMedia;
+      }
       contentObserver?.disconnect();
       isDisconnected = true;
       settlePendingStartsAsNotAnswered();

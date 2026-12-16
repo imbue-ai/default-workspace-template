@@ -101,13 +101,15 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors?, opensHelp?, drawsContextMenus? }: whether it
-// takes OPEN_EXTERNAL, custom-scheme links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS,
-// whether it draws a coach mark an OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract
-// v20), so that none is asked of it, whether it answers LOCATE_CHROME_ANCHOR (contract v21), (opensHelp, from
-// contract v22) whether it takes OPEN_HELP with its bug report, so a failure's "Report a bug" can work (absent, the
-// workspace offers no such button), and whether a native menu shows for the right-clicks a page leaves alone
-// (contract v24; the desktop app draws one, and a browser around a web chrome draws its own).
+// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors?, opensHelp?, grantsMicrophoneOnRequest?,
+// drawsContextMenus? }: whether it takes OPEN_EXTERNAL, custom-scheme links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST,
+// and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an OPEN_SHARE_SETTINGS asks for, whether it relays no
+// provider sign-in (contract v20), so that none is asked of it, whether it answers LOCATE_CHROME_ANCHOR (contract v21),
+// (opensHelp, from contract v22) whether it takes OPEN_HELP with its bug report, so a failure's "Report a bug" can work
+// (absent, the workspace offers no such button), whether it held the microphone back from this frame and takes
+// REQUEST_MICROPHONE (contract v24), which a page's shell connection sends when the frame refuses its request for the
+// microphone (``app_contract.ts``), and whether a native menu shows for the right-clicks a page leaves alone (contract
+// v25; the desktop app draws one, and a browser around a web chrome draws its own).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
