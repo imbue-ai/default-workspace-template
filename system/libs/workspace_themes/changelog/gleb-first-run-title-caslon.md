@@ -1,0 +1,1 @@
+The shell fetches Caslon Ionic Regular, the brand's display face, from imbue.com with the Diatype files, and every app serves it at `/_static/fonts/caslon-ionic-400.woff2`. `FONT_FILES` lists every file fetched and served: `DIATYPE_FILES` and the new `DISPLAY_FILES`.

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from update_self_skill.update_runtime import ApplyError, Runner, git_out
 
-_VERSION_HISTORY_REL = "docs/VERSION_HISTORY.md"
+VERSION_HISTORY_REL = "docs/VERSION_HISTORY.md"
 
 _WORKSPACE_HEADING = "## Workspace"
 
@@ -158,7 +158,7 @@ def write_version_history_entry(
     and every later apply/recover refusing the dirty tree. Should the commit
     still fail, the file is unstaged and :class:`LedgerCommitError` names it.
     """
-    path = repo_root / _VERSION_HISTORY_REL
+    path = repo_root / VERSION_HISTORY_REL
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(VERSION_HISTORY_STARTER)
@@ -175,7 +175,7 @@ def write_version_history_entry(
     insert_under_workspace(lines, _ledger_line(today, note, short), first=False)
     path.write_text("\n".join(lines) + "\n")
     runner.run(
-        ["git", "add", _VERSION_HISTORY_REL],
+        ["git", "add", VERSION_HISTORY_REL],
         cwd=str(repo_root),
         capture_output=True,
         text=True,
@@ -197,15 +197,15 @@ def write_version_history_entry(
         )
     except (subprocess.CalledProcessError, OSError) as exc:
         runner.run(
-            ["git", "reset", "-q", "--", _VERSION_HISTORY_REL],
+            ["git", "reset", "-q", "--", VERSION_HISTORY_REL],
             cwd=str(repo_root),
             capture_output=True,
             text=True,
             check=False,
         )
         raise LedgerCommitError(
-            f"committing {_VERSION_HISTORY_REL} failed ({exc}); the entry is left "
-            f"in {_VERSION_HISTORY_REL} as an unstaged working-tree change -- commit "
+            f"committing {VERSION_HISTORY_REL} failed ({exc}); the entry is left "
+            f"in {VERSION_HISTORY_REL} as an unstaged working-tree change -- commit "
             "it by hand (it is the only change), or discard it, before the next "
             "apply, which refuses a dirty tree"
         ) from exc

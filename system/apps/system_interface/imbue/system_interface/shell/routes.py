@@ -2,6 +2,7 @@
 report, an app's stop and start, the clients and the inventory, and the agent-facing op route."""
 
 import json
+import time
 from typing import Final
 from typing import assert_never
 
@@ -14,6 +15,7 @@ from flask.typing import ResponseReturnValue
 from loguru import logger
 from onboarding_activity.markers import Marker
 from workspace_layout.answers import ClientsListing
+from workspace_layout.client import SHELL_REQUEST_SLOW_SECONDS
 from workspace_layout.errors import InvalidLayoutValueError
 from workspace_layout.feed import BubblePost
 from workspace_layout.feed import ChatsActivityReport
@@ -526,7 +528,21 @@ def layout_broadcast() -> ResponseReturnValue:
     except ValueError as e:
         logger.opt(exception=e).warning("layout broadcast received invalid JSON body")
         return detail_response("Invalid JSON in request body", HTTP_BAD_REQUEST)
-    return dispatch_desktop_op(_shell(), parse_op_body(body))
+    op_body = parse_op_body(body)
+    started_at = time.monotonic()
+    cpu_started_at = time.thread_time()
+    try:
+        return dispatch_desktop_op(_shell(), op_body)
+    finally:
+        elapsed = time.monotonic() - started_at
+        if elapsed > SHELL_REQUEST_SLOW_SECONDS:
+            # Little of it on CPU means the op waited (on the state lock, the disk, or a starved process), not computed.
+            logger.warning(
+                "Ran layout op {} slowly, in {:.1f}s, {:.2f}s of it on CPU",
+                op_body.op,
+                elapsed,
+                time.thread_time() - cpu_started_at,
+            )
 
 
 def get_tour() -> ResponseReturnValue:

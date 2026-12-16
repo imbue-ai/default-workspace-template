@@ -1,8 +1,7 @@
 """What the workspace's show-around tour has done (the new-onboarding spec, section 3.4): whether it has started, the
 card it was to resume at (which only a page from a release whose tour the agent's reply paused writes: this release's
-page reads past it and writes none), whether it has nothing left to show, and whether the shell
-has put the onboarding checklist on screen for the agent's first work, in ``tour.json`` under the shell's state
-directory.
+page reads past it and writes none), whether it has nothing left to show, and whether the shell has put the
+onboarding checklist on screen by itself, in ``tour.json`` under the shell's state directory.
 Absent or unusable means it has not run, nothing waits to resume and the checklist has not been put up in a workspace
 the bootstrap marked new on its first boot (``offer_tour`` beside it), so a new workspace offers the checklist once; in
 any other (one that already existed when an update brought the tour in) it reads as seen, the checklist as put up. A
@@ -56,9 +55,9 @@ class TourProgress(FrozenModel):
     )
     is_checklist_offered: bool = Field(
         default=True,
-        description="Whether the shell has put the onboarding checklist on screen by itself, which it does once, as "
-        "the agent first works or as the tour ends. A record that leaves it out was written before the shell did, "
-        "and reads as offered",
+        description="Whether the shell has put the onboarding checklist on screen by itself, which it does once, after "
+        "a stretch of the agent's work or as the tour ends. A record that leaves it out was written before the shell "
+        "did, and reads as offered",
     )
 
 

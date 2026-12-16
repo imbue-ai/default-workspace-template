@@ -186,11 +186,15 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   itself. A record written with
   `is_finished` true also sets the `tour_finished` marker (see the state
   paragraph below), which outlives a later record that asks for the tour
-  again. The first time the agent of a new workspace (one the bootstrap
-  marked with `offer_tour` on its first boot) goes to work, the page has the
-  onboarding checklist put on screen, once per workspace (so the owner has
-  something to try while waiting for a reply; the page's `tour_start_ms`
-  query parameter makes it wait for a task that is taking a while instead).
+  again. Once the agent of a new workspace (one the bootstrap marked with
+  `offer_tour` on its first boot) has worked for 15 seconds without a break,
+  the page has the onboarding checklist put on screen, once per workspace (so
+  the owner has something to try while waiting for a reply): a reply that
+  finishes sooner brings up nothing, and the next one waits again from the
+  start, so a workspace whose replies are all quick gets the checklist only
+  from its desktop shortcut, the launcher or the tour's end. The page's
+  `checklist_wait_ms` query parameter sets another wait for that visit. The
+  tour's own begin below waits for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
   the tour has never run. A tour on screen stays there whatever the agent
@@ -211,8 +215,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   sooner than its chat page can say that conversation is under way, and a
   shell with no chat window on screen is never told. When a page says that
   conversation is over, or the wait ends with no page having spoken, the
-  shell acts right then if an agent is already at work, and with the next
-  work otherwise, while a word dropped with its page only stops holding it.
+  shell acts right then if an agent is already at work (the checklist's wait
+  starting there), and with the next work otherwise, while a word dropped
+  with its page only stops holding it.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
@@ -256,7 +261,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   no tour on screen, when it is a page the tour could begin on (the desktop
   layout, not a pulled-out window). Exit puts the tour away and brings
   nothing up in its place; a checklist the shell has yet to put up comes with
-  the agent's next work. As the last card shows, the page writes the record and
+  a later stretch of the agent's work, after the wait above. As the last card shows, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
   the checklist reads its tour item done. The relay asks the shell to start
   the checklist's app first when it is stopped, and to wait for it, so a
@@ -267,6 +272,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   says its windows first open (the desktop's bottom-left corner), and one
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
+  It comes in front without taking the keyboard from another window's page
+  or a field of the shell's own, so somebody typing in the chat keeps typing
+  there; with nothing holding the keyboard, its page takes it as any raised
+  window's does (the page layer's `leaveKeyboardWhileShowing`).
   The last card stands above the launcher field, its tail at it, which puts
   it over the checklist window while it is up, and rings the field.
   The shell holds the message's type, never an app's name, nothing happens
