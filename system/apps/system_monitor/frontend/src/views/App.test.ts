@@ -543,7 +543,7 @@ describe("the apps view", () => {
     expect(model.uninstallQuestion).toBeNull();
     m.redraw.sync();
     expect(text(root, "[data-app='sensor-watch'] .uninstall-started")).toBe("Uninstall started in a chat");
-    // The chat may decline, so the row never stands down: Uninstall asks again.
+    // A chat that declined leaves Uninstall usable.
     root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button")?.click();
     await settle();
     expect(model.uninstallQuestion?.app.name).toBe("sensor-watch");

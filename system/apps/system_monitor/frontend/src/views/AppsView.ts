@@ -18,7 +18,7 @@ import { HINT_CLASS, section } from "./parts";
 
 export interface AppsViewAttrs {
   apps: AppsResponse | null;
-  /** The apps a chat has been asked to remove, by name: their row says so, and Uninstall can still be pressed. */
+  /** The apps a chat has been asked to remove, by name: their row says so. */
   uninstallStarted: ReadonlySet<string>;
   onUninstall: (app: AppEntry) => void;
 }

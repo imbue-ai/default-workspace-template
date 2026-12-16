@@ -109,8 +109,7 @@ export class MonitorModel {
   isScanRequested = false;
   stopQuestion: StopQuestion | null = null;
   uninstallQuestion: UninstallQuestion | null = null;
-  /** The apps a chat has been asked to remove, by name, until they leave the list. The chat may still decline, so
-   *  this only says the uninstall was started; it never stands anything down. */
+  /** The apps a chat has been asked to remove, by name, until they leave the list. */
   readonly uninstallStarted = new Set<string>();
   private readonly longHistory: Partial<Record<LongSpan, { at: number; samples: HistorySample[] }>> = {};
   private timer: ReturnType<typeof setInterval> | null = null;
