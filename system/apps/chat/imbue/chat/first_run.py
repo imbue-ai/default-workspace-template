@@ -50,10 +50,12 @@ def finish_provider_step(root: Path) -> None:
     _write(root, is_done=True, is_shown=False)
 
 
-def note_provider_step_shown(root: Path) -> None:
-    """The page is on the owner's screen. Only a step still owed records it."""
-    if is_provider_step_pending(root):
-        _write(root, is_done=False, is_shown=True)
+def note_provider_step_shown(root: Path) -> bool:
+    """The page is on the owner's screen. Only a step still owed records it; answers whether this one did."""
+    if not is_provider_step_pending(root):
+        return False
+    _write(root, is_done=False, is_shown=True)
+    return True
 
 
 def is_provider_step_pending(root: Path) -> bool:

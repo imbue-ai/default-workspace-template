@@ -7365,11 +7365,11 @@ class AgentManager:
         self._after_first_run_provider_step_finished()
         return False
 
-    def note_first_run_provider_step_shown(self) -> None:
+    def note_first_run_provider_step_shown(self) -> bool:
         """The first run's provider page is on the owner's screen, so a provider connected from now on is the
-        owner's pick on it and leaves the page up until Skip or Next."""
+        owner's pick on it and leaves the page up until Skip or Next. Answers whether the step was still owed."""
         with self._lock:
-            note_provider_step_shown(self._chat_files_root)
+            return note_provider_step_shown(self._chat_files_root)
 
     def finish_first_run_provider_step(self) -> None:
         """The owner left the first run's provider page: it is never shown again, and every page reads that."""
