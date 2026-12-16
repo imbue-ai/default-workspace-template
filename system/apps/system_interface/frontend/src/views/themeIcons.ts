@@ -7,6 +7,10 @@
  * A derived icon is rasterized in the page (an SVG drawn onto a canvas at the theme's size, then pixelated,
  * quantized, or turned to two colors) and kept by theme revision, app, and the app's standard icon; until it is
  * ready the fallback shows, and the page redraws once it lands.
+ *
+ * An icon the shell serves is loaded once here too, so a load that fails (a request dropped on the way, the shell
+ * restarting) does not leave a broken image for the life of the page: until a retry lands, the app's standard icon
+ * shows, and the retries back off but never stop.
  */
 
 import m from "mithril";
@@ -23,6 +27,15 @@ export interface ThemedIcon {
 
 let iconTheme: ThemeRecord | null = null;
 const derivedByKey = new Map<string, string | null>();
+// Each served icon URL (as the catalog gives it) and how loading it went; `url` is the one the page draws, which
+// carries a retry count after a failure so the browser asks the shell again instead of answering from its cache.
+interface ServedLoad {
+  status: "loading" | "loaded" | "failed";
+  attempt: number;
+  url: string;
+}
+const servedByUrl = new Map<string, ServedLoad>();
+const RETRY_DELAYS_MS: readonly number[] = [1_000, 4_000, 15_000, 60_000];
 const OPAQUE_ALPHA = 128;
 const WHITE: readonly [number, number, number] = [255, 255, 255];
 const BLACK: readonly [number, number, number] = [0, 0, 0];
@@ -35,6 +48,49 @@ export function setIconTheme(theme: ThemeRecord): void {
   for (const key of derivedByKey.keys()) {
     if (!key.startsWith(prefix)) derivedByKey.delete(key);
   }
+  // Every served URL carries its theme's revision, so one without this theme's is not drawn again.
+  for (const url of servedByUrl.keys()) {
+    if (!url.includes(`/${encodeURIComponent(theme.id)}/`) || !url.includes(`v=${theme.revision}`)) {
+      servedByUrl.delete(url);
+    }
+  }
+}
+
+/** The URL to draw for an icon the shell serves, or null while it cannot be: the first load is drawn straight away,
+ *  and after a failure the app's standard icon shows until a retry lands. */
+function servedIconUrl(url: string): string | null {
+  const load = servedByUrl.get(url);
+  if (load === undefined) {
+    const started: ServedLoad = { status: "loading", attempt: 0, url };
+    servedByUrl.set(url, started);
+    probeServedIcon(url, started);
+    return url;
+  }
+  if (load.status === "loaded" || (load.status === "loading" && load.attempt === 0)) return load.url;
+  return null;
+}
+
+function probeServedIcon(catalogUrl: string, load: ServedLoad): void {
+  const image = new Image();
+  image.onload = () => {
+    if (servedByUrl.get(catalogUrl) !== load) return;
+    load.status = "loaded";
+    if (load.attempt > 0) m.redraw();
+  };
+  image.onerror = () => {
+    if (servedByUrl.get(catalogUrl) !== load) return;
+    load.status = "failed";
+    m.redraw();
+    const delay = RETRY_DELAYS_MS[Math.min(load.attempt, RETRY_DELAYS_MS.length - 1)];
+    window.setTimeout(() => {
+      if (servedByUrl.get(catalogUrl) !== load) return;
+      load.attempt += 1;
+      load.status = "loading";
+      load.url = `${catalogUrl}${catalogUrl.includes("?") ? "&" : "?"}retry=${load.attempt}`;
+      probeServedIcon(catalogUrl, load);
+    }, delay);
+  };
+  image.src = load.url;
 }
 
 function derivedKeyPrefix(theme: ThemeRecord): string {
@@ -64,7 +120,8 @@ export function themedIconFor(
   const isPixelated = icons.rendering === "pixelated";
   // An own property only: an app may be named like one Object has, such as "constructor".
   if (Object.prototype.hasOwnProperty.call(icons.apps, appName)) {
-    return { url: icons.apps[appName], source: "theme", isPixelated };
+    const url = servedIconUrl(icons.apps[appName]);
+    return url === null ? null : { url, source: "theme", isPixelated };
   }
   if (icons.derive !== "none" && standardMarkupAt !== null) {
     const standardMarkup = standardMarkupAt(icons.size);
@@ -75,7 +132,8 @@ export function themedIconFor(
     }
     if (derived === undefined) startDerivation(key, standardMarkup, icons);
   }
-  return icons.fallback_url === null ? null : { url: icons.fallback_url, source: "fallback", isPixelated };
+  const fallbackUrl = icons.fallback_url === null ? null : servedIconUrl(icons.fallback_url);
+  return fallbackUrl === null ? null : { url: fallbackUrl, source: "fallback", isPixelated };
 }
 
 function startDerivation(key: string, standardMarkup: string, icons: ThemeIcons): void {
@@ -176,4 +234,5 @@ export function transformPixels(data: Uint8ClampedArray, icons: ThemeIcons): voi
 export function resetThemeIconsForTests(): void {
   iconTheme = null;
   derivedByKey.clear();
+  servedByUrl.clear();
 }

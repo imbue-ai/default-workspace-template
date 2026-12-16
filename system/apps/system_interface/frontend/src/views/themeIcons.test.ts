@@ -129,6 +129,78 @@ describe("themedIconFor", () => {
   });
 });
 
+describe("an icon the shell serves that fails to load", () => {
+  class FakeImage {
+    static made: FakeImage[] = [];
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    src = "";
+    constructor() {
+      FakeImage.made.push(this);
+    }
+  }
+
+  function lastImageFor(prefix: string): FakeImage {
+    const found = FakeImage.made.filter((image) => image.src.startsWith(prefix));
+    return found[found.length - 1];
+  }
+
+  function useFakeImages(): void {
+    FakeImage.made = [];
+    vi.stubGlobal("Image", FakeImage);
+    vi.useFakeTimers();
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the app's standard icon until a retry lands, then the theme's icon under a new URL", () => {
+    useFakeImages();
+    setIconTheme(themeRecord("paper", { icons: icons({}) }));
+    const filesUrl = "/api/themes/paper/icons/files.png";
+
+    expect(themedIconFor("files", () => STANDARD_MARKUP)?.url).toBe(filesUrl);
+    lastImageFor(filesUrl).onerror?.();
+    expect(themedIconFor("files", () => STANDARD_MARKUP)).toBeNull();
+    expect(appGlyph({ name: "files", icon: STANDARD_MARKUP }, 20)).toContain('data-icon-source="standard"');
+
+    vi.advanceTimersByTime(1_000);
+    const retry = lastImageFor(filesUrl);
+    expect(retry.src).toBe(`${filesUrl}?retry=1`);
+    expect(themedIconFor("files", () => STANDARD_MARKUP)).toBeNull();
+
+    retry.onload?.();
+    expect(themedIconFor("files", () => STANDARD_MARKUP)?.url).toBe(`${filesUrl}?retry=1`);
+  });
+
+  it("keeps retrying, further apart each time, and treats the generic program icon the same way", () => {
+    useFakeImages();
+    setIconTheme(themeRecord("paper", { icons: icons({}) }));
+    const fallbackUrl = "/api/themes/paper/icons/app.png";
+
+    themedIconFor("notes", () => STANDARD_MARKUP);
+    lastImageFor(fallbackUrl).onerror?.();
+    expect(themedIconFor("notes", () => STANDARD_MARKUP)).toBeNull();
+
+    vi.advanceTimersByTime(1_000);
+    lastImageFor(fallbackUrl).onerror?.();
+    vi.advanceTimersByTime(3_999);
+    expect(lastImageFor(fallbackUrl).src).toBe(`${fallbackUrl}?retry=1`);
+    vi.advanceTimersByTime(1);
+    expect(lastImageFor(fallbackUrl).src).toBe(`${fallbackUrl}?retry=2`);
+  });
+
+  it("loads each served icon once, however often it is drawn", () => {
+    useFakeImages();
+    setIconTheme(themeRecord("paper", { icons: icons({}) }));
+    appGlyph({ name: "files", icon: "" }, 20);
+    appGlyph({ name: "files", icon: "" }, 48);
+    expect(FakeImage.made.length).toBe(1);
+  });
+});
+
 describe("transformPixels", () => {
   function pixels(...rgba: number[][]): Uint8ClampedArray {
     return new Uint8ClampedArray(rgba.flat());
