@@ -32,9 +32,6 @@ def _tag(field: int, wire: int) -> bytes:
     return _varint((field << 3) | wire)
 
 
-# --- tests -------------------------------------------------------------------------------
-
-
 def test_user_input_decodes_query_text() -> None:
     payload = _step(_timestamp_metadata(source=4), body=_lfield(19, _sfield(1, "hey there")))
     step = decode_step("conv", 0, STEP_TYPE_USER_INPUT, 3, payload)
@@ -157,8 +154,7 @@ def test_out_of_range_nanos_degrade_to_an_empty_time() -> None:
     assert step.created_at == ""
 
 
-# --- decoding a REAL payload -------------------------------------------------------------
-# Every test above builds its own payload with the helpers in ``testing``. None of those
+# Decoding a real payload. Every test above builds its own payload with the helpers in ``testing``. None of those
 # shapes reproduced what actually broke the decoder, which is how a bug that corrupted 100%
 # of agy tool results passed CI for the life of the harness. These use captured rows.
 

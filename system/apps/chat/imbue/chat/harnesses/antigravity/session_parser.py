@@ -65,12 +65,12 @@ def _event_id(step: DecodedStep, suffix: str) -> str:
     return f"{step.conv_id}:{step.idx}:{suffix}"
 
 
-# Each event is stamped when what it reports happened, like the other harnesses' events: a user
-# message when agy recorded it, a reply or error when its step finished, a tool call when it was
-# issued, and a tool result when its step finished. A step's ``created_at`` is the fallback; on a
-# planner step it is when the model request went out, seconds before the reply existed. The
-# activity fold only moves forward in time, so the stamps must keep stream order: a tool call
-# stamped at its step's ``created_at`` would read older than the reply before it and be skipped.
+# Each event is stamped when what it reports happened: a user message when agy recorded it, a
+# reply, error or tool result when its step finished, a tool call when it was issued. A step's
+# ``created_at`` is only the fallback: on a planner step it is when the model request went out,
+# seconds before the reply. The activity fold only moves forward in time, so these stamps must
+# rise in stream order; a tool call stamped at its step's ``created_at`` would read older than
+# the reply before it and be skipped.
 def _finished_at(step: DecodedStep) -> str:
     return step.completed_at or step.created_at
 

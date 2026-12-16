@@ -26,7 +26,7 @@ from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
 
-# --- gemini_coder.Step field numbers (recovered) -----------------------------------------
+# gemini_coder.Step field numbers (recovered).
 _STEP_STATUS: Final[int] = 4
 _STEP_METADATA: Final[int] = 5
 _STEP_USER_INPUT: Final[int] = 19
@@ -36,9 +36,10 @@ _STEP_ERROR_MESSAGE: Final[int] = 24
 # google.protobuf.Timestamps { f1 seconds; f2 nanos }. created_at is when agy opened the step: for
 # a planner step that is when the model request went out, seconds before the reply. A tool step
 # gets f7 as the call is issued, before it runs; any step gets f8 as it settles, and on a planner
-# step that is when the model finished generating. f4 is a ChatToolCall present on tool steps. agy also declares caption fields at f30/f31, but
-# they are absent on every row of both live stores measured (0 of 41) -- the captions live in
-# the step BODY instead, as ``toolSummary``/``toolAction`` argument pairs.
+# step that is when the model finished generating. f4 is a ChatToolCall present on tool steps.
+# agy also declares caption fields at f30/f31, but they are absent on every row of both live
+# stores measured (0 of 41) -- the captions live in the step BODY instead, as
+# ``toolSummary``/``toolAction`` argument pairs.
 _METADATA_CREATED_AT: Final[int] = 1
 _METADATA_FINISHED_GENERATING_AT: Final[int] = 7
 _METADATA_COMPLETED_AT: Final[int] = 8
@@ -76,7 +77,7 @@ _ERROR_DETAILS_USER_MESSAGE: Final[int] = 1
 _ERROR_DETAILS_SHORT_ERROR: Final[int] = 2
 _ERROR_DETAILS_FULL_ERROR: Final[int] = 3
 
-# --- enum value -> unprefixed name (unknown -> ``<KIND>_<n>``) ----------------------------
+# Enum value -> unprefixed name (unknown -> ``<KIND>_<n>``).
 STEP_TYPE_USER_INPUT: Final[int] = 14
 STEP_TYPE_PLANNER_RESPONSE: Final[int] = 15
 STEP_TYPE_ERROR_MESSAGE: Final[int] = 17

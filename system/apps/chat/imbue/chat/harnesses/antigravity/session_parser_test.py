@@ -147,7 +147,7 @@ def test_conversation_history_step_is_skipped() -> None:
     assert parse_step(_step(step_type_name="CONVERSATION_HISTORY", source_name="SYSTEM")) == []
 
 
-# --- shared tool_output behaviour (parity with claude / codex / pi) ------------------------
+# Shared tool_output behaviour (parity with claude / codex / pi).
 
 
 def _named_tool_step(*, name: str, args: str, result: str | None = None, **kwargs: object) -> DecodedStep:
@@ -247,9 +247,7 @@ def test_a_real_conversation_yields_the_tk_lines_the_progress_view_reads() -> No
 
 
 def test_events_are_stamped_when_what_they_report_happened() -> None:
-    # One agy turn, with the times agy 1.5.30 recorded for it: each event carries the time of
-    # what it reports, and the times rise in stream order, which the forward-only activity
-    # fold needs.
+    # One agy turn, with the times agy 1.5.30 recorded for it.
     user = _step(idx=2, created_at="2026-12-15T02:10:39.968167Z", user_text="hi")
     reply = _step(
         idx=4,
