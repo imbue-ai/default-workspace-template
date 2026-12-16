@@ -140,8 +140,8 @@ first.
 
 When the check fails, `go-real` says what failed, the sketch is back on its
 own scripts and still hidden, and the window still says the app is being
-finalized. The worker's routes are now in this checkout. Fix what the check named here (the
-page's call, or the route), commit, and run `go-real` again.
+finalized. The worker's routes are now in this checkout. Fix what the check
+named here (the page's call, or the route), commit, and run `go-real` again.
 
 ## Held or not
 
