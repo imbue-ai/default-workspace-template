@@ -86,7 +86,6 @@ def is_tick_needed(repo_root: str, now: datetime.datetime, zone_paths: Sequence[
     next_due_path = os.path.join(state_dir, _NEXT_DUE_FILENAME)
     if not os.path.isfile(next_due_path):
         return True
-    # Taken before the read: a tick that rewrites the file in between makes the comparison below only stricter.
     written_ns = os.stat(next_due_path).st_mtime_ns
     record = _read_json(next_due_path)
     next_due = record.get("next_due") if isinstance(record, dict) else None
