@@ -1044,6 +1044,27 @@ describe("the contract", () => {
     expect(spy.mock.calls.map((call) => call[0].type)).toEqual([SHELL_HANDSHAKE, SHELL_THEME, SHELL_HIDDEN]);
   });
 
+  it("hands every loaded page a fresh handshake when the embedder's word on the microphone changes", () => {
+    socket
+      .deliver()
+      .onAppsUpdated([docs, appRecord("notes", { url: "http://127.0.0.1:7002", uses_microphone: true })]);
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    const listening = spyOnFrame("win-2");
+    const other = spyOnFrame("win-1");
+    load("win-2");
+    load("win-1");
+    listening.mockClear();
+    other.mockClear();
+
+    store.setGrantsMicrophoneOnRequest(true);
+    expect(listening.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: true });
+    expect(other.mock.calls[0][0]).toMatchObject({ type: SHELL_HANDSHAKE, grantsMicrophoneOnRequest: false });
+    const handshakesSent = listening.mock.calls.length;
+    store.setGrantsMicrophoneOnRequest(true);
+    expect(listening.mock.calls).toHaveLength(handshakesSent);
+  });
+
   it("hands every loaded page a fresh handshake when the embedder's word on Report a bug changes", () => {
     const spy = spyOnFrame("win-1");
     load("win-1");
@@ -1065,6 +1086,7 @@ describe("the contract", () => {
         opensWorkspaceSettings: false,
         showsCoachMarks: false,
         declinesProviderRelay: false,
+        grantsMicrophoneOnRequest: false,
         isViewing: false,
         shellId,
       },

@@ -1423,10 +1423,12 @@ export class DesktopStore {
     return this.grantsMicrophoneOnRequest;
   }
 
-  /** The embedder said whether it held the microphone back from this frame (``minds:embedder-capabilities``). Pages
-   *  already greeted hear it as the shell's rebroadcast of that message. */
+  /** The embedder said whether it held the microphone back from this frame (``minds:embedder-capabilities``). It says
+   *  so after the pages may have loaded, so a change is handed to every page in a fresh handshake. */
   setGrantsMicrophoneOnRequest(grantsMicrophoneOnRequest: boolean): void {
+    if (this.grantsMicrophoneOnRequest === grantsMicrophoneOnRequest) return;
     this.grantsMicrophoneOnRequest = grantsMicrophoneOnRequest;
+    this.pageDriver?.greetAll();
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */
