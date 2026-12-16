@@ -507,8 +507,8 @@ export interface ShellConnection {
   /** Say whether this page holds the workspace's avatar out of sight, drawing the agent's character itself. */
   avatarHold(isHeld: boolean): void;
   /** Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar, stamped with
-   *  when it was asked (``sentAt``) so a shell refuses it once ``AVATAR_FLIGHT_FRESH_MS`` has passed; the shell's
-   *  answer comes to ``onAvatarFlightTaken``, which the page waits ``AVATAR_FLIGHT_ANSWER_WAIT_MS`` for. */
+   *  when it was asked (``sentAt``); the shell's answer comes to ``onAvatarFlightTaken``, and a page that has none
+   *  within ``AVATAR_FLIGHT_ANSWER_WAIT_MS`` takes it for a no. */
   avatarFlight(box: PageBox): void;
   /** Say whether the first run's provider page is still owed to this workspace's owner. */
   firstRunProviderStep(isPending: boolean): void;
