@@ -1,0 +1,3 @@
+The composer has a usage meter for the chat's live agent: its plan limits with a pace forecast, how full its context window is, and the tokens the chat has used, with the cost on an account billed per use (the harness's reported cost, else list-price estimates marked as such). Its card opens a breakdown of the whole chat by agent and account, model and helper, with the raw usage record of every counted reply.
+
+Each harness's figures come from a `usage_state.json` beside its `model_state.json`: claude's and agy's status-line scripts write it, and codex's watcher writes it from its rollout. Replies count once each, helpers included, and an account switch moves an agent's later use to the new account.
