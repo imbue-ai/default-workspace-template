@@ -1570,8 +1570,8 @@ changes and again when the shell greets the root while one does. A page whose fr
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
 shell counts the message as the agent's work, since the avatar's status is prompt only for a
-harness that reports its activity to mngr: on it the shell begins or resumes its show-around
-tour when one is due, and otherwise puts the onboarding checklist up once an agent has worked
+harness that reports its activity to mngr: on it the shell begins its show-around tour when
+one is due, and otherwise puts the onboarding checklist up once an agent has worked
 for 15 seconds without a break.
 
 ## Telling the shell the first conversation is under way

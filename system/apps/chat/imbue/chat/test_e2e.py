@@ -6153,7 +6153,7 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
         page.screenshot(path=str(tmp_path / "checklist-on-the-agents-first-work.png"))
 
 
-# The shell's query parameter for how long the agent works before the checklist comes up (``tourStartDelayFromSearch``).
+# The shell's query parameter for how long the agent works before the checklist comes up (``checklistWaitFromSearch``).
 _CHECKLIST_WAIT_QUERY_PARAM = "checklist_wait_ms"
 
 # The window whose page frame holds the shell document's focus, or null when no page's frame does.
@@ -6368,7 +6368,8 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
 ) -> None:
     """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
     tour's first card and opens no checklist. Exit puts the tour away and opens none either; the checklist comes with
-    the agent's next work, as it would have had no tour been asked for."""
+    the agent's next stretch of work, as it would have had no tour been asked for (at once here, where the shell's
+    checklist wait is none)."""
     with _new_onboarding_workspace(tmp_path) as server:
         first_run_chat_id = _land_mid_first_conversation(page, server)
 
