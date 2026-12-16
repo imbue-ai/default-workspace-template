@@ -141,6 +141,10 @@ _PINNED_TEXT_PARAM = "message"
 # The query parameter a stub's POST launch path names itself under in the page path it answers.
 _LAUNCHED_VIA_PARAM = "via"
 
+# The page's query that has the onboarding checklist come up as soon as the agent works; the frontend's unit tests
+# pin the length of its wait.
+_CHECKLIST_AT_ONCE_QUERY = "?checklist_wait_ms=0"
+
 # The metrics of the default theme (frontend/src/theme/default.css), for driving gestures by pixel.
 _CELL_WIDTH = 96
 _CELL_HEIGHT = 112
@@ -3478,7 +3482,7 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
         # itself.
         server.state_dir.mkdir(parents=True, exist_ok=True)
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
-        _land(page, server)
+        _land(page, server, _CHECKLIST_AT_ONCE_QUERY)
         entry = _pinned_entry(page)
         expect(entry).to_be_visible(timeout=15000)
         expect(entry).to_have_attribute("data-entry-style", "avatar")
