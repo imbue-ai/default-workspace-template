@@ -147,8 +147,8 @@ export const SHELL_CONTENT_HEIGHT = "shell:content-height";
 /** App to shell: show a one-button card with the page's words in one place (``ShellCoachCardPlace``): under a
  *  control of the Imbue Studio chrome, which is ringed while the card is up, or said by the agent's avatar,
  *  whose window the shell brings forward. The shell shows it while its tour shows nothing, in place of a coach card
- *  that is up, and in place of the end of its tour (the last card, or the badge an early exit leaves); during any
- *  other tour card, or the tour's pause notice, the request is dropped. It also drops a text that is empty or
+ *  that is up, and in place of its tour's last card; during any other tour card the request is dropped. It also
+ *  drops a text that is empty or
  *  longer than ``MAX_COACH_CARD_TEXT_LENGTH`` and a place it does not know. */
 export const SHELL_SHOW_COACH_CARD = "shell:show-coach-card";
 
