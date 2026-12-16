@@ -1379,7 +1379,7 @@ nothing:
 
 Every answer to the welcome ends the tree. The `categories`, `connectors` and `ideas` steps are the
 ideas flow an older welcome's "Get ideas for what to make" began, and only a conversation an older
-build left in that flow reaches them; the skill no longer scripts their replies. The message is
+build left in that flow reaches them; the skill scripts none of their replies. The message is
 compared trimmed, so a click and the same words typed are one thing. A first-run
 chat with no step file (one seeded before the tree was recorded) is at `start` until its first
 agent joins it and `done` afterwards. While the step is not `done`, a turn's end stores the
