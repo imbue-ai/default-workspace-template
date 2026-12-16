@@ -1789,9 +1789,9 @@ def _client_with_chat_still_called_chat_n(
     recurring_chats_store: InMemoryRecurringChatsStore | None = None,
     authors: AuthorStore | None = None,
 ) -> tuple[FlaskClient, RecordingMngrMessenger, list[tuple[ChatId, str]]]:
-    """A client whose chat ``agent_id`` still wears "Chat 4", the messenger its sends reach, and the renames its
-    namer makes from what ``completion`` answers. The pointer file and the author annotations are kept in the
-    stores given, when they are."""
+    """A client whose chat ``agent_id``, on a signed-in account, still wears "Chat 4", the messenger its sends
+    reach, and the renames its namer makes from what ``completion`` answers. The pointer file and the author
+    annotations are kept in the stores given, when they are."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     messenger = RecordingMngrMessenger()
     manager = AgentManager.build(
@@ -1800,9 +1800,15 @@ def _client_with_chat_still_called_chat_n(
         recurring_chats_store=recurring_chats_store,
     )
     manager.note_agent_list_known()
+    account_id, _ = mint_account_dir()
+    commit_account(account_id, "anthropic", "Anthropic")
     with manager._lock:
         manager._agents[agent_id] = AgentStateItem(
-            id=agent_id, name="Chat-4", state="RUNNING", labels={"display_name": "Chat 4"}, work_dir=None
+            id=agent_id,
+            name="Chat-4",
+            state="RUNNING",
+            labels={"display_name": "Chat 4", "account": account_id},
+            work_dir=None,
         )
     renames: list[tuple[ChatId, str]] = []
     namer = ChatNamer(
@@ -5723,12 +5729,16 @@ def test_a_seeded_chat_deleted_before_its_first_send_has_its_sets_forgotten(app:
 
 
 def test_a_turns_end_works_out_suggestions_the_route_reads_pending_and_then_ready(
-    app: Flask, client: FlaskClient, tmp_path: Path
+    app: Flask, client: FlaskClient, tmp_path: Path, signed_in_account: str
 ) -> None:
     """The page reads ``pending`` while the model answers, hears one push when the set is stored, and then reads the
     set under the reply its own transcript ends on."""
     claude_config_dir = tmp_path / "claude_config"
     agent_state_dir = _track_claude_agent(app, "agent-123", "Chat-1", claude_config_dir)
+    tracked = state_of(app).agent_manager._agents["agent-123"]
+    state_of(app).agent_manager._agents["agent-123"] = tracked.model_copy_update(
+        to_update(tracked.field_ref().labels, {"account": signed_in_account})
+    )
     projects_dir = claude_config_dir / "projects" / "hash123"
     projects_dir.mkdir(parents=True)
     records = [
