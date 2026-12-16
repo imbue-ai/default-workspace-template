@@ -3,7 +3,7 @@
  *
  * Imbue Studio in a browser frames a workspace without the microphone until the user allows it there, since the
  * browser would otherwise let one Allow given to Studio reach every workspace it shows. It says so with its
- * capabilities (``grantsMicrophoneOnRequest``, embed contract v22), and asks the user when a page asks for it: on
+ * capabilities (``grantsMicrophoneOnRequest``, embed contract v24), and asks the user when a page asks for it: on
  * Allow it loads the workspace again with the microphone, so the page that asked is replaced by one that has it. The
  * page's shell connection asks for it when the frame refuses a request (``connectToShell`` in the library's
  * ``app_contract.ts``), so a dictation turned down that way says the question is Imbue Studio's, instead of saying it

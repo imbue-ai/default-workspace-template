@@ -41,7 +41,7 @@
  *
  * Its microphone requests (``navigator.mediaDevices.getUserMedia``) ask the chrome for a microphone the frame refuses.
  * Imbue Studio in a browser frames a workspace without the microphone until the user allows it there, and asks the
- * user when a page asks it for the microphone (``minds:request-microphone``, embed contract v22): on Allow it loads
+ * user when a page asks it for the microphone (``minds:request-microphone``, embed contract v24): on Allow it loads
  * the workspace again with the microphone. So a request the frame refuses sends that message, and still fails as the
  * browser failed it: to the shell, which passes it up to the chrome unchanged, when the shell's handshake says the
  * chrome grants the microphone on request (``grantsMicrophoneOnRequest``, said only to a page whose frame the shell
@@ -56,7 +56,7 @@ import { icon } from "./components/icons";
 /** Shell to app: sent after every `load` of the frame; says which window, desktop, path, and client this page is in,
  *  and whether "Report a bug" can work here (the embedder opens a bug report and the page's app is built in). */
 export const SHELL_HANDSHAKE = "shell:handshake";
-/** App to chrome, passed up unchanged by the shell (embed contract v22 ``REQUEST_MICROPHONE``): the page asked for a
+/** App to chrome, passed up unchanged by the shell (embed contract v24 ``REQUEST_MICROPHONE``): the page asked for a
  *  microphone its frame was not given. No payload. */
 const REQUEST_MICROPHONE = "minds:request-microphone";
 /** Shell to app: the window became visible in this client. */
