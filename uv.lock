@@ -123,6 +123,7 @@ version = "0.1.0"
 source = { editable = "system/libs/ai_integration" }
 dependencies = [
     { name = "imbue-common" },
+    { name = "imbue-mngr-grok" },
     { name = "litellm" },
     { name = "openai" },
     { name = "pydantic" },
@@ -136,6 +137,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=e2d97bc76fdd6cdaa23cde4de2c5777518653e8c" },
+    { name = "imbue-mngr-grok", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_grok&rev=e2d97bc76fdd6cdaa23cde4de2c5777518653e8c" },
     { name = "litellm", specifier = ">=1.88.1,<2" },
     { name = "openai", specifier = ">=2,<3" },
     { name = "pydantic", specifier = ">=2,<3" },

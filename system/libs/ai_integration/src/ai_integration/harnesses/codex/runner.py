@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import tempfile
 import tomllib
 from collections.abc import Mapping
 from enum import StrEnum
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Final
 from urllib.parse import urlsplit
 
+from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.data_types import AIUsage
@@ -15,6 +17,12 @@ from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.codex.failures import classify_codex_failure
 from ai_integration.harnesses.process import run_in_own_process_group
+from ai_integration.harnesses.runner import (
+    HarnessAnswer,
+    HarnessCompletion,
+    HarnessTask,
+    HarnessTaskRunner,
+)
 
 
 class CodexSandboxMode(StrEnum):
@@ -302,3 +310,53 @@ def run_codex_exec(
     if finished.returncode != 0:
         raise _exit_error(finished)
     return parse_codex_exec_output(finished.stdout)
+
+
+def _codex_answer(outcome: CodexExecOutcome) -> HarnessAnswer:
+    return HarnessAnswer(
+        text=outcome.text,
+        usage=outcome.usage,
+        cost_usd=None,
+        raw={"events": outcome.events},
+    )
+
+
+class CodexRunner(FrozenModel, HarnessTaskRunner):
+    """``codex exec --json`` on an account folder; codex takes no system prompt, so it leads the prompt."""
+
+    reasoning_effort: str | None = Field(
+        default=None, description="The reasoning effort; None for the model's default"
+    )
+    base_url: str | None = Field(
+        default=None,
+        description="The endpoint the account's key goes to; None for codex's default",
+    )
+
+    def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        with tempfile.TemporaryDirectory(prefix="codex_exec_completion_") as isolated:
+            outcome = run_codex_exec(
+                f"{completion.system}\n\n{completion.prompt}",
+                account_dir=completion.account_dir,
+                model=completion.model,
+                sandbox_mode=CodexSandboxMode.READ_ONLY,
+                working_dir=Path(isolated),
+                timeout_seconds=completion.timeout_seconds,
+                reasoning_effort=self.reasoning_effort,
+                base_url=self.base_url,
+            )
+        return _codex_answer(outcome)
+
+    def run_task(self, task: HarnessTask) -> HarnessAnswer:
+        outcome = run_codex_exec(
+            f"{task.instructions}\n\n{task.prompt}"
+            if task.instructions
+            else task.prompt,
+            account_dir=task.account_dir,
+            model=task.model,
+            sandbox_mode=CODEX_TASK_SANDBOX,
+            working_dir=task.working_dir,
+            timeout_seconds=task.timeout_seconds,
+            reasoning_effort=self.reasoning_effort,
+            base_url=self.base_url,
+        )
+        return _codex_answer(outcome)
