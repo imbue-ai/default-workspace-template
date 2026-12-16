@@ -2,7 +2,7 @@
 
 import type { NewChatAnswer } from "./NewChatSuggestions";
 
-export const BUILD_APP = { suggestion_id: "build_app", label: "Build an app", action: "build_app_coach" };
+export const BUILD_APP = { suggestion_id: "build_app", label: "Build an app", action: "build_app_request" };
 export const CONNECT_DATA = {
   suggestion_id: "connect_data",
   label: "Connect your data",

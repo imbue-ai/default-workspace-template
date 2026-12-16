@@ -99,6 +99,8 @@ from imbue.chat.auto_open import chat_root_path
 from imbue.chat.autocompact import ChatAutoCompactor
 from imbue.chat.background_tasks import BackgroundTask
 from imbue.chat.background_tasks import BackgroundTaskReader
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
+from imbue.chat.build_app_request import with_build_app_request_block
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_autocompact import read_autocompact_state
 from imbue.chat.chat_autocompact import write_autocompact_state
@@ -5771,6 +5773,34 @@ def test_a_queued_background_task_report_carries_its_notice_decision(
         assert queued["display"] == DisplayKind.NOTICE.value
         assert queued["display_label"] == "Background task"
         assert queued["display_body"] == "Wait for the worker (finished)"
+    finally:
+        agent_manager.stop()
+
+
+def test_a_queued_build_app_request_is_listed_as_its_words(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The harness queues the text it was handed, the block that asks for the scripted reply included; the page is
+    shown the request's words alone, as its transcript turn will be."""
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+    delivered = with_build_app_request_block(BUILD_APP_REQUEST_TEXT)
+
+    listener = broadcaster.register()
+    try:
+        agent_manager.update_queued_messages(
+            "agent-1", [{"queued_id": "q1", "content": delivered, "timestamp": "2026-08-07T00:00:01.000Z"}]
+        )
+
+        latest = _last_chats_updated(_drain(listener))
+        assert latest is not None
+        [queued] = latest["chats"][0]["active_agent"]["queued_messages"]
+        assert (queued["content"], queued["display"], queued["display_body"]) == (
+            delivered,
+            DisplayKind.PROMPT_WITH_CONTEXT.value,
+            BUILD_APP_REQUEST_TEXT,
+        )
     finally:
         agent_manager.stop()
 
