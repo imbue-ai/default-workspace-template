@@ -1,9 +1,11 @@
 /**
- * The phone's bar (plan-phone-interface.md): home, the pill, and plus, above the safe-area inset. Home is disabled
- * on the home grid; the pill names what is on screen (the workspace on the home grid, the avatar and the app's
- * name for the pinned window, else the window's icon and title, and "Opening…" before the page lands) with the
- * count of other open windows, opens the windows sheet on a tap and the shown window's menu on a long press; plus
- * opens the start sheet.
+ * The phone's bar (plan-phone-interface.md): home, the pill, and the chat, above the safe-area inset. Home is
+ * disabled on the home grid; the pill names what is on screen (the workspace on the home grid, the avatar and the
+ * app's name for the pinned window, else the window's icon and title, and "Opening…" before the page lands) with
+ * the count of other open windows, opens the windows sheet on a tap and the shown window's menu on a long press;
+ * the chat control, the workspace's avatar, puts the chat on screen and, pressed again, goes back to what was there
+ * before it. It is drawn the same whatever the workspace holds: what a press does where no chat window is there is
+ * the layout's to say.
  */
 
 import m from "mithril";
@@ -13,20 +15,27 @@ import type { PhonePill } from "../../reducers/phone";
 import { glyph } from "../glyphs";
 import { longPressAttrs } from "./longPress";
 import { windowName } from "../windowName";
-import { windowIcon } from "./windowIcon";
+import { avatarIcon, windowIcon } from "./windowIcon";
 
 const CONTROL_GLYPH_SIZE = 20;
 const PILL_GLYPH_SIZE = 32;
 
+/** What the chat control says it does in a workspace with no chat app, where it opens the start sheet. */
+export const NO_CHAT_APP_LABEL = "Open an app or send a message";
+
 export interface PhoneBarAttrs {
   readonly pill: PhonePill;
+  /** The chat app's name, for the control's label; null in a workspace with no chat app. */
+  readonly chatName: string | null;
+  /** Whether the chat is the page on screen, so that a press leaves it. */
+  readonly isChatShown: boolean;
   /** Open windows other than the pinned one; the pill shows no count at zero. */
   readonly count: number;
   readonly avatar: AvatarState;
   readonly onHome: () => void;
   readonly onPill: () => void;
   readonly onPillLongPress: (target: HTMLElement) => void;
-  readonly onNew: () => void;
+  readonly onChat: () => void;
   readonly thresholdPx: number;
 }
 
@@ -42,9 +51,32 @@ function pillIcon(pill: PhonePill, avatar: AvatarState): m.Children {
   return windowIcon(pill.window, pill.app, avatar, "phone-pill-icon size-(--desk-phone-pill-icon)", PILL_GLYPH_SIZE);
 }
 
+/** The chat control: the workspace's avatar, ringed while the chat is the page on screen. */
+function chatControl(
+  chatName: string | null,
+  isChatShown: boolean,
+  avatar: AvatarState,
+  onChat: () => void,
+): m.Children {
+  const label = chatName === null ? NO_CHAT_APP_LABEL : isChatShown ? `Leave ${chatName}` : `Show ${chatName}`;
+  return m(
+    "button",
+    {
+      type: "button",
+      "data-phone-chat": isChatShown ? "shown" : "hidden",
+      "aria-label": label,
+      "aria-pressed": isChatShown ? "true" : "false",
+      class: CONTROL_CLASS + (isChatShown ? " before:bg-neutral-hover" : ""),
+      onclick: onChat,
+    },
+    avatarIcon(avatar, "phone-chat-icon relative size-(--desk-phone-pill-icon)"),
+  );
+}
+
 export const PhoneBar: m.Component<PhoneBarAttrs> = {
   view(vnode) {
-    const { pill, count, avatar, onHome, onPill, onPillLongPress, onNew, thresholdPx } = vnode.attrs;
+    const { pill, chatName, isChatShown, count, avatar, onHome, onPill, onPillLongPress, onChat, thresholdPx } =
+      vnode.attrs;
     const isHome = pill.kind === "home";
     const isWindow = pill.kind === "window";
     return m(
@@ -104,17 +136,7 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                 ),
           ],
         ),
-        m(
-          "button",
-          {
-            type: "button",
-            "data-phone-new": "",
-            "aria-label": "Open an app or send a message",
-            class: CONTROL_CLASS,
-            onclick: onNew,
-          },
-          m.trust(glyph("plus", CONTROL_GLYPH_SIZE)),
-        ),
+        chatControl(chatName, isChatShown, avatar, onChat),
       ],
     );
   },

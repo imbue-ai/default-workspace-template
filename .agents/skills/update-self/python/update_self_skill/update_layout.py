@@ -1,11 +1,11 @@
 """Where the served workspace lives: the system interface, the pinned mngr and its
-uv tool, the workspace venv the Python apps run from, the frontend bundle, and the
-provisioner the apply re-runs.
+uv tool, the workspace venv the Python apps run from, the npm workspace the frontend
+bundles are built in, and the provisioner the apply re-runs.
 """
 
 from __future__ import annotations
 
-from typing import NamedTuple
+from update_self_skill.npm_workspace import LOCKFILE_NAME, NPM_ROOT
 
 # The pinned-toolchain provisioner: the one script every provider runs to
 # install the global toolchain (system packages, language runtimes, pinned
@@ -26,73 +26,15 @@ SUPERVISORD_DROPIN_DIR = "system/supervisord.conf.d/"
 # environment is constructed.
 SYSTEM_INTERFACE_DIR = "system/apps/system_interface"
 
-FRONTEND_DIR = f"{SYSTEM_INTERFACE_DIR}/frontend"
-
-# The chat app: the workspace's second frontend, built beside the shell's.
+# The chat app, whose process the apply pre-flights beside the shell.
 CHAT_DIR = "system/apps/chat"
 
-CHAT_FRONTEND_DIR = f"{CHAT_DIR}/frontend"
+# The npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
+# Which packages it holds, and which of them build a bundle, is read off the tree being
+# applied (update_frontend_layout.py).
+NPM_ROOT_DIR = NPM_ROOT
 
-# The Getting Started app: the third frontend, built beside the other two.
-GETTING_STARTED_DIR = "system/apps/getting_started"
-
-GETTING_STARTED_FRONTEND_DIR = f"{GETTING_STARTED_DIR}/frontend"
-
-# The Files app, whose bundle its own server serves.
-FILES_DIR = "system/apps/files"
-
-FILES_FRONTEND_DIR = f"{FILES_DIR}/frontend"
-
-# The Routines app, whose bundle its own server serves from inside its package.
-ROUTINES_DIR = "system/apps/routines"
-
-ROUTINES_FRONTEND_DIR = f"{ROUTINES_DIR}/frontend"
-
-# The Screen, whose viewer its own server serves from inside its package.
-SCREEN_DIR = "system/apps/screen"
-
-SCREEN_FRONTEND_DIR = f"{SCREEN_DIR}/frontend"
-
-# The Style Guide app, whose bundle its own server serves from inside its package.
-STYLE_GUIDE_DIR = "system/apps/style_guide"
-
-STYLE_GUIDE_FRONTEND_DIR = f"{STYLE_GUIDE_DIR}/frontend"
-
-# The Onboarding checklist app, whose bundle its own server serves from inside its package.
-ONBOARDING_CHECKLIST_DIR = "system/apps/onboarding_checklist"
-
-ONBOARDING_CHECKLIST_FRONTEND_DIR = f"{ONBOARDING_CHECKLIST_DIR}/frontend"
-
-# The System Monitor app, whose bundle its own server serves from inside its package.
-SYSTEM_MONITOR_DIR = "system/apps/system_monitor"
-
-SYSTEM_MONITOR_FRONTEND_DIR = f"{SYSTEM_MONITOR_DIR}/frontend"
-
-# The frontends' shared library (source only: each app's build compiles what it imports) and
-# the npm workspace every frontend belongs to -- one ``npm ci`` at its root, one lockfile.
-FRONTEND_LIB_DIR = "system/libs/workspace_ui"
-
-NPM_ROOT_DIR = "system"
-
-NPM_LOCKFILE = f"{NPM_ROOT_DIR}/package-lock.json"
-
-# The manifests whose change means the frontends' dependencies moved (an ``npm ci``).
-NPM_MANIFEST_PATHS = frozenset(
-    {
-        f"{NPM_ROOT_DIR}/package.json",
-        NPM_LOCKFILE,
-        f"{FRONTEND_DIR}/package.json",
-        f"{CHAT_FRONTEND_DIR}/package.json",
-        f"{GETTING_STARTED_FRONTEND_DIR}/package.json",
-        f"{FILES_FRONTEND_DIR}/package.json",
-        f"{ROUTINES_FRONTEND_DIR}/package.json",
-        f"{SCREEN_FRONTEND_DIR}/package.json",
-        f"{STYLE_GUIDE_FRONTEND_DIR}/package.json",
-        f"{ONBOARDING_CHECKLIST_FRONTEND_DIR}/package.json",
-        f"{SYSTEM_MONITOR_FRONTEND_DIR}/package.json",
-        f"{FRONTEND_LIB_DIR}/package.json",
-    }
-)
+NPM_LOCKFILE = f"{NPM_ROOT_DIR}/{LOCKFILE_NAME}"
 
 # The tooling every frontend shares; a change re-emits every bundle like a source change.
 FRONTEND_TOOLING_PATHS = frozenset(
@@ -101,20 +43,6 @@ FRONTEND_TOOLING_PATHS = frozenset(
         f"{NPM_ROOT_DIR}/.prettierrc",
         f"{NPM_ROOT_DIR}/tsconfig.base.json",
     }
-)
-
-# Every directory whose change re-emits a bundle: each frontend and the library they share.
-FRONTEND_SOURCE_DIRS = (
-    FRONTEND_DIR,
-    CHAT_FRONTEND_DIR,
-    GETTING_STARTED_FRONTEND_DIR,
-    FILES_FRONTEND_DIR,
-    ROUTINES_FRONTEND_DIR,
-    SCREEN_FRONTEND_DIR,
-    STYLE_GUIDE_FRONTEND_DIR,
-    ONBOARDING_CHECKLIST_FRONTEND_DIR,
-    SYSTEM_MONITOR_FRONTEND_DIR,
-    FRONTEND_LIB_DIR,
 )
 
 # mngr is installed from the public repo at the commit pyproject.toml pins in
@@ -164,134 +92,21 @@ APPS_DIR = "system/apps"
 
 MANIFEST_FILENAME = "app.toml"
 
-# The frontend build output the backend serves at ``/``. Both ``node_modules``
-# and this ``static/`` bundle are gitignored, so they never appear in a diff --
-# they are protected by the pre-apply snapshots instead.
-STATIC_DIR = f"{SYSTEM_INTERFACE_DIR}/imbue/system_interface/static"
-
-FRONTEND_BUILD_INDEX = f"{STATIC_DIR}/index.html"
-
-CHAT_STATIC_DIR = f"{CHAT_DIR}/imbue/chat/static"
-
-CHAT_FRONTEND_BUILD_INDEX = f"{CHAT_STATIC_DIR}/chat.html"
-
-GETTING_STARTED_STATIC_DIR = f"{GETTING_STARTED_DIR}/src/getting_started/static"
-GETTING_STARTED_FRONTEND_BUILD_INDEX = f"{GETTING_STARTED_STATIC_DIR}/index.html"
-
-FILES_STATIC_DIR = f"{FILES_DIR}/static"
-FILES_FRONTEND_BUILD_INDEX = f"{FILES_STATIC_DIR}/index.html"
-
-ROUTINES_STATIC_DIR = f"{ROUTINES_DIR}/src/routines_app/static"
-ROUTINES_FRONTEND_BUILD_INDEX = f"{ROUTINES_STATIC_DIR}/index.html"
-
-SCREEN_STATIC_DIR = f"{SCREEN_DIR}/src/screen/static"
-SCREEN_FRONTEND_BUILD_INDEX = f"{SCREEN_STATIC_DIR}/index.html"
-STYLE_GUIDE_STATIC_DIR = f"{STYLE_GUIDE_DIR}/src/style_guide_app/static"
-STYLE_GUIDE_FRONTEND_BUILD_INDEX = f"{STYLE_GUIDE_STATIC_DIR}/index.html"
-ONBOARDING_CHECKLIST_STATIC_DIR = (
-    f"{ONBOARDING_CHECKLIST_DIR}/src/onboarding_checklist/static"
-)
-ONBOARDING_CHECKLIST_FRONTEND_BUILD_INDEX = (
-    f"{ONBOARDING_CHECKLIST_STATIC_DIR}/index.html"
-)
-
-SYSTEM_MONITOR_STATIC_DIR = f"{SYSTEM_MONITOR_DIR}/src/system_monitor/static"
-SYSTEM_MONITOR_FRONTEND_BUILD_INDEX = f"{SYSTEM_MONITOR_STATIC_DIR}/index.html"
-
-
-class FrontendBundle(NamedTuple):
-    """One frontend's build: the app it belongs to, its sources, and the bundle its backend serves.
-
-    ``snapshot_name`` names its pre-apply copy; ``index_path`` is the document whose presence
-    says the build wrote a bundle at all.
-    """
-
-    app: str
-    snapshot_name: str
-    frontend_dir: str
-    static_dir: str
-    index_path: str
-
-
-# Every bundle the apply builds, installs, snapshots and verifies. One ``npm run build`` at
-# the npm root emits them all.
-FRONTEND_BUNDLES = (
-    FrontendBundle(
-        "system_interface", "bundle", FRONTEND_DIR, STATIC_DIR, FRONTEND_BUILD_INDEX
-    ),
-    FrontendBundle(
-        "chat",
-        "chat_bundle",
-        CHAT_FRONTEND_DIR,
-        CHAT_STATIC_DIR,
-        CHAT_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "getting_started",
-        "getting_started_bundle",
-        GETTING_STARTED_FRONTEND_DIR,
-        GETTING_STARTED_STATIC_DIR,
-        GETTING_STARTED_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "files",
-        "files_bundle",
-        FILES_FRONTEND_DIR,
-        FILES_STATIC_DIR,
-        FILES_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "routines",
-        "routines_bundle",
-        ROUTINES_FRONTEND_DIR,
-        ROUTINES_STATIC_DIR,
-        ROUTINES_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "screen",
-        "screen_bundle",
-        SCREEN_FRONTEND_DIR,
-        SCREEN_STATIC_DIR,
-        SCREEN_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "style_guide",
-        "style_guide_bundle",
-        STYLE_GUIDE_FRONTEND_DIR,
-        STYLE_GUIDE_STATIC_DIR,
-        STYLE_GUIDE_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "onboarding_checklist",
-        "onboarding_checklist_bundle",
-        ONBOARDING_CHECKLIST_FRONTEND_DIR,
-        ONBOARDING_CHECKLIST_STATIC_DIR,
-        ONBOARDING_CHECKLIST_FRONTEND_BUILD_INDEX,
-    ),
-    FrontendBundle(
-        "system_monitor",
-        "system_monitor_bundle",
-        SYSTEM_MONITOR_FRONTEND_DIR,
-        SYSTEM_MONITOR_STATIC_DIR,
-        SYSTEM_MONITOR_FRONTEND_BUILD_INDEX,
-    ),
-)
-
 # The identity stamp each frontend build writes into its bundle: the git tree
-# hashes, one per line, of the app's frontend directory, the shared library
-# and the npm lockfile at the checkout's HEAD commit (an npm `postbuild` step
-# in the app's package.json running `git rev-parse` on the three; best-effort,
-# absent when the build ran with no git repo). It names the committed trees,
-# not the working tree: uncommitted frontend edits at build time are not
-# reflected in it, so a worker's bundle only describes its source when the
-# worker built after committing. The apply compares it against the merged
-# tree's own hashes, so a populated bundle built from some other source -- a
-# wrong --worker-bundle path, an old worker's leftovers -- falls back to a
+# hashes, one per line, of the trees the app's `postbuild` names (its frontend
+# directory, each workspace library it compiles in, and the npm lockfile) at the
+# checkout's HEAD commit (best-effort, absent when the build ran with no git
+# repo). It names the committed trees, not the working tree: uncommitted
+# frontend edits at build time are not reflected in it, so a worker's bundle
+# only describes its source when the worker built after committing. The apply
+# reads the same `postbuild` from the merged tree and compares the stamp
+# against that tree's hashes, so a populated bundle built from some other
+# source -- a wrong --worker-tree, an old worker's leftovers -- falls back to a
 # live build instead of being served as if it were the merged source. A live
 # build in the merged checkout stamps that same hash, so for it the comparison
 # is only a consistency check; the postbuild runs after any
-# exit-0 build, and a build that wrote nothing is caught by the index check
-# (vite empties the output directory first), not by the stamp.
+# exit-0 build, and a build that wrote nothing is caught by the page check (no
+# HTML document left; vite empties the output directory first), not by the stamp.
 BUNDLE_STAMP_FILENAME = ".source-tree-hash"
 
 # The environment the provisioner runs under when re-run live: the image

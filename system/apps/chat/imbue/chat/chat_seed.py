@@ -38,8 +38,8 @@ from pydantic import Field
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.primitives import ChatId
@@ -69,7 +69,8 @@ FIRST_RUN_MARK_FILENAME: Final[str] = "first_run_context.txt"
 # pending (not the seed's own first message, such as the installer's ``/install-app``). A file rather than a field
 # of the chat's record, which an earlier chat app reads strictly.
 COMMAND_AHEAD_MARK_FILENAME: Final[str] = "command_ahead_of_seed"
-# The skill a first-run chat's first agent is told to follow: it holds the reply to each suggestion of the tree.
+# The skill a first-run chat's first agent is told to follow: it holds the reply to each of the welcome's start
+# suggestions.
 FIRST_RUN_SKILL_PATH: Final[str] = ".agents/skills/first-run-onboarding/SKILL.md"
 
 
@@ -107,8 +108,8 @@ def first_run_start_suggestions(chat_id: ChatId, turns: tuple[SeedTurn, ...]) ->
         source=SuggestionSource.FIXED,
         suggestions=(
             Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL),
-            Suggestion(suggestion_id="start-ideas", label=START_IDEAS_LABEL),
-            Suggestion(suggestion_id="start-features", label=START_FEATURES_LABEL),
+            Suggestion(suggestion_id="start-showcase", label=START_SHOWCASE_LABEL),
+            Suggestion(suggestion_id="start-learn", label=START_LEARN_LABEL),
         ),
     )
 

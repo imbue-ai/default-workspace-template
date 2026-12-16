@@ -47,6 +47,7 @@ import {
   type AssistantMessageEvent,
   type ToolCall,
   type TranscriptEvent,
+  type UserMessageEvent,
 } from "./Response";
 import { addOutgoing, getOutgoingMessages } from "./OutgoingMessages";
 
@@ -230,7 +231,12 @@ describe("appendEvents and the optimistic bubbles", () => {
 });
 
 describe("hasUserTurnLandedSince", () => {
-  function userTurn(id: string, content: string, source = "test"): TranscriptEvent {
+  function userTurn(
+    id: string,
+    content: string,
+    source = "test",
+    decision: Pick<UserMessageEvent, "display" | "display_body"> = {},
+  ): TranscriptEvent {
     return {
       timestamp: "2026-01-01T00:00:00Z",
       type: "user_message",
@@ -239,6 +245,7 @@ describe("hasUserTurnLandedSince", () => {
       message_uuid: id,
       role: "user",
       content,
+      ...decision,
     };
   }
 
@@ -266,6 +273,22 @@ describe("hasUserTurnLandedSince", () => {
     const prior = sentUserTurnIds(chat);
     appendEvents(chat, [userTurn("seed-0", "hello", "seed")]);
     expect(hasUserTurnLandedSince(chat, "hello", prior)).toBe(false);
+  });
+
+  it("finds a turn that shows the sent text behind machine context the chat app put ahead of it", () => {
+    const chat = freshChat();
+    const prior = sentUserTurnIds(chat);
+    const words = "Can you help me build an app?";
+    appendEvents(chat, [
+      userTurn("chip", "<note>\nlint failed\n</note>", "test", { display: "chip", display_body: words }),
+    ]);
+    expect(hasUserTurnLandedSince(chat, words, prior)).toBe(false);
+
+    const delivered = `<build-app-request>\nReply.\n</build-app-request>\n${words}`;
+    appendEvents(chat, [
+      userTurn("landed", delivered, "test", { display: "prompt_with_context", display_body: words }),
+    ]);
+    expect(hasUserTurnLandedSince(chat, words, prior)).toBe(true);
   });
 
   it("lists every copy that landed since, oldest first, and none from before", () => {

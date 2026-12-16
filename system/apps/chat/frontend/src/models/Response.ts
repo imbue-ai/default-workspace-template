@@ -809,6 +809,13 @@ export function userTurnsHolding(events: readonly TranscriptEvent[], text: strin
   return events.filter(isSentUserTurn).filter((event) => event.content.trim() === wanted);
 }
 
+/** Whether ``event`` holds exactly ``wanted``, as delivered or as the words the page shows behind the machine
+ *  context the chat app put ahead of them (the build-app request's block, a visitor's prefix). */
+function isUserTurnHolding(event: UserMessageEvent, wanted: string): boolean {
+  if (event.content.trim() === wanted) return true;
+  return event.display === "prompt_with_context" && event.display_body?.trim() === wanted;
+}
+
 /** The ids of the user turns among ``events`` holding exactly ``text`` that are not among ``priorTurnIds`` and
  *  came after all of them, oldest first (see ``hasUserTurnLandedSince``). */
 export function userTurnIdsLandedSince(
@@ -827,7 +834,7 @@ export function userTurnIdsLandedSince(
     if (priorTurnIds.has(event.event_id)) {
       break;
     }
-    if (event.content.trim() === wanted) {
+    if (isUserTurnHolding(event, wanted)) {
       landed.unshift(event.event_id);
     }
   }

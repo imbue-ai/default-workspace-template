@@ -214,6 +214,8 @@ interface LivePage {
   readonly app: string;
   readonly wrapper: HTMLElement;
   readonly frame: HTMLIFrameElement;
+  /** Whether the frame was handed the microphone (``pageFrameAllow``), when it was created. */
+  readonly isMicrophoneHandedOn: boolean;
   /** The path the page last reported, or was last pointed at. */
   lastReportedPath: string;
   /** A report of the page's own the shell has not yet shown in a desktops update: the path the page left
@@ -1229,6 +1231,7 @@ export class LivePagesLayer implements PageDriver {
       app: window.app,
       wrapper,
       frame,
+      isMicrophoneHandedOn: app.uses_microphone,
       lastReportedPath: openingPath,
       pendingReport: null,
       isNavigationCapable: false,
@@ -1361,6 +1364,8 @@ export class LivePagesLayer implements PageDriver {
       opensWorkspaceSettings: this.store.getOpensWorkspaceSettings(),
       showsCoachMarks: this.store.getShowsCoachMarks(),
       declinesProviderRelay: this.store.getDeclinesProviderRelay(),
+      // Only a page whose frame the shell hands the microphone may have it from the embedder.
+      grantsMicrophoneOnRequest: page.isMicrophoneHandedOn && this.store.getGrantsMicrophoneOnRequest(),
       isViewing,
       shellId: this.shellId,
     });

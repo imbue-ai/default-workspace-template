@@ -39,9 +39,11 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one). The shortcut of an app
-  that is internal at the moment (a UI sketch's app while its frame is up) is
-  not drawn, and is drawn again once the app is an ordinary one.
+  when it has none) or `new` mode (always open one). An internal app gets no
+  shortcut, and a shortcut a desktop already holds of an app that is internal
+  at the moment is not drawn, and is drawn again once the app is an ordinary
+  one. A new app built through `build-app` is internal until it goes real, so
+  its shortcut is added then.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -197,7 +199,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   tour's own begin below waits for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
-  the tour has never run. A tour on screen stays there whatever the agent
+  the tour has never run; only an older build's welcome offered that pick, so
+  today the tour runs from the checklist or the launcher. A tour on screen stays there whatever the agent
   does: the person taking it ends it, with Done or Exit.
   An agent is at work while the avatar's status says so or a page the shell
   frames does (`frontend/src/model/agentWorking.ts`): the status follows
@@ -1020,10 +1023,16 @@ through the workspace that is not answering.
 
 A phone-sized viewport (at most 500px one way and 1000px the other) gets the phone layout
 (`frontend/src/views/phone/`, `docs/system/blueprint/desktop-interface/plan-phone-interface.md`)
-over the same store: a bar of home, a pill naming what is on screen, and plus; a
-home grid of the apps on the first desktop's wallpaper; a windows sheet listing
-every desktop's windows, what this phone showed first; and a start sheet that is
-the launcher's menu made tappable. It shows one window at a time and writes no
+over the same store: a bar of home, a pill naming what is on screen, and the
+chat's control, the workspace's avatar, which shows the chat and, pressed again,
+goes back to what was on screen before it (with no chat window to show it
+launches the chat app, and in a workspace with no chat app opens the start sheet);
+a home grid of the apps on the first desktop's wallpaper; a windows sheet listing
+every desktop's windows, what this phone showed first, led by a row that opens
+the start sheet; and a start sheet that is the launcher's menu made tappable.
+Under a chrome it says whether the chrome's title bar is wanted
+(`minds:titlebar-wanted`): on the home grid, and not while a window fills the
+screen. It shows one window at a time and writes no
 placement for it, so a laptop sees nothing move: what it shows is recorded as the
 client's `shown_history`, where a reload lands. Every window it opens goes on the
 first desktop, placed minimized for itself alone, and it follows the `show`,
@@ -1123,9 +1132,7 @@ hardened by a background worker at approval, and applied through the general
 
 ```bash
 python3 .agents/skills/update-self/scripts/update_self.py apply \
-    --merge-ref "mngr/update-<slug>" \
-    --worker-bundle "system_interface=<work_dir>/system/apps/system_interface/imbue/system_interface/static" \
-    --worker-bundle "chat=<work_dir>/system/apps/chat/imbue/chat/static" \
+    --merge-ref "mngr/update-<slug>" --worker-tree "<work_dir>" \
     --keep-rollback-point --pass-scope "data/.tasks/harden/update-<slug>/pass-scope.json"
 ```
 
