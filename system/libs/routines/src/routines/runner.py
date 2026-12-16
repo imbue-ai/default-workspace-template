@@ -782,7 +782,8 @@ class Runner(MutableModel):
     def _record_next_due(self, routines: list[LoadedRoutine]) -> None:
         """Write when the tick next has work, which ``tick_gate.py`` reads to skip the minutes before it: the soonest
         due moment of a switched-on routine, now while a run is in flight or a state cannot be read, and never later
-        than ``NEXT_DUE_CEILING``. Written last, so its time is after every file the tick read."""
+        than ``NEXT_DUE_CEILING``. Written last, so a file changed after the tick read it is newer than the record;
+        a state changed while this method runs is not, and the ceiling bounds its wait."""
         now = self.clock.now()
         zone = self.clock.local_zone()
         soonest = now + NEXT_DUE_CEILING
