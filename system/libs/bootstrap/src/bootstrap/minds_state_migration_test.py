@@ -29,7 +29,9 @@ def _make_legacy_store(legacy_home: Path) -> str:
     (project_dir / f"{uuid4().hex}.jsonl").write_text('{"type": "user"}\n')
     (account_dir / ".credentials.json").write_text('{"claudeAiOauth": {}}')
     (account_dir / "settings.json").write_text("{}")
-    (state_dir / "accounts" / "index.json").write_text(json.dumps({"accounts": [{"id": account_id}]}))
+    (state_dir / "accounts" / "index.json").write_text(
+        json.dumps({"accounts": [{"id": account_id}]})
+    )
     (state_dir / "first_chat_started").write_text("")
     return account_id
 
@@ -53,19 +55,30 @@ def test_moves_the_store_and_leaves_a_symlink_at_the_legacy_path(
 
     current_account_dir = current_home / ".minds" / "accounts" / account_id
     assert not current_account_dir.is_symlink()
-    assert (current_account_dir / ".credentials.json").read_text() == '{"claudeAiOauth": {}}'
+    assert (
+        current_account_dir / ".credentials.json"
+    ).read_text() == '{"claudeAiOauth": {}}'
     assert len(list((current_account_dir / "projects").glob("*/*.jsonl"))) == 1
     assert (current_home / ".minds" / "first_chat_started").is_file()
-    assert json.loads((current_home / ".minds" / "accounts" / "index.json").read_text())["accounts"][0]["id"] == account_id
+    assert (
+        json.loads((current_home / ".minds" / "accounts" / "index.json").read_text())[
+            "accounts"
+        ][0]["id"]
+        == account_id
+    )
     # A path a chat recorded under the legacy home still names the same account folder.
     legacy_state_dir = legacy_home / ".minds"
     assert legacy_state_dir.is_symlink()
-    assert os.path.samefile(legacy_state_dir / "accounts" / account_id, current_account_dir)
+    assert os.path.samefile(
+        legacy_state_dir / "accounts" / account_id, current_account_dir
+    )
     assert sorted(entry.name for entry in legacy_home.iterdir()) == [".minds"]
     assert not (current_home / STAGING_DIRNAME).exists()
 
 
-def test_second_run_is_a_noop_after_a_successful_migration(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_second_run_is_a_noop_after_a_successful_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv(ACCOUNTS_ROOT_ENV_VAR, raising=False)
     legacy_home, current_home = _homes(tmp_path)
     _make_legacy_store(legacy_home)
@@ -115,9 +128,9 @@ def test_a_leftover_staging_copy_does_not_block_the_migration(
 
     assert migrate_legacy_minds_state(legacy_home, current_home) is True
 
-    assert sorted(entry.name for entry in (current_home / ".minds" / "accounts").iterdir()) == sorted(
-        [account_id, "index.json"]
-    )
+    assert sorted(
+        entry.name for entry in (current_home / ".minds" / "accounts").iterdir()
+    ) == sorted([account_id, "index.json"])
 
 
 @pytest.mark.parametrize("is_symlink_made", [False, True])
@@ -139,7 +152,8 @@ def test_a_run_that_died_after_moving_the_legacy_store_aside_is_finished(
 
     assert legacy_state_dir.is_symlink()
     assert os.path.samefile(
-        legacy_state_dir / "accounts" / account_id, current_home / ".minds" / "accounts" / account_id
+        legacy_state_dir / "accounts" / account_id,
+        current_home / ".minds" / "accounts" / account_id,
     )
     assert sorted(entry.name for entry in legacy_home.iterdir()) == [".minds"]
 
@@ -159,7 +173,9 @@ def test_nothing_moves_without_a_legacy_account(
     assert not (current_home / ".minds").exists()
 
 
-def test_nothing_moves_when_the_home_is_the_legacy_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nothing_moves_when_the_home_is_the_legacy_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv(ACCOUNTS_ROOT_ENV_VAR, raising=False)
     legacy_home, _ = _homes(tmp_path)
     _make_legacy_store(legacy_home)
@@ -169,7 +185,9 @@ def test_nothing_moves_when_the_home_is_the_legacy_one(tmp_path: Path, monkeypat
     assert not (legacy_home / ".minds").is_symlink()
 
 
-def test_a_blank_accounts_root_override_still_migrates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_blank_accounts_root_override_still_migrates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv(ACCOUNTS_ROOT_ENV_VAR, "  ")
     legacy_home, current_home = _homes(tmp_path)
     _make_legacy_store(legacy_home)
@@ -177,7 +195,9 @@ def test_a_blank_accounts_root_override_still_migrates(tmp_path: Path, monkeypat
     assert migrate_legacy_minds_state(legacy_home, current_home) is True
 
 
-def test_nothing_moves_when_the_store_is_not_home_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_nothing_moves_when_the_store_is_not_home_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv(ACCOUNTS_ROOT_ENV_VAR, str(tmp_path / "elsewhere"))
     legacy_home, current_home = _homes(tmp_path)
     _make_legacy_store(legacy_home)

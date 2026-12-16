@@ -21,7 +21,7 @@ paths the same way; the symlink keeps every such path valid without rewriting
 a file. It also keeps a process that still runs with the legacy home on the
 same store as the rest of the workspace.
 
-# CLEANUP: remove this module (and its call in manager.main) once every Lima
+# CLEANUP: remove this module (and its call in manager.main) once every
 # workspace created with HOME=/root services has booted at least once, with
 # HOME=/home/user, on a release that contains it -- after that, /root/.minds
 # can never hold an unmigrated account.
@@ -60,7 +60,9 @@ def _has_accounts(minds_state_dir: Path) -> bool:
     return any(entry.is_dir() for entry in accounts_dir.iterdir())
 
 
-def _finish_interrupted_migration(legacy_state_dir: Path, migrated_legacy_dir: Path, current_state_dir: Path) -> None:
+def _finish_interrupted_migration(
+    legacy_state_dir: Path, migrated_legacy_dir: Path, current_state_dir: Path
+) -> None:
     """Complete a run that died after moving the legacy store aside.
 
     The legacy store is moved aside only once its copy is in place at the
@@ -69,7 +71,11 @@ def _finish_interrupted_migration(legacy_state_dir: Path, migrated_legacy_dir: P
     if not migrated_legacy_dir.exists():
         return
     if not legacy_state_dir.exists() and not legacy_state_dir.is_symlink():
-        logger.info("Finishing an interrupted account store migration: linking {} to {}", legacy_state_dir, current_state_dir)
+        logger.info(
+            "Finishing an interrupted account store migration: linking {} to {}",
+            legacy_state_dir,
+            current_state_dir,
+        )
         legacy_state_dir.symlink_to(current_state_dir, target_is_directory=True)
     if legacy_state_dir.is_symlink():
         shutil.rmtree(migrated_legacy_dir)
@@ -90,7 +96,9 @@ def migrate_legacy_minds_state(legacy_home: Path, current_home: Path) -> bool:
     legacy_state_dir = legacy_home / MINDS_STATE_DIRNAME
     current_state_dir = current_home / MINDS_STATE_DIRNAME
     migrated_legacy_dir = legacy_home / MIGRATED_LEGACY_DIRNAME
-    _finish_interrupted_migration(legacy_state_dir, migrated_legacy_dir, current_state_dir)
+    _finish_interrupted_migration(
+        legacy_state_dir, migrated_legacy_dir, current_state_dir
+    )
     if legacy_state_dir.is_symlink() or not _has_accounts(legacy_state_dir):
         return False
     if _has_accounts(current_state_dir):
@@ -101,7 +109,11 @@ def migrate_legacy_minds_state(legacy_home: Path, current_home: Path) -> bool:
         )
         return False
 
-    logger.info("Migrating the legacy account store from {} into {}", legacy_state_dir, current_state_dir)
+    logger.info(
+        "Migrating the legacy account store from {} into {}",
+        legacy_state_dir,
+        current_state_dir,
+    )
     staging_dir = current_home / STAGING_DIRNAME
     if staging_dir.exists():
         shutil.rmtree(staging_dir)
@@ -119,5 +131,9 @@ def migrate_legacy_minds_state(legacy_home: Path, current_home: Path) -> bool:
     legacy_state_dir.rename(migrated_legacy_dir)
     legacy_state_dir.symlink_to(current_state_dir, target_is_directory=True)
     shutil.rmtree(migrated_legacy_dir)
-    logger.info("Migrated the legacy account store; {} now points at {}", legacy_state_dir, current_state_dir)
+    logger.info(
+        "Migrated the legacy account store; {} now points at {}",
+        legacy_state_dir,
+        current_state_dir,
+    )
     return True
