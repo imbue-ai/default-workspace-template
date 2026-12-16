@@ -253,7 +253,7 @@ def build_frame_ancestors_policy(workspace_domain: str, chrome_origin: str) -> s
 
 
 # The service whose pages frame every other service's: the workspace's shell.
-_SHELL_SERVICE_NAME = "system_interface"
+SHELL_SERVICE_NAME = "system_interface"
 
 
 def render_origin_isolation(
@@ -276,7 +276,7 @@ def render_origin_isolation(
     the value the shell itself sends is replaced rather than sent twice: two values do not parse as the
     header's one boolean. Nothing is rendered while the shell is not registered.
     """
-    shell = next((app for app in apps if app.name == _SHELL_SERVICE_NAME), None)
+    shell = next((app for app in apps if app.name == SHELL_SERVICE_NAME), None)
     if shell is None:
         return ""
     lines = [

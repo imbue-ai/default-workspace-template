@@ -41,6 +41,7 @@ from share_grants.grants import load_grants
 from share_grants.grants import upgrade_invites_in_file
 from werkzeug.datastructures import Headers
 
+from share_gateway.caddyfile import SHELL_SERVICE_NAME
 from share_gateway.caddyfile import RegisteredApp
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
@@ -83,15 +84,6 @@ from share_gateway.web_client import is_web_client_route_request
 from share_gateway.web_client import split_expected_user_id
 
 _PENDING_LOGIN_TTL_SECONDS = 600.0
-
-# The workspace shell service name; used to report backend readiness in the
-# authenticated /_health detail.
-_SYSTEM_INTERFACE_SERVICE_NAME = "system_interface"
-
-# The workspace shell service; its label origin is the safe post-login landing
-# spot when a visitor's ``next`` cannot be honored (the bare domain no longer
-# routes).
-_SHELL_SERVICE_NAME = "system_interface"
 
 # The stylesheet the gateway's own pages inline; the page policy admits it by hash.
 _PAGE_STYLE = (
@@ -295,7 +287,7 @@ def build_gateway_app(
             # backend/service state is not leaked to an unauthenticated probe.
             return _apply_health_cors(Response(status=204))
         label_to_name = build_label_to_name(get_registered_apps())
-        is_backend_registered = _SYSTEM_INTERFACE_SERVICE_NAME in label_to_name.values()
+        is_backend_registered = SHELL_SERVICE_NAME in label_to_name.values()
         detail = {
             "gateway": "ok",
             "backend": "ok" if is_backend_registered else "starting",
@@ -574,7 +566,7 @@ def build_gateway_app(
         if _is_workspace_url(next_url):
             return next_url
         label_to_name = build_label_to_name(get_registered_apps())
-        shell_label = next((label for label, name in label_to_name.items() if name == _SHELL_SERVICE_NAME), None)
+        shell_label = next((label for label, name in label_to_name.items() if name == SHELL_SERVICE_NAME), None)
         return f"https://{shell_label}.{workspace_domain}/" if shell_label else auth_origin
 
     def _redirect_to_broker(
