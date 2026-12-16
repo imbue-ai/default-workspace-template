@@ -15,7 +15,7 @@ from typing import Final
 
 from imbue.imbue_common.pure import pure
 
-# The words both entries send, which ``@imbue/workspace-ui``'s ``onboarding_pointers.ts`` writes too.
+# ``@imbue/workspace-ui``'s ``onboarding_pointers.ts`` writes these words too, and a test pins the two equal.
 BUILD_APP_REQUEST_TEXT: Final[str] = "Can you help me build an app?"
 
 # Path A's reply in ``.agents/skills/first-run-onboarding/SKILL.md``, which a test pins equal to this.
