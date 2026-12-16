@@ -7,6 +7,20 @@ on:
     branches: ['**']
 
 jobs:
+  # Formatting gate over every file system/scripts/format_files.sh owns. Opt-in
+  # through the ENFORCE_FORMAT repository variable, like check-changelog:
+  # workspace repos made from the template inherit this workflow, and their own
+  # files were never held to the template's formatting. The frontends' own
+  # `npm run format:check` (below) runs regardless.
+  check-format:
+    runs-on: ubuntu-latest
+    if: vars.ENFORCE_FORMAT == 'true'
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check formatting (tidy)
+        run: system/scripts/format_files.sh check
+
   # Changelog gate. Diffs the PR branch against its real base branch and fails
   # if any touched project is missing its per-PR changelog entry. The gate is a
   # workspace script, so it runs from a frozen sync of the scripts package, the

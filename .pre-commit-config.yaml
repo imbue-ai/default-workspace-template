@@ -12,3 +12,8 @@ repos:
         language: system
         types: [python]
         exclude: '^vendor/'
+    -   id: tidy
+        name: "Formatter for JS/TS/HTML/CSS/JSON/YAML/TOML/Markdown (tidy)"
+        entry: system/scripts/format_files.sh up
+        language: script
+        require_serial: true

@@ -1,0 +1,7 @@
+{
+  "width": 119,
+  "js": { "jsdoc": false },
+  "markdown": { "preset": "preserve", "embedded": false },
+  "toml": { "indent": 4, "arrayAutoCollapse": false },
+  "tailwind": true
+}
