@@ -5,12 +5,12 @@
  * Bounded: past ``MAX_HELD_FRAMES`` the frame shown longest ago is destroyed. Each page is handed
  * the shell's handshake to the root through the relay, as it loads. A frame that is destroyed or
  * loads again holds a different page from then on, or none, and the pool says so (``onPageGone``),
- * so that what the root kept of the page that was there goes with it. A hidden frame is
- * told ``hidden``, and the shown one ``shown`` or ``hidden`` as the shell says the root is, through
- * the page's embed API (the two documents share an origin), which is what the page keys its
- * presence reports on, so a chat held here but not on screen counts as open-but-hidden, like a
- * minimized window's page. Creating a frame
- * starts the read of its chat's transcript beside the page's own load (``transcriptPrefetch.ts``).
+ * so that what the root kept of the page that was there goes with it. A hidden frame is told
+ * ``hidden``, and the shown one ``shown`` or ``hidden`` as the shell says the root is, through the
+ * page's embed API (the two documents share an origin), which is what the page keys its presence
+ * reports on, so a chat held here but not on screen counts as open-but-hidden, like a minimized
+ * window's page. Creating a frame starts the read of its chat's transcript beside the page's own
+ * load (``transcriptPrefetch.ts``).
  */
 
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
