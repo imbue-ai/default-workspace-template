@@ -300,8 +300,8 @@ export async function loadAccounts(): Promise<void> {
 }
 
 /** A chooser waiting on a first account ends on one signed in outside it (the first run's provider page, another chat,
- *  another device), as its own sign-in would: listed beside "Sign in again", it read as asking for a sign-in still. A
- *  sign-in under way or finished in the chooser itself is left to settle on its own account. */
+ *  another device), as its own sign-in would. A sign-in under way or finished in the chooser itself settles on its own
+ *  account. */
 function takeAccountSignedInElsewhere(): void {
   if (!chooserOpen || chooserOnSignedIn === null) return;
   if (flow !== null && flow.status.state !== "failed") return;

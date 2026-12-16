@@ -3262,8 +3262,7 @@ def test_the_provider_chooser_over_a_new_chat_ends_on_an_account_signed_in_elsew
     tmp_path: Path, page: Page
 ) -> None:
     """A sign-in finished outside the chooser waiting on it (the first run's provider page, another chat, another
-    device) ends the chooser as its own would: it goes, and the chat waiting on an account starts on that one,
-    rather than listing it beside "Sign in again" with the chat still waiting."""
+    device) ends the chooser as its own would: it goes, and the chat waiting on an account starts on that one."""
     with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
         chat_frame = _start_new_chat(page, server)
         chooser = _chat_root(page).locator('[data-e2e="provider-chooser"]')
