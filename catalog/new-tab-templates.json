@@ -122,7 +122,9 @@
       ],
       "required_secrets": [],
       "needs_ai": false,
-      "apt_packages": ["jq"],
+      "apt_packages": [
+        "jq"
+      ],
       "choices": [
         {
           "summary": "The Notion lunch-page URL is a placeholder (<YOUR_NOTION_LUNCH_PAGE_URL> in SKILL.md).",
@@ -866,7 +868,12 @@
     {
       "key": "organize-your-life",
       "title": "Organize your life",
-      "slugs": ["plain-text-gtd", "lego-todo-planner", "bullet-journal", "networked-notebook"]
+      "slugs": [
+        "plain-text-gtd",
+        "lego-todo-planner",
+        "bullet-journal",
+        "networked-notebook"
+      ]
     },
     {
       "key": "inbox",
@@ -907,12 +914,25 @@
     {
       "key": "friends-and-family",
       "title": "Made with friends and family",
-      "slugs": ["family-weekend-radar", "lunch-assistant", "apartment-hunt", "overtone", "learn-from-scratch-minds"]
+      "slugs": [
+        "family-weekend-radar",
+        "lunch-assistant",
+        "apartment-hunt",
+        "overtone",
+        "learn-from-scratch-minds"
+      ]
     },
     {
       "key": "for-the-fun-of-it",
       "title": "Just for the fun of it",
-      "slugs": ["calm-waves", "dictionary-feed", "pigeon-post", "topic-graph", "local-vocal", "red-scribble"]
+      "slugs": [
+        "calm-waves",
+        "dictionary-feed",
+        "pigeon-post",
+        "topic-graph",
+        "local-vocal",
+        "red-scribble"
+      ]
     }
   ]
 }
