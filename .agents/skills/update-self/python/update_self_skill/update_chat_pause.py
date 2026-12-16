@@ -155,7 +155,7 @@ class ListedAgent:
     is_primary: bool
     is_chat: bool
     is_worker: bool
-    lead_agent_id: str
+    lead_agent: str
     chat_label: str
     # Carries a non-empty ``archived_at``: an earlier agent of its chat, or one ``mngr stop --archive`` stopped.
     is_archived: bool
@@ -279,7 +279,7 @@ def parse_agent_listing(stdout: str) -> list[ListedAgent]:
                 is_primary=values[f"labels.{PRIMARY_LABEL}"] == "true",
                 is_chat=values[f"labels.{CHAT_LABEL}"] == "true",
                 is_worker=values[f"labels.{WORKER_LABEL}"] == "true",
-                lead_agent_id=values[f"labels.{LEAD_AGENT_LABEL}"],
+                lead_agent=values[f"labels.{LEAD_AGENT_LABEL}"],
                 chat_label=values[f"labels.{CHAT_ID_LABEL}"],
                 is_archived=bool(values[f"labels.{ARCHIVED_AT_LABEL}"]),
                 recurrence_id=values[f"labels.{RECURRENCE_ID_LABEL}"],
@@ -427,25 +427,30 @@ def _is_the_leads_own(
         return True
     seen: set[str] = set()
     current = agent
-    while (
-        current.is_worker
-        and current.lead_agent_id
-        and current.lead_agent_id not in seen
-    ):
-        if current.lead_agent_id == lead.agent_id:
+    while current.is_worker and current.lead_agent and current.lead_agent not in seen:
+        # A launch names its lead's chat.
+        # CLEANUP: ``lead.agent_id`` matches a label from before launches stamped the chat, which names the launching
+        # agent; drop it once no workspace keeps a worker from before those stamps.
+        if current.lead_agent in (lead.agent_id, lead.chat_id):
             return True
-        seen.add(current.lead_agent_id)
-        parent = by_id.get(current.lead_agent_id)
+        seen.add(current.lead_agent)
+        parent = by_id.get(current.lead_agent)
         if parent is None:
             return False
+        # CLEANUP: a launch from before launches stamped the chat may name an agent the lead's chat ran on before
+        # its current one; drop this once no workspace keeps a worker from before those stamps.
+        if lead.chat_id and parent.chat_id == lead.chat_id:
+            return True
         current = parent
     return False
 
 
 def _lead_chat_id(worker: ListedAgent, agents: Sequence[ListedAgent]) -> str:
-    """The chat a worker's lead runs in: the lead's own chat, else the lead's id."""
-    lead = next((agent for agent in agents if agent.id == worker.lead_agent_id), None)
-    return lead.chat_id if lead is not None else worker.lead_agent_id
+    """The chat a worker's lead runs in, which its ``lead_agent`` label names."""
+    # CLEANUP: the lookup resolves a label from before launches stamped the chat, which names the launching agent,
+    # to that agent's chat; drop it once no workspace keeps a worker from before those stamps.
+    lead = next((agent for agent in agents if agent.id == worker.lead_agent), None)
+    return lead.chat_id if lead is not None else worker.lead_agent
 
 
 def select_pause_targets(

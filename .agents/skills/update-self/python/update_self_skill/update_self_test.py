@@ -1757,8 +1757,8 @@ def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> No
     only thing that gives the worker a report address there. Removing either
     line reintroduces the v0.3.11 -> v0.3.16 failure where the worker finished
     but could never deliver its report and the lead waited out the full
-    timeout in silence. The address is the lead's agent id, which a rename of
-    its chat does not change; its name would.
+    timeout in silence. The address is the lead's chat id, which neither a
+    rename of its chat nor a switch of it to another account changes.
     """
     assert "references/launching-the-worker.md" in _skill_section("### 3b. Launch")
     prose = [
@@ -1774,7 +1774,7 @@ def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> No
     start = launching.index("cat << FRONTMATTER_EOF")
     end = launching.index("FRONTMATTER_EOF", start + len("cat << FRONTMATTER_EOF"))
     frontmatter_template = launching[start:end]
-    assert "lead_agent: $MNGR_AGENT_ID" in frontmatter_template
+    assert "lead_agent: ${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" in frontmatter_template
     assert "finish_report_path: " in frontmatter_template
 
 
@@ -2171,7 +2171,7 @@ def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     order = [
         _first_index(relanding, "run-status start"),
         _first_index(relanding, "git merge-base --is-ancestor HEAD mngr/update-self"),
-        _first_index(relanding, "worker_agent_id"),
+        _first_index(relanding, "worker_chat_id"),
         _first_index(relanding, 'message_chat.py "$WORKER_ID" -m "$MESSAGE"'),
     ]
     assert order == sorted(order)
@@ -2440,9 +2440,7 @@ _QUERY_CORE = {
 }
 
 
-def _write_npm_lockfile(
-    npm_root: Path, packages: Mapping[str, object]
-) -> None:
+def _write_npm_lockfile(npm_root: Path, packages: Mapping[str, object]) -> None:
     (npm_root / "package-lock.json").write_text(
         json.dumps(
             {"lockfileVersion": 3, "packages": {"": {"name": "system"}, **packages}}

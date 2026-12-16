@@ -19,6 +19,8 @@ again: the restart, or only the pick once the restart has landed.
 
 from collections.abc import Callable
 from collections.abc import Mapping
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 from typing import Final
 from typing import assert_never
@@ -27,6 +29,7 @@ from loguru import logger as _loguru_logger
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
 from imbue.chat.account_labels import account_id_of
+from imbue.chat.account_switch_note import account_switch_note
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
 from imbue.chat.activity_state import is_lifecycle_dead
@@ -50,6 +53,7 @@ from imbue.chat.models import AgentStopError
 from imbue.chat.models import HandoffFailedStep
 from imbue.chat.models import HandoffPhase
 from imbue.chat.models import HeldSend
+from imbue.chat.models import HeldSendOrigin
 from imbue.chat.models import ModelApplyError
 from imbue.chat.models import ModelPick
 from imbue.chat.models import ModelPickRejectedError
@@ -96,6 +100,12 @@ def rebind_cancel_refused_detail(target_label: str) -> str:
 
 
 @pure
+def note_message_id(rebind_id: str) -> str:
+    """The send-time id the note of a rebind is delivered under (contract A4), one per rebind."""
+    return f"account-switch-note-{rebind_id}"
+
+
+@pure
 def relabel_account_command(mngr_binary: str, agent_id: str, account_id: str) -> list[str]:
     """The ``mngr label`` that records the new account on the agent. Pure argv assembly, like the manager's builders."""
     return [mngr_binary, "label", agent_id, "--label", f"account={account_id}"]
@@ -135,6 +145,11 @@ class RebindDeps(FrozenModel):
     deliver: Callable[[AgentInfo, str, str], SendOutcome]
     # Told of a held send that never landed (``HeldSendDelivery.report_undelivered``).
     report_undelivered: Callable[[ChatId, str, str, str], None]
+    # The label the picker shows for an account, a plain stand-in for one no longer signed in, or "no account" for
+    # none (a room).
+    account_label: Callable[[str], str]
+    # The names of the workers the chat launched that still run on an account (``workers_left_behind``).
+    workers_left_behind: Callable[[ChatId, str], tuple[str, ...]]
     # Apply a model pick to a running agent, validated against its option set as the model bar's own
     # pick is; raises ``ModelPickRejectedError`` for a pick outside that set and ``ModelApplyError`` when
     # the harness refused the switch, each with the reason the failed page shows.
@@ -297,6 +312,7 @@ class RebindRunner:
                 return
         if not self._apply_model_pick(chat_id, rebind_id):
             return
+        self._deliver_note(chat_id, rebind_id)
         self._deliver_held_sends(chat_id, rebind_id, rebind.agent_id)
 
     def _restart_on_target(
@@ -446,6 +462,43 @@ class RebindRunner:
                 to_update(current.field_ref().error, error),
                 to_update(current.field_ref().failed_step, step),
             ),
+        )
+
+    def _deliver_note(self, chat_id: ChatId, rebind_id: str) -> None:
+        """Tell the restarted agent it moved, before the held sends, once.
+
+        Built at delivery, so the workers it names are the ones still on the previous account then. A note
+        that does not land is logged and reported like a held send, and is not tried again on a resume. A
+        retry back on the account the agent ran on before moved it nowhere, so it is told nothing.
+        """
+        _, rebind = self._current(chat_id, rebind_id)
+        if rebind.is_note_delivered or rebind.target_account_id == rebind.previous_account_id:
+            return
+        agent_info = self._deps.get_agent_info(rebind.agent_id)
+        if agent_info is None:
+            raise AgentUntrackedError(
+                f"agent {rebind.agent_id} of chat {chat_id} is untracked; the note of its move waits on the record"
+            )
+        note = account_switch_note(
+            self._deps.account_label(rebind.previous_account_id),
+            rebind.target_label,
+            self._deps.workers_left_behind(chat_id, rebind.previous_account_id),
+        )
+        deliver_held_send(
+            self._held_send_delivery(),
+            agent_info,
+            HeldSend(
+                message_id=note_message_id(rebind_id),
+                text=note,
+                origin=HeldSendOrigin.SCRIPT,
+                received_at=datetime.now(timezone.utc),
+            ),
+            chat_id,
+        )
+        self._update_rebind(
+            chat_id,
+            rebind_id,
+            lambda current: current.model_copy_update(to_update(current.field_ref().is_note_delivered, True)),
         )
 
     def _deliver_held_sends(self, chat_id: ChatId, rebind_id: str, agent_id: str) -> None:
