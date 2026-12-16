@@ -85,7 +85,7 @@ SHELL_MODULES = {path.name: path for path in SHELL_MODULE_PATHS}
 # connects itself to the shell, and its bundle under assets/.
 STATIC_DIR = Path(__file__).parent / "static"
 PAGE_DOCUMENT_FILENAME = "index.html"
-# The views of the one page: the overview at the root and one per resource.
+# The views of the one page: the overview at the root, one per resource, and the Apps view.
 VIEW_PATHS = ("/", "/cpu", "/memory", "/disk", "/apps")
 # A bundle file Vite named from its content, which may be cached for good; the rest is checked on every load.
 _HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8}\.(js|css)$")
