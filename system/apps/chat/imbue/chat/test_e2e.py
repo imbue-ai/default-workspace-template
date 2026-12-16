@@ -5212,19 +5212,13 @@ def test_an_empty_phone_composer_stays_one_line_under_a_placeholder_too_wide_for
     """On a phone, a working agent's composer shows its stop button and the placeholder "Type to queue more
     messages...", which is wider than the box left beside its buttons. The empty composer keeps its buttons beside
     the box, one line tall, and cuts the placeholder short rather than wrapping it."""
+    # The agent's turn is under way: its transcript ends with the message it took, which is what the chat app reads
+    # the working state from.
+    _append_user_turn(e2e_server.session_file, "phone-composer-u-1", "Build me a habit tracker")
     _open_phone_chat_root(page, e2e_server)
     chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
     textarea = chat.locator(".message-input-textbox")
-    expect(textarea).to_be_visible(timeout=15000)
-
-    def is_shown_working() -> bool:
-        # Announced again until the chat's page shows it: the page may not be listening yet when it is first sent.
-        _set_fixture_agent(e2e_server, "RUNNING", ActivityState.THINKING)
-        return textarea.get_attribute("placeholder") == "Type to queue more messages..."
-
-    wait_for(
-        is_shown_working, timeout=15.0, poll_interval=0.5, error_message="the chat never showed its agent working"
-    )
+    expect(textarea).to_have_attribute("placeholder", "Type to queue more messages...", timeout=15000)
     expect(chat.locator(".message-input-stop-button")).to_be_visible()
 
     expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
