@@ -7,6 +7,8 @@ from datetime import timezone
 from pathlib import Path
 
 from routines.data_types import CurrentRun
+from routines.data_types import UpdatePause
+from routines.data_types import UpdateRunIdentity
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.primitives import RunId
@@ -116,6 +118,20 @@ def test_a_run_in_flight_needs_the_tick_even_for_a_routine_that_is_off(
     states.update(RoutineId("digest"), lambda state: state.model_copy(update={"current_run": current}))
 
     assert _gate(paths) == 0
+
+
+def test_an_update_pause_on_file_needs_the_tick_even_with_every_routine_off(
+    paths: RoutinesPaths, states: FileStateStore
+) -> None:
+    # The tick lifts a pause whose update run is no longer under way.
+    _keep_house_on(paths, _today())
+    _define(paths, "digest", "enabled = false")
+    update_run = UpdateRunIdentity(chat_agent_name="update-lead", started_at=_today().timestamp())
+    states.write_update_pause(UpdatePause(paused_at=_today(), update_run=update_run))
+    assert _gate(paths) == 0
+
+    states.clear_update_pause()
+    assert _gate(paths) == NOTHING_TO_DO_EXIT_CODE
 
 
 def test_a_run_left_in_the_state_of_a_routine_with_no_definition_needs_no_tick(

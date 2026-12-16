@@ -91,8 +91,8 @@ One cron entry, written by the bootstrap at every boot, runs `routines tick`
 every minute through `with_agent_env.sh`; it states the boot's `MNGR_HOST_DIR`,
 where the wrapper finds the agent environment. Ahead of it, `tick_gate.py` (the
 system `python3`, standard library only) skips the tick's Python start when
-every routine is off, no defined routine has a run in flight and the day's
-housekeeping is done; any other answer, a failure included, runs the tick. The
+every routine is off, no defined routine has a run in flight, no update pause
+is on file and the day's housekeeping is done; any other answer, a failure included, runs the tick. The
 tick closes off runs whose process is gone, spawns `routines run <id> --trigger
 scheduled` for every routine that is due, and once a day archives the ledger
 past 16 MB and prunes run directories older than 90 days.

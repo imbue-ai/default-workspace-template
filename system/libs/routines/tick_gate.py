@@ -13,7 +13,9 @@ workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.pa
   says so, or, with no such switch, when its ``enabled`` is not false;
 - a defined routine whose state names a ``current_run`` may need closing off (the tick never reaps the run of a
   routine with no definition file);
-- the housekeeping stamp names the UTC day the house was last kept.
+- the housekeeping stamp names the UTC day the house was last kept;
+- a pause for the workspace's update (``update-pause.json``) is on file, which the tick lifts once its update run is
+  no longer under way.
 """
 
 import datetime
@@ -28,6 +30,7 @@ NOTHING_TO_DO_EXIT_CODE = 3
 
 _DEFINITION_PATTERNS = ("system/routines/*.toml", "system/apps/*/routines/*.toml")
 _STATE_DIR = "data/.state/routines"
+_UPDATE_PAUSE_FILENAME = "update-pause.json"
 
 
 def _read_json(path: str) -> object:
@@ -40,8 +43,11 @@ def _routine_id_of(definition_path: str) -> str:
 
 
 def is_tick_needed(repo_root: str) -> bool:
-    """True unless every routine is off, none has a run in flight, and today's housekeeping is done."""
+    """True unless every routine is off, none has a run in flight, no update pause is on file, and today's
+    housekeeping is done."""
     state_dir = os.path.join(repo_root, _STATE_DIR)
+    if os.path.lexists(os.path.join(state_dir, _UPDATE_PAUSE_FILENAME)):
+        return True
     stamp_path = os.path.join(state_dir, "housekeeping.json")
     if not os.path.isfile(stamp_path):
         return True
