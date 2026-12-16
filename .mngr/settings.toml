@@ -530,7 +530,10 @@ update_policy = "NEVER"
 # prefix (its `command` is the base of assemble_command, which the plugin then wraps in
 # `env HOME=<per-agent>`), so this is the same shape as claude and pi -- one exec, one pid.
 command = "python3 ${MNGR_AGENT_WORK_DIR:-.}/system/services/oom_priority/bin/agent_oom_launch.py agy"
-settings_overrides = { model = "Gemini 4 Neon (Medium)", enableTerminalSandbox = false, enableTelemetry = false, showTips = false, showFeedbackSurvey = false, notifications = false }
+# statusLine: mngr keeps agy's one statusLine for its lifecycle script and runs this one from it with the same
+# payload, so system/scripts/agy_status_line.sh can record the context fill and plan quota for the chat's usage
+# meter (it prints nothing, leaving agy's row as it was).
+settings_overrides = { model = "Gemini 4 Neon (Medium)", enableTerminalSandbox = false, enableTelemetry = false, showTips = false, showFeedbackSurvey = false, notifications = false, statusLine = { type = "command", command = "bash \"${MNGR_AGENT_WORK_DIR:-.}/system/scripts/agy_status_line.sh\"" } }
 # Harness-only instructions, appended to every antigravity agent's system prompt.
 append_system_prompt__extend = ["""Do not use any built-in tools related to task planning -- their output does not reach the user's workspace chat. Use the `tk` utility for any todos; it is the only task tracker in this workspace. Don't ever use tools for asking user questions or anything that would block the terminal -- just use your words.
 

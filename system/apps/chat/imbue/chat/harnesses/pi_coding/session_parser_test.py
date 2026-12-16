@@ -350,3 +350,18 @@ def test_records_outside_the_conversation_are_skipped_when_placing_a_user_record
         ("hi", True),
         ("orphan", None),
     ]
+
+
+def test_assistant_usage_carries_the_cost_pi_priced_the_reply_at() -> None:
+    message = {
+        "role": "assistant",
+        "model": "kimi-k2",
+        "content": [{"type": "text", "text": "Done."}],
+        "stopReason": "stop",
+        "usage": {"input": 5, "output": 7, "cacheRead": 0, "cacheWrite": 0, "cost": {"input": 0.01, "total": 0.0123}},
+    }
+    (reply,) = parse_record(_message_record("asst2", message))
+    assert reply["usage"]["cost_usd"] == 0.0123
+    unpriced = {**message, "usage": {"input": 5, "output": 7}}
+    (bare,) = parse_record(_message_record("asst3", unpriced))
+    assert "cost_usd" not in bare["usage"]

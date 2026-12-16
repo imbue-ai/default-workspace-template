@@ -102,6 +102,48 @@ export function getHarnessCatalog(harness: string | undefined): HarnessCatalog |
   return catalogByHarness.get(harness) ?? null;
 }
 
+/** A date stamped on a model id, straight after its name or after a separator ("20250514", "@20250514",
+ *  "2024-08-06"). */
+const MODEL_DATE_SUFFIX = /^[-@_]?\d{4}-?\d{2}-?\d{2}(?!\d)/;
+
+/** Whether `modelId` is a variant of the model `key` names: `key` itself followed by a "-" (a dated or suffixed
+ *  variant) or a date. "gpt-5.1" is not a variant of "gpt-5". */
+function isVariantOf(modelId: string, key: string): boolean {
+  if (key === "" || modelId.length <= key.length || !modelId.startsWith(key)) return false;
+  const rest = modelId.slice(key.length);
+  return rest.startsWith("-") || MODEL_DATE_SUFFIX.test(rest);
+}
+
+/** The label of `modelId` in `options`: the option whose id (or the id its harness reports) is `modelId` exactly,
+ *  else the one with the longest id `modelId` is a variant of. */
+function labelIn(options: readonly CatalogModelOption[], modelId: string): string | null {
+  const keysOf = (option: CatalogModelOption): string[] =>
+    option.harness_reported_model_id === null ? [option.id] : [option.harness_reported_model_id, option.id];
+  const exact = options.find((option) => keysOf(option).includes(modelId));
+  if (exact !== undefined) return exact.label;
+  let best: { label: string; length: number } | null = null;
+  for (const option of options) {
+    for (const key of keysOf(option)) {
+      if (isVariantOf(modelId, key) && (best === null || key.length > best.length)) {
+        best = { label: option.label, length: key.length };
+      }
+    }
+  }
+  return best?.label ?? null;
+}
+
+/** The display label of a model id a transcript reports: from `harness`'s own catalog first (the harness the reply
+ *  came from, when known), then from whichever other loaded catalog knows it. Null when none does. */
+export function findModelLabel(modelId: string, harness: string | null = null): string | null {
+  const own = harness === null ? null : getHarnessCatalog(harness);
+  const ownLabel = own === null ? null : labelIn(own.options, modelId);
+  if (ownLabel !== null) return ownLabel;
+  const others = [...catalogByHarness.entries()]
+    .filter(([name]) => name !== harness)
+    .flatMap(([, catalog]) => catalog.options);
+  return labelIn(others, modelId);
+}
+
 /** Load the catalogs once (single-flight). Awaiting this while a load is in
  *  flight resolves when THAT load lands, so a caller that needs the data (the
  *  composer's slash-command guard) can block on it. Safe to call on every

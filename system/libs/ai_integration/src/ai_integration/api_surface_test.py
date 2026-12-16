@@ -47,6 +47,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("account", _KEYWORD, True),
             _p("provider", _KEYWORD, True),
             _p("timeout_seconds", _KEYWORD, True),
+            _p("caller", _KEYWORD, True),
         ),
         "run_task": (
             _p("prompt", _POSITIONAL),
@@ -56,6 +57,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("provider", _KEYWORD, True),
             _p("cwd", _KEYWORD, True),
             _p("timeout_seconds", _KEYWORD, True),
+            _p("caller", _KEYWORD, True),
         ),
         "list_accounts": (),
         "list_providers": (),

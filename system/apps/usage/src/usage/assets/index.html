@@ -1,0 +1,64 @@
+<main class="page">
+  <div class="apphead">
+    <h1>Usage</h1>
+    <div class="sub">Every chat, background agent, app and routine in this workspace that used an AI model</div>
+  </div>
+
+  <section id="limits-section" hidden>
+    <h2>Your limits <span class="muted">right now, per signed-in account</span></h2>
+    <div class="accounts" id="limit-cards"></div>
+  </section>
+
+  <div class="activity-head">
+    <h2>Activity <span class="muted" id="range-word">last 7 days</span></h2>
+    <div class="seg" id="range" role="group" aria-label="Period">
+      <button type="button" data-r="today" aria-pressed="false">Today</button>
+      <button type="button" data-r="7d" aria-pressed="true">7 days</button>
+      <button type="button" data-r="30d" aria-pressed="false">30 days</button>
+    </div>
+  </div>
+  <div class="spendline" id="spendline"></div>
+
+  <h2 class="chart-title">Tokens per day</h2>
+  <div class="legend">
+    <span><i class="sw s-chats"></i>Chats</span>
+    <span><i class="sw s-agents"></i>Background agents</span>
+    <span><i class="sw s-apps"></i>Apps and routines</span>
+  </div>
+  <div class="chartbox" id="chartbox">
+    <svg id="chart" role="img" aria-label="Tokens per day, stacked by where they came from"></svg>
+    <div class="tip" id="tip" hidden></div>
+  </div>
+
+  <h2><span class="grow">Where it went</span>
+    <span class="seg" id="kindf" role="group" aria-label="Kind">
+      <button type="button" data-k="all" aria-pressed="true">All</button>
+      <button type="button" data-k="chats" aria-pressed="false">Chats</button>
+      <button type="button" data-k="agents" aria-pressed="false">Background agents</button>
+      <button type="button" data-k="apps" aria-pressed="false">Apps and routines</button>
+    </span>
+  </h2>
+  <div class="tablewrap">
+    <table class="data" id="where-table">
+      <thead><tr><th>Name</th><th>Kind</th><th>Account</th><th class="num">Tokens</th><th>Share of all use</th><th class="num">Cost</th><th></th></tr></thead>
+      <tbody id="top"></tbody>
+    </table>
+    <div class="more"><span class="small" id="count-line"></span><button type="button" class="link" id="show-all" hidden></button></div>
+  </div>
+
+  <h2>By account</h2>
+  <div class="tablewrap">
+    <table class="data" id="account-table">
+      <thead><tr><th>Account</th><th>Billing</th><th class="num">Chats</th><th class="num">Agents</th><th class="num">Apps and routines</th><th class="num">Cost</th></tr></thead>
+      <tbody id="accts"></tbody>
+    </table>
+  </div>
+
+  <p class="small" id="estimate-note" hidden></p>
+  <p class="health small" id="health"></p>
+</main>
+
+<aside class="drawer" id="drawer" hidden aria-labelledby="d-title">
+  <header><b id="d-title"></b><button type="button" class="x" id="d-close" aria-label="Close">&times;</button></header>
+  <div class="body" id="d-body"></div>
+</aside>

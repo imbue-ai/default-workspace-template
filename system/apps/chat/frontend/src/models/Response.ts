@@ -172,6 +172,8 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
     output_tokens: number;
     cache_read_tokens: number | null;
     cache_write_tokens: number | null;
+    // What the reply cost, in US dollars, where the harness reports it (pi); absent otherwise.
+    cost_usd?: number | null;
   } | null;
   // True when the harness says the credential is the problem.
   is_auth_error: boolean;
@@ -194,6 +196,9 @@ export interface AssistantMessageEvent extends BaseTranscriptEvent {
   // When a usage-limit error's limit lifts (ISO 8601), on a harness that states it (claude);
   // absent otherwise.
   limit_resets_at?: string;
+  // The provider's response id, which every line of one response shares (Claude writes a line per content block,
+  // each carrying the response's usage so far); absent where the harness records none.
+  api_message_id?: string;
   // True when the harness recorded READABLE reasoning for this turn (codex summaries,
   // pi thinking blocks, agy step reasoning; never claude, whose thinking is encrypted).
   // The text itself loads on demand through the detail endpoint.

@@ -1,5 +1,6 @@
 import threading
 from collections.abc import Callable
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -40,10 +41,12 @@ from imbue.chat.harnesses.registry import get_harness_spec
 from imbue.chat.harnesses.room.transcript import is_workspace_agent_turn
 from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import TranscriptLoader
+from imbue.chat.harnesses.session_watcher import TranscriptReader
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import MentionHandler
 from imbue.chat.mentions import MentionStore
+from imbue.chat.models import ChatSegmentInfo
 from imbue.chat.primitives import ChatId
 from imbue.chat.reply_drafts import ReplyDraftPublisher
 from imbue.chat.reply_drafts import ReplyDraftReader
@@ -54,6 +57,7 @@ from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.send_ledger import SendLedger
 from imbue.chat.suggestion_generation import SuggestionGenerator
 from imbue.chat.tray_feed import TrayFeed
+from imbue.chat.usage_breakdown import helpers_of
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.mngr.primitives import AgentId
@@ -387,6 +391,41 @@ class ChatAppState(MutableModel):
         """
         return agent_id in self.watchers
 
+    def segment_usage_events(
+        self, segment: ChatSegmentInfo
+    ) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        """One agent's main conversation's events and each helper's it started, by session id, for a page reading
+        the chat's usage breakdown: the live agent's from its watcher, a finished one's from its loader, kept
+        resident like any read of the chat's transcript."""
+        reader: TranscriptReader = (
+            self.get_or_create_watcher(segment.agent)
+            if segment.is_active
+            else self.get_or_create_loader(segment.agent)
+        )
+        return _usage_events_of(reader)
+
+    def finished_segment_usage_events(
+        self, segment: ChatSegmentInfo
+    ) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        """A finished agent's events as ``segment_usage_events`` reads them, for the chat's running totals, which
+        count them once (``AgentManager._finished_usage``) whether or not anyone is reading the chat.
+
+        Read through the loader a page already holds resident, else through one built for this read and closed
+        after it, so counting a chat's usage never leaves its history in memory.
+        """
+        resident = self.get_resident_loader(segment.agent.id)
+        if resident is not None:
+            return _usage_events_of(resident)
+        with closing(build_loader(segment.agent)) as loader:
+            return _usage_events_of(loader)
+
+    def live_helper_usage_events(self, agent_info: AgentInfo, session_id: str) -> list[dict[str, Any]]:
+        """Every event of one helper of a live agent so far: what its chat's running totals fold in once, since the
+        live feed carries only what the helper writes from then on."""
+        # Never builds a watcher: this is asked from the live feed of one that exists.
+        watcher = self.watchers.get(agent_info.id)
+        return watcher.get_all_events(session_id=session_id) if watcher is not None else []
+
     def get_or_create_loader(self, agent_info: AgentInfo) -> TranscriptLoader:
         """The loader over one archived agent's transcript, built on the first read that needs it.
 
@@ -596,8 +635,20 @@ class ChatAppState(MutableModel):
             logger.debug("Skipped closing latchkey http client during shutdown: {}", e)
 
 
+def _usage_events_of(reader: TranscriptReader) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+    """A transcript's main-conversation events, and each helper's its replies started, by session id."""
+    main_events = reader.get_all_events()
+    return main_events, {
+        helper.session_id: reader.get_all_events(session_id=helper.session_id) for helper in helpers_of(main_events)
+    }
+
+
 def attach_state(app: Flask, state: ChatAppState) -> None:
     app.config[_STATE_CONFIG_KEY] = state
+    # The chat's running usage totals count each finished agent once, from its transcript.
+    state.agent_manager.register_segment_events_loader(
+        state.finished_segment_usage_events, state.live_helper_usage_events
+    )
 
 
 def get_state() -> ChatAppState:

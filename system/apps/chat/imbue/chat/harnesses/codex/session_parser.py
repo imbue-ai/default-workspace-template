@@ -29,10 +29,11 @@ Codex has emitted that human turn under two shapes across versions: older codex 
 turn, plus ``AgentMessage`` / ``CommandExecution`` / ``Reasoning`` display duplicates
 of the canonical ``response_item`` lines). We accept both user-turn shapes and ignore
 the rest of ``item_completed`` (already covered by ``response_item``). Everything else
-in ``event_msg`` (``agent_message`` echoes, ``token_count``) is skipped in this core cut.
+in ``event_msg`` (``agent_message`` echoes) is skipped, except ``token_count``: codex's report
+after each model call, which feeds the usage meter and gives that call's reply its ``usage``
+(see :data:`REPLY_USAGE_MARKER_TYPE`).
 
-Lossy by design for this first cut -- all deferred to later slices: ``usage``
-(``token_count`` -> Phase 2, and coarse), ``is_auth_error`` (lives in codex's
+Lossy by design for this first cut -- all deferred to later slices: ``is_auth_error`` (lives in codex's
 ``logs_2.sqlite``, never the transcript), subagent linkage, tk step-progress.
 ``stop_reason`` is left null.
 
@@ -104,6 +105,118 @@ _UNKNOWN_MODEL = "unknown"
 
 # ``turn_state`` key, present only while a ``thread_settings_applied`` is newer than the latest ``turn_context``.
 SETTINGS_CHANGED_SINCE_TURN_KEY: Final[str] = "settings_changed_since_turn"
+
+# ``turn_state`` key: the latest usage codex reported (a ``token_count`` line), in the harness-neutral
+# ``usage_state.json`` shape (see :mod:`imbue.chat.usage_state`); absent until the first report.
+USAGE_STATE_KEY: Final[str] = "usage_state"
+
+# ``turn_state`` key: the event id of the last assistant event (a message or a tool call) since the
+# previous ``token_count``, i.e. the output of the model call that report is about.
+_REPLY_AWAITING_USAGE_KEY: Final[str] = "reply_awaiting_usage"
+
+# Codex names a rate limit only by its length; the two lengths the usage meter already names.
+_LIMIT_KEY_BY_WINDOW_MINUTES: Final[dict[int, str]] = {300: "five_hour", 10080: "seven_day"}
+
+
+def _limit_key_of_window(window_minutes: Any) -> str:
+    """The usage meter's key for a codex rate limit lasting ``window_minutes``: ``five_hour``, ``30_day``..."""
+    if not isinstance(window_minutes, int) or isinstance(window_minutes, bool) or window_minutes <= 0:
+        return "limit"
+    known = _LIMIT_KEY_BY_WINDOW_MINUTES.get(window_minutes)
+    if known is not None:
+        return known
+    if window_minutes % 1440 == 0:
+        return f"{window_minutes // 1440}_day"
+    if window_minutes % 60 == 0:
+        return f"{window_minutes // 60}_hour"
+    return f"{window_minutes}_minute"
+
+
+def _number(value: Any) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def usage_state_of_token_count(
+    payload: dict[str, Any], previous: dict[str, Any] | None, timestamp: str = ""
+) -> dict[str, Any] | None:
+    """A codex ``token_count`` report as the harness-neutral usage state, or None when it says nothing.
+
+    The context fill is the latest model call's tokens over the model's context window. Codex reports
+    no cost. A report without ``info`` (codex sends one before the first call) keeps the previous fill;
+    one without ``rate_limits`` (an API-key account has none) carries no limits.
+
+    ``observed_at`` is when codex made the report (the rollout line's ``timestamp``), so a chat whose
+    old rollout is re-read after a restart does not pass its old limits off as the account's newest.
+    """
+    context_used_pct = previous.get("context_used_pct") if previous else None
+    info = payload.get("info")
+    if isinstance(info, dict):
+        last = info.get("last_token_usage")
+        window = _number(info.get("model_context_window"))
+        total = _number(last.get("total_tokens")) if isinstance(last, dict) else None
+        if total is not None and window is not None and window > 0:
+            context_used_pct = round(min(100.0, max(0.0, total * 100.0 / window)), 1)
+    limits: list[dict[str, Any]] = []
+    rate_limits = payload.get("rate_limits")
+    if isinstance(rate_limits, dict):
+        for slot in ("primary", "secondary"):
+            limit = rate_limits.get(slot)
+            if not isinstance(limit, dict):
+                continue
+            used_pct = _number(limit.get("used_percent"))
+            if used_pct is None:
+                continue
+            limits.append(
+                {
+                    "key": _limit_key_of_window(limit.get("window_minutes")),
+                    "used_pct": used_pct,
+                    "resets_at": _number(limit.get("resets_at")),
+                }
+            )
+    if context_used_pct is None and not limits:
+        return None
+    epoch_ms = iso_timestamp_to_epoch_ms(timestamp) if timestamp else None
+    return {
+        "context_used_pct": context_used_pct,
+        "session_cost_usd": None,
+        "limits": limits,
+        "observed_at": epoch_ms / 1000 if epoch_ms is not None else None,
+    }
+
+
+def reply_usage_of_token_count(payload: dict[str, Any]) -> dict[str, int] | None:
+    """The model call a ``token_count`` reports on, as the chat's harness-neutral ``usage``; None without one.
+
+    ``info.last_token_usage`` is that one call. Codex follows OpenAI's convention: ``input_tokens``
+    INCLUDES the cached input (``cached_input_tokens``) and any cache write (``cache_write_input_tokens``),
+    and ``output_tokens`` includes the reasoning (``last_usage_includes_reasoning``). The chat's keys
+    split the input the way claude's do, fresh input apart from cache reads and writes.
+    """
+    info = payload.get("info")
+    last = info.get("last_token_usage") if isinstance(info, dict) else None
+    if not isinstance(last, dict):
+        return None
+    counts = {
+        key: _token_count(last.get(key))
+        for key in ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")
+    }
+    if not any(counts.values()):
+        return None
+    cached = counts["cached_input_tokens"]
+    written = counts["cache_write_input_tokens"]
+    return {
+        "input_tokens": max(0, counts["input_tokens"] - cached - written),
+        "cache_write_tokens": written,
+        "cache_read_tokens": cached,
+        "output_tokens": counts["output_tokens"],
+    }
+
+
+def _token_count(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
 
 # ``turn_state`` key: the event ids of the user messages committed in the open turn, present only
 # between a ``task_started`` and that turn's end. Codex commits a message sent while it works (a
@@ -384,7 +497,7 @@ def _assistant_event(
         "tool_calls": tool_calls,
         # deferred (derive from task_complete later)
         "stop_reason": None,
-        # deferred (token_count -> Phase 2)
+        # Set by the watcher from the ``token_count`` that follows the call (REPLY_USAGE_MARKER_TYPE).
         "usage": None,
         "message_uuid": event_id,
         # A codex failure never arrives as an assistant message -- it arrives on the turn's
@@ -677,6 +790,23 @@ def parse_lines(
             if turn_state is not None:
                 turn_state[SETTINGS_CHANGED_SINCE_TURN_KEY] = True
             return []
+        # Codex's usage report after each model call: not a transcript event, but the composer's usage
+        # meter reads it (the watcher writes it out as the harness-neutral ``usage_state.json``).
+        # It also says what that call cost in tokens, which belongs to the call's last assistant event.
+        if payload_type == "token_count":
+            if turn_state is None:
+                return []
+            usage = usage_state_of_token_count(payload, turn_state.get(USAGE_STATE_KEY), timestamp)
+            if usage is not None:
+                turn_state[USAGE_STATE_KEY] = usage
+            reply_usage = reply_usage_of_token_count(payload)
+            if reply_usage is None:
+                # A report with no call in it (codex sends one before the first) leaves the reply waiting.
+                return []
+            reply_event_id = turn_state.pop(_REPLY_AWAITING_USAGE_KEY, None)
+            if not isinstance(reply_event_id, str):
+                return []
+            return [{"type": REPLY_USAGE_MARKER_TYPE, "event_id": reply_event_id, "usage": reply_usage}]
         # The clean human prompt. Older codex emitted it as ``user_message``; newer
         # codex folds every display echo into ``item_completed`` carrying a typed
         # ``item``, so the human turn is now ``item_completed`` with
@@ -825,6 +955,7 @@ def parse_lines(
                 if isinstance(msg_id, str) and msg_id
                 else _synthetic_event_id("assistant", timestamp, payload)
             )
+            _note_reply_awaiting_usage(turn_state, event_id)
             return [
                 _assistant_event(
                     timestamp,
@@ -846,6 +977,7 @@ def parse_lines(
             image_generation.note_call(call_id, tool_name, _tool_call_raw_input(payload))
         # Same dedup rationale: a re-serialised tool call keeps its ``call_id``.
         event_id = f"codex-call-{call_id}" if call_id else _synthetic_event_id("assistant", timestamp, payload)
+        _note_reply_awaiting_usage(turn_state, event_id)
         return [
             _assistant_event(
                 timestamp,
@@ -895,6 +1027,20 @@ def parse_lines(
 
     return []
 
+
+def _note_reply_awaiting_usage(turn_state: dict[str, Any] | None, event_id: str) -> None:
+    """Make ``event_id`` the assistant event the next ``token_count`` reports on.
+
+    The LAST one since the previous report: a call that wrote a message and tool calls is counted once.
+    """
+    if turn_state is not None:
+        turn_state[_REPLY_AWAITING_USAGE_KEY] = event_id
+
+
+# Internal marker (never ingested into the store, never on the wire): a model call's token counts,
+# for the watcher to put on that call's last assistant event (``event_id``), which it has already
+# ingested -- codex writes the report after the call's output.
+REPLY_USAGE_MARKER_TYPE: Final[str] = "_codex_reply_usage"
 
 # Internal marker (never ingested into the store, never on the wire): tells the watcher
 # that this rollout line carries readable reasoning for the next assistant event.

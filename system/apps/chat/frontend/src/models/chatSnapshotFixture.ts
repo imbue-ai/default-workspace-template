@@ -31,6 +31,8 @@ export function chatSnapshotFixture(
       compaction_cause: null,
       running_tool_call: null,
       model_choice: null,
+      usage: null,
+      usage_totals: null,
       queued_messages: [],
       shoulder_tap_available: false,
       is_connecting: false,

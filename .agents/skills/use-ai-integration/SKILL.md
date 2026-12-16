@@ -144,6 +144,12 @@ print(result.text, result.billing, result.usage)
   step that needs a tool, web search included, is scenario 2.
 - **Usage can be missing**: `result.usage` is `None` when the account's CLI
   reports no token counts; check it before reading its fields.
+- **Every call is logged**: each `complete()` and `run_task()`, failed or
+  timed out included, appends one line of metadata (caller, account, model,
+  outcome, tokens, cost; never the prompt or answer) to
+  `data/.state/ai_calls/<UTC day>.jsonl`, which the Usage app reads. Pass
+  `caller="<app or routine name>"` so the user sees who spent it; without it
+  the call is named by `$AI_CALLER`, the supervisord program, or the script.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant beside the

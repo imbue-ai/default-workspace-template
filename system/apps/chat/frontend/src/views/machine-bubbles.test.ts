@@ -172,3 +172,58 @@ describe("renderAgentProse", () => {
     expect(root.querySelector("[data-rail-node]")).toBeNull();
   });
 });
+
+describe("renderAgentProse's usage line", () => {
+  const prose = (usageLine: string | null = "Opus 5.5 · 2k in · 600 out"): HTMLElement =>
+    render(
+      renderAgentProse({
+        text: "words",
+        timestamp: "t",
+        expansionKeyPrefix: "e1",
+        layout: "bubble",
+        isStretchHead: false,
+        chatId: "agent-1",
+        isPickerLive: false,
+        usageLine,
+      }),
+    );
+
+  it("keeps its row while unseen, so showing it on hover moves nothing below the reply", () => {
+    const line = prose().querySelector<HTMLElement>(".agent-reply-usage");
+    expect(line?.textContent).toBe("Opus 5.5 · 2k in · 600 out");
+    expect(line?.parentElement?.hasAttribute("data-agent-prose")).toBe(true);
+    // Faded out rather than taken out of the flow: the reply is the same height hovered or not.
+    expect(line?.classList.contains("opacity-0")).toBe(true);
+    expect(line?.classList.contains("hidden")).toBe(false);
+    expect(line?.classList.contains("absolute")).toBe(false);
+  });
+
+  it("is never wider than the prose, cut short with its whole text in a tooltip", () => {
+    const line = prose().querySelector<HTMLElement>(".agent-reply-usage");
+    // No width of its own (so a short reply does not widen to fit it), the prose's width, and cut short there.
+    for (const cls of ["w-0", "min-w-full", "max-w-full", "truncate"])
+      expect(line?.classList.contains(cls)).toBe(true);
+    expect(line?.classList.contains("whitespace-nowrap")).toBe(false);
+    expect(line?.getAttribute("data-hover-tooltip")).toBe("Opus 5.5 · 2k in · 600 out");
+  });
+
+  it("shows on hover, on focus inside the reply and on a touchscreen, and is read out", () => {
+    const root = prose();
+    const line = root.querySelector<HTMLElement>(".agent-reply-usage");
+    for (const cls of [
+      "group-hover/reply:opacity-100",
+      "group-focus-within/reply:opacity-100",
+      "pointer-coarse:opacity-100",
+    ]) {
+      expect(line?.classList.contains(cls)).toBe(true);
+    }
+    expect(line?.hasAttribute("aria-hidden")).toBe(false);
+    expect(root.querySelector("[data-agent-prose]")?.classList.contains("group/reply")).toBe(true);
+  });
+
+  it("draws no line, and no hover host, for a reply that reports no usage", () => {
+    const root = prose(null);
+    expect(root.querySelector(".agent-reply-usage")).toBeNull();
+    expect(root.querySelector("[data-agent-prose]")?.classList.contains("group/reply")).toBe(false);
+  });
+});

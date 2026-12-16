@@ -39,6 +39,30 @@ _STEP_ERROR_MESSAGE: Final[int] = 24
 _METADATA_CREATED_AT: Final[int] = 1
 _METADATA_SOURCE: Final[int] = 3
 _METADATA_TOOL_CALL: Final[int] = 4
+# f9 is the ModelUsageStats of the model call a planner step records (tool steps carry none);
+# f20 links the step to the generator call that produced it (its f3 indexes ``gen_metadata``,
+# proto3-omitted when 0); f24 is a ModelInfo whose f8 names the model, when agy fills it in.
+_METADATA_MODEL_USAGE: Final[int] = 9
+_METADATA_SOURCE_TRAJECTORY_STEP_INFO: Final[int] = 20
+_METADATA_MODEL_INFO: Final[int] = 24
+_SOURCE_STEP_METADATA_INDEX: Final[int] = 3
+_MODEL_INFO_MODEL_NAME: Final[int] = 8
+# ModelUsageStats (exa.codeium_common_pb): input_tokens is cache-EXCLUSIVE, output_tokens already
+# includes the thinking tokens (f9); f10 is the response's own output, a fallback with f9 when f3
+# is absent. Field numbers from mngr_antigravity's decode_agy_transcript.py.
+_USAGE_INPUT_TOKENS: Final[int] = 2
+_USAGE_OUTPUT_TOKENS: Final[int] = 3
+_USAGE_CACHE_WRITE_TOKENS: Final[int] = 4
+_USAGE_CACHE_READ_TOKENS: Final[int] = 5
+_USAGE_THINKING_OUTPUT_TOKENS: Final[int] = 9
+_USAGE_RESPONSE_OUTPUT_TOKENS: Final[int] = 10
+# A ``gen_metadata`` row (CortexStepGeneratorMetadata, one per model call, committed in its own
+# transaction after the step it produced): f1 ChatModelMetadata, f2 the step indices it produced
+# (packed). ChatModelMetadata f19 is the model id that answered, f21 its display name.
+_GEN_METADATA_CHAT_MODEL: Final[int] = 1
+_GEN_METADATA_STEP_INDICES: Final[int] = 2
+_CHAT_MODEL_RESPONSE_MODEL: Final[int] = 19
+_CHAT_MODEL_DISPLAY_NAME: Final[int] = 21
 
 # The step BODY: agy's own record of the call it ran, alongside the metadata. Field numbers
 # measured against agy 1.1.20 on two live conversation stores -- see
@@ -169,6 +193,20 @@ class DecodedStep(FrozenModel):
     tool_result_text: str | None = None
     is_error_result: bool = False
     error_text: str | None = None
+    # The model call's token counts, in the chat's harness-neutral ``usage`` shape (see
+    # :func:`decode_usage`); set on a planner step that recorded them, None everywhere else.
+    usage: dict[str, int] | None = None
+    # Which ``gen_metadata`` row (model call) produced this step, when the step says; and the model
+    # name the step's own metadata carries, when agy filled it in (it usually does not).
+    generator_index: int | None = None
+    model_name: str | None = None
+
+
+class GeneratorModel(FrozenModel):
+    """One ``gen_metadata`` row: the model a model call ran on and the steps it produced."""
+
+    model: str
+    step_indices: tuple[int, ...]
 
 
 def _read_varint(blob: bytes, start: int) -> tuple[int, int]:
@@ -243,6 +281,93 @@ def _first_message(blob: bytes, field_number: int) -> bytes | None:
 def _first_varint(blob: bytes, field_number: int) -> int | None:
     value = _first(blob, field_number)
     return value if isinstance(value, int) else None
+
+
+def _all_varints(blob: bytes, field_number: int) -> list[int]:
+    """Every varint on a repeated numeric field, packed or unpacked."""
+    values: list[int] = []
+    for field, wire, value in _iter_fields(blob):
+        if field != field_number:
+            continue
+        if wire == _WIRE_VARINT and isinstance(value, int):
+            values.append(value)
+        elif wire == _WIRE_LEN and isinstance(value, (bytes, bytearray)):
+            index = 0
+            packed = bytes(value)
+            while index < len(packed):
+                item, index = _read_varint(packed, index)
+                values.append(item)
+        else:
+            pass
+    return values
+
+
+def decode_usage(usage_blob: bytes | None) -> dict[str, int] | None:
+    """A ModelUsageStats as the chat's harness-neutral ``usage``; None when it records no counter.
+
+    The keys are the ones claude's parser fills in: ``input_tokens`` is the fresh input (agy's own
+    ``input_tokens`` is already cache-exclusive), ``cache_write_tokens`` / ``cache_read_tokens`` the
+    cached input, and ``output_tokens`` the whole output, thinking included. proto3 omits a zero
+    counter, so an absent sibling of a present one is 0.
+    """
+    if usage_blob is None:
+        return None
+    input_tokens = _first_varint(usage_blob, _USAGE_INPUT_TOKENS)
+    output_tokens = _first_varint(usage_blob, _USAGE_OUTPUT_TOKENS)
+    cache_write_tokens = _first_varint(usage_blob, _USAGE_CACHE_WRITE_TOKENS)
+    cache_read_tokens = _first_varint(usage_blob, _USAGE_CACHE_READ_TOKENS)
+    thinking_tokens = _first_varint(usage_blob, _USAGE_THINKING_OUTPUT_TOKENS)
+    response_tokens = _first_varint(usage_blob, _USAGE_RESPONSE_OUTPUT_TOKENS)
+    counters = (input_tokens, output_tokens, cache_write_tokens, cache_read_tokens, thinking_tokens, response_tokens)
+    if all(counter is None for counter in counters):
+        return None
+    return {
+        "input_tokens": input_tokens or 0,
+        "cache_write_tokens": cache_write_tokens or 0,
+        "cache_read_tokens": cache_read_tokens or 0,
+        "output_tokens": output_tokens
+        if output_tokens is not None
+        else (thinking_tokens or 0) + (response_tokens or 0),
+    }
+
+
+def _generator_index(metadata: bytes) -> int | None:
+    source_info = _first_message(metadata, _METADATA_SOURCE_TRAJECTORY_STEP_INFO)
+    if source_info is None:
+        return None
+    return _first_varint(source_info, _SOURCE_STEP_METADATA_INDEX) or 0
+
+
+def _model_info_name(metadata: bytes) -> str | None:
+    model_info = _first_message(metadata, _METADATA_MODEL_INFO)
+    if model_info is None:
+        return None
+    return _first_str(model_info, _MODEL_INFO_MODEL_NAME).strip() or None
+
+
+def _display_name_base(display_name: str) -> str:
+    """``Gemini 4 Hydrogen (High)`` -> ``Gemini 4 Hydrogen``: agy suffixes the effort level."""
+    stripped = display_name.strip()
+    if stripped.endswith(")") and " (" in stripped:
+        return stripped.rsplit(" (", 1)[0].strip()
+    return stripped
+
+
+def decode_generator_model(data: bytes) -> GeneratorModel | None:
+    """Decode one ``gen_metadata`` row's model and steps; None when it names no model yet.
+
+    The model is the id that answered (``gemini-4-hydrogen``), else the display name without its
+    effort suffix. Raises :class:`TruncatedError` on a blob that ends mid-field.
+    """
+    chat_model = _first_message(data, _GEN_METADATA_CHAT_MODEL)
+    if chat_model is None:
+        return None
+    model = _first_str(chat_model, _CHAT_MODEL_RESPONSE_MODEL).strip() or _display_name_base(
+        _first_str(chat_model, _CHAT_MODEL_DISPLAY_NAME)
+    )
+    if not model:
+        return None
+    return GeneratorModel(model=model, step_indices=tuple(_all_varints(data, _GEN_METADATA_STEP_INDICES)))
 
 
 def _iso_timestamp(metadata: bytes | None) -> str:
@@ -361,6 +486,7 @@ def decode_step(conv_id: str, idx: int, step_type: int, status: int, payload: by
     thinking: str | None = None
     tool_result_text: str | None = None
     error_text: str | None = None
+    usage: dict[str, int] | None = None
 
     if tool_call is not None:
         # A tool step: the result body is only complete once the step settles.
@@ -375,6 +501,8 @@ def decode_step(conv_id: str, idx: int, step_type: int, status: int, payload: by
         if planner is not None:
             assistant_text = _first_str(planner, _PLANNER_RESPONSE_TEXT)
             thinking = _first_str(planner, _PLANNER_THINKING) or None
+        if metadata is not None:
+            usage = decode_usage(_first_message(metadata, _METADATA_MODEL_USAGE))
     elif step_type == STEP_TYPE_ERROR_MESSAGE:
         error = _first_message(payload, _STEP_ERROR_MESSAGE)
         details = _first_message(error, _ERROR_MESSAGE_DETAILS) if error is not None else None
@@ -404,4 +532,7 @@ def decode_step(conv_id: str, idx: int, step_type: int, status: int, payload: by
         tool_result_text=tool_result_text,
         is_error_result=tool_call is not None and status_name in _ERROR_STATUS_NAMES,
         error_text=error_text,
+        usage=usage,
+        generator_index=_generator_index(metadata) if metadata is not None else None,
+        model_name=_model_info_name(metadata) if metadata is not None else None,
     )

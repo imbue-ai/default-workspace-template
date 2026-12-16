@@ -12,6 +12,7 @@ contract. The fixture beside this file is a byte copy of
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from imbue.chat.harnesses.claude.model import CLAUDE_CATALOG
 from imbue.chat.harnesses.model import ModelIdentity
 from imbue.chat.harnesses.model import match_option
 from imbue.chat.harnesses.model import read_model_identity
+from imbue.chat.usage_state import read_usage_state
 
 _PAYLOAD_FIXTURE = Path(__file__).parent / "statusline_payload_v2_1_207.json"
 _PAYLOAD_SESSION_ID = json.loads(_PAYLOAD_FIXTURE.read_text())["session_id"]
@@ -56,6 +58,13 @@ def _run_statusline(
         env=env,
         check=True,
     )
+
+
+def _usage_without_stamp(path: Path) -> dict[str, object]:
+    """The usage file's figures, without its ``observed_at`` stamp (a wall-clock time)."""
+    usage = json.loads(path.read_text())
+    assert isinstance(usage.pop("observed_at"), int)
+    return usage
 
 
 def test_statusline_writes_state_the_shared_reader_matches(tmp_path: Path) -> None:
@@ -130,6 +139,8 @@ def test_statusline_writes_before_the_session_id_is_recorded(tmp_path: Path) -> 
     assert read_model_identity(tmp_path / "model_state.json") == ModelIdentity(
         model_id="claude-fable-5", effort="high", fast=False
     )
+    usage = read_usage_state(tmp_path / "usage_state.json")
+    assert usage is not None and usage.context_used_pct == 17
 
 
 @pytest.mark.parametrize(
@@ -151,3 +162,126 @@ def test_statusline_skips_a_payload_from_another_session(
 
     _run_statusline(tmp_path, _PAYLOAD_FIXTURE.read_text(), "/usr/bin:/bin", main_session_id=main_session_id)
     assert not (tmp_path / "model_state.json").exists()
+    assert not (tmp_path / "usage_state.json").exists()
+
+
+def test_statusline_writes_usage_state_once_per_change(tmp_path: Path) -> None:
+    # The same single jq also writes usage_state.json (context fill, session cost, plan
+    # limits), again only when its content changed.
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+    path = _bin_dir_holding_only_jq_and_mv(tmp_path / "bin")
+    usage_file = state_dir / "usage_state.json"
+
+    _run_statusline(state_dir, json.dumps(payload), path)
+    assert _usage_without_stamp(usage_file) == {
+        "context_used_pct": 17,
+        "session_cost_usd": payload["cost"]["total_cost_usd"],
+        "limits": [
+            {
+                "key": "five_hour",
+                "used_pct": payload["rate_limits"]["five_hour"]["used_percentage"],
+                "resets_at": 1786261200,
+            },
+            {"key": "seven_day", "used_pct": 62, "resets_at": 1786269600},
+        ],
+    }
+    first_stamp = (usage_file.stat().st_ino, usage_file.stat().st_mtime_ns)
+
+    _run_statusline(state_dir, json.dumps(payload), path)
+    assert (usage_file.stat().st_ino, usage_file.stat().st_mtime_ns) == first_stamp
+    assert not (state_dir / "usage_state.json.tmp").exists()
+
+    # A payload without rate limits (an API-key sign-in) still records the rest, and an
+    # unrelated usage change leaves model_state.json alone.
+    model_file = state_dir / "model_state.json"
+    model_stamp = (model_file.stat().st_ino, model_file.stat().st_mtime_ns)
+    without_limits = {key: value for key, value in payload.items() if key != "rate_limits"}
+    _run_statusline(state_dir, json.dumps(without_limits), path)
+    assert _usage_without_stamp(usage_file) == {
+        "context_used_pct": 17,
+        "session_cost_usd": payload["cost"]["total_cost_usd"],
+        "limits": [],
+    }
+    assert (model_file.stat().st_ino, model_file.stat().st_mtime_ns) == model_stamp
+
+
+def test_statusline_omits_a_limit_without_data(tmp_path: Path) -> None:
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    payload["rate_limits"] = {"five_hour": {"used_percentage": 12, "resets_at": 1786261200}, "seven_day": None}
+    del payload["context_window"]
+    state_dir = tmp_path
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    assert _usage_without_stamp(state_dir / "usage_state.json") == {
+        "context_used_pct": None,
+        "session_cost_usd": payload["cost"]["total_cost_usd"],
+        "limits": [{"key": "five_hour", "used_pct": 12, "resets_at": 1786261200}],
+    }
+
+
+def test_statusline_keeps_the_usage_it_can_read_from_a_malformed_payload(tmp_path: Path) -> None:
+    # A field of an unexpected shape drops only itself, never the rest of the usage or the model state.
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    payload["context_window"] = "not an object"
+    payload["cost"] = 5
+    payload["rate_limits"] = {"five_hour": 3, "seven_day": {"used_percentage": 40, "resets_at": 1786269600}}
+    state_dir = tmp_path
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    assert json.loads((state_dir / "model_state.json").read_text())["model"] == payload["model"]["id"]
+    assert _usage_without_stamp(state_dir / "usage_state.json") == {
+        "context_used_pct": None,
+        "session_cost_usd": None,
+        "limits": [{"key": "seven_day", "used_pct": 40, "resets_at": 1786269600}],
+    }
+
+
+def test_statusline_writes_only_the_two_state_files(tmp_path: Path) -> None:
+    # The script runs after each assistant message in every session, so it must not leave any other
+    # file behind (an earlier debugging capture appended the raw rate limits on every change, unbounded).
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    state_dir = tmp_path
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    payload["rate_limits"]["five_hour"]["used_percentage"] = 99
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    assert sorted(path.name for path in state_dir.iterdir()) == [
+        "claude_session_id",
+        "model_state.json",
+        "usage_state.json",
+    ]
+
+
+def test_statusline_keeps_the_stamp_while_the_limits_are_unchanged(tmp_path: Path) -> None:
+    # observed_at says when the plan limits were learned. The context fill and cost move on
+    # their own, so a change to only those keeps the stamp; a change to the limits renews it.
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    state_dir = tmp_path
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+    usage_file = state_dir / "usage_state.json"
+
+    before = time.time()
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    first = read_usage_state(usage_file)
+    assert first is not None and first.observed_at is not None
+    assert before - 1 <= first.observed_at <= time.time() + 1
+    usage_file.write_text(usage_file.read_text().replace(f'"observed_at":{int(first.observed_at)}', '"observed_at":1000'))
+
+    payload["context_window"]["used_percentage"] = 55
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    refilled = read_usage_state(usage_file)
+    assert refilled is not None
+    assert (refilled.context_used_pct, refilled.observed_at) == (55, 1000)
+
+    payload["rate_limits"]["five_hour"]["used_percentage"] = 99
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    relimited = read_usage_state(usage_file)
+    assert relimited is not None and relimited.observed_at is not None
+    assert relimited.observed_at >= before - 1
+    assert [limit.used_pct for limit in relimited.limits if limit.key == "five_hour"] == [99]

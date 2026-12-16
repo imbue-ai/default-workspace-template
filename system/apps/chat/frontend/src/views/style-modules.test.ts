@@ -16,10 +16,12 @@ import { describe, expect, it } from "vitest";
 
 import * as menuCss from "./modelProviderMenuStyles";
 import * as signInCss from "./providerSignInStyles";
+import * as usageCss from "./usageMeterStyles";
 
 const STYLE_MODULES: Record<string, Record<string, unknown>> = {
   providerSignInStyles: signInCss,
   modelProviderMenuStyles: menuCss,
+  usageMeterStyles: usageCss,
 };
 
 // The tokens are the shared library's: every colour a module names must be defined there.
@@ -124,6 +126,15 @@ describe("the shared style modules", () => {
       // The trailing brace matters: without it `type-helper` matches `type-helper-renamed`.
       const missing = [...roles].filter((role) => !STYLE_SHEET.includes(`@utility ${role} {`));
       expect(missing).toEqual([]);
+    });
+
+    it(`sets no letter-spacing, regular weight or capitals of its own (${name})`, () => {
+      // The system has no letter-spacing, and section heads are in sentence case; the shared stylesheet generates
+      // nothing for `tracking-*` or `font-normal`, so they would only look like they did something.
+      const offSystem = usedClasses(module).filter((cls) =>
+        /^(tracking-|font-normal$|uppercase$|normal-case$)/.test(cls),
+      );
+      expect(offSystem).toEqual([]);
     });
   }
 

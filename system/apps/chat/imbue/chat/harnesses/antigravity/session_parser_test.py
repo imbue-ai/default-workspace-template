@@ -244,3 +244,28 @@ def test_a_real_conversation_yields_the_tk_lines_the_progress_view_reads() -> No
     assert "Created a7-step-7dlr: Run sequential test commands" in result["tk_stamp"]
     call = next(event for event in events if event["type"] == "assistant_message")
     assert call["tool_calls"][0]["display"] == "hidden", "a pure tk call is a structural marker"
+
+
+def test_a_planner_reply_carries_its_model_and_tokens() -> None:
+    usage = {"input_tokens": 26913, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 142}
+    step = _step(idx=1, step_type_name="PLANNER_RESPONSE", source_name="MODEL", assistant_text="Hi.", usage=usage)
+    (event,) = parse_step(step, "gemini-4-hydrogen")
+    assert (event["model"], event["usage"]) == ("gemini-4-hydrogen", usage)
+
+
+def test_a_reply_whose_model_is_not_known_yet_says_unknown() -> None:
+    step = _step(idx=1, step_type_name="PLANNER_RESPONSE", source_name="MODEL", assistant_text="Hi.")
+    (event,) = parse_step(step)
+    assert (event["model"], event["usage"]) == ("unknown", None)
+
+
+def test_a_tool_call_names_its_model_but_carries_no_tokens_of_its_own() -> None:
+    step = _step(
+        idx=3,
+        step_type_name="TOOL_CALL",
+        source_name="MODEL",
+        tool_call=DecodedToolCall(call_id="t", name="run_command", args="{}", tool_summary="", tool_action=""),
+        tool_result_text="ok",
+    )
+    call_event = parse_step(step, "gemini-4-hydrogen")[0]
+    assert (call_event["model"], call_event["usage"]) == ("gemini-4-hydrogen", None)

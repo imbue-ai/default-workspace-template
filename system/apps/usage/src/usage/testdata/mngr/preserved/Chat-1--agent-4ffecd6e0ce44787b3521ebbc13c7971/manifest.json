@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "preserved_at": "2026-12-15T00:58:51.707361Z",
+  "identity": {
+    "host_id": "host-0d88945d40a54936b35c7720802c60fe",
+    "host_name": "workspace-1",
+    "provider_name": "local",
+    "agent_id": "agent-4ffecd6e0ce44787b3521ebbc13c7971",
+    "agent_name": "Chat-1",
+    "agent_type": "claude",
+    "labels": {
+      "project": "default-workspace-template",
+      "remote": "https://github.com/imbue-ai/default-workspace-template.git",
+      "account": "1049c63f75654531b7680a6cf95076bb",
+      "user_created": "true",
+      "display_name": "Chat 1",
+      "autocompact": "on"
+    }
+  },
+  "items": [
+    {
+      "rel_path": "logs/claude_transcript",
+      "kind": "DIRECTORY",
+      "outcome": "copied",
+      "error": null
+    },
+    {
+      "rel_path": "events/claude/common_transcript",
+      "kind": "DIRECTORY",
+      "outcome": "copied",
+      "error": null
+    },
+    {
+      "rel_path": "claude_session_id_history",
+      "kind": "FILE",
+      "outcome": "copied",
+      "error": null
+    }
+  ],
+  "transcript_flush": [
+    {
+      "script_name": "stream_transcript.sh",
+      "outcome": "succeeded",
+      "flushed_at": "2026-12-15T00:58:51.154666Z",
+      "error": null
+    },
+    {
+      "script_name": "common_transcript.sh",
+      "outcome": "succeeded",
+      "flushed_at": "2026-12-15T00:58:51.525080Z",
+      "error": null
+    }
+  ]
+}

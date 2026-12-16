@@ -40,9 +40,10 @@ from imbue.chat.harnesses.tool_output import tk_stamp
 # ``<harness>/common_transcript`` label claude/codex stamp -- not an on-disk file.
 SOURCE: Final[str] = "antigravity/common_transcript"
 
-# agy steps carry no per-message model slug; surface the same placeholder codex uses so the
-# frontend's non-optional ``model`` field stays populated.
-_UNKNOWN_MODEL: Final[str] = "unknown"
+# A step carries no model of its own: the watcher resolves it from the model call that produced the
+# step (agy's ``gen_metadata``), which agy commits after the step. Until then, and on a store with
+# no such table, the same placeholder codex uses keeps the frontend's non-optional ``model`` set.
+UNKNOWN_MODEL: Final[str] = "unknown"
 
 # Only an explicit human turn becomes a user bubble; USER_IMPLICIT / SYSTEM inputs are
 # framework-injected context (history, checkpoints), not a turn.
@@ -87,7 +88,13 @@ def _user_message(step: DecodedStep) -> list[dict[str, Any]]:
 
 
 def _assistant_message(
-    step: DecodedStep, *, text: str, tool_calls: list[dict[str, str]], suffix: str
+    step: DecodedStep,
+    *,
+    text: str,
+    tool_calls: list[dict[str, str]],
+    suffix: str,
+    model: str | None,
+    usage: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     event_id = _event_id(step, suffix)
     event: dict[str, Any] = {
@@ -96,11 +103,13 @@ def _assistant_message(
         "event_id": event_id,
         "source": SOURCE,
         "role": "assistant",
-        "model": _UNKNOWN_MODEL,
+        "model": model or UNKNOWN_MODEL,
         "text": text,
         "tool_calls": tool_calls,
         "stop_reason": None,
-        "usage": None,
+        # The model call's token counts. Only a planner step records them; the watcher moves a
+        # planner's counts onto its tool call when the planner itself shows nothing.
+        "usage": usage,
         "message_uuid": event_id,
         "is_auth_error": False,
         # The API-error trio the cross-harness contract requires (Response.ts types them as
@@ -120,7 +129,7 @@ def _assistant_message(
     return event
 
 
-def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
+def _tool_events(step: DecodedStep, model: str | None) -> list[dict[str, Any]]:
     call = step.tool_call
     assert call is not None
     call_event_id = _event_id(step, "toolcall")
@@ -152,7 +161,9 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     # itself, so that one command is stamped resident.
     if command is not None and is_tk_lifecycle_anywhere(command):
         tool_call["tk_command"] = command
-    events: list[dict[str, Any]] = [_assistant_message(step, text="", tool_calls=[tool_call], suffix="toolcall")]
+    events: list[dict[str, Any]] = [
+        _assistant_message(step, text="", tool_calls=[tool_call], suffix="toolcall", model=model)
+    ]
     # The result only exists once the step settles; withholding it while RUNNING is what
     # keeps the call unmatched (= TOOL_RUNNING) during execution.
     if step.is_terminal and step.tool_result_text is not None:
@@ -182,8 +193,10 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     return events
 
 
-def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
+def parse_step(step: DecodedStep, model: str | None = None) -> list[dict[str, Any]]:
     """Map one decoded agy step to zero or more UI event dicts.
+
+    ``model`` is the model the step's model call ran on, when the watcher knows it.
 
     A tool step yields its ``assistant_message`` + ``tool_call`` immediately and its
     ``tool_result`` once terminal; a user/planner/error step yields one event; anything
@@ -192,7 +205,7 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
     result.
     """
     if step.tool_call is not None:
-        return _tool_events(step)
+        return _tool_events(step, model)
     if step.step_type_name == "USER_INPUT":
         if step.source_name != _HUMAN_SOURCE:
             return []
@@ -205,11 +218,11 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         text = step.assistant_text or ""
         if not text and not step.thinking:
             return []
-        return [_assistant_message(step, text=text, tool_calls=[], suffix="assistant")]
+        return [_assistant_message(step, text=text, tool_calls=[], suffix="assistant", model=model, usage=step.usage)]
     if step.step_type_name == "ERROR_MESSAGE":
         if not step.is_terminal or not step.error_text:
             return []
-        event = _assistant_message(step, text=step.error_text, tool_calls=[], suffix="error")
+        event = _assistant_message(step, text=step.error_text, tool_calls=[], suffix="error", model=model)
         # Which error it is decides what the user can do about it. An auth failure is one they
         # can fix by signing in, and it is what the dead-account notice keys on; a spent plan
         # is one they can leave for another provider; everything else is just a failed turn.

@@ -105,6 +105,7 @@ from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.mentions import MentionStore
+from imbue.chat.model_prices import ModelPriceTable
 from imbue.chat.models import ActiveAgentSnapshot
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ChatSnapshot
@@ -167,6 +168,19 @@ from imbue.system_interface.wsgi import make_threaded_server_on as make_shell_se
 # this binary explicitly via ``executable_path`` (see the
 # ``browser_type_launch_args`` fixture override in ``conftest.py``).
 FORTRESS_CHROMIUM_PATH = Path("/opt/fortress/tilion-fortress/tilion")
+
+
+class FixedPriceTable(ModelPriceTable):
+    """A price table that never reads or fetches: replies are estimated at ``prices`` (LiteLLM's own shape)."""
+
+    _fixed: Mapping[str, Any] = PrivateAttr(default_factory=dict)
+
+    def __init__(self, prices: Mapping[str, Any]) -> None:
+        super().__init__(path=Path("/nonexistent/model_prices.json"), is_fetching=False)
+        self._fixed = prices
+
+    def prices(self) -> Mapping[str, Any]:
+        return self._fixed
 
 
 @contextmanager

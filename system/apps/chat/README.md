@@ -2161,6 +2161,65 @@ chat's is, so recurrences that pass while nobody is connected raise it once,
 and one still owed when this app restarts is raised when a client connects.
 The window earns the chat no protection from the memory guard.
 
+## Usage and cost
+
+The composer's usage meter shows, for the chat's live agent, its plan limits with a pace forecast, how full its
+context window is, and what the chat has used: tokens, and on an account billed per use, what it cost. Its card
+opens a breakdown of the whole chat. The code is `usage_state.py` (limits, forecast, the card's figures),
+`usage_breakdown.py` (counting replies, the breakdown), `model_prices.py` (list-price estimates) and
+`account_billing.py` (whether an account is billed per use).
+
+What each source gives:
+
+- **The harness's usage file.** Each harness writes `usage_state.json` beside its `model_state.json`
+  (`get_usage_state_path`): claude's and agy's status line scripts (`system/scripts/claude_status_line.sh`,
+  `agy_status_line.sh`), and codex's watcher from its rollout's reports; pi writes none. It holds the plan limits,
+  the context fill, the harness session's running cost where it reports one (claude), and `observed_at`, when the
+  harness learned the figures. One poller over every tracked agent's file (`_usage_state_poller`, once a second)
+  folds each new reading in. A plan limit is the account's, not the agent's, so the latest reading any agent on the
+  account learned is shown in every chat on it, and a limit past its reset is dropped.
+- **The transcript.** Every reply's `usage` (fresh input, cache writes, cache reads, output, and pi's own `cost_usd`)
+  is folded into one `SegmentLedger` per live agent as its events arrive, one record per reply keyed by its API
+  response id (else its event id), so a reply written as several lines, or read again, counts once, as its last
+  line says. Helpers (claude's sub-agents) are lanes of the same ledger. The card's figures (`reply_figures_of`)
+  and the chat's running totals read this one ledger, so they never disagree.
+- **The price table.** For a reply whose harness reports no cost, a list-price estimate from LiteLLM's model price
+  table, saved as fetched at `data/.apps/chat/model_prices.json` (with its source URL and fetch time) and
+  refetched at most once a day in the background; a table that lands later re-prices every reply already counted
+  (`reprice_usage`). The pure counting functions take the table as an argument; only the routes and the agent
+  manager read the configured one.
+
+**Cost.** Shown only on an account billed per use (an API key or OpenRouter; a subscription's spend is its plan's
+limits). It is the harness session's reported running cost where the harness gives one (claude), which already
+covers its helpers and knows the long-context tier and 1-hour cache writes; else the replies' own costs (pi's), else
+their list-price estimates, marked as estimates. A cost that leaves out replies or helpers that report none is marked
+partial.
+
+**Account switches.** A rebind keeps the agent and its harness session but moves it to another account, so each
+agent's history is split into spans, one per account, by each reply's time. The switch's relabel
+(`_note_agent_relabeled`, or the observe stream relisting the agent with a new `account` label) moves the agent's
+usage to the new account at once, its span starting at the relabel. Each agent's spans are kept beside its usage
+file (`usage_cost_baseline.json`, with the session's running cost at each move), so a restart counts from the same
+points, and a move made while the app was down starts from when the app first sees it.
+
+**Running totals.** Each chat's snapshot carries its totals (`usage_totals`: the whole chat, each agent, each
+helper), so the card and the sub-agent cards need no fetch. A batch that moves a reply, a helper or a cost marks the
+chat stale; the usage poller's next pass recounts each stale chat once and pushes the chat list once, off the thread
+that delivered the replies, and a batch that only moves the conversation's clock asks for nothing. A finished
+agent's share is counted once from its transcript and cached; its transcript is read through a loader a page
+already holds, else through one closed after the read, so counting never keeps a chat's history in memory. After a
+restart the live feed starts from the main conversation's backlog, so each helper's earlier lines are read once
+(`_seed_live_helpers`).
+
+**Breakdown and raw records.** `GET /api/chats/<chat_id>/usage` recounts the whole chat from every agent's
+transcript: by agent and account, by model, and by helper. `GET /api/chats/<chat_id>/usage/records` returns one
+record per counted reply, newest first, with every transcript line merged into it exactly as the transcript recorded
+its usage, which the breakdown's records view shows. A bucket whose replies report no usage has no tokens ("not
+reported"), never zeros, and the welcome seed is never an agent of the breakdown.
+
+The Usage app (`system/apps/usage`) counts the same transcripts for the whole workspace. `shared_counting_test.py`
+here and its namesake there read one fixture chat (`system/testdata/usage_counting`), so the two cannot drift apart.
+
 ## Cloud connections
 
 A Claude subscription or a ChatGPT account can have third-party services connected on the

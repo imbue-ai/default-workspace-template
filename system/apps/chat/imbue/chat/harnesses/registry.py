@@ -102,6 +102,7 @@ from imbue.chat.harnesses.session_watcher import AgentSessionWatcher
 from imbue.chat.harnesses.session_watcher import OnEventsCallback
 from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.harnesses.startup_readiness import StartupReadyMarker
+from imbue.chat.usage_state import USAGE_STATE_NAME
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.mngr_grok.resources.grok_hook import SESSION_STARTED_FILENAME as GROK_SESSION_STARTED_FILENAME
@@ -769,6 +770,15 @@ def get_model_state_path(harness: HarnessType, agent_state_dir: Path) -> Path:
     need not resolve ``claude_config_dir``, which costs an extra env-file read it never uses.
     """
     return model_state_path(agent_state_dir, get_harness_spec(harness).model_state_relative_path)
+
+
+def get_usage_state_path(harness: HarnessType, agent_state_dir: Path) -> Path:
+    """The agent's live ``usage_state.json`` (plan limits, context fill), beside its ``model_state.json``.
+
+    Every harness writes it in the same place as its model state, so a harness that does not
+    write it yet simply has no file there (its usage meter stays hidden).
+    """
+    return get_model_state_path(harness, agent_state_dir).with_name(USAGE_STATE_NAME)
 
 
 def get_catalog(harness: HarnessType) -> HarnessCatalog:

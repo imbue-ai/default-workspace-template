@@ -1,0 +1,13 @@
+{
+  "id": "agent-03be89f618de4736b96eba04852584b9",
+  "name": "update-usage-meter",
+  "type": "claude",
+  "create_time": "2026-12-14T23:18:36.713579+00:00",
+  "labels": {
+    "project": "default-workspace-template",
+    "account": "1049c63f75654531b7680a6cf95076bb",
+    "agent_created": "true",
+    "lead_agent": "agent-aa0f84e56e50410ebe0db26f1c29cc41",
+    "runtime_dir": "data/.tasks/harden/update-usage-meter"
+  }
+}

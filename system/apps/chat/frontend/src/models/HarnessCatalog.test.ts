@@ -93,6 +93,61 @@ describe("getFastModeLimitNoticeBody", () => {
   });
 });
 
+describe("findModelLabel", () => {
+  const option = (id: string, label: string, reported: string | null = null): HarnessCatalog["options"][number] => ({
+    id,
+    label,
+    efforts: [],
+    default_effort: null,
+    supports_fast: false,
+    in_picker: true,
+    harness_reported_model_id: reported,
+  });
+
+  async function loaded(): Promise<typeof import("./HarnessCatalog")> {
+    const harnessCatalog = await loadHarnessCatalog();
+    mockRequest.mockResolvedValue({
+      claude: {
+        ...catalogFixture([]),
+        options: [option("opus", "Opus 5.5", "claude-opus-4-8"), option("sonnet", "Sonnet 5.5", "claude-sonnet-5")],
+      },
+      codex: {
+        ...catalogFixture([]),
+        options: [option("gpt-5", "GPT-5"), option("gpt-5-codex", "GPT-5 Codex"), option("opus", "Codex's opus")],
+      },
+    });
+    await harnessCatalog.ensureHarnessCatalogs();
+    return harnessCatalog;
+  }
+
+  it("names an exact id, and a dated or suffixed variant by the longest id it extends", async () => {
+    const { findModelLabel } = await loaded();
+    expect(findModelLabel("claude-opus-4-8")).toBe("Opus 5.5");
+    expect(findModelLabel("claude-opus-4-8-20251101")).toBe("Opus 5.5");
+    expect(findModelLabel("claude-sonnet-5@20250514")).toBe("Sonnet 5.5");
+    expect(findModelLabel("claude-sonnet-520250514")).toBe("Sonnet 5.5");
+    // "gpt-5" comes first in the catalog, but the longer "gpt-5-codex" is the model this one extends.
+    expect(findModelLabel("gpt-5-codex-mini")).toBe("GPT-5 Codex");
+    expect(findModelLabel("gpt-5-2025-08-07")).toBe("GPT-5");
+  });
+
+  it("does not take a model for another that merely starts with its id", async () => {
+    const { findModelLabel } = await loaded();
+    expect(findModelLabel("gpt-5.1")).toBeNull();
+    expect(findModelLabel("gpt-50")).toBeNull();
+    expect(findModelLabel("claude-opus-4-80")).toBeNull();
+    expect(findModelLabel("gemini-4")).toBeNull();
+  });
+
+  it("prefers the catalog of the harness the reply came from", async () => {
+    const { findModelLabel } = await loaded();
+    expect(findModelLabel("opus", "codex")).toBe("Codex's opus");
+    expect(findModelLabel("opus", "claude")).toBe("Opus 5.5");
+    // Its own catalog does not know it: any other catalog's name is still better than none.
+    expect(findModelLabel("gpt-5", "claude")).toBe("GPT-5");
+  });
+});
+
 describe("ensureHarnessCatalogs", () => {
   it("is single-flight: concurrent awaiters share one request", async () => {
     const harnessCatalog = await loadHarnessCatalog();

@@ -1,0 +1,134 @@
+/* The page wears the workspace theme (docs/system/themeable-apps.md): every colour, face, radius and shadow reads a
+   design-system token. The page kit's stylesheet, which /_static/workspace_theme.js puts on the page, defines every
+   token, so colours carry no value of their own after the comma.
+   The data colours of the chart (--s-*) are fixed on purpose: they encode which source a token came from. They are
+   steps of Imbue's amber (warning 8), teal (accent 8, nudged to the chroma floor) and brick red (danger 9),
+   checked with the dataviz validator (CVD, chroma, lightness and contrast all pass); the maroon primary is too muted to
+   serve as a series colour. */
+@layer app {
+:root {
+  --surface: var(--color-surface);
+  --sunken: var(--color-surface-sunken);
+  --border: var(--color-border);
+  --border-strong: var(--color-border-strong);
+  --text: var(--color-content);
+  --text-2: var(--color-content-subtle);
+  --text-3: var(--color-content-subtlest);
+  --accent: var(--color-surface-primary-bold);
+  --accent-soft: var(--color-surface-selected);
+  --link: var(--color-content-accent);
+  --warn: var(--color-surface-warning-bold);
+  --inverse: var(--color-surface-inverse);
+  --on-inverse: var(--color-content-inverse);
+  --grid: var(--color-border);
+  --font: var(--font-sans, "ABC Diatype", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif);
+  --font-ctl: var(--font-control, "ABC Diatype Semi-Mono", "ABC Diatype Mono", "SF Mono", ui-monospace, monospace);
+  --font-code: var(--font-mono, "ABC Diatype Mono", "SF Mono", "Cascadia Code", ui-monospace, monospace);
+  --bold: var(--font-weight-bold, 700);
+  --r-sm: var(--radius-sm, 6px); --r-md: var(--radius-md, 8px); --r-lg: var(--radius-lg, 12px); --r-xl: var(--radius-xl, 16px);
+  --r-full: var(--radius-full, 9999px);
+  --overlay-shadow: var(--shadow-overlay);
+  --s-chats: #bb7c00; --s-agents: #2f9e86; --s-apps: #b93839;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { min-height: 100svh; }
+body {
+  margin: 0; font: var(--font-weight-regular, 400) var(--text-body, 15px)/var(--text-body--line-height, 21px) var(--font); color: var(--text); background: var(--surface);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+button, .seg button { font-family: var(--font-ctl); }
+a { color: var(--link); }
+.page { max-width: 1100px; margin: 0 auto; padding: 18px 22px 40px; }
+.apphead { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.apphead h1 { margin: 0; font-size: var(--text-heading, 20px); line-height: var(--text-heading--line-height, 24px); font-weight: var(--bold); }
+.apphead .sub { color: var(--text-3); font-size: var(--text-caption, 13px); flex: 1; min-width: 220px; }
+h2 { font-size: var(--text-title, 15px); line-height: var(--text-title--line-height, 18px); font-weight: var(--bold); margin: 26px 0 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+h2 .grow { flex: 1; }
+.muted { color: var(--text-3); font-weight: var(--font-weight-regular, 400); font-size: var(--text-caption, 13px); }
+.small { font-size: var(--text-caption, 13px); line-height: var(--text-caption--line-height, 18px); color: var(--text-3); }
+
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+.seg button { border: 0; border-radius: 0; background: none; padding: 5px 11px; color: var(--text-2); font-size: var(--text-control, 14px); }
+/* The end buttons carry the box's inner corner (its radius less its 1px border), so a selected fill follows the
+   box's rounding exactly rather than relying on the clip, which leaves a lighter fringe at the corners. */
+.seg button:first-child { border-top-left-radius: calc(var(--r-md) - 1px); border-bottom-left-radius: calc(var(--r-md) - 1px); }
+.seg button:last-child { border-top-right-radius: calc(var(--r-md) - 1px); border-bottom-right-radius: calc(var(--r-md) - 1px); }
+.seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: var(--bold); }
+
+/* Limits */
+.accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.acct { border: 1px solid var(--border); border-radius: var(--r-xl); padding: 12px 14px; }
+.acct-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.acct-head b { font-size: var(--text-title, 15px); }
+.badge { font-size: var(--text-caption-tight, 13px); line-height: var(--text-caption-tight--line-height, 16px); border: 1px solid var(--border-strong); border-radius: var(--r-sm); padding: 1px 7px; color: var(--text-2); white-space: nowrap; }
+.meter { margin-top: 10px; }
+.meter-label { display: flex; justify-content: space-between; font-size: var(--text-body, 15px); gap: 8px; }
+.meter-label .pct { font-weight: var(--bold); }
+.bar { height: 8px; background: var(--sunken); border-radius: var(--r-full); overflow: hidden; margin: 5px 0 3px; }
+.bar > i { display: block; height: 100%; border-radius: var(--r-full); background: var(--accent); }
+.bar.warn > i { background: var(--warn); }
+.trend { margin-top: 10px; }
+.spark { display: block; width: 100%; height: 66px; margin-top: 2px; }
+.spark[hidden] { display: none; }
+.trend-note { margin-top: 2px; }
+
+.activity-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: space-between; margin: 26px 0 8px; padding-top: 18px; border-top: 1px solid var(--border); }
+.activity-head h2 { margin: 0; }
+.spendline { font-size: var(--text-body, 15px); margin: 4px 0; }
+.chart-title { margin-top: 14px; }
+
+/* Chart */
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--text-caption, 13px); color: var(--text-2); margin-bottom: 6px; }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+.s-chats { background: var(--s-chats); } .s-agents { background: var(--s-agents); } .s-apps { background: var(--s-apps); }
+.chartbox { position: relative; }
+#chart { width: 100%; height: 250px; display: block; }
+.tip { position: absolute; pointer-events: none; background: var(--inverse); color: var(--on-inverse); font-size: var(--text-caption, 13px); padding: 7px 9px; border-radius: var(--r-md); min-width: 170px; z-index: var(--layer-tooltip); }
+.tip .r { display: flex; justify-content: space-between; gap: 12px; }
+.tip .tot { border-top: 1px solid var(--color-content-inverse-subtle); margin-top: 4px; padding-top: 4px; }
+
+/* Tables */
+.tablewrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-lg); }
+table.data { width: 100%; border-collapse: collapse; font-size: var(--text-caption, 13px); }
+table.data th { text-align: left; font-weight: var(--bold); color: var(--text-2); font-size: var(--text-caption, 13px); padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--sunken); white-space: nowrap; }
+table.data td { padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.data tbody tr:last-child td { border-bottom: 0; }
+table.data tbody tr.click { cursor: pointer; }
+table.data tbody tr.click:hover { background: var(--sunken); }
+table.data td.name { white-space: normal; min-width: 180px; }
+/* Only figures get tabular digits: in Diatype the feature also gives letters, spaces and punctuation a fixed
+   width, so prose set with it reads like a typewriter. */
+td.num { font-variant-numeric: tabular-nums; }
+.num { text-align: right !important; }
+.kind { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.kind .sw { width: 8px; height: 8px; margin: 0; }
+.link { color: var(--link); background: none; border: 0; padding: 0; font-size: var(--text-caption, 13px); text-decoration: none; }
+.link:hover { text-decoration: underline; }
+.gone { color: var(--text-3); font-size: var(--text-caption, 13px); margin-left: 4px; }
+.sharebar { display: inline-block; width: 60px; height: 6px; background: var(--sunken); border-radius: var(--r-full); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.sharebar i { display: block; height: 100%; background: var(--accent); border-radius: var(--r-full); }
+.more { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; border-top: 1px solid var(--border); background: var(--sunken); }
+.health { margin-top: 22px; }
+
+/* Drawer */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100%); background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--overlay-shadow); z-index: var(--layer-floating); display: flex; flex-direction: column; }
+.drawer header { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 10px; }
+.drawer header b { flex: 1; }
+.drawer .body { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); overflow: auto; flex: 1; }
+.drawer pre { background: var(--sunken); border-radius: var(--r-md); padding: 10px 12px; font-family: var(--font-code); font-size: var(--text-caption, 13px); overflow: auto; margin: 6px 0 14px; white-space: pre; }
+.drawer .k { color: var(--color-content-warning); } .drawer .s { color: var(--link); } .drawer .n { color: var(--color-content-success); }
+.x { border: 0; background: none; font-size: var(--text-heading); color: var(--text-3); }
+.primary { display: inline-block; background: var(--accent); color: var(--color-content-on-primary); border: 1px solid var(--accent); border-radius: var(--r-lg); padding: 5px 12px; font-family: var(--font-ctl); font-size: var(--text-control, 14px); text-decoration: none; margin: 2px 0 12px; }
+.facts { font-size: var(--text-caption, 13px); color: var(--text-2); margin: 0 0 12px; }
+.runs { width: 100%; border-collapse: collapse; font-size: var(--text-caption, 13px); margin-bottom: 12px; }
+.runs td { padding: 6px 4px; border-bottom: 1px solid var(--border); }
+.rawtoggle { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--border); }
+.rawitem summary { cursor: pointer; font-size: var(--text-caption, 13px); color: var(--text-2); margin-top: 6px; }
+
+@media (max-width: 600px) { .page { padding: 12px; } }
+.none { font-size: var(--text-caption, 13px); color: var(--text-3); padding: 6px 0; }
+}

@@ -102,6 +102,8 @@ TRIGGER_ENV: Final[str] = "ROUTINES_TRIGGER"
 RESUMES_RUN_ID_ENV: Final[str] = "ROUTINES_RESUMES_RUN_ID"
 # How long the pause gives a stopped runner to exit before it is killed.
 PAUSE_STOP_GRACE_SECONDS: Final[float] = 5.0
+# Who a model call made through ai_integration during the run is logged as: `routine:<id>`.
+AI_CALLER_ENV: Final[str] = "AI_CALLER"
 _TIMED_OUT_EXIT_CODE: Final[int] = 124
 # What a shell answers for a command it could not find, for a command whose executable is missing.
 _MISSING_EXECUTABLE_EXIT_CODE: Final[int] = 127
@@ -343,6 +345,7 @@ class Runner(MutableModel):
             ROUTINE_ID_ENV: str(routine_id),
             TRIGGER_ENV: trigger.lower(),
             **({RESUMES_RUN_ID_ENV: str(resumes.run_id)} if resumes is not None else {}),
+            AI_CALLER_ENV: f"routine:{routine_id}",
         }
         with log_path.open("ab") as log_handle:
             try:

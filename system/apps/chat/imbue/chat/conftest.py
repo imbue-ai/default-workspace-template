@@ -17,9 +17,18 @@ from playwright.sync_api import Playwright
 from playwright.sync_api import sync_playwright
 
 from imbue.chat.agent_manager import AgentManager
+from imbue.chat.model_prices import configure_model_prices
 from imbue.chat.testing import FORTRESS_CHROMIUM_PATH
 from imbue.chat.testing import private_tmux_server
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
+
+
+@pytest.fixture(autouse=True)
+def _no_model_prices() -> Iterator[None]:
+    """No test prices replies from the network: a test that wants estimates configures a fixed table itself."""
+    configure_model_prices(None)
+    yield
+    configure_model_prices(None)
 
 
 @pytest.fixture(autouse=True)

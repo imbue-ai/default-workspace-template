@@ -12,6 +12,7 @@
 import m from "mithril";
 import { statusDoneIcon, statusPendingIcon } from "@imbue/workspace-ui/src/components/icons";
 import { getChatById } from "../models/Chats";
+import { agentTotal, countsLine } from "../models/UsageBreakdown";
 import type { ChatSnapshot, HandoffState } from "../models/Chats";
 import type { ToolResultEvent } from "../models/Response";
 import { handoffPhaseText } from "./handoff-phase";
@@ -34,6 +35,14 @@ import {
 } from "./timeline-node";
 
 type HandoffNodeStatus = "active" | "done" | "failed" | "cancelled";
+
+/** What the retiring agent used before the switch: "Opus 5.5 used 280k in · 12k out", from the chat's running usage
+ *  totals; null until they have that agent, or when its replies reported no usage. */
+export function switchUsageLine(chatId: string, fromAgentId: string): string | null {
+  const row = agentTotal(chatId, fromAgentId);
+  if (row === null || row.tokens === null) return null;
+  return `${row.last_model ?? row.account_label} used ${countsLine(row.tokens, false)}`;
+}
 
 /** What the node says and shows: read off the switch when it has landed, else off the chat's live switch. */
 export function handoffNodeText(
@@ -100,6 +109,13 @@ export interface HandoffNodeOptions {
   expansionKey: string;
 }
 
+function renderSwitchUsage(chatId: string, fromAgentId: string): m.Vnode | null {
+  const line = switchUsageLine(chatId, fromAgentId);
+  return line === null
+    ? null
+    : m("div", { class: "pv-handoff-usage mt-0.5 type-caption text-content-subtlest" }, line);
+}
+
 /** The node: a status bullet, the title, and behind a chevron the retiring agent's summary turn and the
  *  successor's handoff prompt. */
 export function renderHandoffNode(
@@ -131,6 +147,7 @@ export function renderHandoffNode(
         },
         [renderTimelineTitleText(title), canExpand ? renderTimelineChevron(isExpanded) : null],
       ),
+      node.switch === null ? null : renderSwitchUsage(chatId, node.switch.from_agent_id),
       isExpanded
         ? m(
             "div",

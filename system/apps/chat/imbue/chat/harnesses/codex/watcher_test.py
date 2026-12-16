@@ -26,6 +26,7 @@ from imbue.chat.harnesses.codex.watcher import codex_sessions_dir
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.model import model_state_path
 from imbue.chat.harnesses.model import read_model_identity
+from imbue.chat.harnesses.registry import get_usage_state_path
 from imbue.chat.harnesses.session_watcher import ReplyDraft
 from imbue.chat.harnesses.session_watcher import ReplyDraftSources
 from imbue.chat.harnesses.session_watcher import StreamedReply
@@ -33,6 +34,10 @@ from imbue.chat.testing import ONE_PIXEL_PNG
 from imbue.chat.testing import codex_image_generation_rollout_lines
 from imbue.chat.testing import write_codex_rollout
 from imbue.chat.testing import write_codex_rollout_without_marker
+from imbue.chat.usage_state import USAGE_STATE_NAME
+from imbue.chat.usage_state import read_usage_state
+
+_TESTDATA = Path(__file__).parent / "testdata"
 
 
 def _user_line(text: str, timestamp: str) -> dict[str, Any]:
@@ -666,3 +671,184 @@ def test_reply_draft_is_empty_without_a_live_stream(tmp_path: Path) -> None:
     draft = watcher.read_reply_draft(_streamed_sources(None))
 
     assert draft is not None and draft.text == ""
+
+
+def _token_count_line(used_tokens: int, used_pct: float, timestamp: str) -> dict[str, Any]:
+    return {
+        "timestamp": timestamp,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {"last_token_usage": {"total_tokens": used_tokens}, "model_context_window": 200000},
+            "rate_limits": {"primary": {"used_percent": used_pct, "window_minutes": 10080, "resets_at": 1799898886}},
+        },
+    }
+
+
+def test_token_count_is_written_as_the_usage_state_file(tmp_path: Path) -> None:
+    """Codex has no status line, so the watcher writes the usage meter's file from the rollout."""
+    write_codex_rollout(
+        tmp_path,
+        [
+            _assistant_line("m-done", "done", "2026-08-03T00:00:02Z"),
+            _token_count_line(50000, 80.0, "2026-08-03T00:00:03Z"),
+        ],
+    )
+    watcher, _ = _build_watcher(tmp_path)
+    watcher.get_all_events()
+
+    usage_path = model_state_path(tmp_path, CODEX_STATE_RELATIVE_PATH).with_name(USAGE_STATE_NAME)
+    usage = read_usage_state(usage_path)
+    assert usage is not None
+    assert usage.context_used_pct == 25.0
+    assert usage.session_cost_usd is None
+    assert [(limit.key, limit.used_pct) for limit in usage.limits] == [("seven_day", 80.0)]
+
+
+def test_unchanged_usage_does_not_rewrite_the_file(tmp_path: Path) -> None:
+    """Re-reading a rollout whose figures are already in the file leaves the file alone."""
+    write_codex_rollout(tmp_path, [_token_count_line(50000, 80.0, "2026-08-03T00:00:03Z")])
+    usage_path = model_state_path(tmp_path, CODEX_STATE_RELATIVE_PATH).with_name(USAGE_STATE_NAME)
+    watcher, _ = _build_watcher(tmp_path)
+    watcher.get_all_events()
+    os.utime(usage_path, (1000.0, 1000.0))
+    fresh_watcher, _ = _build_watcher(tmp_path)
+    fresh_watcher.get_all_events()
+    assert usage_path.stat().st_mtime == 1000.0
+
+
+def test_a_rollout_re_read_after_a_restart_keeps_the_time_codex_made_its_report(tmp_path: Path) -> None:
+    """The usage file is written now, but carries the report's own time, which orders the account's limits."""
+    write_codex_rollout(
+        tmp_path,
+        [
+            _token_count_line(20000, 30.0, "2026-08-03T00:00:03Z"),
+            _token_count_line(50000, 40.0, "2026-08-03T00:00:09Z"),
+        ],
+    )
+    usage_path = model_state_path(tmp_path, CODEX_STATE_RELATIVE_PATH).with_name(USAGE_STATE_NAME)
+    # Chat-app start: a fresh watcher reads the whole old rollout and writes the file from its last report.
+    watcher, _ = _build_watcher(tmp_path)
+    watcher.get_all_events()
+    usage = read_usage_state(usage_path)
+    assert usage is not None
+    assert [(limit.key, limit.used_pct) for limit in usage.limits] == [("seven_day", 40.0)]
+    assert usage.observed_at == 1785715209.0
+    assert usage.observed_at is not None and usage_path.stat().st_mtime > usage.observed_at
+
+
+def test_a_loader_does_not_write_the_usage_state_file(tmp_path: Path) -> None:
+    """An archived codex agent has no usage meter, so reading its rollout writes no usage file."""
+    write_codex_rollout(tmp_path, [_token_count_line(50000, 80.0, "2026-08-03T00:00:03Z")])
+    agent_info = AgentInfo(
+        id="agent-archived",
+        name="archived",
+        state="STOPPED",
+        agent_state_dir=tmp_path,
+        claude_config_dir=tmp_path / "unused",
+        harness=HarnessType.CODEX,
+    )
+    CodexTranscriptLoader.build_loader(agent_info).get_all_events()
+    assert not get_usage_state_path(HarnessType.CODEX, tmp_path).exists()
+
+
+def test_new_figures_rewrite_the_usage_state_file(tmp_path: Path) -> None:
+    """A later report with other figures replaces the file, at the path the usage meter reads."""
+    rollout = write_codex_rollout(tmp_path, [_token_count_line(50000, 80.0, "2026-08-03T00:00:03Z")])
+    watcher, _ = _build_watcher(tmp_path)
+    watcher.get_all_events()
+    with rollout.open("a") as handle:
+        handle.write(json.dumps(_token_count_line(100000, 85.0, "2026-08-03T00:00:09Z")) + "\n")
+    fresh_watcher, _ = _build_watcher(tmp_path)
+    fresh_watcher.get_all_events()
+    usage = read_usage_state(get_usage_state_path(HarnessType.CODEX, tmp_path))
+    assert usage is not None
+    assert usage.context_used_pct == 50.0
+    assert [(limit.key, limit.used_pct) for limit in usage.limits] == [("seven_day", 85.0)]
+
+
+# A reply's usage, from the token_count codex writes after the call
+
+
+def _call_report_line(input_tokens: int, cached: int, output_tokens: int, timestamp: str) -> dict[str, Any]:
+    last = {
+        "input_tokens": input_tokens,
+        "cached_input_tokens": cached,
+        "cache_write_input_tokens": 0,
+        "output_tokens": output_tokens,
+        "reasoning_output_tokens": 0,
+        "total_tokens": input_tokens + output_tokens,
+    }
+    return {
+        "timestamp": timestamp,
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {"last_token_usage": last, "total_token_usage": last, "model_context_window": 258400},
+            "rate_limits": None,
+        },
+    }
+
+
+def test_a_token_count_read_later_puts_the_usage_on_the_reply_and_rebroadcasts_it(tmp_path: Path) -> None:
+    """The reply is already out when its call's report is read: the stored copy gains the usage and goes out again."""
+    watcher, broadcast = _build_watcher(tmp_path)
+    rollout = write_codex_rollout(
+        tmp_path,
+        [
+            _turn_context_line("gpt-6-luna", "high", "2026-08-03T00:00:00Z"),
+            _assistant_line("m1", "hi", "2026-08-03T00:00:01Z"),
+        ],
+    )
+    watcher._emit_cycle()
+    assert [e["usage"] for e in broadcast if e["type"] == "assistant_message"] == [None]
+
+    with rollout.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(_call_report_line(29354, 29000, 13, "2026-08-03T00:00:02Z")) + "\n")
+    watcher._emit_cycle()
+
+    expected = {"input_tokens": 354, "cache_write_tokens": 0, "cache_read_tokens": 29000, "output_tokens": 13}
+    replies = [e for e in broadcast if e["type"] == "assistant_message"]
+    assert [(e["event_id"], e["model"], e["usage"]) for e in replies] == [
+        ("codex-m1", "gpt-6-luna", None),
+        ("codex-m1", "gpt-6-luna", expected),
+    ]
+    assert [e["usage"] for e in watcher.get_all_events() if e["type"] == "assistant_message"] == [expected]
+
+
+def test_a_reserialised_reply_keeps_its_usage(tmp_path: Path) -> None:
+    """Codex writes a reply again on resume, with no usage on it: the counted copy's usage stays."""
+    watcher, broadcast = _build_watcher(tmp_path)
+    rollout = write_codex_rollout(
+        tmp_path,
+        [_assistant_line("m1", "hi", "2026-08-03T00:00:01Z"), _call_report_line(100, 0, 5, "2026-08-03T00:00:02Z")],
+    )
+    watcher._emit_cycle()
+    before = len(broadcast)
+    with rollout.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(_assistant_line("m1", "hi", "2026-08-03T00:00:01Z")) + "\n")
+    watcher._emit_cycle()
+
+    assert len(broadcast) == before
+    assert [e["usage"] for e in watcher.get_all_events() if e["type"] == "assistant_message"] == [
+        {"input_tokens": 100, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 5}
+    ]
+
+
+def test_a_loader_reads_a_real_rollouts_replies_with_their_tokens(tmp_path: Path) -> None:
+    lines = [json.loads(line) for line in (_TESTDATA / "rollout_reply_usage_free_plan.jsonl").read_text().splitlines()]
+    write_codex_rollout(tmp_path, lines)
+    agent_info = AgentInfo(
+        id="agent-test",
+        name="test",
+        state="STOPPED",
+        agent_state_dir=tmp_path,
+        claude_config_dir=tmp_path / "unused",
+        harness=HarnessType.CODEX,
+    )
+    loader = CodexTranscriptLoader.build_loader(agent_info)
+    replies = [e for e in loader.get_all_events() if e["type"] == "assistant_message"]
+    assert [(e["model"], e["usage"]) for e in replies] == [
+        ("gpt-6-luna", {"input_tokens": 25797, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 12}),
+        ("gpt-6-luna", {"input_tokens": 24, "cache_write_tokens": 0, "cache_read_tokens": 25794, "output_tokens": 13}),
+    ]

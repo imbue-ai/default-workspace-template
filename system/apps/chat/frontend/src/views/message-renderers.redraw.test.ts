@@ -361,3 +361,34 @@ describe("a picker in a message without a hand-cranked render", () => {
     expect(pill("Sales")?.disabled).toBe(true);
   });
 });
+
+describe("a reply's usage line without a hand-cranked render", () => {
+  it("catches up when a later line of the same response lands with its whole usage", async () => {
+    const chatId = `chat-usage-${Math.random().toString(36).slice(2)}`;
+    store.chat = chatSnapshotFixture(chatId);
+    const line = (id: string, outputTokens: number): AssistantMessageEvent => ({
+      ...authErrorEvent(),
+      event_id: id,
+      model: "claude-opus-4-8",
+      is_auth_error: false,
+      is_api_error: false,
+      text: id === "r1" ? "Here it is." : "",
+      api_message_id: "msg_41",
+      usage: { input_tokens: 10, output_tokens: outputTokens, cache_read_tokens: 0, cache_write_tokens: 0 },
+    });
+    // The reply's text is drawn from its first line, which carries the response's usage so far.
+    const text = line("r1", 2);
+    appendEvents(chatId, [text]);
+    const toolResults = new Map<string, ToolResultEvent>();
+    m.mount(document.getElementById("root") as HTMLElement, {
+      view: () => m(StableAssistantMessage, { event: text, toolResults, chatId, isStretchHead: false }),
+    });
+    const usageLine = (): string | null | undefined => document.querySelector(".agent-reply-usage")?.textContent;
+    expect(usageLine()).toBe("Claude Opus 4.8 · 10 in · 2 out · 0 cached");
+
+    appendEvents(chatId, [line("r2", 640)]);
+    await settle();
+
+    expect(usageLine()).toBe("Claude Opus 4.8 · 10 in · 640 out · 0 cached");
+  });
+});

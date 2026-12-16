@@ -156,7 +156,7 @@ def _open_chat(page: Page, chat_url: str, viewport: ViewportSize) -> tuple[Frame
 # Every element and every line of text in the transcript, against the box it is drawn in: the nearest bubble, else the
 # transcript's column. A piece inside a box that scrolls or clips sideways (a table's, a code block's) is that box's to
 # contain, so it is passed over. Answers one line per piece that crosses its box's content edge, and one if the
-# transcript itself is wider than its viewport.
+# transcript itself is wider than its viewport. A reply's usage line, an overlay shown on hover, is passed over too.
 _PIECES_OUTSIDE_THEIR_BOX_JS: Final[str] = """
 () => {
   const TOLERANCE_PX = 1;
@@ -203,13 +203,15 @@ _PIECES_OUTSIDE_THEIR_BOX_JS: Final[str] = """
     }
   };
   const column = document.querySelector(".message-list");
+  // A reply's usage line is an overlay shown on hover, drawn under its bubble on purpose (it moves nothing).
+  const OVERLAY_SELECTOR = ".agent-reply-usage";
   for (const el of column.querySelectorAll("*")) {
-    if (el.matches(BOX_SELECTOR)) continue;
+    if (el.matches(BOX_SELECTOR) || el.closest(OVERLAY_SELECTOR) !== null) continue;
     check(describe(el), el.parentElement, [el.getBoundingClientRect()]);
   }
   const walker = document.createTreeWalker(column, NodeFilter.SHOW_TEXT);
   for (let text = walker.nextNode(); text !== null; text = walker.nextNode()) {
-    if (!text.textContent.trim()) continue;
+    if (!text.textContent.trim() || text.parentElement.closest(OVERLAY_SELECTOR) !== null) continue;
     const range = document.createRange();
     range.selectNodeContents(text);
     check(`text "${text.textContent.trim().slice(0, 40)}" in ${describe(text.parentElement)}`, text.parentElement, Array.from(range.getClientRects()));

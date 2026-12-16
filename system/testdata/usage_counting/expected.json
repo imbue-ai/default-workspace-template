@@ -1,0 +1,18 @@
+{
+  "new_input": 168,
+  "cached": 3150,
+  "output": 63,
+  "cost_usd": 0.002712,
+  "main": {
+    "new_input": 114,
+    "cached": 2100,
+    "output": 28,
+    "cost_usd": 0.001536
+  },
+  "helper": {
+    "new_input": 54,
+    "cached": 1050,
+    "output": 35,
+    "cost_usd": 0.001176
+  }
+}

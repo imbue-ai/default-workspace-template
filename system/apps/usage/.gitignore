@@ -1,0 +1,33 @@
+# What running and testing the app leaves in its directory. None of it belongs in
+# the app's repository, which never holds a virtual environment, a build output,
+# the app's stored data or a secret value.
+
+# The app's own environment
+.venv
+.venv-*
+
+# Python
+__pycache__/
+*.py[codz]
+*.egg-info/
+build/
+dist/
+
+# Tests and coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.test_output/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+cov.xml
+
+# A frontend's packages and its build
+node_modules/
+frontend-dist/
+
+# Secret values and machine files
+.env
+.DS_Store

@@ -72,6 +72,7 @@ import { isAgentProcessDead } from "./agentLiveness";
 import { getShellConnection } from "../shellConnection";
 import { destroyChat, startChat } from "../root/verbs";
 import { ModelProviderMenu } from "./ModelProviderMenu";
+import { ContextMeter, PlanUsageMeter, UsageLimitBanner } from "./UsageMeter";
 import { AgentTerminalPanel } from "./AgentTerminalPanel";
 import { chatFlipCard } from "./chat-flip";
 import { TerminalViewToggle } from "./TerminalViewToggle";
@@ -1226,6 +1227,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 m(AgentWorkingReport, { chatId }),
                 m(ChatSuggestions, { chatId, isGutterHeld }),
                 m(InterruptedNotice, { chatId }),
+                m(UsageLimitBanner, { chatId }),
                 m(MessageInput, {
                   chatId,
                   onTurnOnSourceView: isListed ? turnOnSourceView : undefined,
@@ -1265,6 +1267,9 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
               [
                 // On a phone a chat with no agent yet still names its account here: it has no menu to open.
                 isGutterHeld ? null : m(ModelProviderMenu, { chatId }),
+                // How full the context window is, always; how much of the plan's limits is used, only while high.
+                m(ContextMeter, { chatId }),
+                m(PlanUsageMeter, { chatId }),
                 m(FastModeNotice, { chatId }),
                 !isListed || isRoom || (isCompact && !isFlipped)
                   ? null

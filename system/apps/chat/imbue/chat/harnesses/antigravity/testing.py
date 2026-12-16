@@ -61,14 +61,61 @@ def build_metadata(seconds: int = 1_700_000_000, *, source: int = 4, extra: byte
     return len_field(1, created_at) + uint_field(3, source) + extra
 
 
-def build_tool_metadata(name: str, args: str, *, call_id: str = "abc123") -> bytes:
+def build_tool_metadata(name: str, args: str, *, call_id: str = "abc123", extra: bytes = b"") -> bytes:
     """Metadata carrying a ChatToolCall (f4).
 
     agy declares caption fields at f30/f31 but never populates them (0 of 41 rows on two live
     stores); the captions live in the step BODY. Use ``build_tool_body`` for those.
     """
     call = str_field(1, call_id) + str_field(2, name) + str_field(3, args)
-    return build_metadata(source=2, extra=len_field(4, call))
+    return build_metadata(source=2, extra=len_field(4, call) + extra)
+
+
+def build_usage(
+    *,
+    input_tokens: int = 0,
+    output_tokens: int | None = None,
+    cache_write_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    thinking_tokens: int = 0,
+    response_tokens: int = 0,
+) -> bytes:
+    """A step metadata's ModelUsageStats (f9), zero counters omitted as proto3 does."""
+    counters = (
+        (2, input_tokens),
+        (3, output_tokens or 0),
+        (4, cache_write_tokens),
+        (5, cache_read_tokens),
+        (9, thinking_tokens),
+        (10, response_tokens),
+    )
+    return len_field(9, b"".join(uint_field(field, value) for field, value in counters if value))
+
+
+def generator_link(generator_idx: int) -> bytes:
+    """A step metadata's link (f20) to the ``gen_metadata`` row of the model call that produced it."""
+    trajectory = str_field(1, "trajectory-1")
+    return len_field(20, trajectory + (uint_field(3, generator_idx) if generator_idx else b""))
+
+
+def build_generator(model: str, step_indices: Sequence[int], *, display_name: str = "") -> bytes:
+    """A ``gen_metadata`` row's data: the steps it produced (f2, packed) and its ChatModelMetadata (f1)."""
+    chat_model = (str_field(19, model) if model else b"") + (str_field(21, display_name) if display_name else b"")
+    packed = b"".join(encode_varint(step_idx) for step_idx in step_indices)
+    return len_field(2, packed) + len_field(1, chat_model)
+
+
+def add_generator(path: Path, idx: int, data: bytes) -> None:
+    """Write one ``gen_metadata`` row into a conversation ``.db``, creating agy's table if it is missing."""
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute(
+            "CREATE TABLE IF NOT EXISTS gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER NOT NULL DEFAULT 0)"
+        )
+        connection.execute("INSERT INTO gen_metadata (idx, data, size) VALUES (?, ?, ?)", (idx, data, len(data)))
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def build_tool_body(
@@ -142,6 +189,18 @@ def load_captured_step(name: str) -> tuple[int, int, bytes]:
     captured = json.loads((Path(__file__).parent / "fixtures" / "agy_steps.json").read_text())
     row = captured[name]
     return row["step_type"], row["status"], base64.b64decode(row["payload_b64"])
+
+
+def load_captured_model_call() -> tuple[str, tuple[int, int, int, bytes], tuple[int, bytes]]:
+    """A REAL agy model call: ``(conv_id, planner steps row, gen_metadata row)`` (``fixtures/README.md``)."""
+    captured = json.loads((Path(__file__).parent / "fixtures" / "agy_model_call.json").read_text())
+    step = captured["planner_step"]
+    generator = captured["generator"]
+    return (
+        captured["conv_id"],
+        (step["idx"], step["step_type"], step["status"], base64.b64decode(step["payload_b64"])),
+        (generator["idx"], base64.b64decode(generator["data_b64"])),
+    )
 
 
 def build_agent_info(state_dir: Path) -> AgentInfo:

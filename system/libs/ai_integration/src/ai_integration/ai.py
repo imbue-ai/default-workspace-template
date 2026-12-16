@@ -3,6 +3,7 @@ from typing import Final
 
 from ai_integration.account_calls import complete_on_account, run_task_on_account
 from ai_integration.account_index import find_accounts_root
+from ai_integration.call_log import CallKind, CallLogWriter, CallRecord, resolve_caller
 from ai_integration.ai_accounts import (
     AIAccount,
     list_ai_accounts,
@@ -25,6 +26,8 @@ from ai_integration.litellm_call import call_litellm
 
 DEFAULT_COMPLETION_TIMEOUT_SECONDS: Final = 300.0
 DEFAULT_TASK_TIMEOUT_SECONDS: Final = 1800.0
+# Writes every call's line to the call log; it holds whether this process has warned that it cannot.
+_CALL_LOG_WRITER: Final = CallLogWriter()
 
 
 def complete(
@@ -35,21 +38,36 @@ def complete(
     account: str | None = None,
     provider: AIProvider | str | None = None,
     timeout_seconds: float = DEFAULT_COMPLETION_TIMEOUT_SECONDS,
+    caller: str | None = None,
 ) -> AIResult:
-    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in."""
-    resolved = _resolve_call_account(account, provider)
-    credential = read_ai_credential(
-        resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
-    )
-    return complete_on_account(
-        prompt,
-        system=system,
-        model=model,
-        account=resolved,
-        credential=credential,
-        timeout_seconds=timeout_seconds,
-        litellm_caller=call_litellm,
-    )
+    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in.
+
+    Every call, failed or not, appends one line to the call log, naming ``caller`` (else ``$AI_CALLER``, the supervisord program, or the script).
+    """
+    record = CallRecord(kind=CallKind.COMPLETE, caller=resolve_caller(caller), model=model)
+    error: BaseException | None = None
+    try:
+        resolved = _resolve_call_account(account, provider)
+        record.account_id, record.provider = resolved.account_id, str(resolved.provider)
+        credential = read_ai_credential(
+            resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
+        )
+        record.billing = credential.billing
+        record.result = complete_on_account(
+            prompt,
+            system=system,
+            model=model,
+            account=resolved,
+            credential=credential,
+            timeout_seconds=timeout_seconds,
+            litellm_caller=call_litellm,
+        )
+        return record.result
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        _CALL_LOG_WRITER.write(record, error)
 
 
 def run_task(
@@ -61,21 +79,36 @@ def run_task(
     provider: AIProvider | str | None = None,
     cwd: Path | str | None = None,
     timeout_seconds: float = DEFAULT_TASK_TIMEOUT_SECONDS,
+    caller: str | None = None,
 ) -> AIResult:
-    """One agentic task with tools and file access in ``cwd``, on the named account, else the named provider's, else the default."""
-    resolved = _resolve_call_account(account, provider)
-    credential = read_ai_credential(
-        resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
-    )
-    return run_task_on_account(
-        prompt,
-        instructions=instructions,
-        model=model,
-        account=resolved,
-        credential=credential,
-        working_dir=Path(cwd) if cwd is not None else Path.cwd(),
-        timeout_seconds=timeout_seconds,
-    )
+    """One agentic task with tools and file access in ``cwd``, on the named account, else the named provider's, else the default.
+
+    Every call, failed or not, appends one line to the call log, naming ``caller`` (else ``$AI_CALLER``, the supervisord program, or the script).
+    """
+    record = CallRecord(kind=CallKind.TASK, caller=resolve_caller(caller), model=model)
+    error: BaseException | None = None
+    try:
+        resolved = _resolve_call_account(account, provider)
+        record.account_id, record.provider = resolved.account_id, str(resolved.provider)
+        credential = read_ai_credential(
+            resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
+        )
+        record.billing = credential.billing
+        record.result = run_task_on_account(
+            prompt,
+            instructions=instructions,
+            model=model,
+            account=resolved,
+            credential=credential,
+            working_dir=Path(cwd) if cwd is not None else Path.cwd(),
+            timeout_seconds=timeout_seconds,
+        )
+        return record.result
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        _CALL_LOG_WRITER.write(record, error)
 
 
 def list_accounts() -> list[AIAccountListing]:

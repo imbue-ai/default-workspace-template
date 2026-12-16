@@ -134,17 +134,24 @@ def _tool_calls_from_content(content: Any) -> list[dict[str, Any]]:
     ]
 
 
-def _usage(message: dict[str, Any]) -> dict[str, int | None] | None:
+def _usage(message: dict[str, Any]) -> dict[str, int | float | None] | None:
     """Map pi's ``usage`` onto the common token shape, or None when absent."""
     usage = message.get("usage")
     if not isinstance(usage, dict):
         return None
-    return {
+    mapped: dict[str, int | float | None] = {
         "input_tokens": usage.get("input"),
         "output_tokens": usage.get("output"),
         "cache_read_tokens": usage.get("cacheRead"),
         "cache_write_tokens": usage.get("cacheWrite"),
     }
+    # pi prices every reply from its provider's rates (``usage.cost.total``, US dollars): what a pay-per-use
+    # chat's billing figures add up. Left out when absent, so the shape is unchanged for a reply without one.
+    cost = usage.get("cost")
+    total = cost.get("total") if isinstance(cost, dict) else None
+    if isinstance(total, (int, float)) and not isinstance(total, bool):
+        mapped["cost_usd"] = total
+    return mapped
 
 
 def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> dict[str, Any]:
