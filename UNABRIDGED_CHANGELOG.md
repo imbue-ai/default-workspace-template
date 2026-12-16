@@ -6,6 +6,346 @@ For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
 ## 2026-12-15
 
+### .agents
+
+Give the example in the first conversation's "Describe what you want to make" reply as a quote instead of in italics.
+
+A new app built through `build-app` stays off the launcher, the desktop and every share surface (Studio's share settings, a window's Share button) from the moment it is scaffolded until `app_build.py go-real` swaps the real app in. The scaffold writes `internal = true` into the app's `app.toml`, so the app's own registration on every restart keeps it hidden; `go-real` deletes that line only once the real app has passed its check, so a real app that fails it is never shown. Before, the app was an ordinary, shareable app between the scaffold and the first `mock_frame.py up`, and again after each restart until `mock_frame.py refresh`. A build that is dropped, or a sketch never made real, leaves the app hidden: `mock_frame.py down` no longer makes it an ordinary app.
+
+The `datalib` skill now installs Datalib v0.63.0 (was v0.62.0). Confirmed dates of a cancelled Google Calendar series are kept, and the first sync of a Google calendar after the move lists it whole once to fetch the ones it lacked. Attachments and inline images in JMAP mail can be read again, a Google Chat store records the account it signs in as, and each part of a record a download left out is a row of its own in `problems`. In a Google Drive store `captures.native_revision_id` is gone; the value is `volatile_payload ->> '$.revision_id'` in `captures_bookkeeping`. In the Datalib app, the search key `node:` is now `under:`.
+
+- The app manifest reference describes `uses_microphone`: the shell hands the microphone only to the frames of an app that declares it, and Imbue Studio in a browser asks the user before a workspace's pages may use it. The app code reference says the shell page script asks Studio for a microphone the window around the page held back.
+
+The build-app scaffolder pins a new app's type-check ratchet to `ty` 1.0.0 (was 0.0.87), the version every committed project now uses.
+
+A note written into a workspace's own `docs/VERSION_HISTORY.md` no longer fails update-self's built-in tests on every run (the nightly check-up and the update test gate). The check that the ledger starter matches the template's shipped file now runs only in the template's CI.
+
+The update apply takes the worker's checkout as `--worker-tree <work_dir>` in place of one `--worker-bundle <app>=<path>` per app. update-self's worker guide had listed eight bundles while the apply installs nine, so the apply fell back to a live `npm ci` that a workspace short on memory could have killed, rolling the update back; `update-app`'s critical-app apply passed only the shell's and the chat's, so it always built live.
+
+The apply no longer keeps its own list of bundles or frontend libraries: it reads them from the merged tree's npm workspace in `system/package.json`. Each package with a `build` script is a frontend, its stamping `postbuild` says where its bundle goes and which trees it is built from, and the workspace packages it depends on are the libraries whose change rebuilds it. An app that a release or an `update-app` pass adds is built, installed, copied aside and verified with no change to update-self; one whose `postbuild` writes no stamp the apply can read makes the apply build live. It reads the workspace with a copy of app_manifest's own reader, so it sees the same frontends and stamps as `ensure-frontends`, and it counts an npm install as stale by the same rule, which now includes packages the lockfile no longer lists. The worker's catch-up re-runs `app-manifest ensure-frontends` instead of checking a list of paths.
+
+A change to the `workspace_voice` dictation library now rebuilds the bundles, takes the critical-app leases and goes through `update-app`'s careful flow, like a change to `workspace_ui`. The chat's stamp covers it, so a chat bundle built before a dictation change is no longer installed as current.
+
+Tests hold each frontend's stamp to the workspace libraries it compiles in, `update-app`'s critical-app routing, leases and freshness check to those libraries, and every `update_self.py` call in any skill's prose to the script's flags.
+
+Workers and their leads are now addressed by chat id: `launch` stamps the lead's chat (`MINDS_CHAT_ID`, else `MNGR_AGENT_ID`) as `lead_agent` and the worker's chat as `worker_chat_id`, which still reach both after a switch to another account hands a chat to a new agent. It also stamps and labels the launching agent itself as `lead_agent_id`, whose transcript a worker reads for its dispatch. `reply`, `await`'s idle check, `destroy`, `stop` and the report fallback find the chat's current agent, and a `lead_agent` label that names an agent (from earlier launches) still matches its chat. `destroy` also removes the agents a switch retired from a worker's chat.
+
+New `create_worker.py switch-account --name <worker>` moves a worker to the lead's own account (or `--account <id>`) through the chat app and waits for the move to land. The launch-task skill and the lead-proxy liveness guide point a lead at it when a worker stops on a usage limit, and it replaces moving a worker's session files by hand, which left the worker's chat no longer showing its conversation.
+
+update-self no longer pauses a lead's own workers when the lead's chat has moved to a new agent, and its worker task template stamps the lead's chat id and `lead_agent_id`. A harden takeover labels the worker with both, and migrate-workspace does not carry `lead_agent_id` onto a recreated agent. build-app reads the new `worker_chat_id` field.
+
+`update-app` sends a repair to `heal-creation`: an app or service that errored or gave a wrong result gets a workaround in chat and its fix from the heal worker in the same turn, whether the agent hit the fault or the user reported it. A bug fix is no longer listed among the changes the skill applies live, and its last step dispatches `update-creation` only.
+
+The `first-run-onboarding` skill answers the welcome's new picks. "See what others have made" opens the Showcase app and says so, or, when the open fails, says how to open it from the desktop or the launcher. "Learn about Studio" replies with the list of Studio's features and opens nothing. The scripted ideas flow ("Get ideas for what to make", its questions and idea lists, and the idea list it read, `references/app-ideas.md`) is gone from the skill.
+
+update-self's `user-package-migration relock` (and the migration's dev-group step) writes the lines it adds to a package's `pyproject.toml` right after the table's last entry. It used to append them below the comment that heads the next table, such as the `[tool.ty]` comment every scaffolded package carries, which left that comment above the wrong table.
+
+### system
+
+List two values of the chat's suggestion strip in the design allowlist: a suggestion number's zero line height, and the layer its backdrop takes under its own piece, neither of which a token gives.
+
+The root `uv.lock` records `tomlkit` as a dependency of the build-app skill, which uses it to edit a new app's manifest when the app goes real. The desktop-interface blueprint says that an internal app is offered no desktop shortcut, so a new app built through `build-app` gets its shortcut, and its `user_app_built` event, only once it goes real.
+
+The Datalib app's README and launcher now say which `datalib-http` still needs the list of sharing domains in `DATALIB_ALLOWED_HOSTS`: v0.62.0 and older. v0.63.0, the release the `datalib` skill now installs, answers any name when the request carries its token. The list stays for workspaces that have not moved to it yet; nothing the launcher does changed.
+
+The Datalib app works in a workspace shared under `imbue.space`. `datalib-http` answered every request there with a `421`, because it answers only to host names it knows; its launcher now lists every sharing domain in `DATALIB_ALLOWED_HOSTS`.
+
+The launcher no longer names the domains that may frame the app. It admits any `https:` page and the laptop's own, and the share gateway or `mngr forward` decides which of those really may, as for every other app.
+
+- A page's shell connection (`connectToShell` in `workspace_ui`'s `app_contract.ts`) asks the Imbue Studio chrome for a microphone the page's frame refuses. A refused request for audio sends `minds:request-microphone` (embed contract version 24) when the shell's handshake says the chrome grants the microphone on request (`grantsMicrophoneOnRequest`, which the handshake type now carries), or when no shell greeted the page, and still fails as the browser failed it, so every app page asks Imbue Studio in a browser for the microphone with no code of its own.
+
+- The desktop interface contract describes the page's microphone request, the handshake's `grantsMicrophoneOnRequest`, and what `uses_microphone` means under Imbue Studio in a browser.
+
+`uv.lock` and the root project record `ty` 1.0.0 (was 0.0.87) for every project's type-check ratchet. The root type check's tests expect ty 1.0's names for the diagnostics they plant: `import-not-found` and `invalid-explicit-return`.
+
+CI checks that update-self's `VERSION_HISTORY_STARTER` equals the shipped `docs/VERSION_HISTORY.md`, as its own step gated on the `ENFORCE_LEDGER_STARTER` repository variable, so workspace repos that inherit the workflow never run it.
+
+The test that holds update-self's copies of shared modules byte-identical also covers its copy of app_manifest's `npm_workspace.py`.
+
+The custom agent's launch instructions label a helper with its lead's chat id (`${MINDS_CHAT_ID:-$MNGR_AGENT_ID}`) and the launching agent's own id (`lead_agent_id`), matching what launch-task stamps.
+
+The shared stylesheet declares Caslon Ionic, the brand's display face, beside Diatype (`system/libs/workspace_ui/src/fonts.css`); a page loads the file only once it draws something in the face. No type role uses it: the first run's provider page sets its title in it, and the design system's document and allowlist say so.
+
+The desktop interface's contracts describe the show-around tour as it stands: the markers `data-tour-back`, `data-tour-badge` and `data-tour-paused` are gone, `data-tour-title`, `data-tour-qr`, `data-tour-logos` and the `launcher` ring are new, the tour no longer pauses or resumes, and Exit opens nothing. The npm workspace's lockfile gains `qrcode-generator`, which draws the tour's codes in the page.
+
+The design system's allowlist lets the chat's stylesheet hold the first-run provider page's two brand colours and its 17px line, each with its reason.
+
+`AGENTS.md` says a skill, app or service that errored or gave a wrong result is a repair: the agent gets the user their result another way, starts `heal-creation` in that same turn and leaves the fix to its worker. It used to name skills only, and no moment to start the repair.
+
+The shared onboarding words in `workspace_ui` (`onboarding_pointers.ts`) now hold the request for help building an app, "Can you help me build an app?", which the chat and the onboarding checklist both send; the coach-mark text it replaces is gone.
+
+The desktop-interface contract says the onboarding checklist comes up by itself after 15 seconds of the agent's unbroken work (`checklist_wait_ms` per visit), and that the tour's own begin waits for nothing; the stop-when-no-windows spec and the apps README say the checklist comes once the agent has worked a while. The contract (sections 4.5a and 10) and the desktop interface plan (section 6.4) also say that a window the shell shows by itself, such as the checklist, comes in front without taking the keyboard from whatever holds it.
+
+The desktop and app-model contracts list the welcome's new suggestion ids (`start-showcase`, `start-learn`, beside an older welcome's `start-ideas` and `start-features`), and say that only a first conversation an older build ended on "See what Studio can do" asks the shell for its tour, as `@imbue/workspace-ui`'s note on `shell:first-conversation-step` now does too. The apps README says Showcase opens from the first conversation's "See what others have made".
+
+The shared embed wrapper can tell Imbue Studio whether its title bar is wanted (`reportTitlebarWanted`, embed contract v25's `minds:titlebar-wanted`), and the phone interface plan and the desktop interface contracts describe the bar's chat control, the windows list's "Open something" row, and when the title bar is asked for.
+
+The in-container `mngr observe` no longer re-reads every agent's data every 3 seconds between its 60-second discovery polls (`[providers.local] host_discovery_poll_interval_seconds = 60.0`). With 11 agents the discovery process's idle CPU drops from about 0.05 cores to about 0.004. Creates, destroys and renames still appear at once.
+
+The chat-agent-split plan (`docs/system/blueprint/chat-agent-split/plan-chat-agent-split.md`) now says that "Switch to another provider" on a failed turn's card carries the switch out at once rather than arming it for the next send.
+
+Add a clock glyph (Lucide "clock") to the shared icon set, for the chat's last-message line.
+
+### system/apps/chat
+
+Redraw the chat's suggestions after the onboarding sketch. A set is now a numbered list at the left, directly above the composer, its words starting where the composer's own text does, with the recommended one in the success colours and no shadow. One quiet line over the list folds it away ("Hide") and, folded, says how many wait ("Suggestions (3)"); "Disable" sits at the line's far end and appears under the pointer. The whole thing floats over the end of the transcript on a blurred veil, so nothing of it is in the footer and the empty line the footer used to keep for it is gone. A reply that has been answered keeps the same line under it, starting at the reply's text.
+
+Mark "Describe what you want to make" as the recommended one of a new workspace's three opening choices, so it is the green one.
+
+Give a heading that opens a message 4px of room above it instead of the 20px a heading takes after other text.
+
+Stop the backdrop behind the suggestions 2px short of the composer, so the composer's focus ring is no longer washed out and blurred under it.
+
+Set a quote in a message behind a 2px rule in the strong border colour, 8px from its text, which stays in the subtle colour.
+
+Check off the suggestion a reply was answered with, in the set kept under that reply: a check stands in place of its number, and the pill is dimmed and can no longer be clicked.
+
+- Dictation in a workspace Imbue Studio in a browser has not been allowed the microphone for says Imbue Studio asks first, instead of saying the page cannot listen here. The page's shell connection asks Studio, whose own prompt takes the answer and, on Allow, loads the workspace again with the microphone.
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+The chat bundle's build stamp now covers the `workspace_voice` dictation library it compiles in, so an update apply no longer accepts a chat bundle built before a dictation change as matching the merged source.
+
+An agent the chat app moves to another account in place is now told so before anything else: it gets a note naming the account it left and the one it runs on now, which the page shows as a "Moved to another account" notice. A handoff's successor learns the same from its prompt, which now names the account the chat left. A switch made with no message (as `switch-account` moves a worker) tells the successor to carry on with unfinished work instead of handing it an empty message to answer.
+
+Both also name the chat's workers that still run on the account it left, with the launch-task command that moves each one, so a lead switched off a limited account knows to move its workers too.
+
+A handoff of a worker (an agent another agent launched) keeps it a worker: its successor is built from the worker template, runs in the retiring worker's worktree, and keeps its lead and runtime dir labels, instead of starting as a user chat in the workspace checkout.
+
+Once a recurring chat starts its next recurrence, the workers stopped are the ones an ended recurrence's agent launched, read from their new `lead_agent_id` label (or, on older workers, `lead_agent`), since every recurrence's workers now name the same chat in `lead_agent`.
+
+The title of the first run's provider page ("Your cloud computer. Any AI, anytime.") is set in Caslon Ionic, the brand's display face, at 28px on a 34px line in the regular weight, as the titles of Imbue Studio's own first-run pages are. It was Diatype Bold at 24px on a 29px line. Where the face cannot be had the title falls back to the system's serif.
+
+The onboarding tour's browser tests follow the tour's nine cards and their new words, wait for a card's words to be shown (they are away while its bubble travels from the last card's place) before pressing its Next, and check that the closing card has Done alone and rings the launcher's field. They also check that Exit puts the tour away and opens nothing, and that the checklist then comes with the agent's next work in a workspace that has yet to be shown it.
+
+The first run's provider page ("Your cloud computer. Any AI, anytime.") stands on Imbue Studio's first-run ground in its ink: the cream Studio's title bar wears over it (`#fff8e9`) with text in Courage (`#492222`), whatever the workspace's colour or theme, so Studio's first-run pages and this one read as one. The dialogs it opens fade the page into that cream. The line under the title is 17px, 8px under the title, and the row holding Skip and Next sits 24px under the tiles or the list, down from 32px.
+
+"Build an app" now asks the agent for help in the chat: the Things to try suggestion sends the chat's agent "Can you help me build an app?" in place of pointing a coach mark at the composer, and the agent answers with the reply the first conversation gives "Describe what you want to make" ("Describe the problem you want to solve..."). The same words sent by the onboarding checklist or typed by hand get the same reply. The chat app asks for it with a fixed note ahead of those exact words, which the page hides, so the chat shows only the request.
+
+A send whose arrival could not be confirmed now counts as arrived once the chat shows its words, also for a visitor's message and for one with background-task reports merged into it, so the "may not have arrived" notice and the composer's copy go away for those too.
+
+No change in behaviour. The README says the shell puts the onboarding checklist up once a reply has run for 15 seconds without a break, while the tour a first conversation asks for still comes with its reply. The browser tests of the onboarding checklist and the tour land on the shell with `checklist_wait_ms=0`, so the checklist comes up as soon as the agent works there. A new browser test types into the composer as the checklist comes up by itself, and checks that every key lands in the composer and the checklist stands in front of the chat's window.
+
+A new workspace's welcome offers "Describe what you want to make", "See what others have made" and "Learn about Studio". The two new picks carry the ids `start-showcase` and `start-learn` (constants `START_SHOWCASE_LABEL` and `START_LEARN_LABEL`; `START_IDEAS_LABEL` and `START_FEATURES_LABEL` are gone). Every answer to the welcome now ends the first conversation's tree, so the onboarding checklist no longer waits for an idea to be picked (it comes with the first stretch of the agent's work, after any first message, that lasts 15 seconds), and no pick starts the show-around tour by itself. A conversation an older build left in the ideas flow still moves through its steps, and one an older build ended on "See what Studio can do" still has the shell run its tour.
+
+Opening a chat from Imbue Studio no longer fails with "Couldn't show that chat" when the workspace is busy and the shell takes over 2 seconds to show it. The chat app now waits up to 8 seconds for a layout op (showing a chat, the chat list or the new-chat pointer, including a chat it opens on its own) instead of giving up at 2 seconds, while the op could still land. Reads from the shell keep the 2-second limit.
+
+"Switch to another provider" on a failed turn's card (and "Sign in again", when the chat's own account is gone) now moves the chat as soon as an account is picked, so nothing has to be typed to get it going again. A rebind, or a switch off a signed-out account, happens at once; a handoff still asks first, and its dialog now says the new agent picks up where the chat stopped.
+
+Set the "Last message" line under a finished chat like a tool chip at rest: a 16px clock glyph, then the text in the caption type instead of the small mono face. The "Done in ..." mark above it is set the same way, with a check glyph, so the two lines match; the mono face is left to code and other literals.
+
+### system/apps/getting_started
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/apps/onboarding_checklist
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+"Build an app" now sends the main chat "Can you help me build an app?", as "Connect your data" sends its own request, and the agent answers in the chat with the "Describe the problem you want to solve" reply. The card the agent's avatar used to show for it is gone.
+
+The README says the desktop opens the checklist by itself once the agent has worked for 15 seconds without a break, in place of its first work. The app itself is unchanged.
+
+### system/apps/routines
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/apps/screen
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/apps/style_guide
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/apps/system_interface
+
+The README says that a new app built through `build-app` is internal until it goes real, so the shell adds its desktop shortcut only then.
+
+- The shell's handshake tells each page whose frame it hands the microphone (its app declares `uses_microphone`) whether the Imbue Studio chrome said it held the microphone back from the workspace's frame and asks the user for it when a page asks (`grantsMicrophoneOnRequest`, embed contract version 24). Any other page is told no, so it asks Studio for nothing the shell keeps from it. When the chrome's word changes after the pages loaded, every loaded page gets a fresh handshake.
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+The README's update-apply example passes the worker's checkout as `--worker-tree`, the flag that replaces one `--worker-bundle` per app.
+
+The show-around tour has new words and a new look. It is nine cards, each a title, a short description and one line that says what to do; the card about durable work is gone. A card is a speech bubble on the workspace's own surface, in an outline of every hue that turns slowly, with a tail joined to it that points at what the card is about; the ring around a chat control or the chat's window is drawn the same way, and the closing card rings the launcher's field. From one card to the next the bubble travels to the next card's place and takes its size, the words fading out and in around the move (nothing travels for a reader who asks for less motion), and the ring Imbue Studio draws around a title-bar control keeps that time: the shell clears it as the bubble sets off and names the next control once the bubble has arrived. The card about connecting data shows a sliding row of service logos, the card about other devices a code that opens the workspace on a phone (in a workspace with no sharing address, a line saying to turn sharing on under Share), and the feedback card a Discord button and a Slack button side by side, each under a code that follows it from a phone. The Discord button goes to the community's current invite. No card loads a picture from outside the workspace any more. A page's coach card is drawn in the same bubble.
+
+The tour only goes forward and only the person taking it ends it. Back is gone, Exit sits at the left beside a bold Next, how far along the tour is shows at the card's top right, and the closing card has Done alone. The agent answering no longer pauses the tour: the pause notice is gone, Next always shows the next card, and a tour an earlier release left waiting to resume reads as finished. Exit puts the tour away and leaves nothing behind: the badge by the launcher is gone, and the onboarding checklist no longer comes up on Exit (it still does as the closing card shows, and with the agent's next work in a workspace that has yet to be shown it). `resume_card_id` stays in `tour.json` and `/api/tour` for a page of an earlier release still loaded; this release's page writes `null`. The tour's reports to the activity log follow: a run says what started it, each card it shows, and Done or Exit; it no longer reports a pause, a resume or a card gone back to, which the shell's server still takes from a page of an earlier release.
+
+In the tour's code a card's link names its `brand` (it was `service`), the logo row's names follow, and the width of the button under a code is written in the spacing scale, so the shell's rules against calling anything a service and against pixel lengths in its views hold.
+
+The onboarding checklist now comes up by itself once the agent has been working for 15 seconds without a break, in place of the moment the user sends their first real message, so it arrives while they wait on a longer task. 15 seconds is a first value and may be tuned. A reply that finishes sooner brings nothing up, and the next one waits again from the start: a workspace whose replies all finish in under 15 seconds never gets the checklist by itself, and reaches it from its desktop shortcut, the launcher, or the tour's end.
+
+The show-around tour still begins at once when the first conversation ended on "See what Studio can do", even when that word arrives while the checklist's wait is under way. A checklist the tour's Exit left unshown comes with a later stretch of the agent's work, after the same wait.
+
+The shell's `tour_start_ms` query parameter, which now sets only the checklist's wait, is renamed `checklist_wait_ms`.
+
+A window the shell puts on screen by itself, nobody having clicked anything, no longer takes the keyboard from whoever is typing. The checklist used to take the document's focus out of the chat as it came up, so the keys of a follow-up being typed into the composer were lost until the person clicked back into it. Now it still comes up in front of the chat's window, and the keyboard stays where it was: in another window's page, or in a field of the shell's own such as the launcher's. With nothing holding the keyboard (the tour's end, after a click on the tour's card), the shown window takes it as before. A press into the page that kept the keyboard does not bring its window back in front while that page still holds the keyboard; a press anywhere else and back does, and every other raise works as it always has.
+
+The shell's tour starts by itself only for a first conversation an older build ended on "See what Studio can do"; the README and the tour's notes say so. Today's welcome asks for no tour, so a new workspace reaches it from the checklist's "Take a quick tour" or the launcher's "Show me around".
+
+On a phone, the chat is always one tap away: the bottom bar's last control is now the workspace's avatar in place of the plus. Tapping it shows the chat, and tapping it again goes back to the window you were in, or to the home grid if that is where you were. With no chat window to show it starts the chat, and in a workspace with no chat app it opens "Open something". "Open something", which the plus opened, is also the first row of the windows list.
+
+Inside Imbue Studio on a phone, the workspace asks Studio to put its title bar away while an app or the chat fills the screen, and to bring it back on the home grid (embed contract v25, `minds:titlebar-wanted`). A Studio from before that keeps its bar.
+
+A layout op that takes over half a second now logs a warning with how long it took and how much of that time was spent on CPU. Little CPU time means the op was waiting (on the shell's state lock, the disk, or a busy machine) rather than computing.
+
+### system/apps/system_monitor
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/apps/terminal
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+The browser test of where the phone key strip shows no longer fails now and then on a loaded machine. Its layout checks read the page once, and a reading that landed on one of the frame's one-pixel nudges (after it loads, and after the viewport resizes) found the terminal a pixel short of the strip. The checks now wait for the layout to hold. Nothing the user sees changes.
+
+### system/libs/ai_integration
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/app_error_scan
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/app_install
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/app_manifest
+
+`user_built_app_names` and `has_user_built_app` now say that a new app built through `build-app` is left out until it goes real, since its manifest declares it `internal` until then (it used to be left out only while its sketch's frame was up).
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+The npm workspace reader, the build-stamp parser and the "is this install current" check move into `npm_workspace.py`, a standard-library-only module that update-self keeps a byte-identical copy of, so the update apply and `ensure-frontends` read the frontends, their libraries and their stamps with the same code. `workspace_graph` and `frontends.py` now use it, with no change in what they report.
+
+The chat bundle's build stamp now covers the `workspace_voice` dictation library, so `ensure-frontends` checks that library against the stamp rather than only by its git status and file times.
+
+### system/libs/app_registration
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/app_schema
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/auth_sandbox
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87), which the project's own lock now records; the project passes it unchanged.
+
+### system/libs/bootstrap
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/chat_background_tasks
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/disk_headroom
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/event_streams
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/github_sync
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/latchkey_access
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/mngr_cli_contract
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/onboarding_activity
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/pytest_executable_tmp
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/pytest_workspace_env
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/routines
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/share_grants
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/supervisord_client
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/tk_command_parsing
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/workspace_backup_setup
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/workspace_backups
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/workspace_initial_data
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/workspace_layout
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+`FirstChatSuggestionId` accepts the welcome's new ids, `start-showcase` and `start-learn`, and still accepts `start-ideas` and `start-features`, which an older welcome offers and older logs hold.
+
+`ShellLayoutClient` takes an optional `op_timeout_seconds` for layout ops. When it is unset, ops fall back to `timeout_seconds`, so callers that don't set it behave as before.
+
+### system/libs/workspace_profile
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/libs/workspace_themes
+
+The shell fetches Caslon Ionic Regular, the brand's display face, from imbue.com with the Diatype files, and every app serves it at `/_static/fonts/caslon-ionic-400.woff2`. `FONT_FILES` lists every file fetched and served: `DIATYPE_FILES` and the new `DISPLAY_FILES`.
+
+### system/libs/workspace_update_control
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/services/caretaker
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/services/env_converge
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/services/host_backup
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/services/oom_priority
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+### system/services/share_gateway
+
+No change in behaviour. A new test runs the gateway's whole rendered Caddyfile in caddy and checks that the share's `frame-ancestors` policy reaches the browser beside an app's own, since the Datalib app now leaves who may frame it to the gateway.
+
+The type-check ratchet runs `ty` 1.0.0 (was 0.0.87); the project passes it unchanged.
+
+## 2026-12-15
+
 ### system
 
 The app contract gains `shell:onboarding-activity` (`reportOnboardingActivity`), by which the onboarding checklist and Getting Started tell the shell what was clicked. `docs/system/blueprint/desktop-interface/contracts.md` documents the shell's new onboarding events (the tour, the checklist, Getting Started, the first run's provider page, AI providers connected and removed with the account's seq and credential kind, an onboarding item done, an app the user built, the owner's first arrival, logged only in a workspace created on a release that logs it, a suggestion of the first conversation picked, `window_closed`, and `is_owner` on the message and window events) and the three routes that write them, and `docs/system/analytics-collection.md` says the analytics collection reads them, and takes a reading of the workspace's onboarding state, on explorer-plan workspaces.

@@ -1,1 +1,0 @@
-The browser test of where the phone key strip shows no longer fails now and then on a loaded machine. Its layout checks read the page once, and a reading that landed on one of the frame's one-pixel nudges (after it loads, and after the viewport resizes) found the terminal a pixel short of the strip. The checks now wait for the layout to hold. Nothing the user sees changes.
