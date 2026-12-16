@@ -49,13 +49,12 @@ as built or the lead has taken the build over: it shows the sketch's window as
 finalizing, merges the worker's branch into the live checkout, deletes the sketch's
 scripts and takes ``internal`` off the app's manifest (which kept the app on no launcher,
 desktop or share surface while it was a sketch), restarts the app and checks that its
-page loads cleanly on the real routes,
-takes the sketch's frame down, opens the app's own window, and removes the worker and
-its branches. When the check fails it puts the sketch's scripts and the manifest's
-``internal`` back and restarts the app on them, so the user is never left on a page
-that does not work. With no build
-under way it does the same for an app the lead built itself behind its sketch, which
-has no worker's build to merge or remove.
+page loads cleanly on the real routes, takes the sketch's frame down, opens the app's
+own window, and removes the worker and its branches. When the check fails it puts the
+sketch's scripts and the manifest's ``internal`` back and restarts the app on them, so
+the user is never left on a page that does not work. With no build under way it does
+the same for an app the lead built itself behind its sketch, which has no worker's
+build to merge or remove.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
 their work, and the record of changed requirements and the build's own directory (the
@@ -1138,8 +1137,8 @@ def go_real(
     """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, take
     ``internal`` off the app's manifest, restart the app and check its page, take the sketch's frame down, open
     the app's window and remove the worker. A page that does not load cleanly on the real routes gets the
-    sketch's scripts and the manifest's ``internal`` back. With no build under way the
-    app is one the lead built itself behind its sketch, and there is no worker's build to merge or remove."""
+    sketch's scripts and the manifest's ``internal`` back. With no build under way the app is one the lead
+    built itself behind its sketch, and there is no worker's build to merge or remove."""
     record = read_record(app_name, repo_root)
     sketch_scripts = [
         str(path)
