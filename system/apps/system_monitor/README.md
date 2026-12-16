@@ -159,8 +159,8 @@ The app describes its own HTTP API at `GET /api/schema` (the manifest's
 `api_schema_path`), an OpenAPI document built from its routes by
 the app SDK (`imbue.app_sdk`): `/api/stats` (the overview's reading),
 `/api/history?span=1h|24h` (the longer graphs), `/api/disk` (the disk view),
-`POST /api/disk/scan` (start the walk), and `POST /api/stop` (a Stop button's
-request).
+`POST /api/disk/scan` (start the walk), `/api/apps` (the Apps view), and
+`POST /api/stop` (a Stop button's request).
 
 The page is a Mithril frontend (`frontend/`, a member of the npm workspace at
 `system/package.json`) built from the shared components of
