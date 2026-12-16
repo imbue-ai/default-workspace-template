@@ -62,12 +62,13 @@ done
   mngr list --format jsonl > /tmp/harden-agents.jsonl
   LEAD_ID=$(jq -r 'select(.name == "<worker-name>") | .labels.lead_agent // empty' /tmp/harden-agents.jsonl)
   jq -c --arg lead "$LEAD_ID" \
-      'select(.name == "<holder>" or .name == "<worker-name>" or ($lead != "" and .id == $lead))
+      'select(.name == "<holder>" or .name == "<worker-name>" or ($lead != "" and (.id == $lead or .labels.chat_id == $lead)))
       | {name, id, state, archived_at: .labels.archived_at}' /tmp/harden-agents.jsonl
   ```
 
   The holder is running when its state is RUNNING or WAITING, found either by
-  the ticket's name or by the id in the worker's `lead_agent` label: a chat
+  the ticket's name or by the chat id in the worker's `lead_agent` label (the
+  chat's first agent, or a later one carrying it as `chat_id`): a chat
   renamed since it took the ticket has no record under the old name, but
   keeps its id. The worker is
   there when it has a record whose `archived_at` is absent or empty (a

@@ -481,6 +481,14 @@ export function isEmbedderMessageHandled(state: DesktopState, type: string): boo
   return state.apps.some((app) => app.message_handlers.some((handler) => handler.type === type));
 }
 
+/** The apps that registered a ``show`` handler for messages of ``type``: a relay of one shows windows of these alone. */
+export function appsShowingMessage(state: DesktopState, type: string): ReadonlySet<string> {
+  const showing = state.apps.filter((app) =>
+    app.message_handlers.some((handler) => handler.type === type && handler.show !== null),
+  );
+  return new Set(showing.map((app) => app.name));
+}
+
 /** Every window of the active desktop placed, back to front. */
 export function activePlacements(state: DesktopState): Placement[] {
   const desktop = activeDesktop(state);

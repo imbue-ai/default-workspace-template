@@ -5315,6 +5315,7 @@ dependencies = [
     { name = "markdown" },
     { name = "playwright" },
     { name = "supervisord-client" },
+    { name = "update-self-skill" },
     { name = "workspace-layout" },
 ]
 
@@ -5323,6 +5324,7 @@ requires-dist = [
     { name = "markdown", specifier = ">=3" },
     { name = "playwright", specifier = "==1.58.0" },
     { name = "supervisord-client", editable = "system/libs/supervisord_client" },
+    { name = "update-self-skill", editable = ".agents/skills/update-self/python" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
 ]
 
