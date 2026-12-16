@@ -130,6 +130,33 @@ def test_created_at_renders_iso() -> None:
     assert step.created_at == "2023-11-14T22:13:20Z"
 
 
+def test_step_times_keep_microseconds_and_the_issue_and_finish() -> None:
+    # A tool step as agy 1.5.30 records it: opened, issued 0.11 s later, settled 0.014 s after that.
+    call = _sfield(1, "call_1") + _sfield(2, "run_command") + _sfield(3, "{}")
+    metadata = _timestamp_metadata(
+        seconds=1_797_300_644,
+        nanos=616_372_000,
+        source=2,
+        finished_generating_at=(1_797_300_644, 726_130_000),
+        completed_at=(1_797_300_644, 740_311_000),
+        extra=_lfield(4, call),
+    )
+    step = decode_step("conv", 5, 132, 3, _step(metadata, _tool_body(result="ok")))
+    assert step.created_at == "2026-12-15T02:10:44.616372Z"
+    assert step.finished_generating_at == "2026-12-15T02:10:44.726130Z"
+    assert step.completed_at == "2026-12-15T02:10:44.740311Z"
+
+
+def test_step_without_an_issue_or_finish_time_decodes_them_empty() -> None:
+    step = decode_step("conv", 0, STEP_TYPE_USER_INPUT, 3, _step(_timestamp_metadata()))
+    assert (step.finished_generating_at, step.completed_at) == ("", "")
+
+
+def test_out_of_range_nanos_degrade_to_an_empty_time() -> None:
+    step = decode_step("conv", 0, STEP_TYPE_USER_INPUT, 3, _step(_timestamp_metadata(nanos=10**9)))
+    assert step.created_at == ""
+
+
 # --- decoding a REAL payload -------------------------------------------------------------
 # Every test above builds its own payload with the helpers in ``testing``. None of those
 # shapes reproduced what actually broke the decoder, which is how a bug that corrupted 100%
