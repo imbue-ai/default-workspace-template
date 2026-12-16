@@ -1208,12 +1208,12 @@
 /*
  * The first run's provider page (views/FirstRunProvidersPage.ts) covers the desktop until a provider is connected
  * or skipped. It is the last page of Imbue Studio's first run, so it stands on that run's ground in its ink (the
- * cream Studio's title bar wears over it, and Courage), whatever the workspace's colour or theme: the page's surface
+ * off-white Studio's title bar wears over it, and Courage), whatever the workspace's colour or theme: the page's surface
  * and text tokens are set to them here, and its components draw from those like on any page. Its title is in the
  * brand's display face, as the titles of Studio's own first-run pages are (workspace-ui's fonts.css has the file).
  */
 .first-run-page {
-  --first-run-ground: #fff8e9;
+  --first-run-ground: #faf8f2;
   --first-run-ink: #492222;
   --first-run-ink-muted: #7a5a52;
   --first-run-display: "Caslon Ionic", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
