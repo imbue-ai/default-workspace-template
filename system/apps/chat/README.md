@@ -484,7 +484,8 @@ shows as a notice (`account_switch_note.py`). The agent, its transcript, its tk 
 picked, its model settings stay; the record's `rebind` entry carries the state
 through a restart of the app, and a rebind on a one-agent chat drops the record
 again when it completes. There is no cancel (the agent restarts as soon as the
-armed switch's next message carries it out); a failed start or a model pick the
+switch is carried out: by the armed switch's next message, or, from a failed
+turn's card, once the account is picked); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
@@ -2088,7 +2089,11 @@ overloaded or a server error, says to try again in a moment and that it is not
 an Imbue Studio problem, and a rate limit to try again in a moment), and its
 chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
-provider answers again.
+provider answers again. A switch the card begins does not wait for the next
+send: a rebind (or a move off a signed-out account) is carried out once the
+account is picked, and a handoff once its dialog is confirmed, with nothing to
+say. The agent the chat lands on is told to carry on with the work the failure
+stopped, by the rebind's `<account-switch-note>` or the handoff prompt.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It

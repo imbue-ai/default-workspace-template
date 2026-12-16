@@ -82,6 +82,7 @@ from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LANES
+from imbue.chat.harnesses.message_display import ACCOUNT_SWITCH_NOTE_TAG
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
@@ -4430,6 +4431,13 @@ _AUTH_FAILED_SESSION_EVENTS: list[dict[str, Any]] = [
 ]
 
 
+def _sent_only_the_switch_note(messenger: RecordingMngrMessenger) -> bool:
+    """Whether the fixture agent has been sent the note of its move and nothing else."""
+    return [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent] == [
+        (FIXTURE_AGENT_ID, f"<{ACCOUNT_SWITCH_NOTE_TAG}>")
+    ]
+
+
 def _backdate_sign_ins(server: RunningWorkspace) -> None:
     """Stamp every account as signed in before the fixture transcript's failed turn.
 
@@ -4455,7 +4463,7 @@ def _pick_from_auth_error_card(chat: FrameLocator, server: RunningWorkspace, acc
 @pytest.mark.timeout(90, func_only=False)
 def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp_path: Path, page: Page) -> None:
     """Picking another harness's account from the auth-error card moves this chat there through the handoff,
-    rather than opening a new chat."""
+    rather than opening a new chat, once its dialog is confirmed: nothing waits for the user's next send."""
     with _switched_workspace(
         tmp_path, messenger=SummaryWritingMngrMessenger(), session_events=_AUTH_FAILED_SESSION_EVENTS
     ) as server:
@@ -4466,11 +4474,10 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp
 
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Codex?")
-        dialog.get_by_role("button", name="Switch this chat").click()
-        expect(chat.locator(".message-input-switch-strip")).to_contain_text(
-            "Your next message switches this chat to OpenAI (Codex)"
+        expect(dialog).to_contain_text(
+            "Claude Code hands the conversation to OpenAI (Codex), which picks up where it stopped."
         )
-        _switch_and_send(chat, "Carry on in Codex")
+        dialog.get_by_role("button", name="Switch this chat").click()
 
         expect(chat.locator('[data-handoff-status="done"]')).to_contain_text(
             "Handed off from Claude Code to Codex", timeout=30000
@@ -4482,24 +4489,27 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp
 
 @pytest.mark.timeout(90, func_only=False)
 def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_path: Path, page: Page) -> None:
-    """Picking another account on the chat's own harness and lane from the auth-error card arms a rebind of
-    this chat, with no dialog."""
+    """Picking another account on the chat's own harness and lane from the auth-error card rebinds this chat at
+    once, with no dialog, and the agent is told of the move, which has it carry on with what the failure
+    stopped."""
+    messenger = RecordingMngrMessenger()
     with _switched_workspace(
-        tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
+        tmp_path,
+        messenger=messenger,
+        additional_accounts=(("anthropic", "Anthropic"),),
+        session_events=_AUTH_FAILED_SESSION_EVENTS,
     ) as server:
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
         _pick_from_auth_error_card(chat, server, server.account_ids[1])
-
-        expect(chat.locator(".message-input-switch-strip")).to_contain_text(
-            "Your next message switches this chat to Anthropic 2 (Claude Code)"
-        )
         expect(chat.locator(".modal-card")).to_have_count(0)
-        _switch_and_send(chat, "Carry on on the other account")
 
         snapshot = _rebound_chat_snapshot(server, server.account_ids[1])
         assert snapshot.agent_ids == (FIXTURE_AGENT_ID,)
+        wait_for(lambda: _sent_only_the_switch_note(messenger), timeout=15.0)
+        expect(chat.locator(".message-input-switch-strip")).to_have_count(0)
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
 @pytest.mark.timeout(90, func_only=False)
