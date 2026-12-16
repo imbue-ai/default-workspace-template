@@ -7,12 +7,12 @@ from pathlib import Path
 
 import httpx
 import pytest
-from app_schema.api_schema import DEFAULT_API_SCHEMA_PATH
-from app_schema.api_schema import register_api_schema_route
 from flask import Flask
 from flask.testing import FlaskClient
 from workspace_layout.identity import IDENTITY_HEADER
 
+from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
+from imbue.app_sdk.api_schema import register_api_schema_route
 from imbue.chat import accounts
 from imbue.chat import cloud_connections_endpoints
 from imbue.chat.agent_discovery import AgentInfo
