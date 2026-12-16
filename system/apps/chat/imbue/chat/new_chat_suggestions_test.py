@@ -53,7 +53,12 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
     offered = offered_new_chat_suggestions(_NOTHING_DONE, _NOW)
 
     assert [suggestion.model_dump(mode="json") for suggestion in offered] == [
-        {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_request", "is_recommended": False},
+        {
+            "suggestion_id": "build_app",
+            "label": "Build an app",
+            "action": "build_app_request",
+            "is_recommended": False,
+        },
         {
             "suggestion_id": "connect_data",
             "label": "Connect your data",

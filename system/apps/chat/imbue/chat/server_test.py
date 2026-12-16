@@ -8879,7 +8879,6 @@ def test_the_owners_messages_are_never_prefixed_and_only_a_pages_are_annotated(
     ]
 
 
-
 def test_the_build_app_request_reaches_the_agent_behind_the_block_that_asks_for_its_reply(
     app: Flask, messenger: RecordingMngrMessenger
 ) -> None:
@@ -8943,15 +8942,14 @@ def test_a_build_app_request_held_for_a_chat_being_created_is_listed_as_its_word
     assert [held.text for held in proto.held_sends] == [f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"]
     (shown,) = manager.get_provisional_chats_as_shown()
     replayed = provisional_chat_created_message(shown)
-    assert [
-        {key: held[key] for key in ("text", "display", "display_body")} for held in replayed["held_sends"]
-    ] == [
+    assert [{key: held[key] for key in ("text", "display", "display_body")} for held in replayed["held_sends"]] == [
         {
             "text": f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}",
             "display": DisplayKind.PROMPT_WITH_CONTEXT.value,
             "display_body": BUILD_APP_REQUEST_TEXT,
         }
     ]
+
 
 def test_a_visitors_send_to_a_chat_the_app_does_not_know_is_refused_with_nothing_written(app: Flask) -> None:
     """The annotation is a file under the chat's folder, so it is written only once the chat is known to exist

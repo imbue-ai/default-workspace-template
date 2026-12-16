@@ -5687,7 +5687,6 @@ def test_a_queued_background_task_report_carries_its_notice_decision(
         agent_manager.stop()
 
 
-
 def test_a_queued_build_app_request_is_listed_as_its_words(
     agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
@@ -5714,6 +5713,7 @@ def test_a_queued_build_app_request_is_listed_as_its_words(
         )
     finally:
         agent_manager.stop()
+
 
 def test_a_queued_report_of_a_failed_task_carries_its_failed_mark_and_its_outcome_on_the_line(
     agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path

@@ -108,7 +108,6 @@ def test_a_chip_that_carried_a_seeds_context_shows_only_what_followed_the_contex
     assert decision.display_body == "Stop hook feedback:\nlint failed, fix it"
 
 
-
 def test_the_build_app_request_shows_its_words_and_hides_the_block_that_asks_for_its_reply() -> None:
     decision = classify_user_message(with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
     assert decision is not None
@@ -159,6 +158,7 @@ def test_text_that_only_resembles_the_build_app_block_is_shown_whole(message: st
 
 def test_the_build_app_block_with_no_words_after_it_is_shown_whole() -> None:
     assert classify_user_message(BUILD_APP_REQUEST_BLOCK) is None
+
 
 @pytest.mark.parametrize(
     ("message", "is_spoken"),
