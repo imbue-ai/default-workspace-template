@@ -72,9 +72,9 @@ from ai_integration.account_index import (
 from ai_integration.data_types import AIEffort
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
-_MAX_THINKING_TOKENS = "MAX_THINKING_TOKENS"
-# AIEffort.OFF is thinking turned off at the lowest --effort, as a model that always thinks runs it
-_NO_THINKING_TOKENS = "0"
+# AIEffort.OFF is thinking turned off, at the lowest --effort
+_DISABLE_THINKING_VAR = "CLAUDE_CODE_DISABLE_THINKING"
+_DISABLE_THINKING_VALUE = "1"
 _OFF_EFFORT_FLAG_LEVEL = AIEffort.LOW
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
 # depth (the session-hook fix only needs MAIN_CLAUDE_SESSION_ID unset).
@@ -291,7 +291,7 @@ def _child_env(
     # the account folder claude runs on, without the process env's Anthropic credentials;
     # None for $CLAUDE_CONFIG_DIR, else the default account
     account_dir: str | None = None,
-    # OFF turns thinking off; any other leaves MAX_THINKING_TOKENS as the environment has it
+    # OFF turns thinking off; any other leaves thinking as the environment has it
     effort: AIEffort | None = None,
 ) -> dict[str, str]:
     """Build the child environment: a copy of os.environ minus the session var.
@@ -310,7 +310,7 @@ def _child_env(
         for var in _MNGR_AGENT_VARS:
             env.pop(var, None)
     if effort is AIEffort.OFF:
-        env[_MAX_THINKING_TOKENS] = _NO_THINKING_TOKENS
+        env[_DISABLE_THINKING_VAR] = _DISABLE_THINKING_VALUE
     return env
 
 

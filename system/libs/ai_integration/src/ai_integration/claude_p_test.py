@@ -684,10 +684,10 @@ def test_credentials_read_the_named_account_not_claude_config_dir(
     assert creds.api_key == "sk-named-key"
 
 
-# Stands in for claude: reports its working directory, argv and MAX_THINKING_TOKENS as the result text.
+# Stands in for claude: reports its working directory, argv and CLAUDE_CODE_DISABLE_THINKING as the result text.
 _STUB_CLAUDE_REPORTING_ITS_RUN = """#!/usr/bin/env python3
 import json, os, sys
-observed = {"cwd": os.getcwd(), "argv": sys.argv[1:], "max_thinking_tokens": os.environ.get("MAX_THINKING_TOKENS")}
+observed = {"cwd": os.getcwd(), "argv": sys.argv[1:], "disable_thinking": os.environ.get("CLAUDE_CODE_DISABLE_THINKING")}
 print(json.dumps({"subtype": "success", "result": json.dumps(observed), "total_cost_usd": 0}))
 """
 
@@ -796,23 +796,23 @@ def test_completion_on_the_accounts_default_model_names_none(
 def test_completion_leaves_thinking_as_the_environment_has_it_unless_effort_is_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, effort: AIEffort | None
 ) -> None:
-    monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_THINKING", "")
 
     observed = _completion_observed_by_claude(tmp_path, monkeypatch, effort=effort)
 
-    assert observed["max_thinking_tokens"] == "31999"
+    assert observed["disable_thinking"] == ""
 
 
 def test_completion_at_effort_off_turns_thinking_off_at_the_lowest_effort(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
+    monkeypatch.setenv("CLAUDE_CODE_DISABLE_THINKING", "")
 
     observed = _completion_observed_by_claude(
         tmp_path, monkeypatch, effort=AIEffort.OFF
     )
 
-    assert observed["max_thinking_tokens"] == "0"
+    assert observed["disable_thinking"] == "1"
     argv = observed["argv"]
     assert isinstance(argv, list)
     assert argv[argv.index("--effort") + 1] == "low"
@@ -840,19 +840,19 @@ def test_completion_naming_no_effort_leaves_the_models_default(
 
 
 @pytest.mark.parametrize(
-    ("effort", "thinking_tokens"), [(AIEffort.OFF, "0"), (AIEffort.HIGH, None)]
+    ("effort", "disable_thinking"), [(AIEffort.OFF, "1"), (AIEffort.HIGH, None)]
 )
 def test_task_runs_at_the_effort_asked(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     effort: AIEffort,
-    thinking_tokens: str | None,
+    disable_thinking: str | None,
 ) -> None:
     _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
-    monkeypatch.delenv("MAX_THINKING_TOKENS", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_THINKING", raising=False)
 
     result = claude_p.claude_p_task("do work", timeout_seconds=8, effort=effort)
 
     observed = json.loads(result.text)
-    assert observed["max_thinking_tokens"] == thinking_tokens
+    assert observed["disable_thinking"] == disable_thinking
     assert "--effort" in observed["argv"]

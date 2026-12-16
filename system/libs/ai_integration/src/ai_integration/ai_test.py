@@ -83,7 +83,7 @@ observed = {
     "stdin_length": len(stdin_text),
     "stdin_head": stdin_text[:100],
     "cwd": os.getcwd(),
-    "max_thinking_tokens": os.environ.get("MAX_THINKING_TOKENS"),
+    "disable_thinking": os.environ.get("CLAUDE_CODE_DISABLE_THINKING"),
 }
 print(json.dumps({
     "subtype": "success",
@@ -2219,9 +2219,9 @@ def _claude_sign_in_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
 
 
 @pytest.mark.parametrize(
-    ("asked", "flag", "thinking_tokens", "ran"),
+    ("asked", "flag", "disable_thinking", "ran"),
     [
-        (AIEffort.OFF, "low", "0", AIEffort.OFF),
+        (AIEffort.OFF, "low", "1", AIEffort.OFF),
         ("minimal", "low", None, AIEffort.LOW),
         (AIEffort.MAX, "max", None, AIEffort.MAX),
         (None, None, None, None),
@@ -2230,7 +2230,7 @@ def _claude_sign_in_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Pat
 def test_effort_on_a_claude_sign_in_is_its_effort_flag_or_thinking_turned_off(
     asked: AIEffort | str | None,
     flag: str | None,
-    thinking_tokens: str | None,
+    disable_thinking: str | None,
     ran: AIEffort | None,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -2238,7 +2238,7 @@ def test_effort_on_a_claude_sign_in_is_its_effort_flag_or_thinking_turned_off(
     stub_bin_dir: Path,
 ) -> None:
     write_stub_executable(stub_bin_dir, "claude", _STUB_CLAUDE)
-    monkeypatch.delenv("MAX_THINKING_TOKENS", raising=False)
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_THINKING", raising=False)
     _claude_sign_in_root(tmp_path, monkeypatch)
 
     result = complete(
@@ -2248,7 +2248,7 @@ def test_effort_on_a_claude_sign_in_is_its_effort_flag_or_thinking_turned_off(
     observed = json.loads(result.text)
     argv = observed["argv"]
     assert (argv[argv.index("--effort") + 1] if "--effort" in argv else None) == flag
-    assert observed["max_thinking_tokens"] == thinking_tokens
+    assert observed["disable_thinking"] == disable_thinking
     assert result.effort is ran
 
 
