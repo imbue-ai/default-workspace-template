@@ -51,8 +51,6 @@ export const SHADOW_REACH: Reach = { left: -2.1, right: 2.1, top: 0.7, bottom: 1
 export interface CharacterInk {
   readonly body: string;
   readonly shadow: string;
-  /** Drawn with hard edges, as an SVG shape is under `shape-rendering: crispEdges` (the one-bit themes ask for it). */
-  readonly isCrisp: boolean;
 }
 
 /** The canvases a painter draws on. The shadow is its own element, so a caller can fade it on its own. */
@@ -66,12 +64,9 @@ export interface CharacterCanvases {
  * its ink (a theme's custom property, or a colour it was told), and this reads back what the page resolved.
  */
 export function readInk(canvases: CharacterCanvases): CharacterInk {
-  const body = getComputedStyle(canvases.body);
-  const shape = body.getPropertyValue("shape-rendering");
   return {
-    body: body.color,
+    body: getComputedStyle(canvases.body).color,
     shadow: canvases.shadow === null ? "transparent" : getComputedStyle(canvases.shadow).color,
-    isCrisp: shape === "crispEdges" || shape === "optimizeSpeed",
   };
 }
 
@@ -83,10 +78,8 @@ function heightOf(reach: Reach): number {
   return reach.bottom - reach.top;
 }
 
-function contextOf(canvas: HTMLCanvasElement, isCrisp: boolean): CanvasRenderingContext2D {
-  // A crisp body is thresholded through a readback every frame (`hardenEdges`), which a canvas kept in memory the
-  // CPU can read is made for.
-  const context = canvas.getContext("2d", { willReadFrequently: isCrisp });
+function contextOf(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const context = canvas.getContext("2d");
   if (context === null) throw new Error("the character's canvas has no 2D context");
   return context;
 }
@@ -99,48 +92,12 @@ function sizeBacking(canvas: HTMLCanvasElement, width: number, height: number): 
 }
 
 /**
- * Every pixel of the body either fully in or fully out, at the half-covered line, which is where an aliased fill would
- * put it. Only the box the outline's points span (anchors and handles, which bound its curves) is read back, through
- * the transform the body was drawn with.
- */
-function hardenEdges(context: CanvasRenderingContext2D, frame: BlobFrame): void {
-  const drawn = context.getTransform();
-  let left = Infinity;
-  let top = Infinity;
-  let right = -Infinity;
-  let bottom = -Infinity;
-  for (const anchor of frame.anchors) {
-    for (const [x, y] of [
-      [anchor.x, anchor.y],
-      [anchor.inX, anchor.inY],
-      [anchor.outX, anchor.outY],
-    ]) {
-      const point = drawn.transformPoint({ x, y });
-      left = Math.min(left, point.x);
-      top = Math.min(top, point.y);
-      right = Math.max(right, point.x);
-      bottom = Math.max(bottom, point.y);
-    }
-  }
-  const { width, height } = context.canvas;
-  const x0 = Math.max(0, Math.floor(left) - 1);
-  const y0 = Math.max(0, Math.floor(top) - 1);
-  const x1 = Math.min(width, Math.ceil(right) + 1);
-  const y1 = Math.min(height, Math.ceil(bottom) + 1);
-  if (x1 <= x0 || y1 <= y0) return;
-  const image = context.getImageData(x0, y0, x1 - x0, y1 - y0);
-  const pixels = image.data;
-  for (let i = 3; i < pixels.length; i += 4) pixels[i] = pixels[i] >= 128 ? 255 : 0;
-  context.putImageData(image, x0, y0);
-}
-
-/**
  * Paints rig frames onto a character's canvases, at the size and pixel density it is told (`fit`), in the ink it is
  * told (`setInk`).
  */
 export class CharacterPainter {
   private canvases: CharacterCanvases;
-  private ink: CharacterInk = { body: "transparent", shadow: "transparent", isCrisp: false };
+  private ink: CharacterInk = { body: "transparent", shadow: "transparent" };
   /** Device pixels per radius; zero until it has been fitted to a box. */
   private pxPerRadius = 0;
 
@@ -185,7 +142,7 @@ export class CharacterPainter {
   }
 
   private paintBody(frame: BlobFrame): void {
-    const context = contextOf(this.canvases.body, this.ink.isCrisp);
+    const context = contextOf(this.canvases.body);
     const { width, height } = context.canvas;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, width, height);
@@ -196,11 +153,10 @@ export class CharacterPainter {
     context.rotate(frame.tilt);
     context.fillStyle = this.ink.body;
     context.fill(new Path2D(frame.d));
-    if (this.ink.isCrisp) hardenEdges(context, frame);
   }
 
   private paintShadow(canvas: HTMLCanvasElement, frame: BlobFrame): void {
-    const context = contextOf(canvas, false);
+    const context = contextOf(canvas);
     const { width, height } = context.canvas;
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalCompositeOperation = "source-over";

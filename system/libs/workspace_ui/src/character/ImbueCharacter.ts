@@ -289,9 +289,8 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       const shadowInk = `var(--desk-avatar-shadow-color, ${SHADOW_INK})`;
       // A theme's stylesheet arriving changes the ink without a redraw; the canvases' transition on their colour is
       // what reports it, once the stylesheet has applied. `onThemeChanged` fires before then, and nothing reports a
-      // change of the workspace colour. The edge (`shape-rendering`) is read along with the colour, but its own
-      // change fires no transition, so a theme that hardened the edges without changing the colour would show them only
-      // from its next change of colour (both one-bit themes change it).
+      // change of the workspace colour. A one-bit theme's `shape-rendering: crispEdges` is not followed: Chromium drew
+      // the SVG character this replaced with smooth edges under it too.
       const onInkChange = (event: TransitionEvent & { redraw?: boolean }): void => {
         event.redraw = false;
         const canvas = event.currentTarget as HTMLElement;
