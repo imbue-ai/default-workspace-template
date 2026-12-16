@@ -109,6 +109,8 @@ export class MonitorModel {
   isScanRequested = false;
   stopQuestion: StopQuestion | null = null;
   uninstallQuestion: UninstallQuestion | null = null;
+  /** The apps whose removal a chat has been handed, by name, until they leave the list. */
+  readonly removing = new Set<string>();
   private readonly longHistory: Partial<Record<LongSpan, { at: number; samples: HistorySample[] }>> = {};
   private timer: ReturnType<typeof setInterval> | null = null;
   private scanTimer: ReturnType<typeof setTimeout> | null = null;
@@ -151,6 +153,8 @@ export class MonitorModel {
         this.disk = await fetchDisk();
       } else if (this.view === "apps") {
         this.apps = await fetchApps();
+        const listed = new Set(this.apps.apps.map((app) => app.name));
+        for (const name of this.removing) if (!listed.has(name)) this.removing.delete(name);
       } else {
         this.stats = await fetchStats();
         await this.refreshLongHistory();
@@ -260,13 +264,14 @@ export class MonitorModel {
   }
 
   /** Hand the removal to a chat: the question stays up until the shell has the chat's window open, or has told why
-   *  it could not. The app leaves the list once the chat has removed it. */
+   *  it could not. Once a chat has it, the app's row says so until the chat has removed it. */
   async confirmUninstall(): Promise<void> {
     const question = this.uninstallQuestion;
     if (question === null || question.phase !== "asking") return;
     question.phase = "starting";
     this.redraw();
-    await this.host.startWithText(uninstallRequest(question.app));
+    const outcome = await this.host.startWithText(uninstallRequest(question.app));
+    if (outcome.isOpened) this.removing.add(question.app.name);
     this.uninstallQuestion = null;
     this.redraw();
   }

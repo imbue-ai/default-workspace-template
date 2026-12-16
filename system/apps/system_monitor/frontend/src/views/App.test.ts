@@ -530,5 +530,19 @@ describe("the apps view", () => {
     await model.confirmUninstall();
     expect(startedChats).toEqual(["Uninstall the Sensor Watch app (sensor-watch)."]);
     expect(model.uninstallQuestion).toBeNull();
+    m.redraw.sync();
+    const button = root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button");
+    expect(button?.textContent).toBe("Removing…");
+    expect(button?.disabled).toBe(true);
+
+    // Gone from the list once the chat removed it; listed again later, it can be uninstalled again.
+    apps = () => ({ apps: [bookTracker] });
+    await vi.advanceTimersByTimeAsync(EVERY_MS);
+    await settle();
+    expect(model.removing.size).toBe(0);
+    apps = () => ({ apps: [bookTracker, sensorWatch] });
+    await vi.advanceTimersByTimeAsync(EVERY_MS);
+    await settle();
+    expect(text(root, "[data-app='sensor-watch'] .uninstall-button")).toBe("Uninstall");
   });
 });

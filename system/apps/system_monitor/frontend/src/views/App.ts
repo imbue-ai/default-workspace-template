@@ -129,7 +129,11 @@ export const App: m.Component<AppAttrs> = {
         });
         break;
       case "apps":
-        body = m(AppsView, { apps: model.apps, onUninstall: (app) => model.askToUninstall(app) });
+        body = m(AppsView, {
+          apps: model.apps,
+          removing: model.removing,
+          onUninstall: (app) => model.askToUninstall(app),
+        });
         break;
     }
     return [

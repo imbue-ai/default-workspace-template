@@ -18,6 +18,8 @@ import { HINT_CLASS, section } from "./parts";
 
 export interface AppsViewAttrs {
   apps: AppsResponse | null;
+  /** The apps a chat is removing, by name: their button stands down. */
+  removing: ReadonlySet<string>;
   onUninstall: (app: AppEntry) => void;
 }
 
@@ -45,7 +47,7 @@ function appIcon(app: AppEntry): m.Children {
   });
 }
 
-function appRow(app: AppEntry, onUninstall: (app: AppEntry) => void): m.Vnode {
+function appRow(app: AppEntry, isRemoving: boolean, onUninstall: (app: AppEntry) => void): m.Vnode {
   return m("tr", { key: app.name, "data-app": app.name }, [
     m(
       "td",
@@ -78,17 +80,18 @@ function appRow(app: AppEntry, onUninstall: (app: AppEntry) => void): m.Vnode {
         {
           sm: true,
           extra: "uninstall-button",
-          "aria-label": `Uninstall ${app.display_name}`,
+          "aria-label": isRemoving ? `A chat is removing ${app.display_name}` : `Uninstall ${app.display_name}`,
+          disabled: isRemoving,
           onclick: () => onUninstall(app),
         },
-        "Uninstall",
+        isRemoving ? "Removing…" : "Uninstall",
       ),
     ),
   ]);
 }
 
 export const AppsView: m.Component<AppsViewAttrs> = {
-  view({ attrs: { apps, onUninstall } }) {
+  view({ attrs: { apps, removing, onUninstall } }) {
     return m("div", { class: "view", "data-view": "apps" }, [
       section({}, [
         m(
@@ -117,7 +120,7 @@ export const AppsView: m.Component<AppsViewAttrs> = {
                 ),
                 m(
                   "tbody",
-                  apps.apps.map((app) => appRow(app, onUninstall)),
+                  apps.apps.map((app) => appRow(app, removing.has(app.name), onUninstall)),
                 ),
               ]),
       ]),

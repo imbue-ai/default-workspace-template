@@ -236,7 +236,7 @@ Each view is drawn from the readings above.
 - **Disk.** The headline and bar from `disk_headroom` (decision 7); then "What's using the disk" with a "See what's using the disk" button that posts to `/api/disk/scan`, polls `/api/disk` while scanning, and then shows the rows with "as of" the scan's time and a button to run it again; then the Backups section.
   A row that lists nothing and holds nothing (Code helpers, Tests and checks, Your apps) is left out of every breakdown until something runs under it.
 - **Apps.** The apps the user built or installed, by display name, each with its icon, description, memory ("Stopped" while it is not running), disk, and Uninstall; the built-in apps are not listed.
-  Uninstall asks first, then hands the removal to a chat through the shell's `shell:start-with-text` ("Uninstall the <App> app (<name>)."), whose agent removes it with `app-install uninstall`; the app leaves the list once it is gone from the registry.
+  Uninstall asks first, then hands the removal to a chat through the shell's `shell:start-with-text` ("Uninstall the <App> app (<name>)."), whose agent removes it with `app-install uninstall`; its button reads "Removing…" until the app is gone from the registry and leaves the list.
 
 Under 480 px the tiles stack, each a row with the number on the left and the sparkline on the right, and the breakdown hides its grey hints.
 The header carries no "updated N s ago": as today, it speaks only when a refresh fails.
