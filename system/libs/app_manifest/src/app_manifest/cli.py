@@ -372,7 +372,8 @@ def critical_reach(
 
     One line per app and what of it the change touched, `<app> <- <path> (<how>)`, judged by the
     tree at the repo root; nothing at all when the change reaches no critical app. `<app>` is
-    the app's registered name, which its editing lease is named after.
+    the app's registered name, which its editing lease is named after. A path that is not
+    repo-root-relative fails the command.
     """
     if paths and diff_base is not None:
         raise click.UsageError("pass either PATHS or --diff-base, not both")

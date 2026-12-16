@@ -212,3 +212,19 @@ def test_the_command_prints_the_reach_of_a_diff_and_nothing_for_a_change_that_re
     assert reached.output == "chat <- system/libs/midlib (python dependency)\n"
     assert unreached.exit_code == 0, unreached.output
     assert unreached.output == ""
+
+
+def test_the_command_fails_on_a_path_that_is_not_repo_root_relative(workspace: Path) -> None:
+    """An absolute path would match no source and read as reaching nothing, so it fails instead."""
+    absolute = CliRunner().invoke(
+        app_manifest_cli,
+        ["critical-reach", "--repo-root", str(workspace), str(workspace / "system/apps/chat/src")],
+    )
+    relative = CliRunner().invoke(
+        app_manifest_cli, ["critical-reach", "--repo-root", str(workspace), "./system/apps/chat/src/"]
+    )
+
+    assert absolute.exit_code != 0
+    assert "must be relative to the repo root" in absolute.output
+    assert relative.exit_code == 0, relative.output
+    assert relative.output == "chat <- system/apps/chat (own tree)\n"

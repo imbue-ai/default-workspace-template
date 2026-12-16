@@ -224,8 +224,11 @@ def read_critical_apps(repo_root: Path) -> tuple[CriticalApp, ...]:
 @pure
 def match_critical_reach(critical_apps: Sequence[CriticalApp], paths: Iterable[str]) -> tuple[CriticalReach, ...]:
     """Each critical app the paths reach, once per source they touched, with its strongest reason. A
-    path reaches a source it sits in, and a directory path also reaches every source inside it."""
-    normalized = [path.removeprefix("./").rstrip("/") for path in paths]
+    path reaches a source it sits in, and a directory path also reaches every source inside it.
+
+    Raises InvalidManifestValueError for a path that is not repo-root-relative (absolute, or with
+    a ``..``, ``.`` or empty segment), since such a path would match no source."""
+    normalized = [RepoRelativePath(path.removeprefix("./")).rstrip("/") for path in paths]
     strongest: dict[tuple[str, str], ReachReason] = {}
     reasons = list(ReachReason)
     for app in critical_apps:
