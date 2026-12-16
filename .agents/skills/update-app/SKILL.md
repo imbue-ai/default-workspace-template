@@ -1,6 +1,6 @@
 ---
 name: update-app
-description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and the UI, layout, theme and model-call libraries they share. For a brand-new app, use build-app."
+description: "Use immediately whenever the user asks to update, change, fix, restyle, extend, restart, or otherwise modify an existing app or background service, and before editing one's code or supervisord config for any reason. Covers its backend, its frontend and how it runs; apps (a window the user can open) and background services (windowless supervisord programs like host-backup and share-gateway); and the critical apps (the shell, the chat, the terminal) and the UI, layout, theme and model-call libraries they share. For a brand-new app, use build-app; for one that errored or gave a wrong result, use heal-creation."
 metadata:
   author: imbue
 ---
@@ -43,6 +43,9 @@ window keeps showing the old page until it is refreshed. The live change loop
   `.agents/shared/references/lead-proxy.md` to poll and answer the worker,
   and `.agents/shared/references/harden-contention.md` when its step 4 finds
   the pass stale.
+- **A repair, not a change** (it errored or gave a wrong result, whoever
+  noticed): get the user their result another way, then invoke
+  `heal-creation` in the same turn. Its worker makes the fix.
 - **A new app**: the `build-app` skill.
 - **A newer version of an app installed from someone else's repository**: the
   `update-installed-app` skill. Changing such an app yourself is this skill,
@@ -108,7 +111,7 @@ window keeps showing the old page until it is refreshed. The live change loop
   `.agents/shared/references/after-a-sketch/a-preview-of-a-change.md`: only
   a yes changes the real app.
 - **Contained**: everything else, which for an ordinary app is most changes. A
-  bug fix, a copy tweak, a new field, a new capability, a backend logic fix, a
+  copy tweak, a new field, a new capability, a change to backend logic, a
   config or `command` change, a restart. No preview: a taste mismatch is cheap
   to fix next round, so it goes live. Go straight to step 2.
 
@@ -253,17 +256,12 @@ iteration of steps 2 to 5 and hold the pass until you are sure the user is
 satisfied. A single "looks fine" while they are still tweaking is not done. For
 a larger-scope change the gate is the *working* result, not the preview.
 
-Then invoke one skill, once, for the whole change:
+Then invoke `update-creation`, once, for the whole change. List
+every creation it touched: each app as `app:<name>`, each service as
+`service:<package>`, each skill the same change edited as `skill:<name>`. Two
+apps changed to work together are one pass with one worker. It opens the
+ticket, runs the harden worker on its own branch, merges its work, refreshes
+each window, and tells the user what changed.
 
-- **`update-creation`**, for a change you applied live or repeatable work you
-  did by hand. List every creation it touched: each app as `app:<name>`, each
-  service as `service:<package>`, each skill the same change edited as
-  `skill:<name>`. Two apps changed to work together are one pass with one
-  worker. It opens the ticket, runs the harden worker on its own branch,
-  merges its work, refreshes each window, and tells the user what changed.
-- **`heal-creation`**, when the app or service errored or gave a wrong result
-  and you worked around it. Again once, covering every creation the failure
-  spans.
-
-Both enforce one pass per creation: a pass another chat has in flight for any
+It enforces one pass per creation: a pass another chat has in flight for any
 creation in yours gets a note on its ticket and catches up at merge time.

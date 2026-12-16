@@ -1,0 +1,1 @@
+`AGENTS.md` says a skill, app or service that errored or gave a wrong result is a repair: the agent gets the user their result another way, starts `heal-creation` in that same turn and leaves the fix to its worker. It used to name skills only, and no moment to start the repair.
