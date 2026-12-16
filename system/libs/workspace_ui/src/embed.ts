@@ -183,6 +183,12 @@ export const IMMERSIVE_REQUEST: "minds:immersive-request" =
 export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
   "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
 
+// Workspace -> embedder: whether the chrome's title bar is wanted on screen (contract v25), probed the same way.
+// Payload: { isWanted }. The shell's phone layout says ``false`` while a window fills the screen. A chrome from
+// before v25 ignores the type, and keeps its bar.
+const TITLEBAR_WANTED: "minds:titlebar-wanted" =
+  "TITLEBAR_WANTED" in embedContract ? embedContract.TITLEBAR_WANTED : "minds:titlebar-wanted";
+
 // The longest ``errorDetails`` (the failure a "Report a bug" is about) OPEN_HELP takes from contract v22; an
 // embedder drops a message whose details run longer.
 export const MAX_HELP_ERROR_DETAILS_LENGTH: number =
@@ -297,6 +303,11 @@ export function announceReadyToEmbedder(announcement: ReadyAnnouncement): void {
 /** Tell the embedder this chat's transcript is drawn in a window the user can see. */
 export function reportChatOnScreen(chatId: string): void {
   sendToEmbedder(CHAT_ON_SCREEN, { chatId });
+}
+
+/** Tell the embedder whether its title bar is wanted on screen. */
+export function reportTitlebarWanted(isWanted: boolean): void {
+  sendToEmbedder(TITLEBAR_WANTED, { isWanted });
 }
 
 /** Tell the embedder the chat list's provider chooser is drawn in a window the user can see. */
