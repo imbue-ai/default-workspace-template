@@ -691,6 +691,8 @@ def claude_p_task(
     # send the prompt on stdin and the system texts in files, so none is bounded by the
     # OS's limit on one argument's length
     is_prompt_text_outside_argv: bool = False,
+    # claude's MAX_THINKING_TOKENS (0 for no thinking); None leaves it as the environment has it
+    max_thinking_tokens: int | None = None,
 ) -> ClaudeResult:
     """One agentic task: tools enabled, run in ``cwd`` (by default the current, repo, working dir).
 
@@ -699,6 +701,8 @@ def claude_p_task(
     default agent here).
     """
     env = _child_env(strip_mngr_agent_vars, account_dir=account_dir)
+    if max_thinking_tokens is not None:
+        env[_MAX_THINKING_TOKENS] = str(max_thinking_tokens)
     with tempfile.TemporaryDirectory(prefix="claude_p_files_") as files_dir:
         placed = _place_prompt_text(
             prompt,
@@ -770,10 +774,15 @@ class ClaudeRunner(FrozenModel, HarnessTaskRunner):
     )
     api_credentials: WorkspaceAICredentials | None = Field(
         default=None,
-        description="An API key, and its base URL, a task authenticates with over the account's own settings",
+        description="An API key, and its base URL, a task authenticates with over the account's own settings; "
+        "a runner holding one runs no completion",
     )
 
     def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        if self.api_credentials is not None:
+            raise ProviderCallError(
+                "claude -p completes only on the account's own settings; a completion on an Anthropic API key goes through the Anthropic API"
+            )
         with _claude_failures_as_ai_errors():
             result = claude_p_completion(
                 completion.prompt,
@@ -799,5 +808,6 @@ class ClaudeRunner(FrozenModel, HarnessTaskRunner):
                 cwd=str(task.working_dir),
                 timeout_seconds=task.timeout_seconds,
                 is_prompt_text_outside_argv=True,
+                max_thinking_tokens=self.max_thinking_tokens,
             )
         return _answer(result)

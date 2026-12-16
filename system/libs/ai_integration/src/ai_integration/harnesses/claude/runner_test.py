@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
+from ai_integration.errors import ProviderCallError
 from ai_integration.harnesses.claude import runner
+from ai_integration.harnesses.runner import HarnessCompletion, HarnessTask
 from ai_integration.testing import UNREADABLE_INDEX_CONTENTS, write_ai_accounts
 
 
@@ -812,3 +814,46 @@ def test_completion_sets_max_thinking_tokens_to_the_allowance(
     )
 
     assert observed["max_thinking_tokens"] == str(allowance)
+
+
+def test_a_runners_thinking_allowance_reaches_a_task_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
+    _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+
+    answer = runner.ClaudeRunner(max_thinking_tokens=0).run_task(
+        HarnessTask(
+            prompt="do work",
+            instructions=None,
+            account_dir=tmp_path / "account",
+            model=None,
+            working_dir=work_dir,
+            timeout_seconds=8,
+        )
+    )
+
+    assert json.loads(answer.text)["max_thinking_tokens"] == "0"
+
+
+def test_a_runner_on_an_api_key_refuses_a_completion_rather_than_run_on_the_accounts_sign_in(
+    tmp_path: Path,
+) -> None:
+    key_runner = runner.ClaudeRunner(
+        api_credentials=runner.WorkspaceAICredentials(
+            api_key="sk-ant-key", base_url=None, oauth_token=None
+        )
+    )
+
+    with pytest.raises(ProviderCallError, match="goes through the Anthropic API"):
+        key_runner.complete(
+            HarnessCompletion(
+                prompt="hello",
+                system="Answer briefly.",
+                account_dir=tmp_path / "account",
+                model=None,
+                timeout_seconds=8,
+            )
+        )
