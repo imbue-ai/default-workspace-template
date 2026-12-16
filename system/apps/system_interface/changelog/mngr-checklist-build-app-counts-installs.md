@@ -1,0 +1,1 @@
+The shell writes `checklist_item_done` for `build_app` when the registry first holds an app installed from someone else's repository as an app a person can open, as it does for an app built in the workspace. `user_app_built` is written for an app built in the workspace only, as before.

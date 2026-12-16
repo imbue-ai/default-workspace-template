@@ -36,7 +36,7 @@ from uuid import uuid4
 import pytest
 from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
-from app_manifest.user_apps import has_user_built_app
+from app_manifest.user_apps import has_user_app
 from flask import Flask
 from getting_started.main import DEFAULT_STATIC_DIRECTORY as GETTING_STARTED_STATIC_DIRECTORY
 from getting_started.pages import build_pages_app as build_getting_started_app
@@ -5695,7 +5695,7 @@ def _running_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace,
     chat_manifest = load_manifest(_TEMPLATE_ROOT / "system/apps/chat/app.toml")
     checklist = create_checklist_app(
         CHECKLIST_STATIC_DIRECTORY,
-        lambda: read_checklist_items(lambda: has_user_built_app(_TEMPLATE_ROOT, registry_path()), None),
+        lambda: read_checklist_items(lambda: has_user_app(_TEMPLATE_ROOT, registry_path()), None),
     )
     with serve_app(checklist) as served:
         checklist_row = registry_row_toml(

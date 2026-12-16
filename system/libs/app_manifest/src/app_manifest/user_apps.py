@@ -1,6 +1,7 @@
-"""Whether the workspace holds an app its user built, as opposed to one the template came with or one installed
-from someone else's repository."""
+"""Which of the apps a workspace holds are its user's: the ones built in it, and the ones installed from someone
+else's repository, as opposed to the ones the template came with."""
 
+from collections.abc import Iterable
 from collections.abc import Iterator
 from pathlib import Path
 from pathlib import PurePosixPath
@@ -23,41 +24,45 @@ from app_manifest.workspace_graph import read_user_packages
 _APPS_DIRECTORY: Final[str] = "/".join(APPS_DIRECTORY_PARTS)
 
 
-def _user_built_app_directories(repo_root: Path) -> tuple[str, ...]:
-    """The directories under the apps directory that hold an app this workspace's user built, relative to the repo
-    root: each package the root ``pyproject.toml`` does not list, and each directory an app record says this
-    workspace built, which is how an app with a manifest and no package (a wrapped server) is known. A directory
-    whose record says it was installed is someone else's app, changed here or not."""
-    records = load_all_records(repo_root)
-    installed_directories = {
-        app_directory_prefix(record) for record in records if record.origin is AppOrigin.INSTALLED
-    }
-    user_packages = [
-        directory
+def _user_app_origin_by_directory(repo_root: Path) -> dict[str, AppOrigin]:
+    """Where each user app came from, by its directory under the apps directory relative to the repo root. A
+    directory an app record names came from where the record says: that is how an app with a manifest and no
+    package (a wrapped server) is known, and an app whose record says it was installed is someone else's, changed
+    here or not. A package the root ``pyproject.toml`` does not list, which no record names, was built here."""
+    recorded = {app_directory_prefix(record): record.origin for record in load_all_records(repo_root)}
+    unlisted = {
+        directory: AppOrigin.LOCAL
         for directory in read_user_packages(repo_root, read_python_members(repo_root))
         if PurePosixPath(directory).parent.as_posix() == _APPS_DIRECTORY
-    ]
-    built_here = [app_directory_prefix(record) for record in records if record.origin is AppOrigin.LOCAL]
-    return tuple(
-        directory
-        for directory in dict.fromkeys((*user_packages, *built_here))
-        if directory not in installed_directories
-    )
+    }
+    return unlisted | recorded
 
 
-def _user_built_app_names(repo_root: Path) -> Iterator[AppName]:
-    """The name each app the user built registers under: its manifest's. A directory with no manifest is not an
-    app, and one whose manifest does not load (logged) cannot have registered."""
-    for directory in _user_built_app_directories(repo_root):
+def _app_names(repo_root: Path, directories: Iterable[str]) -> Iterator[AppName]:
+    """The name the app in each of ``directories`` registers under: its manifest's. A directory with no manifest
+    is not an app, and one whose manifest does not load (logged) cannot have registered."""
+    for directory in directories:
         manifest_path = repo_root / directory / MANIFEST_FILENAME
         if not manifest_path.is_file():
             continue
         try:
             manifest = load_manifest(manifest_path, repo_root=repo_root)
         except ManifestLoadError as e:
-            logger.warning("Not counting {} as a built app, because its manifest does not load: {}", directory, e)
+            logger.warning("Not counting {} as a user app, because its manifest does not load: {}", directory, e)
             continue
         yield manifest.name
+
+
+def _user_app_names(repo_root: Path, registry: Path, origins: frozenset[AppOrigin]) -> tuple[AppName, ...]:
+    """The user apps that came from one of ``origins`` and that the registry holds as apps a person can open (a
+    row that is neither ``system`` nor ``internal``), by name."""
+    openable_names = {row.name for row in read_registry(registry) if not row.system and not row.internal}
+    if not openable_names:
+        return ()
+    directories = [
+        directory for directory, origin in _user_app_origin_by_directory(repo_root).items() if origin in origins
+    ]
+    return tuple(sorted({name for name in _app_names(repo_root, directories) if name in openable_names}))
 
 
 def user_built_app_names(repo_root: Path, registry: Path) -> tuple[AppName, ...]:
@@ -75,16 +80,15 @@ def user_built_app_names(repo_root: Path, registry: Path) -> tuple[AppName, ...]
 
     Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
     """
-    openable_names = {row.name for row in read_registry(registry) if not row.system and not row.internal}
-    if not openable_names:
-        return ()
-    return tuple(sorted({name for name in _user_built_app_names(repo_root) if name in openable_names}))
+    return _user_app_names(repo_root, registry, frozenset({AppOrigin.LOCAL}))
 
 
-def has_user_built_app(repo_root: Path, registry: Path) -> bool:
-    """Whether the registry at ``registry`` holds an app the user of the workspace at ``repo_root`` built
-    (``user_built_app_names``).
+def has_user_app(repo_root: Path, registry: Path) -> bool:
+    """Whether the registry at ``registry`` holds an app that is the user's own in the workspace at ``repo_root``:
+    one they built (``user_built_app_names``), or one installed from someone else's repository (its record's
+    origin says so), which counts by the same rule, from the moment its user can open it. An app the template
+    came with never counts.
 
     Raises AppManifestError when the registry, the root ``pyproject.toml`` or an app record cannot be read.
     """
-    return bool(user_built_app_names(repo_root, registry))
+    return bool(_user_app_names(repo_root, registry, frozenset(AppOrigin)))
