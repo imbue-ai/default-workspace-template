@@ -2449,6 +2449,7 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
       () => (gestureListener as GestureListener).onPressStart({ kind: "shortcut", app: "docs", launch: "open" }),
     ],
     ["the window is minimized", () => store.minimizeWindow("win-5")],
+    ["the overview opens", () => store.openOverview()],
     [
       "the window is closed",
       async () => {
@@ -2476,6 +2477,26 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     advance(VISIT_MS);
     expect(animations).toHaveLength(startedBefore);
     expect(avatar().style.left).toBe(homeLeft);
+  });
+
+  it("ends at once, with nothing left to run, when the phone layout takes over", async () => {
+    desktopWithTheChecklistPutAway();
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    advance(1000);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe(LINE_1);
+
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    expect(document.querySelector("[data-phone-layout]")).not.toBeNull();
+    expect(visit.isActive()).toBe(false);
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: false, isTouch: false });
+    advance(VISIT_MS);
+    expect(visit.isActive()).toBe(false);
+    expect(speech()).toBeNull();
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
   });
 
   /** Give win-1's page room to be shown: every box measures as empty under jsdom, and a page over a content box
