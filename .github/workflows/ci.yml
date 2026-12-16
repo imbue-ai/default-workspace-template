@@ -10,8 +10,7 @@ jobs:
   # Formatting gate over every file system/scripts/format_files.sh owns. Opt-in
   # through the ENFORCE_FORMAT repository variable, like check-changelog:
   # workspace repos made from the template inherit this workflow, and their own
-  # files were never held to the template's formatting. The frontends' own
-  # `npm run format:check` (below) runs regardless.
+  # files were never held to the template's formatting.
   check-format:
     runs-on: ubuntu-latest
     if: vars.ENFORCE_FORMAT == 'true'
