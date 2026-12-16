@@ -23,6 +23,7 @@ from routines.runner import Runner
 from routines.state import FileStateStore
 from routines.testing import make_user_app
 from routines.testing import write_app_definition
+from tick_gate import NEXT_DUE_CEILING as GATE_NEXT_DUE_CEILING
 from tick_gate import NOTHING_TO_DO_EXIT_CODE
 from tick_gate import is_tick_needed
 
@@ -246,3 +247,7 @@ def test_a_record_the_gate_cannot_read_runs_the_tick(paths: RoutinesPaths, next_
     assert result.returncode == 0
     assert "could not be read" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_the_gate_trusts_a_record_as_far_ahead_as_the_runner_writes_one() -> None:
+    assert GATE_NEXT_DUE_CEILING == NEXT_DUE_CEILING
