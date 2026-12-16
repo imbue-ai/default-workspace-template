@@ -912,7 +912,8 @@
 
 /* The suggestion a reply was answered with, in the set kept under that reply: checked off. The check stands in the
    number's own box, so the label keeps its place in the column; the pill is dimmed, and takes no pointer, so it
-   neither answers the hover nor gives when pressed. The counter still counts it, so the others keep their numbers. */
+   neither answers the hover nor gives when pressed. The counter still counts it, so the others keep their numbers.
+   The check is drawn 1px under where the baseline puts it, which is where it reads as level with the words. */
 .suggestion-pill--picked {
   opacity: 0.4;
   pointer-events: none;
@@ -923,6 +924,8 @@
 }
 
 .suggestion-pill-check {
+  position: relative;
+  top: 1px;
   display: flex;
   flex: none;
   justify-content: flex-end;

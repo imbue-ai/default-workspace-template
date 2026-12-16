@@ -590,6 +590,7 @@ _PILL_CHECK_JS = """
   const box = pill.getBoundingClientRect();
   return {
     width: check.width,
+    dropBelowTheBaseline: getComputedStyle(pill.querySelector('.suggestion-pill-check')).top,
     isInsideThePill: check.left >= box.left && check.top >= box.top && check.bottom <= box.bottom,
     gapToTheLabel: label.left - check.right,
   };
@@ -778,6 +779,7 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
     expect(picked).to_have_css("pointer-events", "none")
     check = picked.evaluate(_PILL_CHECK_JS)
     assert check["width"] == 12
+    assert check["dropBelowTheBaseline"] == "1px"
     assert check["isInsideThePill"]
     assert 2 <= check["gapToTheLabel"] <= 6
     expect(answered_pills.nth(1)).to_be_enabled()
