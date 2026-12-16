@@ -44,9 +44,19 @@ export interface WindowsSheetAttrs {
 
 export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
   view(vnode) {
-    const { rows, shownWindowId, avatar, query, onQuery, onShow, onClose, onMenu, onCloseAll, onOpenSomething } =
-      vnode.attrs;
-    const { onDismiss } = vnode.attrs;
+    const {
+      rows,
+      shownWindowId,
+      avatar,
+      query,
+      onQuery,
+      onShow,
+      onClose,
+      onMenu,
+      onCloseAll,
+      onOpenSomething,
+      onDismiss,
+    } = vnode.attrs;
     const closable = rows.filter((row) => !row.window.is_pinned).length;
     const isSearchOffered = rows.length > WINDOW_SEARCH_THRESHOLD;
     // A query left from when the field was offered narrows nothing once it is gone.
