@@ -325,3 +325,40 @@ def test_the_apps_endpoint_lists_the_users_apps_with_their_memory_and_disk(
         ]
     }
     assert response.headers["Cache-Control"] == "no-store"
+
+
+def test_the_apps_endpoint_walks_the_disk_again_for_an_app_added_since_the_last_walk(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "data/.state").mkdir(parents=True)
+    (tmp_path / "data/.state/apps.toml").write_text(
+        '[[apps]]\nname = "book-tracker"\nprogram = "book-tracker"\npriority = "user"\n'
+    )
+    write_app_record(tmp_path, "book-tracker", "book_tracker", {})
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "supervised_pids", lambda: {})
+    monkeypatch.setattr(runner, "SNAPSHOT", stats.SharedSnapshot(lambda: {"usage": []}))
+    walks: list[int] = []
+
+    def walk() -> dict[str, Any]:
+        walks.append(1)
+        names = [str(row["name"]) for row in runner.programs.registry_rows()]
+        return {name: 1024 * len(walks) for name in names}
+
+    monkeypatch.setattr(runner, "APP_DISK", stats.SharedSnapshot(walk, max_age=60.0))
+    client.get("/api/apps")
+    client.get("/api/apps")
+    assert len(walks) == 1
+
+    with (tmp_path / "data/.state/apps.toml").open("a") as registry:
+        registry.write(
+            '\n[[apps]]\nname = "sensor-watch"\nprogram = "sensor-watch"\npriority = "user"\n'
+        )
+    write_app_record(tmp_path, "sensor-watch", "sensor_watch", {})
+    listed = client.get("/api/apps").get_json()["apps"]
+
+    assert len(walks) == 2
+    assert {app["name"]: app["disk_bytes"] for app in listed} == {
+        "book-tracker": 2048,
+        "sensor-watch": 2048,
+    }

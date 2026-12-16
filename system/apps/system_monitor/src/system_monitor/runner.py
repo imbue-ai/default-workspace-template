@@ -277,15 +277,22 @@ def get_disk() -> Response:
 @app.route("/api/apps")
 def get_apps() -> Response:
     """The apps the user built or installed: what each holds in memory and on disk, and whether it runs."""
+    registry_rows = programs.registry_rows()
+    names = {str(row["name"]) for row in apps.user_app_rows(Path.cwd(), registry_rows)}
+    disk_by_name = APP_DISK.get()
+    if not names <= disk_by_name.keys():
+        # An app added since the last walk would otherwise show as unmeasured until the walk is retaken.
+        APP_DISK.forget()
+        disk_by_name = APP_DISK.get()
     response = model_response(
         AppsResponse.model_validate(
             {
                 "apps": apps.list_apps(
                     Path.cwd(),
-                    programs.registry_rows(),
+                    registry_rows,
                     supervised_pids(),
                     SNAPSHOT.get()["usage"],
-                    APP_DISK.get(),
+                    disk_by_name,
                 )
             }
         )
