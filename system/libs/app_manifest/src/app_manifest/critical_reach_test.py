@@ -184,10 +184,20 @@ def test_a_directory_path_reaches_every_source_inside_it(workspace: Path) -> Non
     }
 
 
-def test_a_manifest_that_says_critical_but_does_not_load_fails_the_reach(workspace: Path) -> None:
-    write_app_manifest(workspace, "broken", 'name = "broken"\ncritical = true\n', is_icon_written=False)
+@pytest.mark.parametrize(
+    ("manifest", "error"),
+    [
+        ('name = "broken"\ncritical = true\n', "critical = true but does not load"),
+        ("name = \ncritical = true\n", "cannot tell whether .* is critical"),
+    ],
+    ids=["critical-but-invalid", "not-toml"],
+)
+def test_a_manifest_that_might_be_critical_but_does_not_load_fails_the_reach(
+    workspace: Path, manifest: str, error: str
+) -> None:
+    write_app_manifest(workspace, "broken", manifest, is_icon_written=False)
 
-    with pytest.raises(CriticalReachError, match="critical = true but does not load"):
+    with pytest.raises(CriticalReachError, match=error):
         find_critical_reach(workspace, ["system/libs/corelib"])
 
 
