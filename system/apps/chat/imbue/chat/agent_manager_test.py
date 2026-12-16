@@ -1265,6 +1265,52 @@ def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_
         manager.stop()
 
 
+def test_a_provider_connected_before_the_first_runs_provider_page_was_shown_ends_the_step_and_starts_the_main_chat(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider is already signed in when a page first asks whether the provider page is owed: the step ends
+    there, as Next would end it, so the main chat's agent is started once and the page is never shown."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _ = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        assert manager.is_first_run_provider_step_pending() is True
+
+        assert manager.settle_first_run_provider_step() is False
+        wait_until_true(
+            lambda: manager.get_provisional_chat(seeded.chat_id) is None, 10, "the provisional chat's completion"
+        )
+        assert manager.settle_first_run_provider_step() is False
+        assert manager.is_first_run_provider_step_pending() is False
+        assert len(_create_lines(argv_log)) == 1
+    finally:
+        manager.stop()
+
+
+def test_a_provider_connected_once_the_first_runs_provider_page_was_shown_leaves_the_page_owed(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page was on the owner's screen before the provider was connected: it stays until Skip or Next, and
+    nothing is started meanwhile."""
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(tmp_path))
+    mngr_binary, argv_log = write_recording_mngr_binary(tmp_path)
+    manager, _ = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
+    try:
+        seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
+        manager.note_first_run_provider_step_shown()
+
+        assert manager.settle_first_run_provider_step() is True
+        assert manager.is_first_run_provider_step_pending() is True
+        awaiting = manager.get_provisional_chat(seeded.chat_id)
+        assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
+        assert _create_lines(argv_log) == []
+    finally:
+        manager.stop()
+
+
 def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_turn(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:

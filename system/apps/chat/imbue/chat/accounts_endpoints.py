@@ -233,7 +233,7 @@ def list_accounts() -> Response:
             accounts=rows,
             mru=index.mru,
             default=index.default_account,
-            is_first_run_provider_step_pending=get_state().agent_manager.is_first_run_provider_step_pending(),
+            is_first_run_provider_step_pending=get_state().agent_manager.settle_first_run_provider_step(),
         )
     )
 
@@ -271,7 +271,7 @@ def read_first_run_provider_step() -> Response:
     """``GET /api/first-run/provider-step``: whether the first run's provider page is still owed, which the shell
     asks as it serves its own page (the manifest's ``first_run_provider_step_path``)."""
     return model_response(
-        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.is_first_run_provider_step_pending())
+        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.settle_first_run_provider_step())
     )
 
 
@@ -290,7 +290,9 @@ def note_first_run_provider_step_shown() -> Response:
     refusal = forbid_unless_owner()
     if refusal is not None:
         return refusal
-    if get_state().agent_manager.is_first_run_provider_step_pending():
+    agent_manager = get_state().agent_manager
+    if agent_manager.is_first_run_provider_step_pending():
+        agent_manager.note_first_run_provider_step_shown()
         _report_first_run_provider_step(is_done=False)
     return model_response(OkResponse())
 

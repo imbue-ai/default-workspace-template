@@ -324,6 +324,7 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
     )
     with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=service)) as client:
         agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        assert client.post("/api/first-run/provider-step/shown").status_code == 200
 
         first = _paste_key(client, "anthropic", "sk-ant-xyz")
         second = _paste_key(client, "openai", "sk-openai-123")
@@ -332,6 +333,43 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
     assert listed["is_first_run_provider_step_pending"] is True
     assert listed["default"] == first
     assert listed["mru"] == second
+
+
+def test_a_provider_connected_on_the_first_runs_provider_page_leaves_it_up_until_the_owner_leaves_it(
+    tmp_path: Path,
+) -> None:
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))) as client:
+        agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
+        assert client.post("/api/first-run/provider-step/shown").status_code == 200
+
+        _paste_key(client, "opencode-go", "sk-opencode-go")
+
+        assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
+        assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is True
+
+
+def test_a_provider_connected_before_the_first_runs_provider_page_was_shown_ends_the_step_for_every_device(
+    tmp_path: Path,
+) -> None:
+    """An agent signs a provider in before the owner has seen the provider page: no device is shown the page."""
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))
+    agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+    with _client_for(state) as agent:
+        _paste_key(agent, "opencode-go", "sk-opencode-go")
+    assert agent_manager.is_first_run_provider_step_pending() is True
+
+    with _client_for(state) as first_device:
+        assert first_device.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
+    with _client_for(state) as second_device:
+        assert second_device.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+        assert second_device.post("/api/first-run/provider-step/shown").status_code == 200
+        assert second_device.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
+    assert agent_manager.is_first_run_provider_step_pending() is False
 
 
 def _reporting_service(tmp_path: Path, shell: FakeShell) -> AuthFlowService:

@@ -194,6 +194,8 @@ from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.first_run import finish_provider_step
 from imbue.chat.first_run import is_provider_step_pending
 from imbue.chat.first_run import mark_provider_step_pending
+from imbue.chat.first_run import note_provider_step_shown
+from imbue.chat.first_run import was_provider_step_shown
 from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
@@ -7342,9 +7344,32 @@ class AgentManager:
         """Whether the workspace still owes its owner the first run's "pick your AI" page (``first_run.py``)."""
         return is_provider_step_pending(self._chat_files_root)
 
+    def settle_first_run_provider_step(self) -> bool:
+        """Whether the first run's provider page is owed, as the pages that would put it up ask. A provider connected
+        before the page was ever on screen (an agent or a script signed one in) ends the step here, as Next would:
+        the owner has nothing to pick on it, on this device or any other."""
+        with self._lock:
+            if not is_provider_step_pending(self._chat_files_root):
+                return False
+            if was_provider_step_shown(self._chat_files_root) or not read_index().accounts:
+                return True
+            finish_provider_step(self._chat_files_root)
+        _loguru_logger.info("Ended the first run's provider step: a provider was connected before the page was shown")
+        self._after_first_run_provider_step_finished()
+        return False
+
+    def note_first_run_provider_step_shown(self) -> None:
+        """The first run's provider page is on the owner's screen, so a provider connected from now on is the
+        owner's pick on it and leaves the page up until Skip or Next."""
+        with self._lock:
+            note_provider_step_shown(self._chat_files_root)
+
     def finish_first_run_provider_step(self) -> None:
         """The owner left the first run's provider page: it is never shown again, and every page reads that."""
         finish_provider_step(self._chat_files_root)
+        self._after_first_run_provider_step_finished()
+
+    def _after_first_run_provider_step_finished(self) -> None:
         self._broadcaster.broadcast_accounts_updated()
         self._start_first_run_main_chat()
 
