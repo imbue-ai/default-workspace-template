@@ -17,7 +17,11 @@ from ai_integration.call_log import (
     resolve_caller,
 )
 from ai_integration.data_types import AIBilling, AIProvider, AIResult, AIUsage
-from ai_integration.errors import NoUsableAccountError, ProviderCallError, ProviderTimeoutError
+from ai_integration.errors import (
+    NoUsableAccountError,
+    ProviderCallError,
+    ProviderTimeoutError,
+)
 from ai_integration.testing import write_ai_accounts, write_stub_executable
 
 _CHATGPT_AUTH = {"auth_mode": "chatgpt", "OPENAI_API_KEY": None, "tokens": {"access_token": "token"}}

@@ -1,4 +1,11 @@
-from usage.limits import account_at, drop_spikes, label_of_limit, parse_account_history, parse_usage_state, window_seconds
+from usage.limits import (
+    account_at,
+    drop_spikes,
+    label_of_limit,
+    parse_account_history,
+    parse_usage_state,
+    window_seconds,
+)
 
 
 def test_windows_named_by_their_length_get_a_length_and_a_label() -> None:

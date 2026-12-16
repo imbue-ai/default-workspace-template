@@ -6,8 +6,8 @@ import pytest
 from flask.testing import FlaskClient
 
 from usage import store
-from usage.ingest import Ingestor
 from usage.data_types import NO_ACCOUNTS
+from usage.ingest import Ingestor
 from usage.prices import SavedPriceTable
 from usage.runner import UsageAppContext, create_app
 from usage.workspace import StaticWorkspace

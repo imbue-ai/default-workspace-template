@@ -7,7 +7,6 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-import pytest
 from loguru import logger
 
 from usage import ingest, store

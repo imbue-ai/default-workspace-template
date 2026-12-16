@@ -41,21 +41,27 @@ from imbue.app_sdk.api_schema import (
     register_api_schema_route,
 )
 from imbue.app_sdk.routes import error_response, model_response
-from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY, register_shell_module_routes
+from imbue.app_sdk.shell_modules import (
+    SHELL_MODULE_ROUTE_KEY,
+    register_shell_module_routes,
+)
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.logging import setup_logging
 from loguru import logger
 from pydantic import Field
 from werkzeug.serving import run_simple
-from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE, register_workspace_theme_route
+from workspace_themes.flask_routes import (
+    THEME_STATIC_ROUTE_TABLE,
+    register_workspace_theme_route,
+)
 
 from usage import store
 from usage.agents import mngr_dir
 from usage.api_models import EntityDetail, SummaryResponse
 from usage.calls import call_log_dir
 from usage.ingest import TICK_SECONDS, Ingestor, run_ingest_thread
-from usage.queries import entity_detail, summary
 from usage.interfaces import WorkspaceInterface
+from usage.queries import entity_detail, summary
 from usage.workspace import LiveWorkspace
 
 DATA_DIR = Path(os.environ.get("USAGE_DATA_DIR", "data/.apps/usage"))

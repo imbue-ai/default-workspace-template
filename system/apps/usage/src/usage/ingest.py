@@ -23,9 +23,16 @@ from loguru import logger
 from pydantic import ConfigDict, Field
 
 from usage import store
-from usage.data_types import AgentKind
-from usage.agents import AgentDir, AgentInfo, StepUsage, find_agent_dirs, read_agent_info, step_usage
+from usage.agents import (
+    AgentDir,
+    AgentInfo,
+    StepUsage,
+    find_agent_dirs,
+    read_agent_info,
+    step_usage,
+)
 from usage.calls import CALL_LOG_GLOB, call_usage
+from usage.data_types import AgentKind
 from usage.helpers import default_config_roots, helper_files, helper_usage
 from usage.limits import (
     ACCOUNT_HISTORY_PATHS,

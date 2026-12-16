@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from usage.ingest import Ingestor
 from usage.data_types import Accounts, accounts_of_listing
+from usage.ingest import Ingestor
 from usage.prices import SavedPriceTable
 from usage.queries import caller_entity, entity_detail, open_target, summary
 

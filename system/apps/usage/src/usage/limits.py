@@ -7,8 +7,8 @@ only code that knows it.
 
 import json
 import re
-from datetime import UTC, datetime
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 
