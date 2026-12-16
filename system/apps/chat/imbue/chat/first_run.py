@@ -19,7 +19,7 @@ _IS_DONE_KEY: Final[str] = "is_done"
 _IS_SHOWN_KEY: Final[str] = "is_shown"
 
 
-def _write(root: Path, is_done: bool, is_shown: bool = False) -> None:
+def _write(root: Path, is_done: bool, is_shown: bool) -> None:
     root.mkdir(parents=True, exist_ok=True)
     path = root / PROVIDER_STEP_FILENAME
     temp_path = path.with_suffix(".json.tmp")
@@ -43,11 +43,11 @@ def _read(root: Path) -> dict[str, object] | None:
 def mark_provider_step_pending(root: Path) -> None:
     """Owe the page; a step already finished stays finished."""
     if not (root / PROVIDER_STEP_FILENAME).exists():
-        _write(root, is_done=False)
+        _write(root, is_done=False, is_shown=False)
 
 
 def finish_provider_step(root: Path) -> None:
-    _write(root, is_done=True)
+    _write(root, is_done=True, is_shown=False)
 
 
 def note_provider_step_shown(root: Path) -> None:
