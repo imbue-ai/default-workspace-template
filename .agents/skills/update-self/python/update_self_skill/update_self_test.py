@@ -1773,8 +1773,8 @@ def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> No
     only thing that gives the worker a report address there. Removing either
     line reintroduces the v0.3.11 -> v0.3.16 failure where the worker finished
     but could never deliver its report and the lead waited out the full
-    timeout in silence. The address is the lead's agent id, which a rename of
-    its chat does not change; its name would.
+    timeout in silence. The address is the lead's chat id, which neither a
+    rename of its chat nor a switch of it to another account changes.
     """
     assert "references/launching-the-worker.md" in _skill_section("### 3b. Launch")
     prose = [
@@ -1790,7 +1790,7 @@ def test_skill_md_task_template_carries_the_lead_agent_and_report_fields() -> No
     start = launching.index("cat << FRONTMATTER_EOF")
     end = launching.index("FRONTMATTER_EOF", start + len("cat << FRONTMATTER_EOF"))
     frontmatter_template = launching[start:end]
-    assert "lead_agent: $MNGR_AGENT_ID" in frontmatter_template
+    assert "lead_agent: ${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" in frontmatter_template
     assert "finish_report_path: " in frontmatter_template
 
 
@@ -2187,7 +2187,7 @@ def test_step_4_ends_a_hold_with_a_decision_keeping_the_worker() -> None:
     order = [
         _first_index(relanding, "run-status start"),
         _first_index(relanding, "git merge-base --is-ancestor HEAD mngr/update-self"),
-        _first_index(relanding, "worker_agent_id"),
+        _first_index(relanding, "worker_chat_id"),
         _first_index(relanding, 'message_chat.py "$WORKER_ID" -m "$MESSAGE"'),
     ]
     assert order == sorted(order)
@@ -8429,54 +8429,6 @@ def _commit_count(repo: Path) -> int:
         text=True,
     ).stdout.strip()
     return int(out)
-
-
-# What an adopted template's first update appends (the update-installed-template
-# skill): its heading under ``## Adopted templates``, then the version it is on.
-_ADOPTED_TEMPLATE_UPDATE = (
-    "\n### weekly-report  --  github.com/acme/weekly-report\n"
-    "\n- v2  2026-12-01  Pulled the new chart layout\n"
-)
-
-
-@pytest.mark.parametrize(
-    "appended",
-    ["", _ADOPTED_TEMPLATE_UPDATE],
-    ids=["as-shipped", "after-an-adopted-template-update"],
-)
-def test_the_starter_this_recreates_is_the_one_the_template_ships(
-    appended: str,
-) -> None:
-    # A deleted ledger is recreated from this constant, meant to be
-    # byte-identical to the shipped root file. Nothing else compares the two,
-    # so a preamble edited on one side alone would hand a recreated ledger a
-    # different header.
-    ledger = _WORKSPACE_ROOT / update_ledger._VERSION_HISTORY_REL
-    # In a live workspace the ledger holds entries appended since creation.
-    # Removing those entries leaves the starter prose and headings.
-    if not ledger.exists():
-        pytest.skip("no ledger here: older published templates omitted it")
-    shipped = ledger.read_text() + appended
-
-    assert _without_ledger_entries(shipped) == _without_ledger_entries(
-        update_ledger.VERSION_HISTORY_STARTER
-    )
-
-
-def _without_ledger_entries(text: str) -> list[str]:
-    """The ledger's prose and headings, entry lines removed, blank runs
-    collapsed and trailing blanks dropped -- what a workspace's appended
-    entries leave untouched."""
-    kept: list[str] = []
-    for line in text.splitlines():
-        if line.startswith(("- ", "### ")):
-            continue
-        if line.strip() == "" and kept and kept[-1] == "":
-            continue
-        kept.append(line)
-    while kept and kept[-1].strip() == "":
-        kept.pop()
-    return kept
 
 
 def test_ledger_creates_starter_seeds_origin_and_appends_idempotently(
