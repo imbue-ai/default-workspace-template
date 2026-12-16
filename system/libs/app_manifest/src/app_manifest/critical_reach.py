@@ -34,6 +34,7 @@ from app_manifest.scope import LoadedManifest
 from app_manifest.scope import find_wiring_sections
 from app_manifest.scope import list_changed_files
 from app_manifest.scope import load_app_manifests
+from app_manifest.workspace_graph import NPM_BUILD_SCRIPT
 from app_manifest.workspace_graph import NPM_ROOT_CONFIG_FILES
 from app_manifest.workspace_graph import NpmPackage
 from app_manifest.workspace_graph import PythonMember
@@ -49,7 +50,6 @@ from imbue.imbue_common.pure import pure
 
 # A program command's word that runs a console script out of a virtual environment.
 _VENV_SCRIPT_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?:^|/)\.venv/bin/(?P<script>[^/]+)$")
-_NPM_BUILD_SCRIPT: Final[str] = "build"
 
 
 class ReachReason(LowerCaseStrEnum):
@@ -177,7 +177,7 @@ def _sources_for(
         if str(package.directory) not in own_npm_directories
         and own_npm_directories.intersection(npm_package_consumers.get(str(package.directory), ()))
     )
-    if any(_NPM_BUILD_SCRIPT in package.scripts for package in own_npm):
+    if any(NPM_BUILD_SCRIPT in package.scripts for package in own_npm):
         sources.extend(
             ReachSource(path=RepoRelativePath(path), reason=ReachReason.NPM_ROOT)
             for path in sorted(NPM_ROOT_CONFIG_FILES)

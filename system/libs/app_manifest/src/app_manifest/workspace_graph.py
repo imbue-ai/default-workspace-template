@@ -43,6 +43,9 @@ NPM_ROOT_CONFIG_FILES: Final[frozenset[str]] = frozenset(
     }
 )
 
+# The npm script that builds a package's bundle.
+NPM_BUILD_SCRIPT: Final[str] = "build"
+
 _REQUIREMENT_NAME_PATTERN: Final[re.Pattern[str]] = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _NAME_SEPARATOR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[-_.]+")
 

@@ -53,6 +53,7 @@ from app_manifest.scope import match_referencing_manifests
 from app_manifest.scope import read_file_at_revision
 from app_manifest.scope import resolve_commit
 from app_manifest.workspace_graph import LockfileChange
+from app_manifest.workspace_graph import NPM_BUILD_SCRIPT
 from app_manifest.workspace_graph import NPM_ROOT_CONFIG_FILES
 from app_manifest.workspace_graph import NpmPackage
 from app_manifest.workspace_graph import PythonMember
@@ -107,7 +108,6 @@ ALWAYS_RUN_GUARDS: Final[tuple[str, ...]] = (
 
 _NPM_CHECK_SCRIPTS: Final[tuple[str, ...]] = ("test", "lint", "format:check")
 _NPM_TYPECHECK_SCRIPT: Final[str] = "typecheck"
-_NPM_BUILD_SCRIPT: Final[str] = "build"
 
 # An own-root suite whose type check runs as its own command rather than inside pytest, so
 # ty's memory peak and pytest's do not stack: the suite path, and the ratchet test to deselect.
@@ -1097,7 +1097,7 @@ def _frontend_commands(
         f"--workspace={_relative_to_root(NPM_ROOT, directory)}"
         for directory in directories
         if _NPM_TYPECHECK_SCRIPT in package_by_directory[directory].scripts
-        and _NPM_BUILD_SCRIPT not in package_by_directory[directory].scripts
+        and NPM_BUILD_SCRIPT not in package_by_directory[directory].scripts
     ]
     if unbuilt:
         commands.append(
