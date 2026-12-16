@@ -111,7 +111,7 @@ DISK_SCANNER = disk.DiskScanner(
 # supervisord runs the app from the repo root, whose registry and app records are the live ones.
 APP_DISK = stats.SharedSnapshot(
     lambda: apps.measure_disk(
-        Path.cwd(), apps.user_app_rows(programs.registry_rows())
+        Path.cwd(), apps.user_app_rows(Path.cwd(), programs.registry_rows())
     ),
     max_age=60.0,
 )
@@ -281,6 +281,7 @@ def get_apps() -> Response:
         AppsResponse.model_validate(
             {
                 "apps": apps.list_apps(
+                    Path.cwd(),
                     programs.registry_rows(),
                     supervised_pids(),
                     SNAPSHOT.get()["usage"],

@@ -9,6 +9,8 @@ from system_monitor import apps, disk
 
 REGISTRY_ROWS: list[dict[str, Any]] = [
     {"name": "system-monitor", "display_name": "System Monitor", "program": "system-monitor", "system": True},
+    # A built-in app of the user priority: it has no record, so it is not the user's to remove.
+    {"name": "datalib", "display_name": "Datalib", "program": "datalib", "priority": "user"},
     {"name": "sensor-watch", "display_name": "Sensor Watch", "program": "sensor-watch", "priority": "user"},
     {
         "name": "book-tracker",
@@ -25,13 +27,16 @@ def _apps_usage_row(items: list[dict[str, Any]]) -> dict[str, Any]:
     return {"id": "apps", "label": "Your apps", "hint": "", "bytes": 0, "items": items}
 
 
-def test_only_the_users_apps_are_listed_by_display_name_with_memory_only_while_running() -> None:
+def test_only_the_users_apps_are_listed_by_display_name_with_memory_only_while_running(tmp_path: Path) -> None:
+    write_app_record(tmp_path, "book-tracker", "book_tracker", {})
+    write_app_record(tmp_path, "sensor-watch", "sensor_watch", {})
     usage = [
         {"id": "workspace", "items": [{"name": "Book Tracker", "bytes": 999}]},
         _apps_usage_row([{"name": "Book Tracker", "bytes": 300, "stop": None}]),
     ]
 
     listed = apps.list_apps(
+        tmp_path,
         REGISTRY_ROWS, {"book-tracker": 42}, usage, {"book-tracker": 5000, "sensor-watch": None}
     )
 
@@ -64,7 +69,7 @@ def test_an_apps_disk_is_its_folder_and_its_stored_data(tmp_path: Path) -> None:
     (tmp_path / "data/.apps/book-tracker").mkdir(parents=True)
     (tmp_path / "data/.apps/book-tracker/books.json").write_bytes(b"x" * 128 * 1024)
     # No record: only its stored data, which it has none of, is measured.
-    rows = [row for row in REGISTRY_ROWS if row.get("priority") == "user"]
+    rows = [row for row in REGISTRY_ROWS if row["name"] in ("book-tracker", "sensor-watch")]
 
     measured = apps.measure_disk(tmp_path, rows)
 
@@ -77,4 +82,4 @@ def test_a_walk_that_fails_leaves_every_apps_disk_unknown(tmp_path: Path) -> Non
     def failing(paths: list[Path], excludes: list[Path]) -> disk.Measured | None:
         return None
 
-    assert apps.measure_disk(tmp_path, REGISTRY_ROWS[1:], failing) == {"sensor-watch": None, "book-tracker": None}
+    assert apps.measure_disk(tmp_path, REGISTRY_ROWS[2:], failing) == {"sensor-watch": None, "book-tracker": None}

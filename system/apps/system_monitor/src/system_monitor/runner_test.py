@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from app_manifest.testing import assert_document_policy_admits_page
+from app_manifest.testing import assert_document_policy_admits_page, write_app_record
 from flask.testing import FlaskClient
 from imbue.app_sdk.app_testing import (
     CROSS_SITE_FETCH_HEADERS,
@@ -298,6 +298,7 @@ def test_the_apps_endpoint_lists_the_users_apps_with_their_memory_and_disk(
         '[[apps]]\nname = "files"\nprogram = "files"\nsystem = true\n\n'
         '[[apps]]\nname = "book-tracker"\ndisplay_name = "Book Tracker"\nprogram = "book-tracker"\npriority = "user"\n'
     )
+    write_app_record(tmp_path, "book-tracker", "book_tracker", {})
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(runner, "supervised_pids", lambda: {"book-tracker": 7})
     usage = [{"id": "apps", "items": [{"name": "Book Tracker", "bytes": 300}]}]
