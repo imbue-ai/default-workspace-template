@@ -24,10 +24,9 @@ The frame records its page and chat, so ``refresh`` needs only the app's name: w
 frame is up it frames the app again as recorded (booting the frame again only when it
 is not still up and answering), hides it and keeps it running without a window again,
 and reloads the mock window, which is what puts everything back after the app restarts
-(run it after every
-``verify_app.py --restart``, in the same call) or the workspace reboots; with no frame
-up it reloads the app's own windows. ``up`` without ``--path`` keeps the current
-page too. ``rebuilding`` keeps the mock window up but puts a loading animation and
+(run it after every ``verify_app.py --restart``, in the same call) or the workspace
+reboots; with no frame up it reloads the app's own windows. ``up`` without ``--path``
+keeps the current page too. ``rebuilding`` keeps the mock window up but puts a loading animation and
 "Rebuilding based on your feedback" in place of the sketch and its buttons, so the user
 never sees a sketch half-way through a change; ``refresh`` leaves that showing, and
 ``up --open`` ends it, the window loading the next round in place (or opening, if the
