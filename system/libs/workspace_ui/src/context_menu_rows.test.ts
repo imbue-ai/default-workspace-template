@@ -429,6 +429,17 @@ describe("isNativeMenuTarget", () => {
       caretInside(byId("label"), MAC);
       expect(isNativeMenuTarget({ ...targetOf(byId("label")), click: ON_CHARACTER }, false)).toBe(false);
     });
+
+    it("leaves text under an unselectable container to the page, unless the text opts back in", () => {
+      // jsdom, like Firefox, computes no user-select on a descendant of the container that sets it.
+      document.body.innerHTML +=
+        '<div style="user-select: none"><span id="title">Title</span>' +
+        '<span style="user-select: text"><b id="name">Name</b></span></div>';
+      caretInside(byId("title"), MAC);
+      expect(isNativeMenuTarget({ ...targetOf(byId("title")), click: ON_CHARACTER }, false)).toBe(false);
+      caretInside(byId("name"), MAC);
+      expect(isNativeMenuTarget({ ...targetOf(byId("name")), click: ON_CHARACTER }, false)).toBe(true);
+    });
   });
 });
 

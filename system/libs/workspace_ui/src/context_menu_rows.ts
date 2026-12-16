@@ -384,6 +384,18 @@ function caretAt(ownerDocument: Document, x: number, y: number): { node: Node; o
   return null;
 }
 
+/** Whether ``element`` is laid out unselectable. ``auto`` takes the parent's value, as the spec resolves it:
+ *  Chromium and WebKit compute ``user-select`` as inherited, but Firefox leaves ``auto`` on each descendant. */
+function isUnselectable(element: Element, view: Window): boolean {
+  for (let node: Element | null = element; node !== null; node = node.parentElement) {
+    const style = view.getComputedStyle(node);
+    const value = style.userSelect || style.webkitUserSelect;
+    if (value === "none") return true;
+    if (value !== "" && value !== "auto") return false;
+  }
+  return false;
+}
+
 /** Whether the click landed on a character of text the page lets the user select: inside the box the character is
  *  drawn in, not merely nearest to it (a caret lookup answers the closest position even beside a line or in an
  *  element's padding). */
@@ -395,8 +407,7 @@ function isClickOnSelectableText(target: ContextMenuTarget): boolean {
   if (view === null || caret === null || caret.node.nodeType !== Node.TEXT_NODE) return false;
   const parent = caret.node.parentElement;
   if (parent === null || !target.element.contains(parent)) return false;
-  const style = view.getComputedStyle(parent);
-  if (style.userSelect === "none" || style.webkitUserSelect === "none") return false;
+  if (isUnselectable(parent, view)) return false;
   const text = caret.node.textContent ?? "";
   // The caret sits between two characters; the one under the pointer is on either side of it.
   for (const index of [caret.offset, caret.offset - 1]) {
