@@ -69,7 +69,8 @@ FIRST_RUN_MARK_FILENAME: Final[str] = "first_run_context.txt"
 # pending (not the seed's own first message, such as the installer's ``/install-app``). A file rather than a field
 # of the chat's record, which an earlier chat app reads strictly.
 COMMAND_AHEAD_MARK_FILENAME: Final[str] = "command_ahead_of_seed"
-# The skill a first-run chat's first agent is told to follow: it holds the reply to each suggestion of the tree.
+# The skill a first-run chat's first agent is told to follow: it holds the reply to each of the welcome's start
+# suggestions.
 FIRST_RUN_SKILL_PATH: Final[str] = ".agents/skills/first-run-onboarding/SKILL.md"
 
 

@@ -37,8 +37,9 @@ from imbue.imbue_common.pure import pure
 FIRST_RUN_TREE_FILENAME: Final[str] = "first_run_tree.json"
 FIRST_RUN_TREE_FILE_VERSION: Final[int] = 1
 
-# The replies offered under the welcome and under the tree's own replies. The skill names the same words, so a
-# click and its reply stay matched only while the two are edited together.
+# The replies offered under the welcome and under the tree's own replies. The skill names the welcome's words, so
+# a click and its reply stay matched only while the two are edited together; the rest are the ideas flow's, whose
+# replies only an older version of the skill scripted.
 START_DESCRIBE_LABEL: Final[str] = "Describe what you want to make"
 START_SHOWCASE_LABEL: Final[str] = "See what others have made"
 START_LEARN_LABEL: Final[str] = "Learn about Studio"
@@ -46,7 +47,7 @@ SHOW_IDEAS_LABEL: Final[str] = "Show me some ideas"
 MORE_IDEAS_LABEL: Final[str] = "More ideas"
 SOMETHING_ELSE_LABEL: Final[str] = "Something else"
 
-# An idea as the skill has the agent list it: a list item that opens on the idea's name in bold.
+# An idea as an older version of the skill had the agent list it: a list item that opens on the idea's name in bold.
 _IDEA_ITEM_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\*\*(?P<name>[^*\n]+)\*\*", re.MULTILINE
 )
@@ -143,7 +144,8 @@ def write_first_run_tree(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: 
 @pure
 def idea_names(reply_text: str) -> tuple[str, ...]:
     """The ideas a reply lists, by name and in order: the bold text that opens each list item, which is the form
-    the skill gives an idea. A name is kept when it can be a suggestion's label and no earlier one says the same."""
+    an older version of the skill gave an idea. A name is kept when it can be a suggestion's label and no earlier
+    one says the same."""
     names: list[str] = []
     seen_names: set[str] = {MORE_IDEAS_LABEL.casefold(), SOMETHING_ELSE_LABEL.casefold()}
     for item in _IDEA_ITEM_PATTERN.finditer(reply_text):
