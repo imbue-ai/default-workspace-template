@@ -990,6 +990,14 @@ def test_an_app_the_lead_built_itself_behind_its_sketch_goes_real_the_same_way(
 
     assert app_build.go_real(_APP, repo, runner=runner) == 2
     assert "not a sketch" in capsys.readouterr().err
+    # A manifest that spells out ``internal = false`` does not hide the app either.
+    _lead_commits(
+        repo,
+        _MANIFEST,
+        _SCAFFOLDED_MANIFEST.replace("internal = true", "internal = false"),
+    )
+    assert app_build.go_real(_APP, repo, runner=runner) == 2
+    assert "not a sketch" in capsys.readouterr().err
 
 
 def test_a_sketch_scaffolded_before_its_manifest_declared_it_internal_still_goes_real(

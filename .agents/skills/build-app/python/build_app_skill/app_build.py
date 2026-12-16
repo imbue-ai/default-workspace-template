@@ -410,7 +410,7 @@ def _is_hidden_by_manifest(app_name: str, repo_root: Path) -> bool:
     """Whether the app's manifest declares ``internal``, which the scaffold wrote so that no launcher, desktop or
     share surface shows the app while it is a sketch."""
     path = repo_root / scaffold_flask_lib.manifest_path(app_name)
-    return path.is_file() and "internal" in tomlkit.parse(path.read_text())
+    return path.is_file() and tomlkit.parse(path.read_text()).get("internal") is True
 
 
 def _unhide_app(app_name: str, repo_root: Path, runner: Runner) -> int:
@@ -419,7 +419,7 @@ def _unhide_app(app_name: str, repo_root: Path, runner: Runner) -> int:
     the manifest declared ``internal`` has nothing to take off."""
     manifest = scaffold_flask_lib.manifest_path(app_name)
     document = tomlkit.parse((repo_root / manifest).read_text())
-    if "internal" not in document:
+    if document.get("internal") is not True:
         return 0
     del document["internal"]
     (repo_root / manifest).write_text(tomlkit.dumps(document))
