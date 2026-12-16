@@ -10,6 +10,7 @@ from typing import Final
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
@@ -345,3 +346,9 @@ def test_each_write_renames_a_temporary_file_of_its_own_from_beside_the_file(tmp
     assert Path(first_source).parent == path.parent and Path(second_source).parent == path.parent
     assert first_source != second_source
     assert [child.name for child in path.parent.iterdir()] == [RECURRING_CHATS_FILENAME]
+
+
+def test_a_recipe_naming_the_worker_template_does_not_validate() -> None:
+    """A worker's template is built only for a handoff's successor; a routine's recurrence cannot ask for it."""
+    with pytest.raises(ValidationError, match="not 'worker'"):
+        RecurrenceRecipe.model_validate({"title": "Morning digest", "template": "worker", "labels": {}})

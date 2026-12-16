@@ -199,7 +199,7 @@ class _BuildRunner(app_build.Runner):
             task.write_text(
                 task.read_text().replace(
                     "---\n",
-                    f"---\nlead_agent: lead\nworker_agent_id: {_WORKER_ID}\n",
+                    f"---\nlead_agent: lead\nworker_chat_id: {_WORKER_ID}\n",
                     1,
                 )
             )
