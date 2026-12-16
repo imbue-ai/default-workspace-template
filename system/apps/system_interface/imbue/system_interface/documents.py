@@ -18,6 +18,11 @@ ORIGIN_AGENT_CLUSTER_HEADER: Final[str] = "Origin-Agent-Cluster"
 _ORIGIN_KEYED_AGENT_CLUSTER: Final[str] = "?1"
 
 
+def _stamp_origin_isolation(response: Response) -> Response:
+    response.headers[ORIGIN_AGENT_CLUSTER_HEADER] = _ORIGIN_KEYED_AGENT_CLUSTER
+    return response
+
+
 def attach_origin_isolation(application: Flask) -> None:
     """Have every response of the shell ask the browser to keep the shell's origin in a process of its own.
 
@@ -30,12 +35,7 @@ def attach_origin_isolation(application: Flask) -> None:
     so the header goes on every response, not on the desktop document alone, and whatever else answers on
     the shell's origin (the desktop app's proxy, the share gateway) sends it too.
     """
-
-    def _stamp(response: Response) -> Response:
-        response.headers[ORIGIN_AGENT_CLUSTER_HEADER] = _ORIGIN_KEYED_AGENT_CLUSTER
-        return response
-
-    application.after_request(_stamp)
+    application.after_request(_stamp_origin_isolation)
 
 
 def html_response(html_content: str, status_code: int = 200) -> Response:
