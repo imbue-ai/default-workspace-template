@@ -68,9 +68,10 @@ so `system` (or `instructions`) leads the prompt.
 - `complete()` on a sign-in runs from an empty directory with session settings
   that pin agy's Default mode and ask for approval of every command and file
   edit, which no one is there to give: a turn that tries one ends there, and
-  the call raises `ProviderCallError` when it leaves no answer. agy has no
-  tools-off option, and its web search needs no approval, so that one tool
-  stays; it runs on Google's side.
+  the call raises `ProviderCallError` when it leaves no answer. A sub-agent
+  the turn starts is refused the same way. agy has no tools-off option, and
+  its web search needs no approval, so that one tool stays; it runs on
+  Google's side.
 - `run_task()` approves every tool (`--dangerously-skip-permissions`) in
   `cwd`. agy will not take a folder with a dot-prefixed path segment as its
   project, so for such a `cwd` the library runs it from a link under `/tmp`.
