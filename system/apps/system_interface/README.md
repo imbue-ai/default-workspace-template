@@ -162,10 +162,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   what that app answers is passed back under its status. Whether the first
   run's provider page is still owed is asked the same way, of whichever
   registered app names a `first_run_provider_step_path`
-  (`shell/first_run_provider_step.py`), as the shell serves its own page to
-  the owner: the page then names that app in a meta tag and covers the
+  (`shell/first_run_provider_step.py`), once as the shell serves its own page
+  (to anyone, though not for a `HEAD` or in a preview shell): the owner's page
+  then names that app in a meta tag and covers the
   desktop with its provider page from the first drawing, where it would
-  otherwise learn that the page is owed only from a window of that app. A preview shell names
+  otherwise learn that the page is owed only from a window of that app. The
+  same answer may also say whether a page of that app may hold the avatar out
+  of sight from its first draw, which every viewer's page carries as
+  `system-interface-avatar-hold-possible-at-load` (see the avatar below). A preview shell names
   no operation and refuses every route that changes the workspace.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route
@@ -739,21 +743,20 @@ workspace's avatar, docked in the tray by default -- between the tray and a spot
 floating above the windows, and opens the avatar chooser. While a page says it
 draws the agent's character itself (`shell:avatar-hold {isHeld}`, kept and
 dropped per page like `shell:agent-working`), the floating avatar keeps its
-place unseen. In a workspace whose first run is not over (the page's
-`system-interface-first-run-unfinished`, which the server writes from the tour
-record until the checklist has come up), the avatar also starts
-unseen at the shell's load, until a page first says whether it holds it or for
-3 seconds when none does, so a welcome about to play never finds it already
-shown (`frontend/src/model/firstRunUnfinished.ts`). A page's `shell:avatar-flight {box, sentAt}` (the chat's
+place unseen. When the shell's page says a page may hold the avatar from its
+first draw (`system-interface-avatar-hold-possible-at-load`, from the answer at
+`first_run_provider_step_path`: in the chat's case, while a first-run welcome
+nobody has answered is among its chats), the avatar also starts unseen at the
+shell's load, until any page first says whether it holds it, or for 10 seconds
+when none does, so a page about to hold it never finds it already shown
+(`frontend/src/model/avatarHoldAtLoad.ts`). A page's `shell:avatar-flight {box}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
 small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The
 shell answers `shell:avatar-flight-taken {isTaken}`, and the page finishes on
 its own when the answer is no: the page hidden or covered, the avatar docked in
-the tray or drawn as an image design, the box off screen, a request heard more
-than half a second after the page asked (the page stops waiting for an answer
-after a second, so a later yes would show the character twice), or a flight
-already under way. Shortcuts are added, moved, and removed on the backdrop.
+the tray or drawn as an image design, the box off screen, or a flight already
+under way. Shortcuts are added, moved, and removed on the backdrop.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")

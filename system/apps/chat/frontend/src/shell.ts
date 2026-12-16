@@ -112,8 +112,9 @@ let isAvatarHoldReported: boolean | null = null;
 /** Tell the shell whether this page holds the workspace's avatar out of sight, drawing the agent's character itself
  *  (the first-run welcome): the first time, whatever it says, and after that when it has changed. */
 export function reportAvatarHold(isHeld: boolean): void {
-  // A framed page counts as off screen until the shell says shown, so a first no before then could be wrong, and
-  // would show the avatar for a moment to a shell that keeps it unseen until a page's first word.
+  // A framed page counts as off screen until it is told shown, by the shell or the chat root framing it, so a first no
+  // before then could be wrong, and would show the avatar for a moment to a shell that keeps it unseen until a page's
+  // first word.
   if (isAvatarHoldReported === null && !isHeld && !isShownKnown) return;
   if (isHeld === isAvatarHoldReported) return;
   isAvatarHoldReported = isHeld;
@@ -151,8 +152,8 @@ export function askAvatarFlight(box: PageBox, onAnswer: (isTaken: boolean) => vo
 // Whether the shell says this page is on screen: true until told otherwise on a top-level
 // visit, and false from the moment a framed page connects, until the shell says shown.
 let isShown = true;
-// Whether the page knows if it is on screen: at once on a top-level visit, and once the shell has said shown or hidden
-// for a framed page.
+// Whether the page knows if it is on screen: at once on a top-level visit, and for a framed page once it has been told
+// shown or hidden, by the shell or the chat root framing it.
 let isShownKnown = true;
 
 /** Whether this page is on screen, as the shell or the chat root framing it last said. */

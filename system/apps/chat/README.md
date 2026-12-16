@@ -108,12 +108,11 @@ observe`, its own supervised service) writes, and serves:
   one module the embed ratchet allows, hands them the shell's handshake and
   forwards their `minds:`, `shell:focused`, `shell:open`, `shell:draft-text`,
   `shell:message`, and `shell:open-link` messages, and their `shell:avatar-flight` with its
-  box put in the root's own viewport and its `sentAt` (when the page asked) as it came, and passes the desktop
-  app's answers to them
+  box put in the root's own viewport, and passes the desktop app's answers to them
   (`minds:provider-sign-in-ack`, `minds:permission-resolutions`) and the shell's
   `shell:avatar-flight-taken` back down. Their `shell:agent-working` and `shell:avatar-hold` it
-  keeps, and sends the shell one of each of its own for all of them, its first as soon as a
-  page has said anything (see "Telling the shell a reply is under way").
+  keeps, and sends the shell one of each of its own for all of them (see "Telling the shell a
+  reply is under way").
 - `GET /<chat-id>` (and `/<chat-id>.<agent-id>.<session-id>` for a subagent view): the
   chat document, the built `chat.html` with the chat's ids, its kind
   (`system-interface-chat-kind`), whether it is the welcome chat, the one a
@@ -1067,7 +1066,11 @@ The message moves the chat's tree as one the user sent would, so a slash command
 start. The shell covers the desktop with the provider page while it is owed. It hears that from the chat
 root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
 manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
-`{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
+`{"is_pending", "is_avatar_hold_possible_at_load"}`) as it serves its own page, so the cover is up from
+that page's first drawing. The second field is whether a first-run welcome nobody has answered
+(`AgentManager.is_any_listed_welcome_unanswered`) is among the chats this app lists, so a page of it
+may hold the floating avatar from its first draw; the shell keeps the avatar out of sight from its
+load until a page has said whether it does. The
 provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
 stands on that run's cream in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
 sets the page's surface and text tokens to them). It offers the lanes as
@@ -1303,8 +1306,7 @@ welcome's first message; each message then fades in whole as the character lands
 next one gliding it down a beat after the last could be read, and the agent's name comes in on its
 first landing. A beat after the last message it leaves. In a desktop shell whose avatar floats over
 the windows as the agent's character, the page asks the shell to fly it there (`askAvatarFlight`,
-`shell.ts`: `shell:avatar-flight` with the box it draws the character's body in and when it asked,
-which a shell takes only while the page still waits for its answer), and on a yes stops
+`shell.ts`: `shell:avatar-flight` with the box it draws the character's body in), and on a yes stops
 drawing its own at once while the shell draws one in the same spot and flies it into the avatar;
 the chat's own picture beside the first message fades in as it lands. Otherwise (no shell, a no, or
 no answer within a second) it slides straight back up to the face beside the first, easing in and
@@ -1313,10 +1315,13 @@ exactly as a later page draws it. From the first time the chat is drawn on scree
 still to play (before the transcript has loaded, and while the welcome waits for the provider page)
 until the shell takes its character to fly or the welcome is over, the page holds the floating
 avatar out of sight (`shell:avatar-hold`), and a flight keeps it out of sight until the character
-lands as it, so the avatar is never seen in its corner before the character flies into it. Every
-chat page tells the shell its first word on the hold, a no included, since a desktop loaded before
-the workspace's first run is over keeps the avatar out of sight until a page has said one; a framed
-page holds back a first no until the shell has said whether it is shown, since until then it cannot
+lands as it, so the avatar is never seen in its corner before the character flies into it. A chat's
+page (not a subagent view, which draws no welcome and says nothing of the hold) tells the shell its
+first word on the hold, a no included, and repeats its last word when a shell greets it: while a
+first-run welcome nobody has answered is among the chats this app lists, the provider step's answer
+says a page may hold the avatar from its first draw (above), and a desktop loaded then keeps the
+avatar out of sight until a page has said one. A framed page holds back a first no until it has been
+told whether it is shown (by the shell, or by the chat root framing it), since until then it cannot
 know whether its welcome is on screen. The
 character is the shared library's (`@imbue/workspace-ui/src/character/`), in the desktop character's
 colour (`--desk-avatar-color`, which the standard theme sets in the shell alone, to the workspace
@@ -1618,9 +1623,10 @@ it says nothing new. A chat whose agent is stopped, or whose create or switch to
 failed, has no reply on its way, so no turn is under way in it until a message is sent. The
 shell hears every page the chat root frames as the root, so the root does not pass the message
 on: it keeps each page's last word (`frontend/src/root/pageReports.ts`) and tells the
-shell `isWorking: true` while any page it holds says so and `false` once none does: first as
-soon as a page has said anything, then when that changes, and again, whatever it last told, when
-the shell greets the root. It keeps and tells the pages' `shell:avatar-hold` the same way. A page whose frame is
+shell `isWorking: true` while any page it holds says so and `false` once none does, when that
+changes, and again, whatever it last told, when the shell greets the root. It keeps and tells the
+pages' `shell:avatar-hold` the same way, its first word as soon as a page has said anything, a no
+included (a page's first word on working is always a yes). A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
 shell counts the message as the agent's work, since the avatar's status is prompt only for a
