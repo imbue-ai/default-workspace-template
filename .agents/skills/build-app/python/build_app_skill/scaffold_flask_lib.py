@@ -1018,7 +1018,7 @@ def test_the_app_describes_its_api_the_way_its_manifest_says() -> None:
 # is stated outright so the rule an app runs under is in its own manifest.
 # ``internal`` keeps a new app, which starts as a UI sketch, off every launcher,
 # desktop and share surface through every registration its program makes, until
-# ``app_build.py go-real`` deletes the line along with the sketch's scripts. No
+# ``app_build.py go-real`` deletes the line once the real app has passed its check. No
 # launch paths: the shell offers ``open`` at the app's root. No
 # ``default_shortcut``: the shell gives every desktop a shortcut of ``open``.
 # The ``[preview]`` table is the library's default for the name spelled out,

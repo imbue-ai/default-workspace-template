@@ -83,6 +83,8 @@ class _BuildRunner(app_build.Runner):
     codes: dict[tuple[str, ...], int] = field(default_factory=dict)
     reports: list[str] = field(default_factory=list)
     calls: list[list[str]] = field(default_factory=list)
+    # Whether the app's manifest hid it at each restart-and-check.
+    hidden_at_checks: list[bool] = field(default_factory=list)
     now: float = 0.0
 
     def run(self, argv: Sequence[str], **kwargs):
@@ -154,6 +156,7 @@ class _BuildRunner(app_build.Runner):
         return self._called([_MOCK_FRAME, "down", app_name])
 
     def restart_and_check(self, app_name: str, marker: str | None) -> int:
+        self.hidden_at_checks.append(_is_hidden(self.repo))
         return self._called(
             [
                 _RESTART_AND_CHECK,
@@ -937,7 +940,8 @@ def test_go_real_merges_the_build_removes_the_sketchs_scripts_and_swaps_the_wind
     assert (repo / _ASSETS / "page.html").read_text().startswith("<h1>Inbox</h1>")
     assert sorted(path.name for path in (repo / _ASSETS).iterdir()) == ["page.html"]
     assert not sample.parent.exists()
-    # The app restarts on a manifest that no longer hides it, and nothing else in the manifest moved.
+    # The real app is checked still hidden, and only then unhidden, with nothing else in the manifest moved.
+    assert runner.hidden_at_checks == [True]
     assert (repo / _MANIFEST).read_text() == _OPENABLE_MANIFEST
     assert _git(repo, "status", "--porcelain") == ""
     # Nothing of the build is left: no record, so a change from here on is only recorded, and no branch.
@@ -1006,6 +1010,40 @@ def test_a_sketch_scaffolded_before_its_manifest_declared_it_internal_still_goes
     ) == sorted(str(path) for path in scaffold_flask_lib.sketch_script_paths(_APP))
 
 
+def test_a_real_app_whose_unhiding_cannot_be_committed_stays_hidden_until_go_real_runs_again(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The sketch's scripts are gone by then, so for an app the lead built itself it is the manifest still
+    declaring ``internal`` that lets ``go-real`` run again."""
+    runner = _BuildRunner(repo)
+    assert runner.scaffold(["--name", _APP]) == 0
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "scaffold and sketch")
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text(
+        f"#!/bin/sh\ngit diff --cached --name-only | grep -qx '{_MANIFEST}' && exit 1\nexit 0\n"
+    )
+    hook.chmod(0o755)
+    runner.calls.clear()
+
+    assert app_build.go_real(_APP, repo, marker="inbox", runner=runner) == 1
+
+    assert runner.commands(_MOCK_FRAME, "down") == []
+    assert runner.commands(_OPEN_WINDOW) == []
+    assert not (repo / _ASSETS / "sketch.js").exists()
+    assert _is_hidden(repo)
+    assert _git(repo, "status", "--porcelain") == ""
+    assert "run `go-real` again" in capsys.readouterr().err
+
+    hook.unlink()
+    runner.calls.clear()
+    assert app_build.go_real(_APP, repo, marker="inbox", runner=runner) == 0
+    assert runner.commands(_OPEN_WINDOW) == [[_OPEN_WINDOW, _APP]]
+    assert (repo / _MANIFEST).read_text() == _OPENABLE_MANIFEST
+    assert _git(repo, "status", "--porcelain") == ""
+
+
 def test_go_real_refuses_before_the_worker_is_done_a_page_not_committed_and_a_control_still_not_built(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1055,6 +1093,8 @@ def test_a_real_app_that_does_not_load_cleanly_gets_its_sketch_back_until_it_is_
     ]
     assert (repo / _ASSETS / "sketch.js").is_file()
     assert (repo / _ASSETS / "sketch_routes.js").is_file()
+    # The app that failed its check was never on a launcher, a desktop or a share surface.
+    assert runner.hidden_at_checks == [True]
     assert _is_hidden(repo)
     assert _git(repo, "status", "--porcelain") == ""
     assert _is_finished(repo)

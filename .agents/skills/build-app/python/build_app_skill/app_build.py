@@ -47,14 +47,14 @@ itself. The sketch stays on screen meanwhile, since its script still answers the
 ``go-real`` swaps the real app in, once the worker has reported everything it was sent
 as built or the lead has taken the build over: it shows the sketch's window as
 finalizing, merges the worker's branch into the live checkout, deletes the sketch's
-scripts and takes ``internal`` off the app's manifest (which kept the app on no launcher,
-desktop or share surface while it was a sketch), restarts the app and checks that its
-page loads cleanly on the real routes, takes the sketch's frame down, opens the app's
-own window, and removes the worker and its branches. When the check fails it puts the
-sketch's scripts and the manifest's ``internal`` back and restarts the app on them, so
-the user is never left on a page that does not work. With no build under way it does
-the same for an app the lead built itself behind its sketch, which has no worker's
-build to merge or remove.
+scripts, restarts the app and checks that its page loads cleanly on the real routes,
+takes ``internal`` off the app's manifest (which kept the app on no launcher, desktop or
+share surface while it was a sketch), takes the sketch's frame down, opens the app's own
+window, and removes the worker and its branches. When the check fails it puts the
+sketch's scripts back and restarts the app on them, so the user is never left on a page
+that does not work, and the app was never unhidden. With no build under way it does the
+same for an app the lead built itself behind its sketch, which has no worker's build to
+merge or remove.
 
 ``stop`` drops the build: the worker and every branch the build made are destroyed with
 their work, and the record of changed requirements and the build's own directory (the
@@ -406,16 +406,45 @@ def _app_paths(app_name: str) -> list[str]:
     ]
 
 
-def _make_manifest_openable(app_name: str, repo_root: Path) -> bool:
-    """Take ``internal`` off the app's manifest, which the scaffold declared so that no launcher, desktop or share
-    surface shows the app while it is a sketch; True when the manifest declared it."""
+def _is_hidden_by_manifest(app_name: str, repo_root: Path) -> bool:
+    """Whether the app's manifest declares ``internal``, which the scaffold wrote so that no launcher, desktop or
+    share surface shows the app while it is a sketch."""
     path = repo_root / scaffold_flask_lib.manifest_path(app_name)
-    document = tomlkit.parse(path.read_text())
+    return path.is_file() and "internal" in tomlkit.parse(path.read_text())
+
+
+def _unhide_app(app_name: str, repo_root: Path, runner: Runner) -> int:
+    """Take ``internal`` off the app's manifest and commit that, once the real app has passed its check; the
+    frame's coming down then registers the app from the manifest as an ordinary app. A sketch scaffolded before
+    the manifest declared ``internal`` has nothing to take off."""
+    manifest = scaffold_flask_lib.manifest_path(app_name)
+    document = tomlkit.parse((repo_root / manifest).read_text())
     if "internal" not in document:
-        return False
+        return 0
     del document["internal"]
-    path.write_text(tomlkit.dumps(document))
-    return True
+    (repo_root / manifest).write_text(tomlkit.dumps(document))
+    code = _run(
+        runner,
+        [
+            "git",
+            "commit",
+            "--quiet",
+            "-m",
+            f"{app_name}: the real app is no longer hidden",
+            "--",
+            str(manifest),
+        ],
+        repo_root,
+    )
+    if code != 0:
+        _run(runner, ["git", "checkout", "HEAD", "--", str(manifest)], repo_root)
+        sys.stderr.write(
+            f"app build: the real {app_name} came up cleanly, but taking `internal` off "
+            f"{manifest} could not be committed (see above), so the app is still hidden "
+            "and the sketch's window still says it is being finalized. Fix what stopped "
+            "the commit, and run `go-real` again.\n"
+        )
+    return code
 
 
 def _uncommitted_app_changes(runner: Runner, app_name: str, checkout: Path) -> str:
@@ -1099,8 +1128,8 @@ def _files_marking_a_control_not_built(
 def _report_failed_swap(
     app_name: str, repo_root: Path, removal: str | None, runner: Runner
 ) -> None:
-    """After the real app failed its check: put back what ``removal`` took away (the sketch's scripts, and the
-    manifest's ``internal``), restart the app on them, and tell the lead where that leaves the app."""
+    """After the real app failed its check: put back the sketch's scripts that ``removal`` deleted, restart the
+    app on them, and tell the lead where that leaves the app."""
     if removal is None:
         restored = "there were no sketch's scripts to put back"
     elif (
@@ -1129,18 +1158,23 @@ def _report_failed_swap(
 def go_real(
     app_name: str, repo_root: Path, *, marker: str | None = None, runner: Runner
 ) -> int:
-    """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, take
-    ``internal`` off the app's manifest, restart the app and check its page, take the sketch's frame down, open
-    the app's window and remove the worker. A page that does not load cleanly on the real routes gets the
-    sketch's scripts and the manifest's ``internal`` back. With no build under way the app is one the lead
-    built itself behind its sketch, and there is no worker's build to merge or remove."""
+    """Swap the real app in for the sketch: merge the worker's build, delete the sketch's scripts, restart the
+    app and check its page, take ``internal`` off the app's manifest, take the sketch's frame down, open the
+    app's window and remove the worker. A page that does not load cleanly on the real routes gets the sketch's
+    scripts back, and the app stays hidden throughout. With no build under way the app is one the lead built
+    itself behind its sketch, and there is no worker's build to merge or remove."""
     record = read_record(app_name, repo_root)
     sketch_scripts = [
         str(path)
         for path in scaffold_flask_lib.sketch_script_paths(app_name)
         if (repo_root / path).is_file()
     ]
-    if record is None and not sketch_scripts:
+    # A manifest still declaring ``internal`` is a sketch whose swap stopped short of unhiding it.
+    if (
+        record is None
+        and not sketch_scripts
+        and not _is_hidden_by_manifest(app_name, repo_root)
+    ):
         return _refuse(
             f"no build of {app_name!r} is under way, and it is not a sketch: there is "
             "nothing to swap in."
@@ -1172,20 +1206,10 @@ def go_real(
         if code != 0:
             return code
     removal = None
-    # The manifest first: one that cannot be read or written leaves the sketch's scripts in place.
-    swapped = (
-        [str(scaffold_flask_lib.manifest_path(app_name))]
-        if _make_manifest_openable(app_name, repo_root)
-        else []
-    )
     if sketch_scripts:
         code = _run(runner, ["git", "rm", "--quiet", "--", *sketch_scripts], repo_root)
         if code != 0:
-            if swapped:
-                _run(runner, ["git", "checkout", "HEAD", "--", *swapped], repo_root)
             return code
-        swapped.extend(sketch_scripts)
-    if swapped:
         code = _run(
             runner,
             [
@@ -1195,18 +1219,22 @@ def go_real(
                 "-m",
                 f"{app_name}: the real routes take the sketch's place",
                 "--",
-                *swapped,
+                *sketch_scripts,
             ],
             repo_root,
         )
         if code != 0:
             # The running app loads the sketch's script only while the file is there, so it goes back at once.
-            _run(runner, ["git", "checkout", "HEAD", "--", *swapped], repo_root)
+            _run(runner, ["git", "checkout", "HEAD", "--", *sketch_scripts], repo_root)
             return code
         _, removal = _git_output(runner, ["rev-parse", "HEAD"], repo_root)
+    # The app restarts still hidden by its manifest: one that fails its check never reaches a launcher.
     code = runner.restart_and_check(app_name, marker)
     if code != 0:
         _report_failed_swap(app_name, repo_root, removal, runner)
+        return code
+    code = _unhide_app(app_name, repo_root, runner)
+    if code != 0:
         return code
     mock_frame.remove_sketch_data(app_name, repo_root)
     for show in (runner.take_frame_down, runner.open_window):
