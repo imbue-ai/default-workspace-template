@@ -347,8 +347,7 @@ function dropPendingDeleteOnNextUpdate(chatId: string): void {
   addChatsUpdatedListener(listener);
 }
 
-/** The rows a chat's menu offers, ending with ``trailingRows``: the element menu's rows for the element
- *  right-clicked, the reference rows for the phone header's kebab, and none for a row's kebab. */
+/** The rows a chat's menu offers, ending with ``trailingRows``. */
 export function rowMenuRows(
   attrs: RowMenuContext,
   row: ChatRow,

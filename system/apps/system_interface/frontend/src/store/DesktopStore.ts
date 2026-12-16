@@ -1386,7 +1386,7 @@ export class DesktopStore {
   }
 
   /** Whether a native menu shows for the right-clicks a page leaves alone (the element-reference-menu plan, section
-   *  11): the desktop app's, or a browser's. The shell's own element menu and each page's handshake follow it. */
+   *  11): the desktop app's, or a browser's. */
   getDrawsContextMenus(): boolean {
     return this.drawsContextMenus;
   }

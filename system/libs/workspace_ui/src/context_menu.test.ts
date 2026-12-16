@@ -77,8 +77,7 @@ function rightClick(element: Element, init: MouseEventInit = {}): MouseEvent {
 let parentWindow: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  // A page under test sits in a frame of the workspace, as every app's page does; the one test of a page in a tab of
-  // its own takes the frame away.
+  // A page under test sits in a frame of the workspace, as every app's page does.
   parentWindow = vi.spyOn(window, "parent", "get").mockReturnValue({} as Window);
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: vi.fn(async () => undefined), readText: vi.fn(async () => "") },

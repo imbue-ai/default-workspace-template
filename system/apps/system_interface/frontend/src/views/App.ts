@@ -167,8 +167,7 @@ type MenuSubject =
 
 /** Which menu is open and what it was opened for. Where it sits, and everything about taking it
  *  down, belongs to the menu component itself. A subject's menu reads the subject's own rows afresh on every
- *  render, and follows them with ``trailingRows``: the element menu's rows for the right-click, or the reference
- *  rows for a long press. */
+ *  render, and follows them with ``trailingRows``. */
 type OpenMenu =
   | { readonly kind: "window"; readonly windowId: string }
   | { readonly kind: "size"; readonly windowId: string }
@@ -1048,8 +1047,7 @@ export function App(): m.Component<AppAttrs> {
     return rows;
   }
 
-  /** A subject's own rows, or null when it has none for the viewer: it has gone, or it is the resource gauge and
-   *  the viewer is not the owner. */
+  /** A subject's own rows, or null when it has none for the viewer. */
   function rowsOfSubject(current: DesktopStore, subject: MenuSubject): ContextMenuRow[] | null {
     switch (subject.kind) {
       case "entry":

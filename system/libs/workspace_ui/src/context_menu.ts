@@ -63,8 +63,7 @@ interface ContextMenuBaseOptions {
   /** The page's last handshake, read at every right-click (so a getter); the scope of every reference. */
   handshake?: () => ContextMenuHandshake | null;
   /** Whether a native menu shows for a right-click the page leaves alone. When unset: yes on a page no chrome frames,
-   *  which is in a browser tab of its own, and the handshake's ``drawsContextMenus`` otherwise. The shell, which is no
-   *  frame's page, has it from its store. */
+   *  which is in a browser tab of its own, and the handshake's ``drawsContextMenus`` otherwise. */
   hasNativeMenu?: () => boolean;
   /** The scope of a reference, for a page that knows more than its handshake says (the shell, which is no
    *  frame's page); ``handshake`` when unset. */
