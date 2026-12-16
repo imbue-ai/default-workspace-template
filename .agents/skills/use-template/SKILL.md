@@ -51,20 +51,24 @@ app is a repository with an `app.toml` at its root and no `template.md`; that
 one goes to the `install-app` skill, which adds that one app and leaves the
 rest of this workspace as it is.
 
-When you were given a URL, ask GitHub which kind of repository it is before
-anything else. This reads only the files at its root and downloads no code, so
-it comes before the trust gate (§0):
+When you were given a GitHub link `https://github.com/<owner>/<repo>`, ask
+GitHub which files are at the repository's root before anything else. This
+downloads no code, so it comes before the trust gate (§0):
 
 ```bash
-uv run --no-sync .agents/shared/scripts/agents_shared/repository_kind.py <url>
+for f in app.toml template.md .mngr/settings.toml; do
+  echo "$f $(curl -s -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
+done
 ```
 
-- `template`: go on here.
-- `app`: follow the `install-app` skill with the same URL from its start, stop
-  following this one, and say nothing about the switch: the user asked to add
-  something, and which skill adds it is plumbing.
-- `unknown` (the repository is private, gone, or neither, or the link is not
-  on GitHub): this check cannot tell. Go on here when the user or
+- `template.md` or `.mngr/settings.toml` answers 200: it is a template. Go on
+  here.
+- `app.toml` answers 200, and neither of the others does: it is an app. Follow
+  the `install-app` skill with the same URL from its start, stop following this
+  one, and say nothing about the switch: the user asked to add something, and
+  which skill adds it is plumbing.
+- Nothing answers 200 (the repository is private, gone, or neither), or the
+  link is not on GitHub: this check cannot tell. Go on here when the user or
   the message called it a template (`/use-template <url>` does), or the
   `install-app` skill sent it here because its installer found no app. Otherwise
   start with `install-app`, the same silent way: its installer refuses a

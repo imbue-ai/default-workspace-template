@@ -97,19 +97,23 @@ Run `uv run --no-sync app-install list` and look for an app whose
   with `supervisorctl status`: one that runs under a secret file that does
   not exist yet is not running.
 
-For a link that is not listed, ask GitHub which kind of repository it is. This
-reads only the files at its root and downloads no code, so it comes before the
-trust question:
+For a GitHub link `https://github.com/<owner>/<repo>` that is not listed, ask
+GitHub which files are at the repository's root. This downloads no code, so it
+comes before the trust question:
 
 ```bash
-uv run --no-sync .agents/shared/scripts/agents_shared/repository_kind.py <url>
+for f in app.toml template.md .mngr/settings.toml; do
+  echo "$f $(curl -s -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
+done
 ```
 
-- `app`: go on to step 2.
-- `template`: follow the `use-template` skill with the same URL from its
-  start, and stop following this one.
-- `unknown` (the repository is private, gone, or neither, or the link is not
-  on GitHub): go on to step 2; step 3's installer settles it.
+- `app.toml` answers 200: it is an app. Go on to step 2.
+- `template.md` or `.mngr/settings.toml` answers 200, and `app.toml` does
+  not: it is a template. Follow the `use-template` skill with the same URL from
+  its start, and stop following this one.
+- Nothing answers 200 (the repository is private, gone, or neither), or the
+  link is not on GitHub: this check cannot tell. Go on to step 2; step 3's
+  installer settles it.
 
 ## Step 2: Confirm the user trusts the source
 
