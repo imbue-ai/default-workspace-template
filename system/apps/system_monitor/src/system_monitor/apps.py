@@ -6,7 +6,7 @@ ones, a few of which share the user priority, are the workspace itself and are n
 folder under ``system/apps/`` (named by its record; its ``.venv`` is a link into a cache shared with the other apps,
 so it is not counted) and its stored data under ``data/.apps/<name>/``, measured by one ``du`` that is reused for a
 minute, since the view polls and the figures change slowly. Its memory is the Apps row of the overview's breakdown,
-which this module reads from the snapshot every window shares.
+which the caller passes in from the snapshot every window shares.
 """
 
 from collections.abc import Mapping, Sequence
