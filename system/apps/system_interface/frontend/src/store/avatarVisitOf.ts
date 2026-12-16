@@ -8,18 +8,12 @@ import { AvatarVisit } from "../model/avatarVisit";
 import { shownWindowIdsOfApps } from "../reducers/desktopState";
 import type { DesktopStore } from "./DesktopStore";
 
-export function avatarVisitOf(
-  store: DesktopStore,
-  isMotionWelcome: () => boolean,
-  redraw: () => void,
-  schedule?: (callback: () => void, delayMs: number) => void,
-): AvatarVisit {
+export function avatarVisitOf(store: DesktopStore, isMotionWelcome: () => boolean, redraw: () => void): AvatarVisit {
   const visit = new AvatarVisit({
     shownWindowsOf: (apps) => shownWindowIdsOfApps(store.getState(), apps),
     isWindowSized: (windowId) => store.isWindowSized(windowId),
     isMotionWelcome,
     redraw,
-    schedule,
   });
   store.subscribe(() => visit.noteDesktop());
   return visit;
