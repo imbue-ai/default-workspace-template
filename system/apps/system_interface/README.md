@@ -210,9 +210,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   into place as the avatar spins out of its spot, spins in over the
   window's top-left corner, says two lines in a speech bubble at its right,
   and spins back home. A minimized checklist the work brings back is
-  introduced the same way; one already on screen is not. A press on the
-  desktop, the tour, a page holding or flying the avatar, or the window
-  leaving the screen ends the visit at once, the avatar home; when the
+  introduced the same way; one already on screen is not. A press on a
+  window's frame, a shortcut or a pinned entry, the tour, a page holding or
+  flying the avatar, or the window leaving the screen ends the visit at
+  once, the avatar home; when the
   avatar cannot visit (in the taskbar, an image design, or no room beside the
   window) the window slides in alone, and with reduced motion asked for
   nothing of it happens. The

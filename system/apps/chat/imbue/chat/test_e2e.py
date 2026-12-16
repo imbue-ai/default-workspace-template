@@ -6616,9 +6616,12 @@ def test_where_less_motion_is_asked_for_the_checklist_comes_up_as_it_did_with_no
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_a_click_on_the_desktop_during_the_avatars_visit_sends_it_home_at_once(tmp_path: Path, page: Page) -> None:
-    """A press anywhere on the desktop while the avatar visits the checklist ends the visit there and then: the
-    avatar back home, the bubble gone, and the checklist drawn as usual at the bottom-left."""
+def test_a_click_on_the_checklists_title_bar_during_the_avatars_visit_sends_it_home_at_once(
+    tmp_path: Path, page: Page
+) -> None:
+    """A press on a window's frame (here the checklist's title bar) while the avatar visits the checklist ends the
+    visit there and then: the avatar back home, the bubble gone, and the checklist drawn as usual at the
+    bottom-left."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         expect(_avatar_entry(page)).to_be_visible(timeout=15000)
