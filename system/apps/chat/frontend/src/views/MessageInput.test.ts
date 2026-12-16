@@ -2587,6 +2587,19 @@ describe("MessageInput switching harness", () => {
     (button!.attrs!.onclick as () => void)();
   }
 
+  it("keeps the focus in the composer through a press on either send button", () => {
+    /** Whether a mousedown on the button labelled `label` cancels its default, which moves the focus to it. */
+    function cancelsPress(rendered: unknown, label: string): boolean {
+      const preventDefault = vi.fn();
+      (findByAttr(rendered, "aria-label", label)!.attrs!.onmousedown as (event: unknown) => void)({ preventDefault });
+      return preventDefault.mock.calls.length === 1;
+    }
+    expect(cancelsPress(typeDraft(MessageInput(), "agent-1", "Carry on"), "Send message")).toBe(true);
+    mocks.switching.target = TARGET;
+    mocks.switching.pick = PICK;
+    expect(cancelsPress(typeDraft(MessageInput(), "agent-1", "Carry on in Codex"), "Switch and send")).toBe(true);
+  });
+
   it("reads Switch and send while a switch is armed, and says what the next message does", () => {
     mocks.switching.target = TARGET;
     mocks.switching.pick = PICK;
