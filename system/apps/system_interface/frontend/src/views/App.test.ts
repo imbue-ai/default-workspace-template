@@ -13,7 +13,6 @@ import { ONLY_DESKTOP_REASON } from "../model/failures";
 import type { Desktop, DesktopShortcut } from "../model/records";
 import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import {
-  AVATAR_FLIGHT_FRESH_MS,
   AVATAR_FLIGHT_MS,
   SHELL_AGENT_WORKING,
   SHELL_AVATAR_FLIGHT,
@@ -28,7 +27,7 @@ import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
-import { AVATAR_FIRST_WORD_WAIT_MS, FIRST_RUN_UNFINISHED_META_NAME } from "../model/firstRunUnfinished";
+import { AVATAR_FIRST_WORD_WAIT_MS, AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME } from "../model/avatarHoldAtLoad";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
@@ -2184,17 +2183,14 @@ describe("the agent's character flown from a page into the floating avatar", () 
     );
   }
 
-  /** Ask from win-1's page, at ``sentAt``, to fly the character it draws in ``box``; answers what the page was told. */
-  function askToFly(
-    box: { left: number; top: number; width: number; height: number },
-    sentAt: number = Date.now(),
-  ): unknown[] {
+  /** Ask from win-1's page to fly the character it draws in ``box``; answers what the page was told. */
+  function askToFly(box: { left: number; top: number; width: number; height: number }): unknown[] {
     const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
     const answers: unknown[] = [];
     (frame.contentWindow as Window).postMessage = ((message: { type?: string; isTaken?: unknown }) => {
       if (message.type === SHELL_AVATAR_FLIGHT_TAKEN) answers.push(message.isTaken);
     }) as Window["postMessage"];
-    fromPage({ type: SHELL_AVATAR_FLIGHT, box, sentAt });
+    fromPage({ type: SHELL_AVATAR_FLIGHT, box });
     return answers;
   }
 
@@ -2228,12 +2224,12 @@ describe("the agent's character flown from a page into the floating avatar", () 
     expect(entry.classList).not.toContain("invisible");
   });
 
-  describe("in a workspace whose first run is not over", () => {
+  describe("on a page that says whether a page may hold the avatar from its load", () => {
     let meta: HTMLMetaElement | null = null;
 
-    /** The App mounted again over a page that says the first run is not over, as the shell's server writes it. */
-    async function mountInFirstRun(): Promise<void> {
-      meta = Object.assign(document.createElement("meta"), { name: FIRST_RUN_UNFINISHED_META_NAME, content: "true" });
+    /** The App mounted again over a page whose tag says ``content``, as the shell's server writes it. */
+    async function mountWithHoldPossibleAtLoad(content: "true" | "false"): Promise<void> {
+      meta = Object.assign(document.createElement("meta"), { name: AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME, content });
       document.head.append(meta);
       unmountViews();
       await mountApp();
@@ -2244,8 +2240,14 @@ describe("the agent's character flown from a page into the floating avatar", () 
       meta = null;
     });
 
+    it("shows the avatar from the shell's load when the page says no page may hold it", async () => {
+      await mountWithHoldPossibleAtLoad("false");
+
+      expect(floatTheCharacter().classList).not.toContain("invisible");
+    });
+
     it("keeps the avatar out of sight from the shell's load until a page has said it holds nothing", async () => {
-      await mountInFirstRun();
+      await mountWithHoldPossibleAtLoad("true");
       const entry = floatTheCharacter();
       expect(entry.classList).toContain("invisible");
 
@@ -2255,7 +2257,7 @@ describe("the agent's character flown from a page into the floating avatar", () 
     });
 
     it("keeps it out of sight on through a page that holds it from its first word", async () => {
-      await mountInFirstRun();
+      await mountWithHoldPossibleAtLoad("true");
       const entry = floatTheCharacter();
 
       fromPage({ type: SHELL_AVATAR_HOLD, isHeld: true });
@@ -2269,7 +2271,7 @@ describe("the agent's character flown from a page into the floating avatar", () 
     });
 
     it("shows the avatar once no page has said anything for the wait", async () => {
-      await mountInFirstRun();
+      await mountWithHoldPossibleAtLoad("true");
       const entry = floatTheCharacter();
 
       vi.advanceTimersByTime(AVATAR_FIRST_WORD_WAIT_MS - 1);
@@ -2281,19 +2283,8 @@ describe("the agent's character flown from a page into the floating avatar", () 
     });
   });
 
-  it("shows the avatar from the shell's load once the first run is over", () => {
-    // The App the suite mounts reads a page that says nothing of the first run.
+  it("shows the avatar from the shell's load on a page that says nothing of a hold at load", () => {
     expect(floatTheCharacter().classList).not.toContain("invisible");
-  });
-
-  it("refuses a flight it hears too long after the page asked, as the page may have given up on the answer", () => {
-    const entry = floatTheCharacter();
-
-    expect(askToFly({ left: 300, top: 400, width: 96, height: 96 }, Date.now() - AVATAR_FLIGHT_FRESH_MS - 1)).toEqual([
-      false,
-    ]);
-    expect(flier()).toBeNull();
-    expect(entry.classList).not.toContain("invisible");
   });
 
   it("refuses a flight from a box off the screen, and with no floating character to land as", () => {

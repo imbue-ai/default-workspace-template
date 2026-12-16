@@ -111,6 +111,7 @@ from imbue.chat.config import Config
 from imbue.chat.errors import ChatAppError
 from imbue.chat.event_queues import AgentEventQueues
 from imbue.chat.first_run_tree import FirstRunTreeStep
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_LEARN_LABEL
 from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import write_first_run_tree
@@ -4819,7 +4820,10 @@ def test_a_first_run_chat_owes_the_provider_page_until_the_owner_leaves_it(tmp_p
 
     assert client.post("/api/first-run/provider-step/done").status_code == 200
     assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
-    assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": False}
+    assert client.get("/api/first-run/provider-step").get_json() == {
+        "is_pending": False,
+        "is_avatar_hold_possible_at_load": True,
+    }
     # Finished for good: a manager built over the same files, as after a restart, still reads it finished.
     assert (
         AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path).is_first_run_provider_step_pending()
@@ -8700,7 +8704,8 @@ def test_the_path_the_manifest_names_says_whether_the_first_runs_provider_page_i
     tmp_path: Path,
 ) -> None:
     """The shell asks the manifest's ``first_run_provider_step_path`` as it serves its own page, and reads
-    ``is_pending`` out of what comes back."""
+    ``is_pending`` and ``is_avatar_hold_possible_at_load`` out of what comes back: the second is true while the
+    welcome of a first-run chat this app lists is unanswered, whatever the provider page."""
     path = load_manifest(Path(__file__).resolve().parents[2] / "app.toml").first_run_provider_step_path
     assert path is not None
     agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path)
@@ -8708,11 +8713,20 @@ def test_the_path_the_manifest_names_says_whether_the_first_runs_provider_page_i
     client = create_application(build_test_state(agent_manager=agent_manager)).test_client()
 
     before = client.get(path)
-    _first_run_chat_id(agent_manager)
+    chat_id = _first_run_chat_id(agent_manager)
     owed = client.get(path)
+    assert client.post("/api/first-run/provider-step/done").status_code == 200
+    left = client.get(path)
+    agent_manager.advance_first_run_tree(ChatId(chat_id), START_DESCRIBE_LABEL)
+    answered = client.get(path)
 
-    assert (before.status_code, before.get_json()) == (200, {"is_pending": False})
-    assert (owed.status_code, owed.get_json()) == (200, {"is_pending": True})
+    assert (before.status_code, before.get_json()) == (
+        200,
+        {"is_pending": False, "is_avatar_hold_possible_at_load": False},
+    )
+    assert (owed.status_code, owed.get_json()) == (200, {"is_pending": True, "is_avatar_hold_possible_at_load": True})
+    assert left.get_json() == {"is_pending": False, "is_avatar_hold_possible_at_load": True}
+    assert answered.get_json() == {"is_pending": False, "is_avatar_hold_possible_at_load": False}
 
 
 def test_the_path_the_manifest_names_reads_and_changes_the_cloud_connections_setting_as_the_shell_asks(

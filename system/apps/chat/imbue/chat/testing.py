@@ -2217,6 +2217,7 @@ def running_workspace(
     is_chat_pinned: bool = False,
     # The chat row's message handlers, each as ``(type, path)``, for a test that has the shell relay one to the chat.
     chat_message_handlers: Sequence[tuple[str, str]] = (),
+    is_first_run_provider_step_declared: bool = False,
 ) -> Generator[RunningWorkspace, None, None]:
     """Serve the shell and this chat app together, the way a workspace runs them, over fakes.
 
@@ -2235,6 +2236,8 @@ def running_workspace(
     (``AgentManager._adopt_initial_listing``). ``is_chat_pinned`` registers the chat with its ``[pin]`` as
     ``app.toml`` declares it, so every desktop holds one chat root window, minimized until something shows it.
     ``chat_message_handlers`` registers the chat for those message types, which the shell then posts to it.
+    ``is_first_run_provider_step_declared`` registers the chat with the ``first_run_provider_step_path`` ``app.toml``
+    declares, so the shell asks the chat about the first run as it serves its page.
     """
     # Held until the servers adopt them: the setup below binds and connects in this process, and a port picked and
     # given back could be handed to any of those.
@@ -2309,6 +2312,7 @@ def running_workspace(
                 message_handlers=chat_message_handlers,
                 suggestion_settings_path="/api/settings/suggestions",
                 cloud_connections_path="/api/cloud-connections",
+                first_run_provider_step_path="/api/first-run/provider-step" if is_first_run_provider_step_declared else None,
                 launch_presets={
                     "main": {"target": "main_chat"},
                     "new": {"target": "new_chat"},

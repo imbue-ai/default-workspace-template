@@ -71,15 +71,14 @@ from imbue.system_interface.shell.data_types import PopOutStateReport
 from imbue.system_interface.shell.errors import ClientNotFoundError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import ShellStateError
-from imbue.system_interface.shell.first_run_provider_step import FirstRunPageApp
-from imbue.system_interface.shell.first_run_provider_step import app_owing_first_run_provider_page
+from imbue.system_interface.shell.first_run_provider_step import FirstRunProviderStepAnswer
+from imbue.system_interface.shell.first_run_provider_step import ask_first_run_provider_step
 from imbue.system_interface.shell.keybindings_routes import register_keybindings_routes
 from imbue.system_interface.shell.route_helpers import HTTP_NOT_FOUND
 from imbue.system_interface.shell.route_helpers import IMAGE_CONTENT_SECURITY_POLICY
 from imbue.system_interface.shell.route_helpers import request_identity
 from imbue.system_interface.shell.routes import register_shell_routes
 from imbue.system_interface.shell.state import ShellState
-from imbue.system_interface.shell.tour import FIRST_RUN_UNFINISHED_META_TAG
 from imbue.system_interface.shell.tour import ONBOARDING_MEDIA_ORIGIN
 from imbue.system_interface.update_staleness import PREVIEW_META_CONTENT
 from imbue.system_interface.update_staleness import PREVIEW_META_TAG
@@ -392,24 +391,45 @@ def _inject_preview_meta_tag(html_content: str, is_preview: bool) -> str:
 # of the app's name, origin label and loopback URL (``FIRST_RUN_PROVIDER_APP_META_TAG`` in the frontend's
 # model/firstRunCover.ts). Absent when no page is owed.
 FIRST_RUN_PROVIDER_APP_META_TAG: Final[str] = "system-interface-first-run-provider-app"
+# The meta tag that says whether a page may hold the floating avatar out of sight from its first draw, ``true`` or
+# ``false``, so the shell keeps the avatar unseen from its load until a page has said whether it holds it
+# (``AVATAR_HOLD_POSSIBLE_AT_LOAD_META_NAME`` in the frontend's model/avatarHoldAtLoad.ts). Absent from a preview
+# shell's page.
+AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG: Final[str] = "system-interface-avatar-hold-possible-at-load"
 
 
-def _app_owing_first_run_provider_page() -> FirstRunPageApp | None:
-    """The app whose first-run provider page this page covers the desktop with from the start, if any.
+def _ask_first_run_provider_step() -> FirstRunProviderStepAnswer | None:
+    """What the app that serves the first run's provider page says as this page is served, or None when it is not
+    asked.
 
-    Asked per built-shell request, of the app that serves the page. The page is the owner's, so nobody else's
-    request asks. Skipped for ``HEAD``, which carries no page for the tag to sit in, and for a preview shell, whose
-    page draws no cover.
+    Asked per built-shell request, whoever it is for: a page of the app may hold the avatar for any viewer. Skipped
+    for ``HEAD``, which carries no page for a tag to sit in, and for a preview shell, whose page draws no cover and
+    holds no avatar back.
     """
-    if request.method == "HEAD" or get_state().is_preview or not request_identity().owner:
+    if request.method == "HEAD" or get_state().is_preview:
         return None
-    return app_owing_first_run_provider_page(get_state().shell.inventory.entries())
+    return ask_first_run_provider_step(get_state().shell.inventory.entries())
 
 
-def _inject_first_run_provider_app_meta_tag(html_content: str, app: FirstRunPageApp | None) -> str:
+def _inject_first_run_provider_app_meta_tag(html_content: str, answer: FirstRunProviderStepAnswer | None) -> str:
+    """Name the app whose provider page this page covers the desktop with from the start; only on the owner's page,
+    since the page is the owner's."""
+    if answer is None or not request_identity().owner:
+        return html_content
+    app = answer.app_owing_provider_page
     if app is None:
         return html_content
     return inject_meta_tag(html_content, FIRST_RUN_PROVIDER_APP_META_TAG, app.model_dump_json())
+
+
+def _inject_avatar_hold_possible_at_load_meta_tag(html_content: str, answer: FirstRunProviderStepAnswer | None) -> str:
+    if answer is None:
+        return html_content
+    return inject_meta_tag(
+        html_content,
+        AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG,
+        "true" if answer.is_avatar_hold_possible_at_load else "false",
+    )
 
 
 def _root_path() -> str:
@@ -429,12 +449,9 @@ def _index() -> Response:
         html_content = inject_install_tags(html_content, state.workspace_name.resolve(), root_path)
         html_content = _inject_update_staleness_meta_tag(html_content, staleness)
         html_content = _inject_preview_meta_tag(html_content, state.is_preview)
-        html_content = inject_meta_tag(
-            html_content,
-            FIRST_RUN_UNFINISHED_META_TAG,
-            "false" if state.shell.tour.read().is_checklist_offered else "true",
-        )
-        html_content = _inject_first_run_provider_app_meta_tag(html_content, _app_owing_first_run_provider_page())
+        first_run_answer = _ask_first_run_provider_step()
+        html_content = _inject_first_run_provider_app_meta_tag(html_content, first_run_answer)
+        html_content = _inject_avatar_hold_possible_at_load_meta_tag(html_content, first_run_answer)
         return document_response(html_content, is_frontend_built=True)
     return _frontend_not_built_response(index_path)
 

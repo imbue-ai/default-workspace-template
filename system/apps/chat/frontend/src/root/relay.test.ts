@@ -356,27 +356,13 @@ describe("a page's avatar flight", () => {
     document.body.replaceChildren();
   });
 
-  it("goes up with its box put in the root's viewport, by where the page's frame is drawn, and when it was asked", () => {
+  it("goes up with its box put in the root's viewport, by where the page's frame is drawn", () => {
     const { parent, inner, answers } = rootWithFrameAt({ left: 280, top: 48, width: 720, height: 600 });
 
-    deliver(
-      {
-        type: "shell:avatar-flight",
-        box: { left: 32, top: 120, width: 19.2, height: 19.2 },
-        sentAt: 1_700_000_000_000,
-      },
-      inner,
-    );
+    deliver({ type: "shell:avatar-flight", box: { left: 32, top: 120, width: 19.2, height: 19.2 } }, inner);
 
     expect(parent.postMessage.mock.calls).toEqual([
-      [
-        {
-          type: "shell:avatar-flight",
-          box: { left: 312, top: 168, width: 19.2, height: 19.2 },
-          sentAt: 1_700_000_000_000,
-        },
-        "*",
-      ],
+      [{ type: "shell:avatar-flight", box: { left: 312, top: 168, width: 19.2, height: 19.2 } }, "*"],
     ]);
     expect(answers).toEqual([]);
   });

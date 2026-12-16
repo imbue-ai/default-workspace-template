@@ -265,13 +265,22 @@ class FirstRunProviderStepResponse(FrozenModel):
     is_pending: bool = Field(
         description="Whether the first run's provider page is still owed to the workspace's owner"
     )
+    is_avatar_hold_possible_at_load: bool = Field(
+        description="Whether a page of this app may hold the workspace's avatar out of sight from its first draw "
+        "(shell:avatar-hold): a first-run welcome nobody has answered is among the chats the app lists"
+    )
 
 
 def read_first_run_provider_step() -> Response:
-    """``GET /api/first-run/provider-step``: whether the first run's provider page is still owed, which the shell
-    asks as it serves its own page (the manifest's ``first_run_provider_step_path``)."""
+    """``GET /api/first-run/provider-step``: whether the first run's provider page is still owed, and whether a page
+    of this app may hold the workspace's avatar out of sight from its first draw, which the shell asks as it serves
+    its own page (the manifest's ``first_run_provider_step_path``)."""
+    agent_manager = get_state().agent_manager
     return model_response(
-        FirstRunProviderStepResponse(is_pending=get_state().agent_manager.is_first_run_provider_step_pending())
+        FirstRunProviderStepResponse(
+            is_pending=agent_manager.is_first_run_provider_step_pending(),
+            is_avatar_hold_possible_at_load=agent_manager.is_any_listed_welcome_unanswered(),
+        )
     )
 
 

@@ -26,7 +26,7 @@ import {
   sendToEmbedder,
   setEmbedderMessageHandler,
 } from "@imbue/workspace-ui/src/embed";
-import { AVATAR_FLIGHT_ANSWER_WAIT_MS, connectToShell } from "@imbue/workspace-ui/src/app_contract";
+import { connectToShell } from "@imbue/workspace-ui/src/app_contract";
 import type { PageBox, ShellConnection, ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import type { ShareSettingsCoachMark } from "@imbue/workspace-ui/src/embed";
 import { getShellConnection, setShellConnection } from "./shellConnection";
@@ -119,6 +119,10 @@ export function reportAvatarHold(isHeld: boolean): void {
   isAvatarHoldReported = isHeld;
   getShellConnection()?.avatarHold(isHeld);
 }
+
+/** How long the page waits for the shell's answer to a flight before it takes no answer for a no: a shell that does
+ *  not know the message never answers. */
+const AVATAR_FLIGHT_ANSWER_WAIT_MS = 1000;
 
 // The answer the page is waiting for to its last flight; null while it waits for none.
 let takeAvatarFlightAnswer: ((isTaken: boolean) => void) | null = null;

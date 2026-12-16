@@ -30,9 +30,6 @@ TOUR_FILENAME: Final[str] = "tour.json"
 OFFER_TOUR_FILENAME: Final[str] = "offer_tour"
 TOUR_FILE_VERSION: Final[int] = 1
 TOUR_ROUTE: Final[str] = "/api/tour"
-# The meta tag on the shell's page that says whether the workspace's first run is not over yet: the shell has not put
-# the onboarding checklist up (``TourProgress.is_checklist_offered``), so a first-run welcome may still play.
-FIRST_RUN_UNFINISHED_META_TAG: Final[str] = "system-interface-first-run-unfinished"
 # Where the tour's pictures are hosted (the new-onboarding spec, section 3.5); the shell's page policy admits
 # images from it, since the default admits only the page's own origin.
 ONBOARDING_MEDIA_ORIGIN: Final[str] = "https://onboarding-media.imbueminds.com"

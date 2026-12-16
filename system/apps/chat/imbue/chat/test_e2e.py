@@ -125,6 +125,7 @@ from imbue.chat.testing import write_background_task_marker
 from imbue.mngr.errors import SendFailureKind
 from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY as SHELL_STATIC_DIRECTORY
+from imbue.system_interface.server import AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG
 from imbue.system_interface.shell.desktops import DEFAULT_DESKTOP_NAME
 from imbue.system_interface.shell.desktops import slugify_desktop_name
 from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
@@ -1566,23 +1567,64 @@ _RECORD_WHETHER_THE_AVATAR_SHOWS_BEFORE_THE_FLIGHT_SCRIPT = """
 })();
 """
 
+# Installed before the desktop's scripts run, in the desktop's own document: records whether the floating avatar was
+# shown in the first frame it was drawn in, into ``window.__avatarShownWhenFirstDrawn`` (null until it is drawn).
+_RECORD_WHETHER_THE_AVATAR_SHOWS_WHEN_FIRST_DRAWN_SCRIPT = """
+(() => {
+  if (window.top !== window) return;
+  window.__avatarShownWhenFirstDrawn = null;
+  const step = () => {
+    const entry = document.querySelector('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]');
+    if (entry !== null) {
+      window.__avatarShownWhenFirstDrawn = getComputedStyle(entry).visibility !== 'hidden';
+      return;
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+})();
+"""
+
+_AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS = (
+    f"() => document.querySelector('meta[name=\"{AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG}\"]')"
+    "?.getAttribute('content') ?? null"
+)
+
 
 @pytest.mark.timeout(120, func_only=False)
-def test_a_desktop_loaded_before_the_first_run_is_over_never_shows_the_avatar_before_the_welcome_flies_into_it(
+def test_a_desktop_loaded_while_the_welcome_is_unanswered_never_shows_the_avatar_before_the_welcome_flies_into_it(
     tmp_path: Path, page: Page
 ) -> None:
-    """A desktop that loads while a new workspace's first run is not over, as on a reload in the middle of it, keeps
-    its floating avatar out of sight from its first frame: the first-run chat's welcome then plays and flies its
-    character into the avatar, which is never seen in its corner before that."""
+    """A desktop that loads while a first-run chat's welcome is unanswered, as in a second browser, keeps its
+    floating avatar out of sight from its first frame: the welcome then plays and flies its character into the
+    avatar, which is never seen in its corner before that."""
     page.add_init_script(_RECORD_WHETHER_THE_AVATAR_SHOWS_BEFORE_THE_FLIGHT_SCRIPT)
-    with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        server.state_dir.mkdir(parents=True, exist_ok=True)
-        (server.state_dir / OFFER_TOUR_FILENAME).touch()
+    with running_workspace(tmp_path, is_chat_pinned=True, is_first_run_provider_step_declared=True) as server:
         _open_first_run_chat_past_the_provider_page(page, server)
 
+        assert page.evaluate(_AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS) == "true"
         page.wait_for_function("() => window.__avatarShownBeforeTheFlight !== null", timeout=30000)
         assert page.evaluate("() => window.__avatarShownBeforeTheFlight") is False, (
             "the avatar showed in its corner before the welcome's character flew into it"
+        )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_desktop_loaded_once_the_welcome_is_answered_shows_the_avatar_from_its_first_frame(
+    tmp_path: Path, page: Page
+) -> None:
+    page.add_init_script(_RECORD_WHETHER_THE_AVATAR_SHOWS_WHEN_FIRST_DRAWN_SCRIPT)
+    with running_workspace(tmp_path, is_chat_pinned=True, is_first_run_provider_step_declared=True) as server:
+        manager = server.chat_state.agent_manager
+        chat_id = ChatId(manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        finish_provider_step(manager.chat_files_root)
+        manager.advance_first_run_tree(chat_id, START_DESCRIBE_LABEL)
+        _land(page, server)
+
+        assert page.evaluate(_AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS) == "false"
+        page.wait_for_function("() => window.__avatarShownWhenFirstDrawn !== null", timeout=15000)
+        assert page.evaluate("() => window.__avatarShownWhenFirstDrawn") is True, (
+            "the avatar was out of sight when the desktop first drew it, with no welcome left to play"
         )
 
 

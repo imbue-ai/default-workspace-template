@@ -22,7 +22,7 @@ import { installElementContextMenu } from "@imbue/workspace-ui/src/context_menu"
 import { elementReferenceRows } from "@imbue/workspace-ui/src/context_menu_rows";
 import { describeElement } from "@imbue/workspace-ui/src/element_reference";
 import type { ReferenceScope } from "@imbue/workspace-ui/src/element_reference";
-import { AVATAR_FIRST_WORD_WAIT_MS, isFirstRunUnfinished } from "../model/firstRunUnfinished";
+import { AVATAR_FIRST_WORD_WAIT_MS, isAvatarHoldPossibleAtLoad } from "../model/avatarHoldAtLoad";
 import { fetchWallpapers, wallpaperBackgroundImage } from "../model/api";
 import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
@@ -273,10 +273,10 @@ export function App(): m.Component<AppAttrs> {
   let avatarChooser: AvatarChooserState | null = null;
   /** Whether any page holds the avatar out of sight (``shell:avatar-hold``). */
   let isAvatarHeldByPages = false;
-  /** Whether the avatar waits out of sight for a page's first word on holding it: from the shell's load in a workspace
-   *  whose first run is not over, so a welcome about to play never finds the avatar already shown, until a page has
-   *  said anything of holding it or ``AVATAR_FIRST_WORD_WAIT_MS`` has passed. */
-  let isAvatarAwaitingFirstWord = isFirstRunUnfinished();
+  /** Whether the avatar waits out of sight for a page's first word on holding it: from the shell's load on a page that
+   *  says a page may hold it from its first draw, so such a page never finds the avatar already shown, until a page
+   *  has said anything of holding it or ``AVATAR_FIRST_WORD_WAIT_MS`` has passed. */
+  let isAvatarAwaitingFirstWord = isAvatarHoldPossibleAtLoad();
   let avatarFirstWordTimer: ReturnType<typeof setTimeout> | null = isAvatarAwaitingFirstWord
     ? setTimeout(() => endAvatarFirstWordWait(), AVATAR_FIRST_WORD_WAIT_MS)
     : null;
