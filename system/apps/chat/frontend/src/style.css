@@ -981,8 +981,10 @@
 }
 
 /* The words that switch the placement off show while the pointer is anywhere over the strip, or the keyboard's
-   focus is in it; where nothing hovers (a touchscreen) they are always there. */
+   focus is in it; where nothing hovers (a touchscreen) they are always there. They end 2px short of the pills'
+   edge, clear of a pill's rounded corner. */
 .suggestion-strip-disable {
+  margin-right: 2px;
   opacity: 0;
 }
 

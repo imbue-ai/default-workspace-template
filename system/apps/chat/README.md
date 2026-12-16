@@ -1057,7 +1057,7 @@ on one.
 A new workspace's first chat opens on the chat app's own words, `FIRST_RUN_WELCOME`
 (the agent introducing itself, what Studio is for, and "**How do you want to start?**"). Opening it owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
-(below), "Describe what you want to make", "See what others have made" and "Learn about Studio",
+(below), "Describe what you want to make" (the recommended one), "See what others have made" and "Learn about Studio",
 under the last seeded turn, with the step its first conversation stands at (the tree,
 below). The turn a handover brings follows the welcome, so the suggestions sit under it. A first-run
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
@@ -1179,7 +1179,7 @@ chat's folder, `data/.apps/chat/chats/<chat-id>/suggestions.json`:
   "after_event_id": "<the event id of the assistant message these follow>",
   "source": "fixed",
   "suggestions": [
-    {"suggestion_id": "start-describe", "label": "Describe what you want to make", "action": null, "is_recommended": false}
+    {"suggestion_id": "start-describe", "label": "Describe what you want to make", "action": null, "is_recommended": true}
   ]
 }
 ```
@@ -1254,8 +1254,8 @@ except under reduced motion. The pills rise into place over 200 ms (`--duration-
 layer below, which clips them as they rise, so the rise never adds to the transcript's scroll.
 
 The line (`suggestion-line`) is small, in the control face and the subtle text colour. At its
-start is what the suggestions are called; at its far end, where the pills end, the word that
-switches the placement off ("Disable"), for the workspace's owner, while the pills are shown. That
+start is what the suggestions are called; at its far end, 2px short of where the pills end, the
+word that switches the placement off ("Disable"), for the workspace's owner, while the pills are shown. That
 word appears when the pointer is on the strip or the keyboard's focus is in it, and is always
 there where there is no pointer to hover with.
 

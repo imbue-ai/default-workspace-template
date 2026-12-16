@@ -628,9 +628,9 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
     assert _box(footer) == footer_box, "the footer keeps its box"
     assert _box(composer) == composer_box, "the composer does not move"
     # The button that hides the suggestions starts the line, and the word that switches them off ends it, where
-    # the pills end. That word waits until the pointer is on the strip.
+    # the pills end, 2px short of their edge. That word waits until the pointer is on the strip.
     assert _box(toggle)["left"] < _box(disable)["left"]
-    assert abs(_box(disable)["right"] - _box(pills.first)["right"]) < 1
+    assert abs(_box(pills.first)["right"] - 2 - _box(disable)["right"]) < 1
     expect(disable).to_have_css("opacity", "0")
     strip.hover()
     expect(disable).to_have_css("opacity", "1")
@@ -734,7 +734,7 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
         _assert_pills_are_a_numbered_list_at_the_left(pills, column)
         _assert_pill_words_start_where_the_composers_text_does(pills, chat)
         assert _box(line)["bottom"] <= _box(pills.first)["top"]
-        assert abs(_box(disable)["right"] - _box(pills.first)["right"]) < 1
+        assert abs(_box(pills.first)["right"] - 2 - _box(disable)["right"]) < 1
         assert _box(pills.last)["bottom"] <= _box(footer)["top"]
         strip.hover()
         expect(disable).to_have_css("opacity", "1")
@@ -1201,6 +1201,8 @@ def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
     its face beside the first message shown, and no character."""
     pills = chat.locator(".suggestion-layer .suggestion-pill")
     expect(pills).to_have_text(_START_LABELS, timeout=20000)
+    # The one that starts on something to make is the recommended one, and the only one.
+    expect(chat.locator(".suggestion-layer .suggestion-pill--recommended")).to_have_text([START_DESCRIBE_LABEL])
     messages = chat.locator(".message-assistant")
     expect(messages).to_have_count(len(_WELCOME_MESSAGE_STARTS))
     for index, text in enumerate(_WELCOME_MESSAGE_STARTS):

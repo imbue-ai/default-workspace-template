@@ -230,7 +230,7 @@ def test_the_first_run_welcome_is_the_agents_introduction_ending_on_how_to_start
     ]
 
 
-def test_the_start_suggestions_follow_the_welcomes_last_turn_and_recommend_none() -> None:
+def test_the_start_suggestions_follow_the_welcomes_last_turn_and_recommend_describing_what_to_make() -> None:
     """The page shows a set only under the message it names, so the set names the seed's last event."""
     suggestions = first_run_start_suggestions(_CHAT_ID, FIRST_RUN_WELCOME)
 
@@ -238,7 +238,7 @@ def test_the_start_suggestions_follow_the_welcomes_last_turn_and_recommend_none(
     assert suggestions.after_event_id == seed_event_id(_CHAT_ID, 2)
     assert suggestions.after_event_id == seed_events(_CHAT_ID, FIRST_RUN_WELCOME, _CREATED_AT)[-1]["event_id"]
     assert [(each.suggestion_id, each.label, each.is_recommended) for each in suggestions.suggestions] == [
-        ("start-describe", "Describe what you want to make", False),
+        ("start-describe", "Describe what you want to make", True),
         ("start-showcase", "See what others have made", False),
         ("start-learn", "Learn about Studio", False),
     ]
