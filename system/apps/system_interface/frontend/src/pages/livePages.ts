@@ -1292,6 +1292,7 @@ export class LivePagesLayer implements PageDriver {
   /** Lay a page over an overview tile's box: at the size its window renders at (the box over the scale), scaled
    *  down from the box's top-left corner to fill it, inert, above the overview's scrim. */
   private showScaled(page: LivePage, box: HostRect, scale: number): void {
+    this.markArrival(page, null);
     const style = page.wrapper.style;
     style.left = `${box.left}px`;
     style.top = `${box.top}px`;

@@ -3345,6 +3345,17 @@ describe("the overview (the multiplayer spec, section 8.2)", () => {
     expect(isParked(wrapperOf("win-2"))).toBe(true);
   });
 
+  it("draws a page whose window was coming on screen by itself over its tile as usual", () => {
+    pageArrivals.set("win-1", "held");
+    layer.reconcile();
+    expect(wrapperOf("win-1").getAttribute("data-page-arrival")).toBe("held");
+
+    renderTiles();
+    layer.setOverview({ scaleOf: () => 0.5 });
+    layer.reconcile();
+    expect(wrapperOf("win-1").hasAttribute("data-page-arrival")).toBe(false);
+  });
+
   it("keeps a page at its tile's scale when a tile's resize re-places it", () => {
     renderTiles();
     layer.setOverview({ scaleOf: () => 0.5 });
