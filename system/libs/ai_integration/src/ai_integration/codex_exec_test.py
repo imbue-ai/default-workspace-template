@@ -37,7 +37,7 @@ _FAILED_TURN_OUTPUT = """\
 """
 
 
-def test_completion_argv_is_the_proven_one_shot_argv_with_json() -> None:
+def test_default_argv_is_the_one_shot_argv_with_json() -> None:
     assert codex_exec_argv(model=None, sandbox_mode=CodexSandboxMode.READ_ONLY) == [
         "codex",
         "exec",
