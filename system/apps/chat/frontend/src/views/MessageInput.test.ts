@@ -1120,7 +1120,8 @@ describe("MessageInput send button", () => {
     });
 
     /** Send "hello" on a touch device or a desktop, running the frames the send asks for, and return the composer's
-     *  stand-in box, whose ``focus`` and ``blur`` record what the send did with the focus. */
+     *  stand-in box, whose ``focus`` and ``blur`` record what the send did with the focus, and the composer drawn
+     *  after the send. */
     async function sendFromBox(isTouch: boolean) {
       vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
       vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
@@ -1132,22 +1133,37 @@ describe("MessageInput send button", () => {
       const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
       (findByTag(tree, "textarea")?.attrs?.oncreate as (vnode: unknown) => void)({ dom: box });
       box.focus.mockClear();
-      await typeAndSend(component, "agent-1", "hello");
-      return box;
+      const after = await typeAndSend(component, "agent-1", "hello");
+      return { box, after };
     }
 
     it("lets go of the focus on a touch device, which closes its on-screen keyboard, and does not take it back", async () => {
-      const box = await sendFromBox(true);
+      const { box } = await sendFromBox(true);
       expect(mocks.sendMessage).toHaveBeenCalled();
       expect(box.blur).toHaveBeenCalledTimes(1);
       expect(box.focus).not.toHaveBeenCalled();
     });
 
     it("keeps the focus in the composer on a desktop", async () => {
-      const box = await sendFromBox(false);
+      const { box } = await sendFromBox(false);
       expect(mocks.sendMessage).toHaveBeenCalled();
       expect(box.blur).not.toHaveBeenCalled();
       expect(box.focus).toHaveBeenCalled();
+    });
+
+    it.each([
+      { device: "a touch device", isTouch: true, focuses: 0 },
+      { device: "a desktop", isTouch: false, focuses: 1 },
+    ])("treats a Try again that delivers as a send on $device", async ({ isTouch, focuses }) => {
+      mocks.sendMessage.mockRejectedValueOnce("nope");
+      const { box, after } = await sendFromBox(isTouch);
+      box.focus.mockClear();
+
+      (findButton(after, "Try again")!.attrs!.onclick as () => void)();
+      await flushAsync();
+
+      expect(mocks.sendMessage).toHaveBeenCalledTimes(2);
+      expect(box.focus).toHaveBeenCalledTimes(focuses);
     });
   });
 });

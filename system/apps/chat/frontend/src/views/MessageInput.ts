@@ -2375,7 +2375,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           noteSendLeftBox(forChatId, messageId);
           stopWatchingUnconfirmedTurn(recovery);
           if (notices.get(forChatId) === shown) notices.delete(forChatId);
-          if (currentChatId === forChatId) focusMessageTextarea();
+          if (currentChatId === forChatId) refocusAfterSend();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
           if (settleSendToChatNotYetAnAgent(forChatId, messageId, null)) {
@@ -2478,7 +2478,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           await launchForFirstSend(forChatId, choice, true, recovery.sentText);
           clearRestoredMessage(forChatId, recovery.text, recovery.attachments);
           settle();
-          if (currentChatId === forChatId) focusMessageTextarea();
+          if (currentChatId === forChatId) refocusAfterSend();
         } catch (err) {
           dropOutgoing(forChatId, outgoingId);
           shown.failure = describeLaunchFailure(err, "button");
