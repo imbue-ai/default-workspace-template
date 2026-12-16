@@ -1,0 +1,1 @@
+The shell's tour starts by itself only for a first conversation an older build ended on "See what Studio can do"; the README and the tour's notes say so. Today's welcome asks for no tour, so a new workspace reaches it from the checklist's "Take a quick tour" or the launcher's "Show me around".

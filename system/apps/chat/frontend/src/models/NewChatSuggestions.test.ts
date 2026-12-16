@@ -101,7 +101,7 @@ describe("the new-chat strip", () => {
 
     expect(requests).toEqual([{ method: "GET", url: "/api/suggestions/new-chat", params: { chat_id: CHAT } }]);
     expect(getNewChatSuggestions(CHAT)?.map((suggestion) => suggestion.action)).toEqual<SuggestionAction[]>([
-      "build_app_coach",
+      "build_app_request",
       "connect_data_request",
       "phone_access",
     ]);
@@ -129,7 +129,7 @@ describe("the new-chat strip", () => {
 
     expect(shownIds()).toEqual(["build_app", "connect_data", "new_chat"]);
 
-    await look({ canActOn: (suggestion) => suggestion.action === "build_app_coach" });
+    await look({ canActOn: (suggestion) => suggestion.action === "build_app_request" });
     expect(shownIds()).toEqual(["build_app"]);
   });
 

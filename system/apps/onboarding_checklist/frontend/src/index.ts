@@ -75,7 +75,6 @@ function bootstrap(): void {
   installElementContextMenu({ connection, handshake: () => handshake, open: createContextMenuOpener().open });
   const channels: PointerChannels = {
     sendMessage: (type, fields) => connection.sendMessage(type, fields),
-    showCoachCard: (text, place) => connection.showCoachCard(text, place),
     openShareSettings: (coachMark) => sendToEmbedder(OPEN_SHARE_SETTINGS, { coachMark }),
     startWithText: (text) => connection.startWithText(text),
     startTour: () => connection.startTour(),

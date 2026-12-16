@@ -1057,8 +1057,8 @@ on one.
 A new workspace's first chat opens on the chat app's own words, `FIRST_RUN_WELCOME`
 (the agent introducing itself, what Studio is for, and "**How do you want to start?**"). Opening it owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
-(below), "Describe what you want to make", "Get ideas for what to make" and "See what Studio can
-do", under the last seeded turn, with the step its first conversation stands at (the tree,
+(below), "Describe what you want to make", "See what others have made" and "Learn about Studio",
+under the last seeded turn, with the step its first conversation stands at (the tree,
 below). The turn a handover brings follows the welcome, so the suggestions sit under it. A first-run
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
@@ -1094,8 +1094,9 @@ types, and that first send carries the welcome (a seed's `first_message` is the 
 launch sends, as above). For this chat the context block also says that
 this is the user's first conversation in a new workspace and that the agent reads
 `.agents/skills/first-run-onboarding/SKILL.md` before replying; the skill holds the reply to each
-start suggestion word for word, the questions and idea lists that follow "Get ideas for what to
-make", and has the agent treat anything else as an ordinary request. The chat is marked as the
+start suggestion word for word ("See what others have made" also has the agent open the Showcase
+app, and "Learn about Studio" opens nothing), and has the agent treat anything else as an ordinary
+request. The chat is marked as the
 first run's by a file beside its seed, `first_run_context.txt`, of which only the presence is read.
 Earlier versions started this chat's agent with a note of the
 chat app's own (`<first-run-kickoff>`); the page still hides it in the transcripts that hold one.
@@ -1380,21 +1381,23 @@ nothing:
 
 | From | Message | To |
 |---|---|---|
-| `start` | "Get ideas for what to make" | `categories` |
-| `start` | anything else | `done` |
+| `start` | anything | `done` |
 | `categories` | anything | `connectors` |
 | `connectors` | anything | `ideas` |
 | `ideas` | "More ideas" | `ideas` |
 | `ideas` | anything else | `done` |
 
-The message is compared trimmed, so a click and the same words typed are one thing. A first-run
+Every answer to the welcome ends the tree. The `categories`, `connectors` and `ideas` steps are the
+ideas flow an older welcome's "Get ideas for what to make" began, and only a conversation an older
+build left in that flow reaches them; the skill scripts none of their replies. The message is
+compared trimmed, so a click and the same words typed are one thing. A first-run
 chat with no step file (one seeded before the tree was recorded) is at `start` until its first
 agent joins it and `done` afterwards. While the step is not `done`, a turn's end stores the
 tree's set under the reply with no model asked, as `source: fixed`: none at `categories` (the
 reply asks what the workspace is for), "Show me some ideas" at `connectors` (it asks which apps
 the user has), and at `ideas` one suggestion per idea the reply lists, then "More ideas" and
 "Something else". An idea's name is the bold text that opens a list item (`- **<name>**: ...`),
-the form the skill has the agent write; up to ten are read, each one line of at most 80
+the form an older version of the skill had the agent write; up to ten are read, each one line of at most 80
 characters, in order and without repeats. A fixed set needs neither the switch (the page hides
 it while the switch is off) nor a harness with a one-shot call, but like any set it is stored
 only under a reply the agent wrote, in a chat that is idle with nothing queued. A reply at
@@ -1415,7 +1418,7 @@ of their own typed in. Each picker ends in an "Other" pill (the category picker'
 its Creative column) that says so: it works as every pill does, but what it puts in the draft is
 a prompt to write over in place of its label, "Write whatever you want!" from the category picker
 and "Write whatever data you want here!" from the connector picker. It is no category and no
-app, so the skill's lists leave it out and name the two prompts instead. A picker takes clicks only in the reply the chat waits on its user to
+app. A picker takes clicks only in the reply the chat waits on its user to
 answer (its last assistant message, with nothing said since and its turn done); in an earlier
 message it is drawn disabled. The first category picked in a workspace points a coach mark
 (`@imbue/workspace-ui`'s `components/CoachMark.ts`) at the composer's send button, "Click this
@@ -1432,7 +1435,7 @@ until its item is done:
 
 | Id | Label | Action | Done when |
 |---|---|---|---|
-| `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
+| `build_app` | Build an app | `build_app_request` | the registry holds an app the user built |
 | `connect_data` | Connect your data | `connect_data_request` | `permission_request_filed` is set |
 | `phone_access` | Access Studio on mobile | `phone_access` | `phone_layout_used` is set |
 | `new_chat` | Work in parallel | `new_chat_coach` | `second_chat_started` is set |
@@ -1511,17 +1514,17 @@ never drawn together: a chat nobody has spoken in has no reply to suggest answer
 first-run chat is offered no new-chat suggestions. Should both ever be there, the next-step
 strip is the one drawn.
 
-A click on a new-chat suggestion records nothing, and only `connect_data_request` sends
-anything. The others point the user at a control, every time they are clicked, and the layer
-that owns the control draws the bubble (`views/suggestion-actions.ts`); every bubble has one
-button, "Got it". The words of the `build_app_coach` bubble and of the `connect_data_request`
-message are the shared library's (`system/libs/workspace_ui/src/onboarding_pointers.ts`),
-which the onboarding checklist uses too:
+A click on a new-chat suggestion records nothing. `build_app_request` and
+`connect_data_request` send the chat's agent a request for help, as a picked suggestion is sent.
+The others point the user at a control, every time they are clicked, and the layer that owns the
+control draws the bubble (`views/suggestion-actions.ts`); every bubble has one button, "Got it".
+The words of both requests are the shared library's
+(`system/libs/workspace_ui/src/onboarding_pointers.ts`), which the onboarding checklist uses too:
 
 | Action | Who draws | What the page does |
 |---|---|---|
 | `new_chat_coach` | the chat list | calls `showNewChatCoachMark()` on the chat root that frames it (`window.parent.chatRootEmbed`); the root points a coach mark at its New chat button, which pulses, and in the phone layout opens the list's drawer first (`root/newChatCoachMark.ts`) |
-| `build_app_coach` | the chat page | points a coach mark at the composer's text area, and focuses it |
+| `build_app_request` | the chat page | sends the chat's agent "Can you help me build an app?", which it answers with a scripted reply (below) |
 | `connect_data_request` | the chat page | sends the chat's agent "Can you help me connect my data?", as the composer's "+" menu does |
 | `phone_access` | the Imbue Studio app | posts `minds:open-share-settings {coachMark: "mobile-access"}`, naming no app; the Imbue Studio app opens its share panel on the workspace with a bubble at its phone-access control |
 
@@ -1530,6 +1533,20 @@ cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` 
 shell's handshake says `showsCoachMarks`, which is what an Imbue Studio app that draws coach
 marks announces (the chat root keeps the handshake it hands its
 pages up to date when the app speaks after the shell did).
+
+The chat app answers "Can you help me build an app?" with the reply a new workspace's first
+conversation gives "Describe what you want to make" (path A of the `first-run-onboarding`
+skill), whether this suggestion sent it, the onboarding checklist's "Build an app" entry did
+(through the shell's `shell:start-with-text`, to the main chat), or the user typed it. When it
+hands an agent those exact words, surrounding spaces aside, it puts a constant
+`<build-app-request>` block in front of them (`build_app_request.py`, after a visitor's
+`[from: <name>]` prefix) that asks for that reply word for word and nothing else; a room's
+messages never get one. The page takes off exactly that block and shows the words alone
+(`prompt_with_context` in `harnesses/message_display.py`), so other text between the same tags
+shows as written. Text handed back to a composer (what Stop takes back, the queue a switch
+drains, a cancelled switch's confirming message, a shoulder tap's failed resend) has the block
+taken off too. A message with anything more in it, an attached file included, is an ordinary
+message.
 
 Every create a person presses a button for names the browser it came from (`client_id`, the
 per-browser id a send carries too): the New chat button's, the one "Start a new chat" makes in
@@ -1597,10 +1614,11 @@ workspace with no first-run chat, or one whose first-run chat was deleted, has n
 connects, and the message that moves the tree to `done` pushes the chat list at once rather
 than leaving the news to the next change of a chat.
 
-The tree file also records whether the message that ended it was the first pick "See what
-Studio can do", clicked or typed (`FirstRunTree.is_tour_asked`), and every `chats_updated`
-push carries that as `is_tour_asked_by_first_conversation`, read with the same call: true
-while a chat the app lists is a first-run chat whose tree says so.
+The tree file also records whether the message that ended it asked for the shell's tour
+(`FirstRunTree.is_tour_asked`), and every `chats_updated` push carries that as
+`is_tour_asked_by_first_conversation`, read with the same call: true while a chat the app lists
+is a first-run chat whose tree says so. No pick of today's welcome asks for it; only a tree an
+older build ended on its welcome's "See what Studio can do" says so.
 
 The chat root passes both to the shell (`frontend/src/root/firstConversationReport.ts`) as
 `shell:first-conversation-step {isPending, isTourAsked}`: once its first chat list has
@@ -1612,11 +1630,11 @@ conversation asked for it, and otherwise puts the onboarding checklist up once t
 run for 15 seconds without a break. A shell brings up neither until a root has spoken, so one
 that loads while an agent works does not take a conversation its root has yet to speak of for
 one that is over; a shell that frames no chat root (its chat window not shown since the shell's
-page loaded) hears nothing, and stops waiting after 10 seconds. With "Describe what you want to
-make" or "See what Studio can do" as the first pick the tree is done at that message, and the
-tour comes up with its reply, the checklist 15 seconds into it; with "Get ideas for what to
-make" it waits until an idea is picked, or anything but "More ideas" is said, at the list of
-ideas.
+page loaded) hears nothing, and stops waiting after 10 seconds. Every first message ends the
+tree, so the checklist comes 15 seconds into the work on its reply, or, for a reply done sooner,
+with the first later stretch of work that lasts that long; a conversation an older build left in
+the ideas flow waits until an idea is picked, or anything but "More ideas" is said, at the list
+of ideas.
 
 ## Chat names
 
@@ -2315,6 +2333,18 @@ the caret, fitted to the sentence around them; the unfinished tail is rewritten
 in place, and only final words reach the saved draft. The box is read-only while
 listening; Enter or Send finishes the words first and then sends; Escape drops
 the words that are not yet final.
+
+Imbue Studio in a browser frames a workspace without the microphone until the
+user allows it for that workspace, since the browser would let one Allow given
+to Studio reach every workspace it shows, and says so with its capabilities
+(`grantsMicrophoneOnRequest` in `minds:embedder-capabilities`, which reaches a
+page in the shell's handshake). Under such a chrome the page's shell connection
+asks the chrome for a microphone the frame refuses (`minds:request-microphone`,
+`connectToShell` in the library's `app_contract.ts`), and the dictation says
+Imbue Studio asks first (`frontend/src/models/microphoneRequest.ts`), instead of
+saying the page cannot listen here. Studio asks in its own prompt: on Allow it
+loads the workspace again with the microphone, and after a refusal a later press
+asks again, unless the user had Studio remember the refusal.
 
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
