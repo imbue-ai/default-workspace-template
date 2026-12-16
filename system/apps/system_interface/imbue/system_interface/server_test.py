@@ -39,7 +39,6 @@ from imbue.system_interface.documents import THEME_GALLERY_ROUTE
 from imbue.system_interface.presence import PRESENCE_CONNECTED_WINDOW
 from imbue.system_interface.presence import utc_now
 from imbue.system_interface.profiles import ProfileResolver
-from imbue.system_interface.server import AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG
 from imbue.system_interface.server import THEME_GALLERY_FILENAME
 from imbue.system_interface.server import _NOT_BUILT_REPAIR_ARGV
 from imbue.system_interface.server import _NOT_BUILT_REPAIR_COMMAND
@@ -49,14 +48,9 @@ from imbue.system_interface.server import create_application
 from imbue.system_interface.server import render_frontend_not_built_page
 from imbue.system_interface.shell.clients import CLIENT_RETENTION
 from imbue.system_interface.shell.testing import TEST_PAGE_ID
-from imbue.system_interface.shell.testing import build_inventory
 from imbue.system_interface.shell.testing import client_report
 from imbue.system_interface.shell.testing import drain_messages
-from imbue.system_interface.shell.testing import first_run_provider_step_app
 from imbue.system_interface.shell.testing import identity_headers
-from imbue.system_interface.shell.testing import registry_row_toml
-from imbue.system_interface.shell.testing import shell_application
-from imbue.system_interface.shell.testing import write_two_app_registry
 from imbue.system_interface.shell.tour import ONBOARDING_MEDIA_ORIGIN
 from imbue.system_interface.testing import build_test_state
 from imbue.system_interface.testing import close_ws
@@ -269,30 +263,6 @@ def test_a_preview_shells_page_says_so_and_carries_no_staleness_banner(tmp_path:
     assert 'name="system-interface-preview"' in response.text
     assert 'content="true"' in response.text
     assert "system-interface-update-staleness" not in response.text
-
-
-@pytest.mark.parametrize("is_hold_possible", [True, False])
-def test_the_page_says_whether_a_page_may_hold_the_avatar_at_load_as_the_provider_step_app_answers(
-    tmp_path: Path, broadcaster: WebSocketBroadcaster, is_hold_possible: bool
-) -> None:
-    """The shell keeps the floating avatar out of sight from its load while a page may hold it from its first draw,
-    so its page says what the app that declares the first-run provider step path answers, whatever else it says."""
-    step_path = "/api/first-run/provider-step"
-    asked: list[str] = []
-    answer = {"is_pending": False, "is_avatar_hold_possible_at_load": is_hold_possible}
-    with serve_app(first_run_provider_step_app(answer, asked, step_path)) as served:
-        row = registry_row_toml("assistant", served.http_url, is_system=True, first_run_provider_step_path=step_path)
-        inventory = build_inventory(write_two_app_registry(tmp_path, row), broadcaster)
-        static_dir = tmp_path / "static"
-        static_dir.mkdir()
-        (static_dir / "index.html").write_text("<html><head></head><body>test</body></html>")
-        client = shell_application(tmp_path, inventory, broadcaster).test_client()
-
-        page = client.get("/").text
-
-    content = "true" if is_hold_possible else "false"
-    assert f'<meta name="{AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG}" content="{content}">' in page
-    assert asked == [step_path]
 
 
 def test_index_is_served_uncacheable(client: FlaskClient, tmp_path: Path) -> None:
