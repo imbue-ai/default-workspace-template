@@ -11,7 +11,6 @@ moment it next has work by the library's own schedule code (``Runner._record_nex
 minutes before that moment. It runs the tick anyway when:
 
 - that moment is more than ``NEXT_DUE_CEILING`` ahead, which only a clock set back since the tick can make it;
-
 - something the tick reads is newer than that file: a definition under ``system/routines/`` or
   ``system/apps/*/routines/``, a directory that lists them, a routine's state, or the zone files the schedules'
   local time comes from;
