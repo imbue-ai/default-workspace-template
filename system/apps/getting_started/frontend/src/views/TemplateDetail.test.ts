@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { catalogAppRecord, catalogTemplateRecord } from "../testing/records";
-import { adoptTemplateUrlMessage, requirementsForRepository, templateRequirements } from "./TemplateDetail";
+import { addToWorkspaceMessage, requirementsForRepository, templateRequirements } from "./TemplateDetail";
 
 describe("templateRequirements", () => {
   it("lists accounts by scope with their permissions joined, then the model, keys, and packages", () => {
@@ -47,9 +47,12 @@ describe("templateRequirements", () => {
 });
 
 describe("the seeded message", () => {
-  it("adopts the template with the skill's command", () => {
-    expect(adoptTemplateUrlMessage("https://github.com/someone/digest")).toBe(
+  it("adopts a template, and installs an app, with the skill for each", () => {
+    expect(addToWorkspaceMessage({ kind: "template", repositoryUrl: "https://github.com/someone/digest" })).toBe(
       "/use-template https://github.com/someone/digest",
+    );
+    expect(addToWorkspaceMessage({ kind: "app", repositoryUrl: "https://github.com/someone/tracker" })).toBe(
+      "/install-app https://github.com/someone/tracker",
     );
   });
 });
