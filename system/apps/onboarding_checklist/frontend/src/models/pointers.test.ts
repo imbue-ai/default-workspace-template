@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILD_APP_COACH_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
+import { BUILD_APP_REQUEST_TEXT, CONNECT_DATA_REQUEST_TEXT } from "@imbue/workspace-ui/src/onboarding_pointers";
 import { SHOW_NEW_CHAT_POINTER_MESSAGE, isPointerAvailable, pickItem, showPointer } from "./pointers";
 import type { PointerChannels } from "./pointers";
 
@@ -10,7 +10,6 @@ function recordingChannels(): { channels: PointerChannels; sent: unknown[] } {
     sent,
     channels: {
       sendMessage: (type, fields) => sent.push({ channel: "message", type, fields }),
-      showCoachCard: (text, place) => sent.push({ channel: "coach-card", text, place }),
       openShareSettings: (coachMark) => sent.push({ channel: "share-settings", coachMark }),
       startWithText: (text) => sent.push({ channel: "start-with-text", text }),
       startTour: () => sent.push({ channel: "start-tour" }),
@@ -45,15 +44,13 @@ describe("what a click on a checklist entry asks for", () => {
     expect(sent).toEqual([{ channel: "share-settings", coachMark: "mobile-access" }]);
   });
 
-  it("is a shell card popping out of the agent's avatar, for building an app", () => {
+  it("is the agent's request for help, which the shell takes to the main chat, for building an app", () => {
     const { channels, sent } = recordingChannels();
 
     showPointer("build_app", channels);
 
-    expect(sent).toEqual([{ channel: "coach-card", text: BUILD_APP_COACH_TEXT, place: { target: "avatar" } }]);
-    expect(BUILD_APP_COACH_TEXT).toBe(
-      "Provide some context on a problem you're facing and tell the agent to build an app to help with it.",
-    );
+    expect(sent).toEqual([{ channel: "start-with-text", text: BUILD_APP_REQUEST_TEXT }]);
+    expect(BUILD_APP_REQUEST_TEXT).toBe("Can you help me build an app?");
   });
 
   it("is the agent's request for help, which the shell takes to the main chat, for connecting data", () => {
