@@ -4912,6 +4912,8 @@ def test_a_first_run_chat_with_an_apps_turn_and_first_message_plays_the_arrival_
     client = create_application(build_test_state(agent_manager=manager)).test_client()
     try:
         chat_id = _first_run_chat_with_an_apps_turn(manager, _SEED_FIRST_MESSAGE)
+        # The signed-in account stands for one the owner connected on the provider page, which was on screen first.
+        manager.note_first_run_provider_step_shown()
 
         assert _seeded_texts(client, chat_id) == [*(turn.text for turn in FIRST_RUN_WELCOME), _APP_TURN.text]
         suggestions = manager.get_chat_suggestions(ChatId(chat_id))
