@@ -53,8 +53,7 @@ def test_only_the_users_apps_are_listed_by_display_name_with_memory_only_while_r
     ]
 
     listed = apps.list_apps(
-        tmp_path,
-        REGISTRY_ROWS,
+        apps.user_app_rows(tmp_path, REGISTRY_ROWS),
         {"book-tracker": 42},
         usage,
         {"book-tracker": 5000, "sensor-watch": None},

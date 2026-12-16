@@ -80,16 +80,15 @@ def measure_disk(
 
 
 def list_apps(
-    repo_root: Path,
-    registry_rows: Sequence[Mapping[str, Any]],
+    app_rows: Sequence[Mapping[str, Any]],
     running_programs: Mapping[str, int],
     usage: Sequence[Mapping[str, Any]],
     disk_by_name: Mapping[str, int | None],
 ) -> list[dict[str, Any]]:
-    """The Apps view's rows, by display name."""
+    """The Apps view's rows, one per row of ``app_rows`` (``user_app_rows``), in its order."""
     memory = memory_by_display_name(usage)
     listed: list[dict[str, Any]] = []
-    for row in user_app_rows(repo_root, registry_rows):
+    for row in app_rows:
         name = str(row["name"])
         program = str(row.get("program") or "")
         display_name = programs.display_name(row)
