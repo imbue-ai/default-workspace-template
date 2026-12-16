@@ -22,7 +22,7 @@ from ai_integration.effort import NO_EFFORT_VALUE
 # The account's models as its codex last listed them, raw, in the account folder; the chat's model picker shares it
 CODEX_MODEL_OPTIONS_FILENAME: Final = "minds_codex_model_options.json"
 CODEX_MODEL_PROBE_TIMEOUT_SECONDS: Final = 30.0
-# OpenAI's smallest model families across versions, e.g. gpt-5.6-luna
+# OpenAI's smallest model families across versions, e.g. gpt-5.6-luna and gpt-5-mini
 _SMALL_MODEL_FAMILIES: Final = frozenset({"luna", "mini"})
 _MODELS_KEY: Final = "models"
 _VERSION_PATTERN: Final = re.compile(r"\d+(\.\d+)*")
