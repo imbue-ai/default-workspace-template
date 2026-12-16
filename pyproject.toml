@@ -14,6 +14,7 @@ dependencies = [
     "env-converge",
     "host-backup",
     "share-gateway",
+    "notification-outbox",
     "chat",
     "files-app",
     "getting-started",
@@ -175,6 +176,7 @@ members = [
     "system/services/host_backup",
     "system/services/oom_priority",
     "system/services/share_gateway",
+    "system/services/notification_outbox",
     "system/apps/chat",
     "system/apps/files",
     "system/apps/getting_started",
@@ -201,6 +203,7 @@ github-sync = { workspace = true }
 env-converge = { workspace = true }
 host-backup = { workspace = true }
 share-gateway = { workspace = true }
+notification-outbox = { workspace = true }
 mngr-cli-contract = { workspace = true }
 pytest-executable-tmp = { workspace = true }
 pytest-workspace-env = { workspace = true }

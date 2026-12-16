@@ -1,0 +1,48 @@
+[project]
+name = "notification-outbox"
+version = "0.1.0"
+description = "Holds the workspace's notification outbox and delivers it to the owner's connector inbox with the share's relay token, retrying until the connector answers"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.27",
+    "imbue-common",
+    "loguru>=0.7",
+    # The outbox's wire bodies, ids and paths, which every sender shares.
+    "notification-sender",
+    "pydantic>=2.0",
+    # share.env's parser and digest: the relay token and the connector's address.
+    "share-gateway",
+]
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==1.0.0",
+]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP006", "UP007"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+case-sensitive = true
+order-by-type = false
+known-first-party = [
+    "notification_outbox",
+    "notification_sender",
+    "share_gateway",
+    "imbue",
+]
