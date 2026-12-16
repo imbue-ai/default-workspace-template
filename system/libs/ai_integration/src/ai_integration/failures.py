@@ -180,8 +180,10 @@ def is_provider_fault(kind: AIFailureKind | None) -> bool:
 
 def provider_call_error(message: str, kind: AIFailureKind | None) -> ProviderCallError:
     """The error a call that failed for ``kind`` raises: the subclass a caller branches on, when there is one."""
-    if kind is AIFailureKind.USAGE_LIMIT:
-        return ProviderUsageLimitError(message)
-    if kind is AIFailureKind.AUTH:
-        return ProviderAuthError(message)
-    return ProviderCallError(message, kind=kind)
+    match kind:
+        case AIFailureKind.USAGE_LIMIT:
+            return ProviderUsageLimitError(message)
+        case AIFailureKind.AUTH:
+            return ProviderAuthError(message)
+        case _:
+            return ProviderCallError(message, kind=kind)
