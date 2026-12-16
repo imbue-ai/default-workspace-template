@@ -3601,8 +3601,9 @@ def test_the_avatar_wears_the_mood_of_the_agents_file_and_the_chooser_changes_ev
 # the shell redraws on every frame runs one or more each frame, over a hundred in that time.
 _IDLE_RASTER_BUDGET = 10
 _IDLE_TRACE_SECONDS = 2.0
-# The tour's cards that may come before the first that draws a ring.
-_TOUR_CARDS_BEFORE_A_RING = ("agent", "providers")
+# The tour's cards before the first that draws a ring (the model picker's): the avatar's, which the card's tail points
+# at, and the workspace switcher's, which the Imbue Studio chrome rings.
+_TOUR_CARDS_BEFORE_A_RING = ("agent", "workspace")
 
 
 def _raster_tasks_while_idle(page: Page) -> int:
@@ -3658,22 +3659,17 @@ def test_the_still_shell_rasterizes_nothing_frame_after_frame(tmp_path: Path, pa
         expect(entry).to_have_attribute("data-mood", "working", timeout=15000)
         _assert_still(page, "the avatar while an agent works")
 
-        # The tour's ring goes round the chat's window, or a control, from its second card on: the pinned window is
-        # shown for it to go round, and the cards are pressed through until one draws it.
+        # The tour's ring goes round the chat's window, or a control of it, from the model picker's card on: the pinned
+        # window is shown for it to go round, and the cards before that one are pressed through.
         entry.click()
         expect(_window(page, _pinned_window(server.base_url)["id"])).to_be_visible(timeout=15000)
         page.locator("[data-launcher-field] textarea").click()
         page.locator("[data-launcher-overlay] [data-tour-row]").click()
         card = page.locator("[data-tour-card]")
-        expect(card).to_have_attribute("data-tour-card", "agent", timeout=10000)
-        ring = page.locator("[data-tour-ring]")
-        for _ in range(len(_TOUR_CARDS_BEFORE_A_RING)):
-            if ring.count() > 0:
-                break
-            shown = card.get_attribute("data-tour-card")
+        for shown in _TOUR_CARDS_BEFORE_A_RING:
+            expect(card).to_have_attribute("data-tour-card", shown, timeout=10000)
             card.locator("[data-tour-next]").click()
-            expect(card).not_to_have_attribute("data-tour-card", shown or "", timeout=10000)
-        expect(ring).to_be_visible(timeout=10000)
+        expect(page.locator("[data-tour-ring]")).to_be_visible(timeout=10000)
         _assert_still(page, "the tour's card and ring")
 
 
