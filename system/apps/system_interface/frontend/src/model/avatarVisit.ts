@@ -181,9 +181,8 @@ export class AvatarVisit {
   /** The shell is about to show a window of one of ``apps`` by itself (``shown`` settles with the windows it
    *  showed): the first of them to come on screen here that was not on it already is visited. A show that shows
    *  nothing, or fails, ends the watch, and so does a window that has not come ``EXPECTED_WINDOW_WAIT_MS`` after it
-   *  was shown. Where motion is not welcome nothing is watched for. */
+   *  was shown. Where motion is not welcome as the window comes, it is not held. */
   expect(apps: ReadonlySet<string>, shown: Promise<readonly string[]>): void {
-    if (!this.deps.isMotionWelcome()) return;
     const expectation: Expectation = { apps, shownBefore: new Set(this.deps.shownWindowsOf(apps)) };
     this.expectation = expectation;
     const drop = (): void => {

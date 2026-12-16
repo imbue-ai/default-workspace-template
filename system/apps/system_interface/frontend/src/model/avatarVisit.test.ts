@@ -211,7 +211,7 @@ describe("AvatarVisit", () => {
     }
   });
 
-  it("does not watch at all where motion is not welcome", async () => {
+  it("holds nothing and runs nothing where motion is not welcome", async () => {
     const h = harness({ isMotionWelcome: false });
     h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
     expect(h.arrive()).toBeNull();
