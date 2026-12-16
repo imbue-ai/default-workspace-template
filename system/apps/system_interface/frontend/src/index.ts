@@ -216,7 +216,7 @@ function bootstrap(own: OwnClient): void {
   // sight ends it.
   const visit = avatarVisitOf(desktopStore, isMotionWelcome, () => m.redraw());
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") visit.end();
+    if (document.visibilityState !== "visible") visit.interrupt();
   });
   // The onboarding checklist and the show-around tour (``model/tour.ts``). What comes up by itself does so only
   // for the owner looking at the whole desktop, and an agent is at work while the avatar's status says so or a

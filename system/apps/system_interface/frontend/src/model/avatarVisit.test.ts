@@ -332,11 +332,11 @@ describe("AvatarVisit", () => {
       expectIdleForGood(h);
     });
 
-    it("when the shell ends it, as a press or a flight does", async () => {
+    it("when something gets in its way at once, as a press or a flight does", async () => {
       const h = await startedVisit();
       h.clock.advance(3000);
       const drawnBefore = h.frames.length;
-      h.visit.end();
+      h.visit.interrupt();
       expect(h.frames.length).toBe(drawnBefore + 1);
       expectIdleForGood(h);
     });
@@ -346,14 +346,43 @@ describe("AvatarVisit", () => {
       h.clock.advance(VISIT_MS);
       expectIdleForGood(h);
     });
+  });
 
-    it("when it ends while held, the hold's wait running out later changing nothing", () => {
+  describe("when something gets in its way at once, as a press does, before it has started", () => {
+    it("keeps the window held until its page has said its height, and then slides it in alone", () => {
       const h = harness();
       h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
       h.arrive();
-      h.visit.end();
+      h.visit.interrupt();
+      expect(h.draw()).toEqual(frameOf({ window: "held" }));
+      h.desktop.sized.add("w-checklist");
+      expect(h.draw()).toEqual(frameOf({ window: "sliding" }));
+      h.clock.advance(WINDOW_SLIDE_MS);
+      expect(h.visit.frame()).toBeNull();
+      h.clock.advance(VISIT_MS);
+      expect(h.frames.every((frame) => frame === null || frame.spin === null)).toBe(true);
+    });
+
+    it("slides it in alone once the hold's wait is over when its page never says its height", () => {
+      const h = harness();
+      h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
+      h.arrive();
+      h.visit.interrupt();
       h.clock.advance(WINDOW_SIZE_WAIT_MS);
-      expectIdleForGood(h);
+      expect(h.visit.frame()).toEqual(frameOf({ window: "sliding" }));
+    });
+
+    it("lets a window already sliding in alone go on", () => {
+      const h = harness();
+      h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
+      h.setBlocker("no-room");
+      h.arrive();
+      h.desktop.sized.add("w-checklist");
+      h.draw();
+      h.visit.interrupt();
+      expect(h.draw()).toEqual(frameOf({ window: "sliding" }));
+      h.clock.advance(WINDOW_SLIDE_MS);
+      expect(h.visit.frame()).toBeNull();
     });
   });
 });

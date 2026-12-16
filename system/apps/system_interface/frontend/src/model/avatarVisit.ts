@@ -164,8 +164,9 @@ interface Expectation {
 }
 
 type Visit =
-  /** Drawn unseen until its page has said how tall it is, or the wait for that is over. */
-  | { readonly kind: "held"; readonly windowId: string; readonly isWaitOver: boolean }
+  /** Drawn unseen until its page has said how tall it is, or the wait for that is over; a refused one then slides
+   *  in alone. */
+  | { readonly kind: "held"; readonly windowId: string; readonly isWaitOver: boolean; readonly isRefused: boolean }
   | { readonly kind: "sliding"; readonly windowId: string }
   | { readonly kind: "visiting"; readonly windowId: string; readonly stepIndex: number };
 
@@ -208,7 +209,7 @@ export class AvatarVisit {
     this.expectation = null;
     if (!this.deps.isMotionWelcome()) return;
     const generation = (this.generation += 1);
-    this.visit = { kind: "held", windowId: arrived, isWaitOver: false };
+    this.visit = { kind: "held", windowId: arrived, isWaitOver: false, isRefused: false };
     this.schedule(() => {
       if (generation !== this.generation || this.visit?.kind !== "held") return;
       this.visit = { ...this.visit, isWaitOver: true };
@@ -231,7 +232,7 @@ export class AvatarVisit {
     switch (visit.kind) {
       case "held":
         if (!visit.isWaitOver && !this.deps.isWindowSized(visit.windowId)) return;
-        if (blocker === null) this.begin(visit.windowId);
+        if (blocker === null && !visit.isRefused) this.begin(visit.windowId);
         else this.slideAlone(visit.windowId);
         return;
       case "sliding":
@@ -269,8 +270,17 @@ export class AvatarVisit {
     return this.visit !== null;
   }
 
+  /** Something got in the visit's way at once (a press, a page's character flying in, the page put out of sight): a
+   *  visit under way ends, the avatar home at once, and a window still held is not visited, sliding in alone once
+   *  its page has said its height. A window already sliding in alone goes on. */
+  interrupt(): void {
+    const visit = this.visit;
+    if (visit?.kind === "held") this.visit = { ...visit, isRefused: true };
+    else if (visit?.kind === "visiting") this.end();
+  }
+
   /** End what is under way, with nothing left to run: the avatar home, its bubble gone, the window as usual. */
-  end(): void {
+  private end(): void {
     if (this.visit === null) return;
     this.generation += 1;
     this.visit = null;

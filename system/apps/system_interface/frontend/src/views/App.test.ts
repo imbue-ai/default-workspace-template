@@ -2479,6 +2479,21 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     expect(avatar().style.left).toBe(homeLeft);
   });
 
+  it("keeps a window still held when a press starts, and slides it in alone once its page says its height", async () => {
+    desktopWithTheChecklistPutAway();
+    await introduceTheChecklist();
+    (gestureListener as GestureListener).onPressStart({ kind: "shortcut", app: "docs", launch: "open" });
+    m.redraw.sync();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+
+    sayTheChecklistsHeight();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+    advance(VISIT_MS);
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(animations).toHaveLength(0);
+    expect(speech()).toBeNull();
+  });
+
   it("ends at once, with nothing left to run, when the phone layout takes over", async () => {
     desktopWithTheChecklistPutAway();
     await introduceTheChecklist();

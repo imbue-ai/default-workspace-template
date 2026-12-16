@@ -552,11 +552,9 @@ export function App(): m.Component<AppAttrs> {
    */
   function flyAvatarFrom(from: PageBox): boolean {
     if (avatarFlight !== null) return false;
-    // The flight lands where the avatar floats at home, which a visit draws elsewhere or mid-spin. A window still
-    // held for a visit, or sliding in alone, is left to slide in alone (``avatar-flying``).
-    const visitFrame = visit?.frame() ?? null;
-    if (visit !== null && visitFrame !== null && (visitFrame.isAvatarAway || visitFrame.spin !== null)) {
-      visit.end();
+    // The flight lands where the avatar floats at home, which a visit draws elsewhere or mid-spin.
+    if (visit?.isActive() === true) {
+      visit.interrupt();
       m.redraw.sync();
     }
     const target = document.querySelector(FLOATING_CHARACTER_SELECTOR)?.getBoundingClientRect();
@@ -744,7 +742,7 @@ export function App(): m.Component<AppAttrs> {
       // Inert for the whole press: the pixels before the threshold are spent beside the handle, often
       // over a neighbouring page, and a move the root cannot see is a move the threshold never counts.
       onPressStart: (binding) => {
-        visit?.end();
+        visit?.interrupt();
         const pressedWindowId =
           binding.kind === "window-move" || binding.kind === "window-resize" ? binding.windowId : null;
         // What the browser would have done with a press whose default the gesture source did not prevent.
