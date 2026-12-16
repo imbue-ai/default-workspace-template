@@ -11,7 +11,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { MockInstance } from "vitest";
 
 vi.mock("mithril", () => ({ default: { redraw: vi.fn() } }));
-vi.mock("@imbue/workspace-ui/src/base-path", () => ({ apiUrl: (path: string) => path }));
+// The path prefix the page is served under: none, unless a test serves it under one.
+const basePath = vi.hoisted(() => ({ prefix: "" }));
+vi.mock("@imbue/workspace-ui/src/base-path", () => ({ apiUrl: (path: string) => `${basePath.prefix}${path}` }));
 const createChat = vi.fn();
 const getChatById = vi.fn();
 const addChatsUpdatedListener = vi.fn();
@@ -133,6 +135,7 @@ beforeAll(async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   getChatById.mockReturnValue(undefined);
+  basePath.prefix = "";
 });
 
 afterEach(() => {
@@ -773,6 +776,18 @@ describe("openSubagentView", () => {
       { type: "shell:open", path: "/agent-1.agent-9.sess-3", ifPresent: "focus" },
       "*",
     );
+  });
+
+  it("opens the view in a browser tab under the page's path prefix when no shell stands above the page", async () => {
+    basePath.prefix = "/apps/chat";
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    const { openSubagentView } = await loadShell();
+    getChatById.mockReturnValue(chatSnapshotFixture("agent-1", { active_agent: { agent_id: "agent-9" } }));
+
+    openSubagentView("agent-1", "sess-3");
+
+    expect(open).toHaveBeenCalledWith("/apps/chat/agent-1.agent-9.sess-3", "_blank", "noopener");
   });
 
   it("keys the view on the chat's own id while the page does not list the chat yet", async () => {

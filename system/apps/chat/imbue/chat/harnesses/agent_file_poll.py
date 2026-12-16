@@ -125,15 +125,25 @@ class AgentFilePoller:
         self._call_guarded(lambda: self._on_file_changed(agent_id), f"the change callback failed for agent {agent_id}")
 
     def _call_guarded(self, callback: Callable[[], None], failure: str) -> None:
-        # The thread boundary: an escaping error would end the poll thread for good.
-        try:
-            callback()
-        except Exception as e:
-            logger.opt(exception=e).error("{}: {}", self._thread_name, failure)
+        call_guarded(callback, f"{self._thread_name}: {failure}")
 
     def _run(self) -> None:
         while not self._stop_event.wait(timeout=self._poll_interval_seconds):
             self.poll_once()
+
+
+def call_guarded(callback: Callable[[], object], failure: str) -> bool:
+    """Run ``callback`` at a boundary nothing past should fail at; True when it returned.
+
+    An error it raises is logged with ``failure`` and goes no further: on a poll thread it would end the thread for
+    good, and in a pass over many agents it would stop the ones after it.
+    """
+    try:
+        callback()
+    except Exception as e:
+        logger.opt(exception=e).error("{}", failure)
+        return False
+    return True
 
 
 def _read_file_stamp(path: Path) -> _FileStamp:

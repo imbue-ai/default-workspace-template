@@ -10,14 +10,20 @@
  */
 
 import m from "mithril";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
 import type { ChatUsageBreakdown, HelperUsageRow, TokenCounts, UsageRecord } from "../models/UsageBreakdown";
 import {
   countsLine,
+  coverageOf,
   ESTIMATE_NOTE,
+  HELPER_PARTIAL_NOTE,
+  isCostShort,
+  PARTIAL_NOTE,
   fetchUsageRecords,
   openUsageBreakdown,
   recordTime,
+  retryUsageBreakdown,
   shortDate,
   usageBreakdownError,
 } from "../models/UsageBreakdown";
@@ -27,6 +33,14 @@ import * as css from "./usageMeterStyles";
 
 /** How many records show before "Show all". */
 export const RECORDS_SHOWN = 50;
+
+/** A read that failed: why, and the way to ask again. */
+function failedRead(marker: string, text: string, retryMarker: string, onRetry: () => void): m.Vnode {
+  return m("div", { class: `${marker} ${css.READ_ERROR}` }, [
+    m("p", { class: css.READ_ERROR_TEXT }, text),
+    m(Button, { variant: "quiet", extra: retryMarker, onclick: onRetry }, "Try again"),
+  ]);
+}
 
 function section(title: string, marker: string, rows: m.Children[]): m.Vnode {
   return m("section", { class: `${marker} ${css.PANEL_SECTION}` }, [
@@ -81,20 +95,26 @@ export function sumCounts(counts: readonly (TokenCounts | null)[]): TokenCounts 
   };
 }
 
-/** One row per distinct `nameOf`, in first-seen order, with the tokens of every entry that shares it. The server
- *  splits a chat's usage by agent and at every account switch; the panel shows one line per account and per model,
- *  so the same name never appears twice. Exported for tests. */
+/** One row per distinct `nameOf`, in first-seen order, with the tokens of every entry that shares it, and whether
+ *  any of them is short of a cost (`isShort`). The server splits a chat's usage by agent and at every account
+ *  switch; the panel shows one line per account and per model, so the same name never appears twice. Exported for
+ *  tests. */
 export function groupRows<T>(
   entries: readonly T[],
   nameOf: (entry: T) => string,
   countsOf: (entry: T) => TokenCounts | null,
-): { name: string; tokens: TokenCounts | null }[] {
-  const groups = new Map<string, (TokenCounts | null)[]>();
+  isShort: (entry: T) => boolean = () => false,
+): { name: string; tokens: TokenCounts | null; isCostShort: boolean }[] {
+  const groups = new Map<string, T[]>();
   for (const entry of entries) {
     const name = nameOf(entry);
-    groups.set(name, [...(groups.get(name) ?? []), countsOf(entry)]);
+    groups.set(name, [...(groups.get(name) ?? []), entry]);
   }
-  return [...groups.entries()].map(([name, counts]) => ({ name, tokens: sumCounts(counts) }));
+  return [...groups.entries()].map(([name, members]) => ({
+    name,
+    tokens: sumCounts(members.map(countsOf)),
+    isCostShort: members.some(isShort),
+  }));
 }
 
 /** The panel's sections for `breakdown`; exported for tests. */
@@ -107,7 +127,9 @@ export function usagePanelSections(
     breakdown.agents,
     (agent) => agent.account_label,
     (agent) => agent.tokens,
+    isCostShort,
   );
+  const isMainShort = breakdown.agents.some(isCostShort);
   const models = groupRows(
     breakdown.models,
     (model) => model.label,
@@ -115,14 +137,20 @@ export function usagePanelSections(
   );
   return [
     section("Where it went", "usage-where", [
-      plainRow("This conversation", countsLine(breakdown.main_total), "usage-panel-main"),
+      plainRow(
+        "This conversation",
+        countsLine(breakdown.main_total, true, coverageOf(breakdown.main_total, isMainShort)),
+        "usage-panel-main",
+      ),
       ...breakdown.helpers.map((helper) => helperRow(chatId, helper, onHelperOpened)),
     ]),
     accounts.length > 1
       ? section(
           "By account",
           "usage-by-agent",
-          accounts.map((account) => plainRow(account.name, countsLine(account.tokens))),
+          accounts.map((account) =>
+            plainRow(account.name, countsLine(account.tokens, true, coverageOf(account.tokens, account.isCostShort))),
+          ),
         )
       : null,
     models.length > 1
@@ -133,6 +161,13 @@ export function usagePanelSections(
         )
       : null,
     breakdown.total?.is_cost_estimated === true ? m("div", { class: css.CONTEXT_NOTE }, ESTIMATE_NOTE) : null,
+    // A cost marked as leaving replies out says what the mark means; when only a helper's does, which helper is not
+    // known, so the note says that instead.
+    isMainShort
+      ? m("div", { class: css.PARTIAL_NOTE }, PARTIAL_NOTE)
+      : breakdown.is_cost_partial === true
+        ? m("div", { class: css.PARTIAL_NOTE }, HELPER_PARTIAL_NOTE)
+        : null,
   ];
 }
 
@@ -273,7 +308,9 @@ export function UsageBreakdownView(): m.Component<{ chatId: string; onHelperOpen
         "View raw usage records",
       );
     }
-    if (recordsError !== null) return m("p", { class: "type-caption text-content-danger" }, recordsError);
+    if (recordsError !== null) {
+      return failedRead("usage-records-error", recordsError, "usage-records-retry", () => void showRaw(chatId));
+    }
     if (records === null) return m("p", { class: "type-caption text-content-subtlest" }, "Loading records...");
     const shown = isShowingAll ? records : records.slice(0, RECORDS_SHOWN);
     return section("Raw usage records", "usage-raw-records", [
@@ -294,16 +331,21 @@ export function UsageBreakdownView(): m.Component<{ chatId: string; onHelperOpen
   }
 
   return {
+    oninit(vnode) {
+      // Opened again after a failed read: ask again, since an idle chat's totals would never move to.
+      retryUsageBreakdown(vnode.attrs.chatId);
+    },
     view(vnode) {
       const { chatId, onHelperOpened } = vnode.attrs;
       const breakdown = openUsageBreakdown(chatId);
       const error = breakdown === null ? usageBreakdownError(chatId) : null;
       return m("div", { class: css.BREAKDOWN }, [
         error !== null
-          ? m(
-              "p",
-              { class: "usage-breakdown-error type-caption text-content-danger" },
+          ? failedRead(
+              "usage-breakdown-error",
               `Could not count this chat's usage: ${error}`,
+              "usage-breakdown-retry",
+              () => retryUsageBreakdown(chatId),
             )
           : breakdown === null
             ? m("p", { class: "type-caption text-content-subtlest" }, "Counting...")

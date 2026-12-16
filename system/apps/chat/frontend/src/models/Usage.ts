@@ -6,7 +6,8 @@
 
 /** One limit of the user's plan (the backend's ``UsageMeter``). */
 export interface UsageMeter {
-  // The limit's window id ("five_hour", "seven_day", ...).
+  // The limit's id: its window ("five_hour", "seven_day", ...), or the window and the provider's own name for a quota
+  // that shares one ("seven_day:gemini-weekly"). Only ever compared whole: what the card calls it is `label`.
   key: string;
   // What the card calls it ("5-hour", "Weekly").
   label: string;
@@ -48,6 +49,8 @@ export interface AgentUsage {
   last_reply_cost_usd: number | null;
   // Whether those costs include list-price estimates.
   is_chat_cost_estimated?: boolean;
+  // Whether those costs leave out replies that reported usage but no cost (none could be priced).
+  is_chat_cost_partial?: boolean;
 }
 
 export type BillingKind = "per_use" | "subscription";
@@ -63,10 +66,12 @@ export function contextLevel(usedPct: number): UsageLevel {
 /** The plan usage indicator appears in the model bar from here: below it the limits are not worth a glance. */
 export const USAGE_HIGH_PCT = 75;
 
-/** Dollars as the billing rows show them: "$4.10", "$0.0123" for a fraction of a cent's worth, "$0" for nothing. */
+/** Dollars as the billing rows show them: "$4.10"; under a cent two significant digits with no trailing zeros
+ *  ("$0.0042", "$0.005"), and "<$0.0001" below that; "$0" for nothing. */
 export function formatCost(usd: number): string {
   if (usd === 0) return "$0";
-  if (Math.abs(usd) < 0.01) return `$${usd.toPrecision(2)}`;
+  if (Math.abs(usd) < 0.0001) return "<$0.0001";
+  if (Math.abs(usd) < 0.01) return `$${String(Number(usd.toPrecision(2)))}`;
   return `$${usd.toFixed(2)}`;
 }
 
@@ -112,14 +117,14 @@ export function formatPct(value: number): string {
   return `${Math.max(0, Math.round(value))}%`;
 }
 
-/** A token count, short: 980, 18k, 412k, 1.1M. */
+/** A token count, short: 980, 18k, 412k, 1.1M. Rounded before its unit is chosen, so 999,600 reads "1M", never
+ *  "1000k". */
 export function formatTokens(count: number): string {
-  if (count < 1000) return String(Math.max(0, Math.round(count)));
-  if (count < 1_000_000) {
-    const thousands = count / 1000;
-    return `${thousands < 10 ? Number(thousands.toFixed(1)) : Math.round(thousands)}k`;
-  }
-  return `${Number((count / 1_000_000).toFixed(1))}M`;
+  const whole = Math.max(0, Math.round(count));
+  if (whole < 1000) return String(whole);
+  const thousands = whole < 10_000 ? Number((whole / 1000).toFixed(1)) : Math.round(whole / 1000);
+  if (thousands < 1000) return `${thousands}k`;
+  return `${Number((whole / 1_000_000).toFixed(1))}M`;
 }
 
 /** A clock time in the browser's local time, lower-case and without ":00": "2:50pm", "9am". */

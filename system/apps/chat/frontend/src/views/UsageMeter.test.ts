@@ -29,9 +29,12 @@ import {
   UsageLimitBanner,
   breakdownSlot,
   contextCard,
+  dismissalOf,
+  isDismissed,
   isShownCostEstimated,
   planCard,
 } from "./UsageMeter";
+import * as css from "./usageMeterStyles";
 
 const ROOT = () => document.getElementById("root") as HTMLElement;
 
@@ -97,6 +100,25 @@ describe("the usage wording", () => {
     expect(resetText(SESSION_RESET, NOW)).toBe("Resets in 2 h 10 min (2:50pm)");
     expect(resetText(WEEK_RESET, NOW)).toBe("Resets Mon 9:00am");
     expect(resetText(null, NOW)).toBeNull();
+  });
+
+  it("rounds a token count before choosing its unit, so it never reads 1000k", () => {
+    expect(formatTokens(999_499)).toBe("999k");
+    expect(formatTokens(999_500)).toBe("1M");
+    expect(formatTokens(999_999)).toBe("1M");
+    expect(formatTokens(9_960)).toBe("10k");
+    expect(formatTokens(999.6)).toBe("1k");
+    expect(formatTokens(1_000)).toBe("1k");
+  });
+
+  it("words a fraction of a cent with two significant digits and no trailing zeros, and a speck as under $0.0001", () => {
+    expect(formatCost(0.00999)).toBe("$0.01");
+    expect(formatCost(0.005)).toBe("$0.005");
+    expect(formatCost(0.00123)).toBe("$0.0012");
+    expect(formatCost(0.0001)).toBe("$0.0001");
+    expect(formatCost(0.0000004)).toBe("<$0.0001");
+    expect(formatCost(0.01)).toBe("$0.01");
+    expect(formatCost(12.5)).toBe("$12.50");
   });
 
   it("says when a limit's pace runs out before its reset, and nothing without a forecast", () => {
@@ -231,12 +253,32 @@ describe("the usage indicators", () => {
         () => (isOpen = !isOpen),
         () => undefined,
       );
+    const link = (): HTMLElement => ROOT().querySelector(".usage-see-breakdown") as HTMLElement;
     render(slot());
-    expect(ROOT().querySelector(".usage-see-breakdown")?.textContent).toBe("See breakdown");
-    (ROOT().querySelector(".usage-see-breakdown") as HTMLElement).click();
+    expect(link().textContent).toBe("See breakdown");
+    expect(link().getAttribute("aria-expanded")).toBe("false");
+    // Closed, the link row is the plain right-aligned row, not stuck to the card's foot.
+    expect(link().parentElement?.className).toBe(css.BREAKDOWN_LINK_ROW);
+    expect(ROOT().querySelector(".usage-breakdown")).toBeNull();
+    link().click();
     render(slot());
-    expect(ROOT().querySelector(".usage-see-breakdown")?.textContent).toBe("Hide breakdown");
+    expect(link().textContent).toBe("Hide breakdown");
+    expect(link().getAttribute("aria-expanded")).toBe("true");
     expect(ROOT().querySelector(".usage-breakdown .usage-where")).not.toBeNull();
+    // The breakdown opens above the link, so "Hide breakdown" stays where "See breakdown" was, at the card's foot.
+    const breakdown = ROOT().querySelector(".usage-breakdown") as HTMLElement;
+    expect(breakdown.compareDocumentPosition(link()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(ROOT().firstElementChild?.lastElementChild).toBe(link().parentElement);
+    // While open, the link row keeps to the card's foot as the card scrolls, on the card's own surface.
+    const openRowClasses = `${css.BREAKDOWN_LINK_ROW} ${css.BREAKDOWN_LINK_ROW_OPEN}`.split(" ");
+    expect(link().parentElement?.classList.length).toBe(openRowClasses.length);
+    for (const name of openRowClasses) expect(link().parentElement?.classList.contains(name)).toBe(true);
+    // The same link closes it again, and the row goes back to the plain one.
+    link().click();
+    render(slot());
+    expect(link().textContent).toBe("See breakdown");
+    expect(ROOT().querySelector(".usage-breakdown")).toBeNull();
+    expect(link().parentElement?.className).toBe(css.BREAKDOWN_LINK_ROW);
     // The whole chat's cost is not in the card either, even when per-use accounts reported one.
     state.chat = chatSnapshotFixture("agent-1", {
       active_agent: { usage: usage(), usage_totals: chatTotals({ total: { ...total, cost_usd: 2.5 } }) },
@@ -386,6 +428,26 @@ describe("the usage indicators", () => {
     expect(reported.textContent).not.toContain("estimated from public list prices");
   });
 
+  it("marks a cost that leaves out unpriced replies with + in the card and beside the ring", () => {
+    const partial = usage({
+      billing: "per_use",
+      chat_cost_usd: 1.5,
+      chat_costed_replies: 3,
+      last_reply_cost_usd: 0.5,
+      is_chat_cost_partial: true,
+    });
+    const root = render(contextCard("agent-1", partial));
+    expect(root.querySelector(".usage-cost")?.textContent).toBe("Cost on this account$1.50+");
+    expect(root.textContent).toContain("+ leaves out replies that report no cost.");
+    state.chat = chatSnapshotFixture("agent-1", { active_agent: { usage: { ...partial, context_used_pct: 10 } } });
+    m.render(ROOT(), m(ContextMeter as never, { chatId: "agent-1" }));
+    expect(ROOT().querySelector(".context-ring-cost")?.textContent).toBe("$1.50+");
+    // The session's running cost (the fallback when no reply has a cost) is the harness's own whole figure.
+    const fallback = render(contextCard("agent-1", usage({ billing: "per_use", is_chat_cost_partial: true })));
+    expect(fallback.querySelector(".usage-cost")?.textContent).toBe("Cost on this account$4.10");
+    expect(fallback.textContent).not.toContain("leaves out replies");
+  });
+
   it("puts the 5-hour and weekly limits in the plan card, each with its own pace", () => {
     const both = usage({
       meters: [usage().meters[0], { ...usage().meters[1], forecast: { runs_out_at: null } }],
@@ -416,6 +478,26 @@ describe("the usage indicators", () => {
     );
     expect(runningOut.querySelector(".usage-pace-running-out")).not.toBeNull();
     expect(runningOut.querySelector(".usage-tip")?.textContent).toContain("uses less of your limit per reply");
+  });
+
+  it("tells apart two quotas that share a window by their whole key", () => {
+    // agy keeps its own quota name after the window when two of its quotas share one.
+    const quota = (key: string, label: string, pct: number): AgentUsage["meters"][number] => ({
+      key,
+      label,
+      unit: "percent",
+      used_pct: pct,
+      resets_at: LATER + 86400,
+      forecast: null,
+    });
+    const before = usage({
+      meters: [quota("seven_day:gemini-weekly", "Gemini weekly", 93), quota("seven_day:gemini-pro-weekly", "Pro", 40)],
+    });
+    const dismissal = dismissalOf(before, new Date());
+    expect([...dismissal.keys()]).toEqual(["seven_day:gemini-weekly"]);
+    expect(isDismissed(dismissal, before.meters[0])).toBe(true);
+    // The other quota of the same window reaching the banner's level is not covered by the dismissal.
+    expect(isDismissed(dismissal, { ...before.meters[1], used_pct: 95 })).toBe(false);
   });
 
   it("puts the banner over the composer from 90%, until dismissed", () => {
@@ -498,6 +580,46 @@ describe("the usage indicators", () => {
     draw();
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(document.activeElement).toBe(button);
+    m.render(ROOT(), null);
+  });
+
+  it("closes an open card on Tab, handing focus to its button for the Tab to move on from", async () => {
+    const draw = (): void => m.render(ROOT(), m(ContextMeter as never, { chatId: "agent-1" }));
+    draw();
+    const button = ROOT().querySelector<HTMLElement>(".context-ring");
+    button?.focus();
+    button?.click();
+    draw();
+    await Promise.resolve();
+    expect(document.activeElement).toBe(document.querySelector("[role=dialog]"));
+    const tab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true });
+    window.dispatchEvent(tab);
+    draw();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(button);
+    // The Tab itself is left to the browser, so it moves on from the button.
+    expect(tab.defaultPrevented).toBe(false);
+    m.render(ROOT(), null);
+  });
+
+  it("closes an open card when focus leaves it for something else on the page", async () => {
+    const draw = (): void =>
+      m.render(ROOT(), [
+        m(ContextMeter as never, { chatId: "agent-1" }),
+        m("button", { type: "button", class: "elsewhere" }, "Elsewhere"),
+      ]);
+    draw();
+    ROOT().querySelector<HTMLElement>(".context-ring")?.click();
+    draw();
+    await Promise.resolve();
+    const card = document.querySelector<HTMLElement>("[role=dialog]");
+    expect(document.activeElement).toBe(card);
+    const elsewhere = ROOT().querySelector<HTMLElement>(".elsewhere");
+    elsewhere?.focus();
+    draw();
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    // Focus stays where it went.
+    expect(document.activeElement).toBe(elsewhere);
     m.render(ROOT(), null);
   });
 });

@@ -12,16 +12,17 @@ import os
 import re
 import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from enum import auto
 from pathlib import Path
-from typing import Final
+from typing import Annotated, Final
 
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
-from pydantic import Field
+from pydantic import Field, PlainSerializer
 
 from ai_integration.data_types import AIBilling, AIResult, AIUsage
 from ai_integration.errors import ProviderTimeoutError
@@ -61,10 +62,18 @@ class CallOutcome(LowerCaseStrEnum):
 class CallLogUsage(FrozenModel):
     """A call's tokens in the Usage store's four buckets."""
 
-    input_uncached: int = Field(description="Input tokens, excluding cache reads and writes")
+    input_uncached: int = Field(
+        description="Input tokens, excluding cache reads and writes"
+    )
     cache_read: int = Field(description="Input tokens read from the prompt cache")
     cache_write: int = Field(description="Input tokens written to the prompt cache")
     output: int = Field(description="Output tokens")
+
+
+# An amount of US dollars: a Decimal in the code and a JSON number in the line, which is what the Usage app reads.
+LoggedUsd = Annotated[
+    Decimal, PlainSerializer(float, return_type=float, when_used="json")
+]
 
 
 class CallLogLine(FrozenModel):
@@ -81,9 +90,15 @@ class CallLogLine(FrozenModel):
     model: str | None = Field(description="The model that ran, else the one asked for")
     kind: CallKind = Field(description="complete or task")
     outcome: CallOutcome = Field(description="ok, error or timeout")
-    usage: CallLogUsage | None = Field(description="Its tokens; None when the CLI reported none")
-    cost_usd: float | None = Field(description="Dollars charged, for API-key billing only")
-    error_class: str | None = Field(description="The exception's class name when it failed")
+    usage: CallLogUsage | None = Field(
+        description="Its tokens; None when the CLI reported none"
+    )
+    cost_usd: LoggedUsd | None = Field(
+        description="Dollars charged, for API-key billing only"
+    )
+    error_class: str | None = Field(
+        description="The exception's class name when it failed"
+    )
     pid: int = Field(description="The process that made the call")
 
 
@@ -104,16 +119,37 @@ def call_log_dir() -> Path:
     return Path(os.environ.get(CALL_LOG_DIR_ENV) or DEFAULT_CALL_LOG_DIR)
 
 
-def resolve_caller(explicit: str | None, environ: Mapping[str, str] | None = None) -> str | None:
-    """Who made a call: ``caller=``, else ``$AI_CALLER``, else the supervisord program, else the script path; None when none is known."""
+def resolve_caller(
+    explicit: str | None,
+    environ: Mapping[str, str] | None = None,
+    argv: Sequence[str] | None = None,
+) -> str | None:
+    """Who made a call: ``caller=``, else ``$AI_CALLER``, else the script's path, else the supervisord program; None when none is known.
+
+    The script comes before the program because every process a supervised program starts inherits the program's
+    name, the workspace's terminals included: a script run from a terminal is named by its own path, and an app's own
+    entry point by its path under the app's folder or venv. The program is left for a run with no script (``python
+    -c``).
+    """
     env = os.environ if environ is None else environ
-    for candidate in (explicit, env.get(CALLER_ENV), env.get(SUPERVISOR_PROGRAM_ENV)):
-        if candidate:
-            return candidate
-    script = sys.argv[0] if sys.argv else ""
-    if not script or script == "-c":
-        return None
-    return f"script:{os.path.abspath(script)}"
+    args = sys.argv if argv is None else argv
+    script = args[0] if args else ""
+    script_caller = (
+        f"script:{os.path.abspath(script)}" if script and script != "-c" else None
+    )
+    return next(
+        (
+            candidate
+            for candidate in (
+                explicit,
+                env.get(CALLER_ENV),
+                script_caller,
+                env.get(SUPERVISOR_PROGRAM_ENV),
+            )
+            if candidate
+        ),
+        None,
+    )
 
 
 def normalized_usage(usage: AIUsage | None) -> CallLogUsage | None:
@@ -135,15 +171,27 @@ class CallLogWriteError(Exception):
 class CallRecord(MutableModel):
     """One call while it runs: what the call log will say about it, filled in as it learns its account and result."""
 
-    call_id: str = Field(default_factory=lambda: str(uuid.uuid4()), frozen=True, description="A new id per call")
-    started_at: str = Field(default_factory=lambda: _now(), frozen=True, description="When the call started")
+    call_id: str = Field(
+        default_factory=lambda: str(uuid.uuid4()),
+        frozen=True,
+        description="A new id per call",
+    )
+    started_at: str = Field(
+        default_factory=lambda: _now(), frozen=True, description="When the call started"
+    )
     kind: CallKind = Field(frozen=True, description="Which entry point made the call")
     caller: str | None = Field(frozen=True, description="Who made the call")
     model: str | None = Field(frozen=True, description="The model asked for, if any")
-    account_id: str | None = Field(default=None, description="The account the call resolved to")
+    account_id: str | None = Field(
+        default=None, description="The account the call resolved to"
+    )
     provider: str | None = Field(default=None, description="That account's kind")
-    billing: AIBilling | None = Field(default=None, description="How a call on it is paid for")
-    result: AIResult | None = Field(default=None, description="The answer, once the call succeeded")
+    billing: AIBilling | None = Field(
+        default=None, description="How a call on it is paid for"
+    )
+    result: AIResult | None = Field(
+        default=None, description="The answer, once the call succeeded"
+    )
 
 
 def outcome_of(error: BaseException | None) -> CallOutcome:
@@ -173,7 +221,9 @@ def call_log_line(record: CallRecord, error: BaseException | None) -> bytes:
         kind=record.kind,
         outcome=outcome,
         usage=normalized_usage(result.usage) if result else None,
-        cost_usd=result.cost_usd if result else None,
+        cost_usd=Decimal(str(result.cost_usd))
+        if result and result.cost_usd is not None
+        else None,
         error_class=type(error).__name__ if error is not None else None,
         pid=os.getpid(),
     )
@@ -193,7 +243,9 @@ def call_log_line(record: CallRecord, error: BaseException | None) -> bytes:
     return (truncated.model_dump_json() + "\n").encode("utf-8")
 
 
-def append_line(line: bytes, *, log_dir: Path | None = None, day: str | None = None) -> Path:
+def append_line(
+    line: bytes, *, log_dir: Path | None = None, day: str | None = None
+) -> Path:
     """Append one line to the day's file in a single ``write()`` on an ``O_APPEND`` descriptor.
 
     The write that starts a day's file also deletes the day files past ``CALL_LOG_RETENTION_DAYS``; a failure to delete
@@ -204,37 +256,63 @@ def append_line(line: bytes, *, log_dir: Path | None = None, day: str | None = N
     today = day or datetime.now(UTC).strftime("%Y-%m-%d")
     path = directory / f"{today}.jsonl"
     is_new_day = not path.exists()
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o644)
     try:
-        written = os.write(fd, line)
+        # A write cut short (a full disk) leaves a line with no newline; the next line starts with one, so it is not
+        # glued onto that one. A reader skips the blank line a race between two writers here can leave.
+        payload = (b"\n" + line) if _ends_mid_line(fd) else line
+        written = os.write(fd, payload)
     finally:
         os.close(fd)
-    if written != len(line):
-        raise CallLogWriteError(f"short write to the call log: {written} of {len(line)} bytes")
+    if written != len(payload):
+        raise CallLogWriteError(
+            f"short write to the call log: {written} of {len(payload)} bytes"
+        )
     if is_new_day:
         delete_expired_day_files(directory, date.fromisoformat(today))
     return path
+
+
+def _ends_mid_line(fd: int) -> bool:
+    """Whether the file open on ``fd`` is not empty and does not end with a newline."""
+    size = os.fstat(fd).st_size
+    return size > 0 and os.pread(fd, 1, size - 1) != b"\n"
 
 
 def delete_expired_day_files(directory: Path, today: date) -> None:
     """Delete the day files in ``directory`` more than ``CALL_LOG_RETENTION_DAYS`` before ``today``; other files stay."""
     cutoff = (today - timedelta(days=CALL_LOG_RETENTION_DAYS)).isoformat()
     try:
-        expired = [path for path in directory.iterdir() if _DAY_FILE_NAME.match(path.name) and path.stem < cutoff]
+        expired = [
+            path
+            for path in directory.iterdir()
+            if _DAY_FILE_NAME.match(path.name) and path.stem < cutoff
+        ]
     except OSError as exc:
-        _logger.debug("could not list the call log to delete old days (%s: %s)", type(exc).__name__, exc)
+        _logger.debug(
+            "could not list the call log to delete old days (%s: %s)",
+            type(exc).__name__,
+            exc,
+        )
         return
     for path in expired:
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:
-            _logger.debug("could not delete an old call log day %s (%s: %s)", path, type(exc).__name__, exc)
+            _logger.debug(
+                "could not delete an old call log day %s (%s: %s)",
+                path,
+                type(exc).__name__,
+                exc,
+            )
 
 
 class CallLogWriter(MutableModel):
     """Writes call records to the call log; a failure to write is warned about once per writer and never raised."""
 
-    is_failure_reported: bool = Field(default=False, description="Whether this writer has warned that it cannot log")
+    is_failure_reported: bool = Field(
+        default=False, description="Whether this writer has warned that it cannot log"
+    )
 
     def write(self, record: CallRecord, error: BaseException | None) -> None:
         """Log the call that ended with ``error`` (None for success)."""
@@ -243,7 +321,11 @@ class CallLogWriter(MutableModel):
         except Exception as exc:  # noqa: BLE001 -- logging must never break the call it logs.
             if not self.is_failure_reported:
                 self.is_failure_reported = True
-                _logger.warning("could not write the call log (%s: %s); calls still run", type(exc).__name__, exc)
+                _logger.warning(
+                    "could not write the call log (%s: %s); calls still run",
+                    type(exc).__name__,
+                    exc,
+                )
 
 
 def _now() -> str:
@@ -253,4 +335,6 @@ def _now() -> str:
 def _clip(value: str | None) -> str | None:
     if value is None:
         return None
-    return value if len(value) <= _MAX_FIELD_CHARS else value[: _MAX_FIELD_CHARS - 1] + "…"
+    return (
+        value if len(value) <= _MAX_FIELD_CHARS else value[: _MAX_FIELD_CHARS - 1] + "…"
+    )

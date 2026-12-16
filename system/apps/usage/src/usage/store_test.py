@@ -19,7 +19,12 @@ CREATE INDEX account_cost_step_ts ON account_cost_step (ts);
 
 
 def _tables(connection: sqlite3.Connection) -> set[str]:
-    return {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')")}
+    return {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')"
+        )
+    }
 
 
 def _user_version(connection: sqlite3.Connection) -> int:
@@ -32,7 +37,9 @@ def test_a_version_1_store_is_migrated_without_losing_its_rows(db_file: Path) ->
     old = sqlite3.connect(db_file)
     old.executescript(store._MIGRATIONS[0] + _VERSION_1_EXTRA_TABLES)
     old.execute("INSERT INTO account_cost VALUES ('a', 0, 'acct', 1.5, 0)")
-    old.execute("INSERT INTO usage (source, source_key, ts, output) VALUES ('agent', 'k-61873', '2026-12-14T00:00:00.000Z', 7)")
+    old.execute(
+        "INSERT INTO usage (source, source_key, ts, output) VALUES ('agent', 'k-61873', '2026-12-14T00:00:00.000Z', 7)"
+    )
     old.execute("PRAGMA user_version=1")
     old.commit()
     old.close()
@@ -40,11 +47,17 @@ def test_a_version_1_store_is_migrated_without_losing_its_rows(db_file: Path) ->
     migrated = store.connect_writer(db_file)
 
     assert _user_version(migrated) == store.SCHEMA_VERSION
-    assert not {"account_cost", "account_cost_step", "account_cost_step_ts"} & _tables(migrated)
-    assert [tuple(row) for row in migrated.execute("SELECT source_key, output FROM usage")] == [("k-61873", 7)]
+    assert not {"account_cost", "account_cost_step", "account_cost_step_ts"} & _tables(
+        migrated
+    )
+    assert [
+        tuple(row) for row in migrated.execute("SELECT source_key, output FROM usage")
+    ] == [("k-61873", 7)]
 
 
-def test_a_new_store_gets_every_migration_and_reopening_it_changes_nothing(db_file: Path) -> None:
+def test_a_new_store_gets_every_migration_and_reopening_it_changes_nothing(
+    db_file: Path,
+) -> None:
     created = store.connect_writer(db_file)
     tables = _tables(created)
     created.close()
@@ -52,7 +65,14 @@ def test_a_new_store_gets_every_migration_and_reopening_it_changes_nothing(db_fi
     reopened = store.connect_writer(db_file)
 
     assert _user_version(reopened) == store.SCHEMA_VERSION
-    assert {"agents", "usage", "limit_reading", "sampler_run", "cursor", "health"} <= tables
+    assert {
+        "agents",
+        "usage",
+        "limit_reading",
+        "sampler_run",
+        "cursor",
+        "health",
+    } <= tables
     assert "account_cost" not in tables
     assert _tables(reopened) == tables
 

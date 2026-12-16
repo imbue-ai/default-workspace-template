@@ -69,7 +69,9 @@ def find_price(prices: Mapping[str, Any], model: str | None) -> ModelPrice | Non
     return None
 
 
-def estimate_cost(prices: PriceSourceInterface, model: str | None, tokens: TokenCounts) -> Decimal | None:
+def estimate_cost(
+    prices: PriceSourceInterface, model: str | None, tokens: TokenCounts
+) -> Decimal | None:
     """What ``tokens`` cost at the model's list price; None when the model is not in the table."""
     price = prices.price(model)
     return None if price is None else cost_at(price, tokens)
@@ -78,7 +80,9 @@ def estimate_cost(prices: PriceSourceInterface, model: str | None, tokens: Token
 class SavedPriceTable(PriceSourceInterface):
     """The chat app's saved price table, read again whenever its file changes; no file (``path`` None) lists nothing."""
 
-    path: Path | None = Field(frozen=True, description="The saved table, relative to the workspace root")
+    path: Path | None = Field(
+        frozen=True, description="The saved table, relative to the workspace root"
+    )
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _stamp: float | None = PrivateAttr(default=None)
     _prices: dict[str, Any] = PrivateAttr(default_factory=dict)

@@ -19,7 +19,7 @@ from typing import Any, Final
 from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import Field
 
-from usage.data_types import AgentKind, usd_of
+from usage.data_types import AgentKind, count_of, usd_of
 
 LIVE_DIR: Final = "agents"
 PRESERVED_DIR: Final = "preserved"
@@ -28,6 +28,22 @@ TRANSCRIPT_GLOB: Final = "events/*/common_transcript/events.jsonl"
 _NOT_A_HARNESS: Final = frozenset({"logs", "services", "requests"})
 
 CARETAKER_ROUTINE: Final = "caretaker"
+# What a counted step's kept raw record holds of its open-ended ``extra`` and ``metrics``: the fields this reader knows.
+# Anything else a harness puts there (which could be text) is left out of the store.
+KEPT_STEP_EXTRA_KEYS: Final = (
+    "message_id",
+    "finish_reason",
+    "harness_session_id",
+    "is_sidechain",
+    "is_copied_context",
+)
+KEPT_METRIC_KEYS: Final = (
+    "prompt_tokens",
+    "completion_tokens",
+    "cached_tokens",
+    "cost_usd",
+)
+KEPT_METRIC_EXTRA_KEYS: Final = ("cache_creation_input_tokens",)
 
 
 def mngr_dir() -> Path:
@@ -91,7 +107,9 @@ def classify(labels: Mapping[str, str], agent_type: str | None) -> AgentKind:
     """The page's bucket for an agent, from its labels alone."""
     routine = labels.get("routine")
     if routine:
-        return AgentKind.CARETAKER if routine == CARETAKER_ROUTINE else AgentKind.ROUTINE
+        return (
+            AgentKind.CARETAKER if routine == CARETAKER_ROUTINE else AgentKind.ROUTINE
+        )
     if labels.get("lead_agent"):
         return AgentKind.HELPER
     if labels.get("chat_id") or labels.get("user_created") == "true":
@@ -116,7 +134,9 @@ def read_agent_info(agent: AgentDir) -> AgentInfo | None:
             None,
         )
     else:
-        identity = record.get("identity") if isinstance(record.get("identity"), dict) else {}
+        identity = (
+            record.get("identity") if isinstance(record.get("identity"), dict) else {}
+        )
         labels = identity.get("labels")
         name, agent_type, created_at, removed_at = (
             identity.get("agent_name"),
@@ -124,14 +144,18 @@ def read_agent_info(agent: AgentDir) -> AgentInfo | None:
             None,
             record.get("preserved_at"),
         )
-    clean = {str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {}
+    clean = (
+        {str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {}
+    )
     kind = classify(clean, agent_type if isinstance(agent_type, str) else None)
     return AgentInfo(
         agent_id=agent.agent_id,
         name=name if isinstance(name, str) else None,
-        display_name=clean.get("display_name") or (name if isinstance(name, str) else None),
+        display_name=clean.get("display_name")
+        or (name if isinstance(name, str) else None),
         kind=kind,
-        chat_id=clean.get("chat_id") or (agent.agent_id if kind == AgentKind.CHAT else None),
+        chat_id=clean.get("chat_id")
+        or (agent.agent_id if kind == AgentKind.CHAT else None),
         routine=clean.get("routine"),
         lead_agent=clean.get("lead_agent"),
         account_id=clean.get("account"),
@@ -160,33 +184,47 @@ class StepUsage(FrozenModel):
     raw_json: str
 
 
-def as_count(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    return max(0, int(value))
-
-
 def normalize_timestamp(raw: Any, observed_at: datetime) -> tuple[str, bool]:
     """An ISO UTC timestamp (``...Z``) and whether it was estimated from ``observed_at``."""
-    if isinstance(raw, str) and raw:
-        try:
-            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        except ValueError:
-            parsed = None
-        if parsed is not None:
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=UTC)
-            # A reply stamped in the future is clock skew: use when it was seen.
-            if parsed.astimezone(UTC) <= observed_at.astimezone(UTC):
-                return _iso(parsed), False
+    parsed = _utc_datetime_of(raw)
+    # A reply stamped in the future is clock skew: use when it was seen.
+    if parsed is not None and parsed <= observed_at.astimezone(UTC):
+        return _iso(parsed), False
     return _iso(observed_at), True
 
 
+def _utc_datetime_of(raw: Any) -> datetime | None:
+    """An ISO timestamp as a UTC datetime (a naive one is taken as UTC); None when it is not one a date can hold."""
+    if not isinstance(raw, str) or not raw:
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    # A time near the first or last day a datetime holds can fall outside it once moved to UTC.
+    try:
+        return (
+            parsed.astimezone(UTC)
+            if parsed.tzinfo is not None
+            else parsed.replace(tzinfo=UTC)
+        )
+    except OverflowError:
+        return None
+
+
 def _iso(moment: datetime) -> str:
-    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return (
+        moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    )
 
 
-def step_usage(event: Mapping[str, Any], agent_id: str, path: Path, observed_at: datetime) -> StepUsage | None:
+def _known_fields(record: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {key: record[key] for key in keys if key in record}
+
+
+def step_usage(
+    event: Mapping[str, Any], agent_id: str, path: Path, observed_at: datetime
+) -> StepUsage | None:
     """The reply ``event`` counts as, or None when it is not a counted reply.
 
     Counted: ``type == "step"``, ``source == "agent"``, with ``metrics``, ``llm_call_count`` not 0, and not
@@ -209,11 +247,13 @@ def step_usage(event: Mapping[str, Any], agent_id: str, path: Path, observed_at:
     if not isinstance(key, str) or not key:
         return None
     raw_metrics_extra = metrics.get("extra")
-    metrics_extra: dict[str, Any] = raw_metrics_extra if isinstance(raw_metrics_extra, dict) else {}
-    prompt = as_count(metrics.get("prompt_tokens"))
-    cached = as_count(metrics.get("cached_tokens"))
-    cache_write = as_count(metrics_extra.get("cache_creation_input_tokens"))
-    output = as_count(metrics.get("completion_tokens"))
+    metrics_extra: dict[str, Any] = (
+        raw_metrics_extra if isinstance(raw_metrics_extra, dict) else {}
+    )
+    prompt = count_of(metrics.get("prompt_tokens"))
+    cached = count_of(metrics.get("cached_tokens"))
+    cache_write = count_of(metrics_extra.get("cache_creation_input_tokens"))
+    output = count_of(metrics.get("completion_tokens"))
     if prompt is None:
         input_uncached = None
     else:
@@ -225,15 +265,20 @@ def step_usage(event: Mapping[str, Any], agent_id: str, path: Path, observed_at:
         "timestamp": event.get("timestamp"),
         "model_name": event.get("model_name"),
         "llm_call_count": event.get("llm_call_count"),
-        "metrics": metrics,
-        "extra": extra,
+        "metrics": {
+            **_known_fields(metrics, KEPT_METRIC_KEYS),
+            "extra": _known_fields(metrics_extra, KEPT_METRIC_EXTRA_KEYS),
+        },
+        "extra": _known_fields(extra, KEPT_STEP_EXTRA_KEYS),
     }
     return StepUsage(
         source_key=f"{agent_id}:{key}",
         ts=ts,
         ts_estimated=ts_estimated,
         sidechain=extra.get("is_sidechain") is True,
-        model=event.get("model_name") if isinstance(event.get("model_name"), str) else None,
+        model=event.get("model_name")
+        if isinstance(event.get("model_name"), str)
+        else None,
         input_uncached=input_uncached if is_reported else None,
         cache_read=(cached or 0) if is_reported else None,
         cache_write=(cache_write or 0) if is_reported else None,

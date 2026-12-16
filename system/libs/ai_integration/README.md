@@ -11,8 +11,9 @@ The `use-ai-integration` skill is the guide to using it: which account a call ru
 
 `ai_integration.call_log` writes the call log: every `complete()` and `run_task()`, whether it succeeds, fails or times out, appends one JSON line to `data/.state/ai_calls/<UTC day>.jsonl` (`$AI_CALL_LOG_DIR` overrides the folder).
 A line holds `call_id`, `started_at`, `ended_at`, `caller`, `account_id`, `provider`, `billing`, `model`, `kind` (`complete` or `task`), `outcome` (`ok`, `error` or `timeout`), `usage` (`input_uncached`, `cache_read`, `cache_write`, `output`, or null when the CLI reported none), `cost_usd`, `error_class` and `pid` (the process that made the call); never prompt or answer text.
-The caller is the `caller=` argument, else `$AI_CALLER`, else `$SUPERVISOR_PROCESS_NAME`, else `script:<path>`, else null.
-Each line is one `write()` of under 4 KB to an `O_APPEND` file, which on a local Linux filesystem lands whole, so concurrent processes do not interleave; a failure to log is reported once per process and never reaches the call.
+The caller is the `caller=` argument, else `$AI_CALLER`, else `script:<path>` (the script's absolute path), else `$SUPERVISOR_PROCESS_NAME`, else null.
+The script comes before the supervisord program because every process a supervised program starts inherits its name, the terminals' included: a script run from a terminal is named by its path, and an app's own entry point, under `system/apps/<app>/` or its venv, is one the Usage app files under that app. The program names only a run with no script (`python -c`).
+Each line is one `write()` of under 4 KB to an `O_APPEND` file, which on a local Linux filesystem lands whole, so concurrent processes do not interleave; a failure to log is reported once per process and never reaches the call. A line that follows a write cut short (a full disk) starts with a newline, so it is not glued onto the torn one. `cost_usd` is a `Decimal` in the code and a JSON number in the line.
 The library keeps the log's size in hand itself: the call that starts a new day's file deletes the day files more than 400 days old, whether or not anything reads them.
 The workspace's Usage app reads these files.
 

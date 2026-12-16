@@ -44,6 +44,8 @@ from pydantic import Field
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.model_prices import estimate_reply_cost
+from imbue.chat.model_prices import nonnegative_amount
+from imbue.chat.model_prices import token_count
 from imbue.chat.usage_state import BillingKind
 from imbue.chat.usage_state import ChatReplyFigures
 from imbue.chat.usage_state import CostBaseline
@@ -162,7 +164,7 @@ class ChatUsageTotals(FrozenModel):
     agents: tuple[AgentTotal, ...] = Field(description="Each agent the chat has had, in order")
     helpers: tuple[HelperTotal, ...] = Field(description="Each helper the chat started, in order")
     has_breakdown: bool = Field(
-        description="Whether the breakdown has more to show than one row: several accounts or agents, several "
+        description="Whether the breakdown has a section to show beyond the total: several accounts, several "
         "models, or a helper"
     )
 
@@ -245,19 +247,34 @@ class _HelperCall(FrozenModel):
     tool_call_id: str | None
 
 
+class ReplyTokens(FrozenModel):
+    """One reply's tokens, as the usage meter counts them."""
+
+    input_tokens: int = Field(description="New input: fresh input plus cache writes")
+    output_tokens: int = Field(description="Output tokens")
+    cached_tokens: int = Field(description="Input re-read from the prompt cache")
+
+
+class UnpricedUsage(FrozenModel):
+    """What a reply its harness did not price is estimated from, kept to re-price it when a newer table lands."""
+
+    model: str | None = Field(description="The model its line names")
+    usage: dict[str, Any] = Field(description="Its usage as the line recorded it")
+
+
 class LedgerReply(FrozenModel):
     """One counted reply: what its last line said, and what the totals count for it."""
 
     timestamp: str | None = Field(description="When its last line was written (ISO 8601)")
     at: float | None = Field(description="The same, as epoch seconds; None when absent or unparseable")
     model: str | None = Field(description="The model its last line names, when it is a model the user chose")
-    tokens: tuple[int, int, int] | None = Field(description="(new input, output, cached); None when not reported")
+    tokens: ReplyTokens | None = Field(description="Its tokens; None when not reported")
     cost_usd: float | None = Field(
         description="Its own cost where the harness prices each reply, else its list-price estimate; None for neither"
     )
     is_cost_estimated: bool = Field(default=False, description="Whether its cost is a list-price estimate")
-    unpriced: tuple[str | None, dict[str, Any]] | None = Field(
-        default=None, description="Its model and token counts when the harness reports no cost, to re-price it by"
+    unpriced: UnpricedUsage | None = Field(
+        default=None, description="What it is estimated from when the harness reports no cost, to re-price it by"
     )
 
 
@@ -298,26 +315,14 @@ def _assistant_events(events: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
     return [event for event in events if event.get("type") == _ASSISTANT_MESSAGE]
 
 
-def _as_count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        return 0
-    return int(value)
-
-
-def _as_cost(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        return None
-    return float(value)
-
-
 class _LineFigures(FrozenModel):
     """What one transcript line of a reply says of its usage."""
 
-    tokens: tuple[int, int, int] | None = Field(description="(new input, output, cached); None when not reported")
+    tokens: ReplyTokens | None = Field(description="Its tokens; None when not reported")
     cost_usd: float | None = Field(description="The harness's own cost, else a list-price estimate; None for neither")
     is_cost_estimated: bool = Field(description="Whether the cost is a list-price estimate")
-    unpriced: tuple[str | None, dict[str, Any]] | None = Field(
-        description="Its model and usage when the harness reports no cost, to re-price it by; None otherwise"
+    unpriced: UnpricedUsage | None = Field(
+        description="What it is estimated from when the harness reports no cost, to re-price it by; None otherwise"
     )
 
 
@@ -326,19 +331,22 @@ def _line_figures(event: dict[str, Any], prices: Mapping[str, Any]) -> _LineFigu
     usage = event.get("usage")
     if not isinstance(usage, dict):
         return _LineFigures(tokens=None, cost_usd=None, is_cost_estimated=False, unpriced=None)
-    tokens = (
-        _as_count(usage.get("input_tokens")) + _as_count(usage.get("cache_write_tokens")),
-        _as_count(usage.get("output_tokens")),
-        _as_count(usage.get("cache_read_tokens")),
+    tokens = ReplyTokens(
+        input_tokens=token_count(usage.get("input_tokens")) + token_count(usage.get("cache_write_tokens")),
+        output_tokens=token_count(usage.get("output_tokens")),
+        cached_tokens=token_count(usage.get("cache_read_tokens")),
     )
-    reported = _as_cost(usage.get("cost_usd"))
+    reported = nonnegative_amount(usage.get("cost_usd"))
     if reported is not None or usage.get("cost_usd") is not None:
         return _LineFigures(tokens=tokens, cost_usd=reported, is_cost_estimated=False, unpriced=None)
     model = event.get("model")
     model_id = model if isinstance(model, str) else None
-    estimate = _as_cost(estimate_reply_cost(prices, model_id, usage))
+    estimate = nonnegative_amount(estimate_reply_cost(prices, model_id, usage))
     return _LineFigures(
-        tokens=tokens, cost_usd=estimate, is_cost_estimated=estimate is not None, unpriced=(model_id, dict(usage))
+        tokens=tokens,
+        cost_usd=estimate,
+        is_cost_estimated=estimate is not None,
+        unpriced=UnpricedUsage(model=model_id, usage=dict(usage)),
     )
 
 
@@ -451,8 +459,7 @@ class SegmentLedger(MutableModel):
         for slot, reply in list(self.replies.items()):
             if reply.unpriced is None:
                 continue
-            model, usage = reply.unpriced
-            cost = estimate_reply_cost(prices, model, usage)
+            cost = estimate_reply_cost(prices, reply.unpriced.model, reply.unpriced.usage)
             if cost == reply.cost_usd and reply.is_cost_estimated == (cost is not None):
                 continue
             self.replies[slot] = LedgerReply(
@@ -511,13 +518,17 @@ def helpers_of(main_events: Sequence[dict[str, Any]]) -> tuple[HelperRef, ...]:
 
 
 @pure
-def ledger_of(segment: SegmentUsageInput, prices: Mapping[str, Any]) -> SegmentLedger:
-    """The ledger of one agent's whole transcript, its main conversation and each helper it started, with the
-    replies the harness does not price estimated at ``prices``."""
+def ledger_of(
+    main_events: Sequence[dict[str, Any]],
+    helper_events: Mapping[str, Sequence[dict[str, Any]]],
+    prices: Mapping[str, Any],
+) -> SegmentLedger:
+    """The ledger of one agent's whole transcript, its main conversation and each helper it started (its events by
+    session id), with the replies the harness does not price estimated at ``prices``."""
     ledger = SegmentLedger()
-    ledger.fold(segment.main_events, prices=prices)
+    ledger.fold(main_events, prices=prices)
     for helper in ledger.helpers():
-        ledger.fold(segment.helper_events.get(helper.session_id, ()), prices=prices, lane=helper.session_id)
+        ledger.fold(helper_events.get(helper.session_id, ()), prices=prices, lane=helper.session_id)
     return ledger
 
 
@@ -564,14 +575,14 @@ def _span_index(spans: tuple[AccountSpan, ...], at: float | None) -> int:
     return index
 
 
-def _sum_tokens(replies: Sequence[LedgerReply]) -> tuple[int, int, int] | None:
+def _sum_tokens(replies: Sequence[LedgerReply]) -> ReplyTokens | None:
     reported = [reply.tokens for reply in replies if reply.tokens is not None]
     if not reported:
         return None
-    return (
-        sum(tokens[0] for tokens in reported),
-        sum(tokens[1] for tokens in reported),
-        sum(tokens[2] for tokens in reported),
+    return ReplyTokens(
+        input_tokens=sum(tokens.input_tokens for tokens in reported),
+        output_tokens=sum(tokens.output_tokens for tokens in reported),
+        cached_tokens=sum(tokens.cached_tokens for tokens in reported),
     )
 
 
@@ -584,15 +595,13 @@ def _is_estimated(replies: Sequence[LedgerReply]) -> bool:
     return any(reply.is_cost_estimated for reply in replies)
 
 
-def _counts(
-    tokens: tuple[int, int, int] | None, cost_usd: float | None, is_cost_estimated: bool = False
-) -> TokenCounts | None:
+def _counts(tokens: ReplyTokens | None, cost_usd: float | None, is_cost_estimated: bool = False) -> TokenCounts | None:
     if tokens is None:
         return None
     return TokenCounts(
-        input_tokens=tokens[0],
-        output_tokens=tokens[1],
-        cached_tokens=tokens[2],
+        input_tokens=tokens.input_tokens,
+        output_tokens=tokens.output_tokens,
+        cached_tokens=tokens.cached_tokens,
         cost_usd=cost_usd,
         is_cost_estimated=cost_usd is not None and is_cost_estimated,
     )
@@ -601,8 +610,13 @@ def _counts(
 # A version part: a short number ("4", "12"); a longer one ("1234", a date) is a word of its own.
 _VERSION_PART: Final = re.compile(r"\d{1,2}")
 _VERSION: Final = re.compile(r"\d{1,2}(\.\d{1,2})*")
-# A date stamped on a model id, straight after its name or after a separator ("20250514", "@20250514", "2024-08-06").
-_MODEL_DATE_SUFFIX: Final = re.compile(r"[-@_]?\d{4}-?\d{2}-?\d{2}(?!\d)")
+# What may follow a catalog id in a model id that is still that model: a date stamp ("-20250514", "@20250514",
+# "-2024-08-06") or a known alias ("-latest"). Anything else ("-mini", "-1", ".1") is another model.
+_CATALOG_VARIANT_SUFFIX: Final = re.compile(r"-\d{8}|@\d{8}|-\d{4}-\d{2}-\d{2}|-latest")
+# A provider prefix (everything up to the last "/": "anthropic/", "openrouter/anthropic/") and a tag (everything
+# from the first "@": Vertex's "claude-sonnet-4-5@20250929", "@001") that a readable name drops first.
+_VENDOR_PREFIX: Final = re.compile(r"^.*/")
+_AT_TAG: Final = re.compile(r"@.*$")
 
 
 def _date_suffix_length(parts: Sequence[str]) -> int:
@@ -624,10 +638,12 @@ def _date_suffix_length(parts: Sequence[str]) -> int:
 def readable_model_id(model_id: str) -> str:
     """A model id with no catalog entry made readable, as the frontend's ``readableModelId`` does for a reply's
     usage line: "gpt-6-luna" -> "GPT-6 Luna", "gemini-4-hydrogen" -> "Gemini 4 Hydrogen", "claude-opus-4-8" ->
-    "Claude Opus 4.8"; a trailing date is dropped ("claude-sonnet-4-20250514" -> "Claude Sonnet 4",
-    "gpt-4o-2024-08-06" -> "GPT-4o"). Codex's and Antigravity's models come from each account's own list, not a
-    fixed catalog."""
-    parts = [part for part in re.split(r"[-_]", model_id) if part]
+    "Claude Opus 4.8"; a provider prefix and a trailing date are dropped ("anthropic/claude-sonnet-4.5" -> "Claude
+    Sonnet 4.5", "claude-sonnet-4-20250514" -> "Claude Sonnet 4", "claude-sonnet-4-5@20250929" -> "Claude Sonnet
+    4.5", "gpt-4o-2024-08-06" -> "GPT-4o"). Codex's and Antigravity's models come from each account's own list, not
+    a fixed catalog."""
+    bare = _AT_TAG.sub("", _VENDOR_PREFIX.sub("", model_id), count=1)
+    parts = [part for part in re.split(r"[-_]", bare) if part]
     words: list[str] = []
     for word in parts[: len(parts) - _date_suffix_length(parts)]:
         # A version split into short parts ("4-8") reads as one number ("4.8").
@@ -644,12 +660,11 @@ def readable_model_id(model_id: str) -> str:
 
 
 def _is_variant_of(model_id: str, key: str) -> bool:
-    """Whether ``model_id`` is ``key`` followed by a "-" (a dated or suffixed variant) or a date; "gpt-5.1" is not
-    a variant of "gpt-5"."""
-    if not key or len(model_id) <= len(key) or not model_id.startswith(key):
+    """Whether ``model_id`` is ``key`` followed only by a date stamp or a known alias suffix
+    ("claude-sonnet-4-20250514", "claude-opus-4-latest"); "gpt-5-mini" and "gpt-5.1" are not variants of "gpt-5"."""
+    if not key or not model_id.startswith(key):
         return False
-    rest = model_id[len(key) :]
-    return rest.startswith("-") or _MODEL_DATE_SUFFIX.match(rest) is not None
+    return _CATALOG_VARIANT_SUFFIX.fullmatch(model_id[len(key) :]) is not None
 
 
 def _keys_of(option: ModelOption) -> tuple[str, ...]:
@@ -662,7 +677,7 @@ def _keys_of(option: ModelOption) -> tuple[str, ...]:
 def catalog_label(model_id: str, options: tuple[ModelOption, ...]) -> str | None:
     """The catalog's label for ``model_id``, as the frontend's ``findModelLabel`` finds it in the harness's own
     catalog: the option whose id (or the id its harness reports) is ``model_id`` exactly, else the one with the
-    longest id ``model_id`` is a variant of. None when the catalog lists neither."""
+    longest id ``model_id`` is a dated or aliased variant of. None when the catalog lists neither."""
     exact = next((option for option in options if model_id in _keys_of(option)), None)
     if exact is not None:
         return exact.label
@@ -720,8 +735,8 @@ def reply_figures_of(
     cost run up on its current account (the replies written from ``since``; all of them when None).
 
     That cost is the harness session's running cost since the move where the harness reports one
-    (``session_cost_since_usd``), as the breakdown's span counts it, else the replies' own costs. None with no
-    reply counted.
+    (``session_cost_since_usd``), as the breakdown's span counts it, else the replies' own costs, partial (as the
+    breakdown marks a span) when some replies with usage have none. None with no reply counted.
     """
     replies = list(ledger.replies.values())
     if not replies:
@@ -731,14 +746,16 @@ def reply_figures_of(
     if session_cost_since_usd is not None:
         counted = [reply for reply in on_account if reply.tokens is not None]
         return ChatReplyFigures(
-            input_tokens=tokens[0] if tokens is not None else None,
-            output_tokens=tokens[1] if tokens is not None else None,
-            cached_tokens=tokens[2] if tokens is not None else None,
+            input_tokens=tokens.input_tokens if tokens is not None else None,
+            output_tokens=tokens.output_tokens if tokens is not None else None,
+            cached_tokens=tokens.cached_tokens if tokens is not None else None,
             cost_usd=session_cost_since_usd if counted else None,
             costed_replies=len(counted),
             last_reply_cost_usd=None,
             is_cost_estimated=False,
+            is_cost_partial=False,
         )
+    on_account_cost = _replies_cost(on_account)
     costed = [reply for reply in on_account if reply.cost_usd is not None]
     # The latest by time; without times, the last one counted.
     latest = (
@@ -747,13 +764,14 @@ def reply_figures_of(
         else None
     )
     return ChatReplyFigures(
-        input_tokens=tokens[0] if tokens is not None else None,
-        output_tokens=tokens[1] if tokens is not None else None,
-        cached_tokens=tokens[2] if tokens is not None else None,
-        cost_usd=sum(reply.cost_usd for reply in costed if reply.cost_usd is not None) if costed else None,
+        input_tokens=tokens.input_tokens if tokens is not None else None,
+        output_tokens=tokens.output_tokens if tokens is not None else None,
+        cached_tokens=tokens.cached_tokens if tokens is not None else None,
+        cost_usd=on_account_cost.cost_usd,
         costed_replies=len(costed),
         last_reply_cost_usd=latest.cost_usd if latest is not None else None,
-        is_cost_estimated=any(reply.is_cost_estimated for reply in costed),
+        is_cost_estimated=on_account_cost.is_estimated,
+        is_cost_partial=on_account_cost.is_partial,
     )
 
 
@@ -920,7 +938,7 @@ def build_chat_usage(segments: Sequence[SegmentUsageInput], prices: Mapping[str,
     """
     return combine_segments(
         [
-            segment_usage(ledger_of(segment, prices), segment)
+            segment_usage(ledger_of(segment.main_events, segment.helper_events, prices), segment)
             for segment in segments
             if segment.harness is not HarnessType.SEED
         ]
@@ -947,7 +965,19 @@ def totals_of(breakdown: ChatUsageBreakdown) -> ChatUsageTotals:
         is_cost_partial=breakdown.is_cost_partial,
         agents=agents,
         helpers=tuple(HelperTotal(session_id=row.session_id, tokens=row.tokens) for row in breakdown.helpers),
-        has_breakdown=len(breakdown.agents) > 1 or len(breakdown.models) > 1 or len(breakdown.helpers) > 0,
+        has_breakdown=has_breakdown_sections(breakdown),
+    )
+
+
+@pure
+def has_breakdown_sections(breakdown: ChatUsageBreakdown) -> bool:
+    """Whether the breakdown panel has a section to show beyond the total, as the page picks its sections: a helper,
+    more than one account among the agent rows, or more than one model. Two agents on one account and one model
+    have nothing more to show."""
+    return (
+        len(breakdown.helpers) > 0
+        or len({row.account_label for row in breakdown.agents}) > 1
+        or len({row.label for row in breakdown.models}) > 1
     )
 
 
@@ -972,8 +1002,8 @@ def build_usage_records(segments: Sequence[SegmentUsageInput], prices: Mapping[s
         for helper_session_id, where, events in lanes:
             lines_by_key: dict[str, list[dict[str, Any]]] = {}
             for event in _assistant_events(events):
-                key = event.get("api_message_id") or event.get("event_id")
-                if isinstance(key, str) and key:
+                key = _reply_key(event)
+                if key is not None:
                     lines_by_key.setdefault(key, []).append(event)
             for key, lines in lines_by_key.items():
                 last = lines[-1]

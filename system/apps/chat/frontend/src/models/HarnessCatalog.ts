@@ -102,20 +102,21 @@ export function getHarnessCatalog(harness: string | undefined): HarnessCatalog |
   return catalogByHarness.get(harness) ?? null;
 }
 
-/** A date stamped on a model id, straight after its name or after a separator ("20250514", "@20250514",
- *  "2024-08-06"). */
-const MODEL_DATE_SUFFIX = /^[-@_]?\d{4}-?\d{2}-?\d{2}(?!\d)/;
+/** What may follow a catalog id on the same model: only a date stamp ("-20250514", "@20250514", "-2024-08-06") or
+ *  an alias ("-latest"). Anything else ("-mini", "-1", ".1") names another model. The backend's
+ *  ``_is_variant_of`` (``usage_breakdown.py``) follows the same rule; both run the cases in
+ *  ``system/testdata/model_labels/cases.json``. */
+const MODEL_VARIANT_SUFFIX = /^(?:[-@]\d{8}|-\d{4}-\d{2}-\d{2}|-latest)$/;
 
-/** Whether `modelId` is a variant of the model `key` names: `key` itself followed by a "-" (a dated or suffixed
- *  variant) or a date. "gpt-5.1" is not a variant of "gpt-5". */
+/** Whether `modelId` is the model `key` names, with only a date or an alias after it. "gpt-5-mini" and "gpt-5.1" are
+ *  not "gpt-5". */
 function isVariantOf(modelId: string, key: string): boolean {
   if (key === "" || modelId.length <= key.length || !modelId.startsWith(key)) return false;
-  const rest = modelId.slice(key.length);
-  return rest.startsWith("-") || MODEL_DATE_SUFFIX.test(rest);
+  return MODEL_VARIANT_SUFFIX.test(modelId.slice(key.length));
 }
 
 /** The label of `modelId` in `options`: the option whose id (or the id its harness reports) is `modelId` exactly,
- *  else the one with the longest id `modelId` is a variant of. */
+ *  else the one with the longest id `modelId` is a dated or aliased variant of. */
 function labelIn(options: readonly CatalogModelOption[], modelId: string): string | null {
   const keysOf = (option: CatalogModelOption): string[] =>
     option.harness_reported_model_id === null ? [option.id] : [option.harness_reported_model_id, option.id];

@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from imbue.chat.usage_state import ACCOUNT_SETTLE_SECONDS
 from imbue.chat.usage_state import AccountLimits
 from imbue.chat.usage_state import AgentUsage
@@ -10,13 +12,16 @@ from imbue.chat.usage_state import BillingKind
 from imbue.chat.usage_state import COST_BASELINE_NAME
 from imbue.chat.usage_state import ChatReplyFigures
 from imbue.chat.usage_state import CostBaseline
+from imbue.chat.usage_state import SessionCostCounter
 from imbue.chat.usage_state import UsageForecast
 from imbue.chat.usage_state import UsageLimit
 from imbue.chat.usage_state import UsageStateFile
 from imbue.chat.usage_state import cost_since
+from imbue.chat.usage_state import count_session_cost
 from imbue.chat.usage_state import derive_usage
 from imbue.chat.usage_state import label_of_limit
 from imbue.chat.usage_state import read_cost_baseline
+from imbue.chat.usage_state import read_session_cost_counter
 from imbue.chat.usage_state import read_usage_state
 from imbue.chat.usage_state import with_account_move
 from imbue.chat.usage_state import write_cost_history
@@ -89,11 +94,11 @@ def _usage_after(
     account = AccountLimits()
     for state, learned_at in readings:
         account.observe(state.limits, learned_at)
-    return derive_usage(readings[-1][0], account, replies, now, None, None)
+    return derive_usage(readings[-1][0], account, replies, now, None, None, readings[-1][0].session_cost_usd)
 
 
 def test_a_chat_with_no_account_reading_shows_its_context_but_no_meters() -> None:
-    usage = derive_usage(_state(10), None, None, _T0, None, None)
+    usage = derive_usage(_state(10), None, None, _T0, None, None, None)
     assert usage.meters == ()
     assert usage.worst_key is None
     assert usage.context_used_pct == 17
@@ -117,12 +122,34 @@ def test_meters_name_the_known_windows_and_pick_the_worst() -> None:
     assert label_of_limit("30_weeks") == "30 weeks"
 
 
+def test_two_agy_quotas_on_one_window_and_an_unknown_one_each_get_a_meter_named_by_its_window() -> None:
+    """agy keeps quotas that share a window apart as ``<window>:<agy name>``, and one whose window it cannot read as
+    its bare name: each is a meter of its own, the shared window named once with the quota beside it."""
+    limits = (
+        UsageLimit(key="seven_day:gemini-weekly", used_pct=40, resets_at=_T0 + 86400),
+        UsageLimit(key="seven_day:flash-weekly", used_pct=70, resets_at=_T0 + 86400),
+        UsageLimit(key="gemini-pro-quota", used_pct=10, resets_at=_T0 + 3600),
+    )
+    account = AccountLimits()
+    account.observe(limits, _T0)
+    usage = derive_usage(UsageStateFile(limits=limits), account, None, _T0 + 60, None, None, None)
+    assert [(meter.key, meter.label) for meter in usage.meters] == [
+        ("seven_day:gemini-weekly", "Weekly (gemini)"),
+        ("seven_day:flash-weekly", "Weekly (flash)"),
+        ("gemini-pro-quota", "Gemini pro quota"),
+    ]
+    assert usage.worst_key == "seven_day:flash-weekly"
+    # A quota name with no suffix to drop, or nothing after the window, still reads.
+    assert label_of_limit("five_hour:pro") == "5-hour (pro)"
+    assert label_of_limit("30_day:") == "30-day"
+
+
 def test_the_account_keeps_the_most_recently_learned_reading() -> None:
     account = AccountLimits()
     # Chat B learned 85% at noon; chat A's file, last written at 10:00, says 30%.
     assert account.observe(_state(85).limits, _T0 + 7200)
     assert not account.observe(_state(30).limits, _T0)
-    usage = derive_usage(_state(30), account, None, _T0 + 7300, None, None)
+    usage = derive_usage(_state(30), account, None, _T0 + 7300, None, None, None)
     assert [meter.used_pct for meter in usage.meters if meter.key == "five_hour"] == [85]
     # A fresher reading from either chat replaces it.
     assert account.observe(_state(87).limits, _T0 + 7400)
@@ -188,23 +215,31 @@ def test_derived_usage_carries_the_replies_figures_and_counts_the_session_cost_f
         costed_replies=2,
         last_reply_cost_usd=0.2,
         is_cost_estimated=True,
+        is_cost_partial=True,
     )
     baseline = CostBaseline(account_id="acct-2", session_cost_usd=50.0, started_at=_T0)
-    usage = derive_usage(UsageStateFile(session_cost_usd=52.5), None, replies, _T0, BillingKind.PER_USE, baseline)
+    usage = derive_usage(
+        UsageStateFile(session_cost_usd=52.5), None, replies, _T0, BillingKind.PER_USE, baseline, 52.5
+    )
     assert (usage.chat_input_tokens, usage.chat_output_tokens, usage.chat_cached_tokens) == (3, 4, 0)
     assert (usage.chat_cost_usd, usage.chat_costed_replies, usage.last_reply_cost_usd) == (0.3, 2, 0.2)
     assert usage.is_chat_cost_estimated and usage.billing is BillingKind.PER_USE
+    assert usage.is_chat_cost_partial
     assert usage.session_cost_usd == 2.5
     # No reply counted yet: no tokens and no cost, rather than zeros.
-    empty = derive_usage(UsageStateFile(), None, None, _T0, None, None)
+    empty = derive_usage(UsageStateFile(), None, None, _T0, None, None, None)
     assert (empty.chat_input_tokens, empty.chat_cost_usd, empty.chat_costed_replies) == (None, None, 0)
 
 
 def test_a_cost_baseline_round_trips_and_reads_an_older_file(tmp_path: Path) -> None:
     path = tmp_path / COST_BASELINE_NAME
     baseline = CostBaseline(account_id="acct-1", session_cost_usd=4.5, started_at=_T0)
-    write_cost_history(path, [baseline])
+    counter = SessionCostCounter(counted_usd=9.5, last_reported_usd=1.25)
+    write_cost_history(path, [baseline], counter)
     assert read_cost_baseline(path) == baseline
+    assert read_session_cost_counter(path) == counter
+    write_cost_history(path, [baseline], None)
+    assert read_session_cost_counter(path) is None
     assert [entry.name for entry in tmp_path.iterdir()] == [COST_BASELINE_NAME]
     # A single baseline saved before the history was kept, or one carrying the reply totals older files saved, reads
     # as a history of one.
@@ -216,11 +251,34 @@ def test_a_cost_baseline_round_trips_and_reads_an_older_file(tmp_path: Path) -> 
     assert read_cost_baseline(tmp_path / "missing.json") is None
 
 
-def test_cost_since_counts_from_the_baseline_and_restarts_with_a_new_session() -> None:
+def test_cost_since_counts_from_the_baseline_and_never_below_nothing() -> None:
     assert cost_since(52.0, 50.0) == 2.0
     assert cost_since(None, 50.0) is None
-    # A running cost below the baseline is a new harness session: all of it is this account's.
-    assert cost_since(3.0, 50.0) == 3.0
+    # Only a baseline saved as a raw running cost before the counter was kept can be above it: nothing is charged.
+    assert cost_since(3.0, 50.0) == 0.0
+
+
+def _counted(*reported: float | None) -> SessionCostCounter | None:
+    counter: SessionCostCounter | None = None
+    for cost in reported:
+        counter = count_session_cost(counter, cost)
+    return counter
+
+
+def test_the_session_cost_counts_each_rise_and_a_drop_as_a_reset() -> None:
+    # Claude restores its saved running cost on --resume, so a graceful restart just carries on.
+    carried_on = _counted(10.0, 12.0, 12.0, 15.5)
+    assert carried_on == SessionCostCounter(counted_usd=15.5, last_reported_usd=15.5)
+    # A kill saves nothing: the resumed session restores an older saved cost (12) and runs on from it. Only the rise
+    # after the drop is new spend; the restored 12 was counted already.
+    after_a_kill = _counted(10.0, 15.0, 12.0, 13.0)
+    assert after_a_kill is not None and after_a_kill.counted_usd == pytest.approx(16.0)
+    # With nothing saved it starts again from zero; what it reports after the drop's own reading counts.
+    from_zero = _counted(40.0, 0.5, 2.0)
+    assert from_zero is not None and from_zero.counted_usd == pytest.approx(41.5)
+    # A reading with no cost moves nothing.
+    assert _counted(5.0, None) == SessionCostCounter(counted_usd=5.0, last_reported_usd=5.0)
+    assert _counted(None) is None
 
 
 def test_an_account_label_flickering_mid_switch_leaves_one_move() -> None:

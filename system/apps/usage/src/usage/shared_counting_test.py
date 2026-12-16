@@ -29,7 +29,15 @@ def _build(tmp_path: Path) -> tuple[Path, Path]:
     transcript = agent / "events" / "claude" / "common_transcript"
     transcript.mkdir(parents=True)
     shutil.copy(_FIXTURE / "common_transcript.jsonl", transcript / "events.jsonl")
-    (agent / "data.json").write_text(json.dumps({"name": "chat", "type": "claude", "labels": {"chat_id": _AGENT, "account": _ACCOUNT}}))
+    (agent / "data.json").write_text(
+        json.dumps(
+            {
+                "name": "chat",
+                "type": "claude",
+                "labels": {"chat_id": _AGENT, "account": _ACCOUNT},
+            }
+        )
+    )
     (agent / "claude_session_id").write_text(_SESSION)
     account = tmp_path / "account"
     helpers = account / "projects" / "-work" / _SESSION / "subagents"
@@ -51,7 +59,8 @@ def _cost(connection: sqlite3.Connection, where: str) -> float:
     """The rows' cost as the page prices it: per model, reported costs plus the list-price estimate of the rest."""
     prices = SavedPriceTable(path=_FIXTURE / "model_prices.json")
     groups = connection.execute(
-        f"SELECT model, COUNT(*) AS n, {COST_SQL} FROM usage WHERE agent_id = ? AND {where} GROUP BY model", (_AGENT,)
+        f"SELECT model, COUNT(*) AS n, {COST_SQL} FROM usage WHERE agent_id = ? AND {where} GROUP BY model",
+        (_AGENT,),
     ).fetchall()
     costs = [price_group(group, prices) for group in groups]
     assert all(cost.unknown == 0 for cost in costs)
@@ -65,10 +74,18 @@ def test_the_usage_page_reports_the_shared_fixture_totals(
     mngr_root, account = _build(tmp_path)
 
     Ingestor(
-        connection=connection, mngr_root=mngr_root, call_dir=call_dir, clock=lambda: 1797300000.0, config_roots=(account,)
+        connection=connection,
+        mngr_root=mngr_root,
+        call_dir=call_dir,
+        clock=lambda: 1797300000.0,
+        config_roots=(account,),
     ).tick()
 
-    assert _totals(connection, "1 = 1") == (expected["new_input"], expected["cached"], expected["output"])
+    assert _totals(connection, "1 = 1") == (
+        expected["new_input"],
+        expected["cached"],
+        expected["output"],
+    )
     assert _totals(connection, "sidechain = 0") == (
         expected["main"]["new_input"],
         expected["main"]["cached"],
@@ -80,5 +97,9 @@ def test_the_usage_page_reports_the_shared_fixture_totals(
         expected["helper"]["output"],
     )
     assert _cost(connection, "1 = 1") == pytest.approx(expected["cost_usd"], rel=1e-9)
-    assert _cost(connection, "sidechain = 0") == pytest.approx(expected["main"]["cost_usd"], rel=1e-9)
-    assert _cost(connection, "sidechain = 1") == pytest.approx(expected["helper"]["cost_usd"], rel=1e-9)
+    assert _cost(connection, "sidechain = 0") == pytest.approx(
+        expected["main"]["cost_usd"], rel=1e-9
+    )
+    assert _cost(connection, "sidechain = 1") == pytest.approx(
+        expected["helper"]["cost_usd"], rel=1e-9
+    )

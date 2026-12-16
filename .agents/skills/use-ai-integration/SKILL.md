@@ -149,7 +149,8 @@ print(result.text, result.billing, result.usage)
   outcome, tokens, cost; never the prompt or answer) to
   `data/.state/ai_calls/<UTC day>.jsonl`, which the Usage app reads. Pass
   `caller="<app or routine name>"` so the user sees who spent it; without it
-  the call is named by `$AI_CALLER`, the supervisord program, or the script.
+  the call is named by `$AI_CALLER`, else the script (one in an app's
+  folder counts as that app), else the supervisord program.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant beside the

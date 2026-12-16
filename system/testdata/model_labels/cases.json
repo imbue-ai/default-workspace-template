@@ -1,0 +1,29 @@
+{
+  "about": "Shared cases for the chat's model naming, read by both the frontend (HarnessCatalog.ts, UsageBreakdown.ts) and the backend (usage_breakdown.py) tests so the two stay identical. label_cases run against the synthetic catalog below: a model id takes a catalog label only on an exact match, or when the catalog key is followed ONLY by a date suffix (-YYYYMMDD, @YYYYMMDD, -YYYY-MM-DD) or a known alias suffix (-latest). label null means no catalog label (the caller falls back to the readable id). readable_cases are for the fallback that turns an id with no catalog entry into a readable name.",
+  "catalog": {
+    "gpt-5": "GPT-5",
+    "gpt-5.1-codex": "GPT-5.1 Codex",
+    "gpt-5-codex": "GPT-5 Codex",
+    "claude-opus-4": "Opus 4",
+    "claude-sonnet-4": "Sonnet 4"
+  },
+  "label_cases": [
+    {"id": "gpt-5", "label": "GPT-5"},
+    {"id": "claude-sonnet-4-20250514", "label": "Sonnet 4"},
+    {"id": "claude-sonnet-4@20250514", "label": "Sonnet 4"},
+    {"id": "gpt-5-2025-08-07", "label": "GPT-5"},
+    {"id": "claude-opus-4-latest", "label": "Opus 4"},
+    {"id": "gpt-5-mini", "label": null},
+    {"id": "gpt-5.1-codex-mini", "label": null},
+    {"id": "gpt-5-codex-mini", "label": null},
+    {"id": "claude-opus-4-1", "label": null},
+    {"id": "gpt-5.1", "label": null},
+    {"id": "gpt-50", "label": null}
+  ],
+  "readable_cases": [
+    {"id": "claude-sonnet-4-20250514", "readable": "Claude Sonnet 4"},
+    {"id": "gpt-4o-2024-08-06", "readable": "GPT-4o"},
+    {"id": "anthropic/claude-sonnet-4.5", "readable": "Claude Sonnet 4.5"},
+    {"id": "claude-sonnet-4-5@20250929", "readable": "Claude Sonnet 4.5"}
+  ]
+}

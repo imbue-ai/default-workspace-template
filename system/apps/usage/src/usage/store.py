@@ -106,7 +106,9 @@ class StoreFromNewerVersionError(UsageStoreError, ValueError):
     """The store was migrated by a newer version of the app than this one."""
 
     def __init__(self, path: Path, version: int) -> None:
-        super().__init__(f"the store at {path} is at schema version {version}; this app knows up to {SCHEMA_VERSION}")
+        super().__init__(
+            f"the store at {path} is at schema version {version}; this app knows up to {SCHEMA_VERSION}"
+        )
 
 
 def connect_writer(path: Path) -> sqlite3.Connection:
@@ -115,7 +117,9 @@ def connect_writer(path: Path) -> sqlite3.Connection:
     This is the only connection that writes, and the only one that creates or migrates the schema.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10.0, check_same_thread=False, isolation_level=None)
+    connection = sqlite3.connect(
+        path, timeout=10.0, check_same_thread=False, isolation_level=None
+    )
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA journal_mode=WAL")
     connection.execute("PRAGMA synchronous=NORMAL")
@@ -133,7 +137,9 @@ def _migrate(connection: sqlite3.Connection, path: Path) -> None:
     if version > SCHEMA_VERSION:
         raise StoreFromNewerVersionError(path, version)
     for target in range(version + 1, SCHEMA_VERSION + 1):
-        connection.executescript(f"BEGIN IMMEDIATE; {_MIGRATIONS[target - 1]} PRAGMA user_version={target}; COMMIT;")
+        connection.executescript(
+            f"BEGIN IMMEDIATE; {_MIGRATIONS[target - 1]} PRAGMA user_version={target}; COMMIT;"
+        )
 
 
 def connect_reader(path: Path) -> sqlite3.Connection:
@@ -142,7 +148,9 @@ def connect_reader(path: Path) -> sqlite3.Connection:
     It takes no write lock, so a request never waits on the ingest's transaction (WAL lets readers run beside it).
     The ingest's connection creates the store before the page is served.
     """
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10.0, check_same_thread=False)
+    connection = sqlite3.connect(
+        f"file:{path}?mode=ro", uri=True, timeout=10.0, check_same_thread=False
+    )
     connection.row_factory = sqlite3.Row
     return connection
 
@@ -162,4 +170,7 @@ def set_health(connection: sqlite3.Connection, key: str, value: float) -> None:
 
 
 def read_health(connection: sqlite3.Connection) -> dict[str, float]:
-    return {row["key"]: row["value"] for row in connection.execute("SELECT key, value FROM health")}
+    return {
+        row["key"]: row["value"]
+        for row in connection.execute("SELECT key, value FROM health")
+    }

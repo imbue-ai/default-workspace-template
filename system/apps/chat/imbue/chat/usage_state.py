@@ -75,7 +75,11 @@ class BillingKind(StrEnum):
 class UsageLimit(FrozenModel):
     """One plan limit as the harness reported it."""
 
-    key: str = Field(description="The limit's window id, e.g. ``five_hour`` or ``seven_day``")
+    key: str = Field(
+        description="The limit's window id, e.g. ``five_hour`` or ``seven_day``; ``<window>:<quota>`` for one of "
+        "several quotas on one window (agy's ``seven_day:gemini-weekly``), or a quota's bare name when no window was "
+        "read from it"
+    )
     used_pct: float = Field(description="How much of the limit is used, 0-100")
     resets_at: float | None = Field(default=None, description="When the limit resets (epoch seconds), if known")
 
@@ -141,6 +145,10 @@ class AgentUsage(FrozenModel):
     is_chat_cost_estimated: bool = Field(
         default=False, description="Whether the chat's cost includes list-price estimates rather than reported costs"
     )
+    is_chat_cost_partial: bool = Field(
+        default=False,
+        description="Whether the chat's cost leaves out replies on the current account that have no cost of their own",
+    )
 
 
 class ChatReplyFigures(FrozenModel):
@@ -153,6 +161,9 @@ class ChatReplyFigures(FrozenModel):
     costed_replies: int = Field(description="How many replies that cost covers")
     last_reply_cost_usd: float | None = Field(description="What the latest reply with a cost of its own cost")
     is_cost_estimated: bool = Field(description="Whether the cost includes list-price estimates")
+    is_cost_partial: bool = Field(
+        description="Whether the cost leaves out replies that report usage but no cost (as the breakdown marks a span)"
+    )
 
 
 class UsageReading(FrozenModel):
@@ -162,16 +173,32 @@ class UsageReading(FrozenModel):
     limits: tuple[UsageLimit, ...] = Field(description="The limits in the reading")
 
 
+# The suffix agy names a quota's window by, dropped from the quota's name where the window is shown beside it.
+_AGY_WINDOW_SUFFIXES: Final[tuple[str, ...]] = ("-weekly", "-daily", "-monthly")
+
+
 def label_of_limit(key: str) -> str:
-    """The card's name for a limit: the known windows by name, any other key made readable."""
-    known = _LIMIT_LABELS.get(key)
+    """The card's name for a limit: its window by name, with the quota's own name for one of several on the same
+    window (``Weekly (gemini)``); any other key made readable."""
+    window, separator, quota = key.partition(":")
+    if not separator:
+        return _label_of_window(key)
+    for suffix in _AGY_WINDOW_SUFFIXES:
+        if quota.endswith(suffix) and len(quota) > len(suffix):
+            quota = quota[: -len(suffix)]
+            break
+    return f"{_label_of_window(window)} ({quota})" if quota else _label_of_window(window)
+
+
+def _label_of_window(window: str) -> str:
+    known = _LIMIT_LABELS.get(window)
     if known is not None:
         return known
     # A window named by its length (codex's ``30_day``) reads like the known ones: ``30-day``.
-    count, _, unit = key.partition("_")
+    count, _, unit = window.partition("_")
     if count.isdigit() and unit in ("minute", "hour", "day"):
         return f"{int(count)}-{unit}"
-    words = key.replace("_", " ").replace("-", " ").strip()
+    words = window.replace("_", " ").replace("-", " ").strip()
     return words[:1].upper() + words[1:] if words else "Limit"
 
 
@@ -219,16 +246,47 @@ def _as_number(value: Any) -> float | None:
     return float(value)
 
 
+class SessionCostCounter(FrozenModel):
+    """A harness session's running cost, counted so that it only ever grows.
+
+    Claude Code saves its running cost (``cost.total_cost_usd``) in the transcript when it exits and restores it on
+    ``--resume``, so it carries on across a graceful restart. A restart that saved nothing (a kill) restores an older
+    saved value, or none: the running cost then drops. Each reading adds what the running cost rose by since the
+    last one, and a drop is a reset, which adds nothing: the counter never charges a restored older value twice, nor
+    loses what was counted before it.
+    """
+
+    counted_usd: float = Field(description="Everything the running cost rose by, over every reading counted")
+    last_reported_usd: float = Field(description="The running cost the last reading reported")
+
+
+@pure
+def count_session_cost(counter: SessionCostCounter | None, reported_usd: float | None) -> SessionCostCounter | None:
+    """The counter after a reading of ``reported_usd`` (None: the reading has no cost, so it is unchanged).
+
+    The first reading counts the whole running cost; a later one what it rose by; one that dropped (a reset) nothing.
+    """
+    if reported_usd is None:
+        return counter
+    if counter is None:
+        return SessionCostCounter(counted_usd=reported_usd, last_reported_usd=reported_usd)
+    rise = max(reported_usd - counter.last_reported_usd, 0.0)
+    return SessionCostCounter(counted_usd=counter.counted_usd + rise, last_reported_usd=reported_usd)
+
+
 class CostBaseline(FrozenModel):
     """Where the current account's share of a harness session's running cost starts.
 
     Switching a chat's account keeps its agent and its harness session, whose running cost carries
-    on across the switch. The cost reported on the new account is the running cost minus this, and
-    (for a harness that prices each reply, pi) the cost of the replies written since ``started_at``.
+    on across the switch. The cost reported on the new account is the session's counted cost
+    (:class:`SessionCostCounter`) minus this, and (for a harness that prices each reply, pi) the cost of
+    the replies written since ``started_at``.
     """
 
     account_id: str | None = Field(description="The account the baseline was taken for")
-    session_cost_usd: float = Field(description="The session's running cost when the agent moved to that account")
+    session_cost_usd: float = Field(
+        description="The session's counted cost (``SessionCostCounter.counted_usd``) when the agent moved to that account"
+    )
     started_at: float | None = Field(
         default=None,
         description="When the agent moved to the account (epoch seconds); None for the account it started on",
@@ -298,29 +356,51 @@ def with_account_move(
     return (*history, move)
 
 
+def read_session_cost_counter(path: Path) -> SessionCostCounter | None:
+    """The session's counted cost saved beside the history (``write_cost_history``); None when absent or broken."""
+    if not path.is_file():
+        return None
+    raw = read_json_dict(path).get("session_cost")
+    if not isinstance(raw, dict):
+        return None
+    counted = _as_number(raw.get("counted_usd"))
+    last = _as_number(raw.get("last_reported_usd"))
+    if counted is None or last is None:
+        return None
+    return SessionCostCounter(counted_usd=counted, last_reported_usd=last)
+
+
 def read_cost_baseline(path: Path) -> CostBaseline | None:
     """Where the agent's current account's costs start (the history's last entry), or None when absent or broken."""
     history = read_cost_history(path)
     return history[-1] if history else None
 
 
-def write_cost_history(path: Path, history: Sequence[CostBaseline]) -> None:
-    """Save the history beside the agent's usage file (written atomically), so a restart keeps it.
+def write_cost_history(path: Path, history: Sequence[CostBaseline], counter: SessionCostCounter | None) -> None:
+    """Save the history, and the session's counted cost its baselines are taken from, beside the agent's usage file
+    (written atomically), so a restart keeps both.
 
     Keeps the latest ``MAX_COST_HISTORY`` moves: the oldest kept one then starts at the agent's start.
     """
     kept = list(history[-MAX_COST_HISTORY:])
     if len(history) > MAX_COST_HISTORY and kept:
         kept[0] = kept[0].model_copy_update(to_update(kept[0].field_ref().started_at, None))
-    atomic_write(path, json.dumps({"history": [entry.model_dump(mode="json") for entry in kept]}))
+    body: dict[str, Any] = {"history": [entry.model_dump(mode="json") for entry in kept]}
+    if counter is not None:
+        body["session_cost"] = counter.model_dump(mode="json")
+    atomic_write(path, json.dumps(body))
 
 
 @pure
-def cost_since(session_cost_usd: float | None, baseline_usd: float) -> float | None:
-    """The running cost above the baseline; the whole cost when it fell below it (a new harness session)."""
-    if session_cost_usd is None:
+def cost_since(counted_usd: float | None, baseline_usd: float) -> float | None:
+    """The session's counted cost (``SessionCostCounter``) run up since the baseline was taken; None with no cost.
+
+    The counted cost only grows, so it is below a baseline only when that baseline was saved as a raw running cost
+    before the counter was kept: nothing is charged then, rather than the whole session.
+    """
+    if counted_usd is None:
         return None
-    return session_cost_usd - baseline_usd if session_cost_usd >= baseline_usd else session_cost_usd
+    return max(counted_usd - baseline_usd, 0.0)
 
 
 def _is_same_window(first: float | None, second: float | None) -> bool:
@@ -371,11 +451,13 @@ def derive_usage(
     now: float,
     billing: BillingKind | None,
     cost_baseline: CostBaseline | None,
+    counted_session_cost_usd: float | None,
 ) -> AgentUsage:
     """What an agent's chat shows now, from its own file, its account's limits and its replies' figures.
 
-    The session's cost counts only what was run up on the agent's current account: ``cost_baseline`` is where it
-    stood when the agent moved to it (None: nothing to subtract); ``replies`` already counts from that move.
+    The session's cost counts only what was run up on the agent's current account: ``counted_session_cost_usd``
+    (the session's :class:`SessionCostCounter`) less ``cost_baseline``, where it stood when the agent moved to it
+    (None: nothing to subtract); ``replies`` already counts from that move.
     """
     limits = live_limits(account.latest.limits, now) if account is not None and account.latest is not None else ()
     readings = tuple(account.readings) if account is not None else ()
@@ -395,7 +477,7 @@ def derive_usage(
         meters=meters,
         worst_key=worst.key if worst is not None else None,
         context_used_pct=state.context_used_pct,
-        session_cost_usd=cost_since(state.session_cost_usd, baseline_usd),
+        session_cost_usd=cost_since(counted_session_cost_usd, baseline_usd),
         chat_input_tokens=replies.input_tokens if replies is not None else None,
         chat_output_tokens=replies.output_tokens if replies is not None else None,
         chat_cached_tokens=replies.cached_tokens if replies is not None else None,
@@ -404,6 +486,7 @@ def derive_usage(
         chat_costed_replies=replies.costed_replies if replies is not None else 0,
         last_reply_cost_usd=replies.last_reply_cost_usd if replies is not None else None,
         is_chat_cost_estimated=replies.is_cost_estimated if replies is not None else False,
+        is_chat_cost_partial=replies.is_cost_partial if replies is not None else False,
     )
 
 

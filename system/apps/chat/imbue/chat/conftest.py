@@ -17,18 +17,10 @@ from playwright.sync_api import Playwright
 from playwright.sync_api import sync_playwright
 
 from imbue.chat.agent_manager import AgentManager
-from imbue.chat.model_prices import configure_model_prices
 from imbue.chat.testing import FORTRESS_CHROMIUM_PATH
+from imbue.chat.testing import FixedPriceTable
 from imbue.chat.testing import private_tmux_server
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
-
-
-@pytest.fixture(autouse=True)
-def _no_model_prices() -> Iterator[None]:
-    """No test prices replies from the network: a test that wants estimates configures a fixed table itself."""
-    configure_model_prices(None)
-    yield
-    configure_model_prices(None)
 
 
 @pytest.fixture(autouse=True)
@@ -245,10 +237,17 @@ def broadcaster() -> WebSocketBroadcaster:
 
 
 @pytest.fixture
+def model_price_table() -> FixedPriceTable:
+    """The ``agent_manager`` fixture's price table: empty, so no reply is estimated until a test sets prices on it."""
+    return FixedPriceTable(fixed_prices={})
+
+
+@pytest.fixture
 def agent_manager(
     broadcaster: WebSocketBroadcaster,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    model_price_table: FixedPriceTable,
 ) -> AgentManager:
     """Create an AgentManager without starting its follower.
 
@@ -260,7 +259,7 @@ def agent_manager(
     monkeypatch.setenv("MNGR_AGENT_WORK_DIR", "/tmp/test-work")
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     # A create writes the chat's fast mode under this root; the default is this package's own data/.
-    return AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats")
+    return AgentManager.build(broadcaster, chat_files_root=tmp_path / "chats", model_prices=model_price_table)
 
 
 @pytest.fixture

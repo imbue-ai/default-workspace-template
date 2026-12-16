@@ -44,7 +44,9 @@ def complete(
 
     Every call, failed or not, appends one line to the call log, naming ``caller`` (else ``$AI_CALLER``, the supervisord program, or the script).
     """
-    record = CallRecord(kind=CallKind.COMPLETE, caller=resolve_caller(caller), model=model)
+    record = CallRecord(
+        kind=CallKind.COMPLETE, caller=resolve_caller(caller), model=model
+    )
     error: BaseException | None = None
     try:
         resolved = _resolve_call_account(account, provider)

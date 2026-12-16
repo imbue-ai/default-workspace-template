@@ -45,7 +45,7 @@ import {
   worstMeter,
 } from "../models/Usage";
 import type { ChatUsageTotals } from "../models/UsageBreakdown";
-import { costText, ESTIMATE_NOTE, hasBreakdown, usageTotals } from "../models/UsageBreakdown";
+import { costText, ESTIMATE_NOTE, hasBreakdown, PARTIAL_NOTE, usageTotals } from "../models/UsageBreakdown";
 import { UsageBreakdownView } from "./UsageBreakdownView";
 import * as css from "./usageMeterStyles";
 
@@ -105,7 +105,9 @@ function row(label: m.Children, value: string, marker: string): m.Vnode {
 }
 
 /** "See breakdown" at the foot of the card (when there is more than one agent or model, or any helper), and the
- *  breakdown itself once it is open. Exported for tests. */
+ *  breakdown itself once it is open. The breakdown opens above the link and the card grows upward from the ring, so
+ *  "Hide breakdown" stays where "See breakdown" was and one place opens and closes it; while the breakdown is open the
+ *  link keeps to the card's foot as the card scrolls. Exported for tests. */
 export function breakdownSlot(
   chatId: string,
   isOpen: boolean,
@@ -114,16 +116,16 @@ export function breakdownSlot(
 ): m.Children {
   if (!hasBreakdown(chatId)) return null;
   return [
+    isOpen ? m(UsageBreakdownView, { chatId, onHelperOpened }) : null,
     m(
       "div",
-      { class: css.BREAKDOWN_LINK_ROW },
+      { class: isOpen ? `${css.BREAKDOWN_LINK_ROW} ${css.BREAKDOWN_LINK_ROW_OPEN}` : css.BREAKDOWN_LINK_ROW },
       m(
         "button",
         { type: "button", class: css.BREAKDOWN_LINK, "aria-expanded": isOpen ? "true" : "false", onclick: onToggle },
         isOpen ? "Hide breakdown" : "See breakdown",
       ),
     ),
-    isOpen ? m(UsageBreakdownView, { chatId, onHelperOpened }) : null,
   ];
 }
 
@@ -145,16 +147,24 @@ function accountCostRows(usage: AgentUsage): m.Children {
       ? usage.chat_cost_usd / usage.chat_costed_replies
       : null;
   const isEstimated = isShownCostEstimated(usage);
+  const isPartial = isShownCostPartial(usage);
   return [
     total === null
       ? row("Cost on this account", "not reported", "usage-cost")
-      : row("Cost on this account", costText(total, isEstimated), "usage-cost"),
+      : row("Cost on this account", costText(total, isEstimated, isPartial), "usage-cost"),
     usage.last_reply_cost_usd === null
       ? null
       : row("Last reply", costText(usage.last_reply_cost_usd, isEstimated), "usage-last-cost"),
     average === null ? null : row("Average reply", costText(average, isEstimated), "usage-average-cost"),
     isEstimated && total !== null ? m("div", { class: css.CONTEXT_NOTE }, ESTIMATE_NOTE) : null,
+    isPartial ? m("div", { class: css.CONTEXT_NOTE }, PARTIAL_NOTE) : null,
   ];
+}
+
+/** Whether the cost beside the ring leaves out replies that reported no cost: the chat's summed reply costs, when
+ *  some replies on this account could not be priced. The harness session's own running cost is never partial. */
+export function isShownCostPartial(usage: AgentUsage): boolean {
+  return usage.chat_cost_usd !== null && usage.is_chat_cost_partial === true;
 }
 
 /** Whether the cost beside the ring is a list-price estimate: the chat's summed reply costs, when they include one.
@@ -289,10 +299,22 @@ interface CardState {
   opener: HTMLElement | null;
 }
 
-function cardStateOf(): { state: CardState; open: (opener: HTMLElement) => void; close: () => void } {
+function cardStateOf(): {
+  state: CardState;
+  open: (opener: HTMLElement) => void;
+  close: () => void;
+  onFocusOut: (event: FocusEvent) => void;
+} {
   const state: CardState = { anchor: null, opener: null };
   const onKeydown = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape" || state.anchor === null) return;
+    if (state.anchor === null) return;
+    if (event.key === "Tab") {
+      // As the composer's "+" menu does: closing hands focus to the button, and the Tab then moves on from there.
+      close();
+      m.redraw();
+      return;
+    }
+    if (event.key !== "Escape") return;
     event.stopImmediatePropagation();
     close();
     m.redraw();
@@ -315,7 +337,16 @@ function cardStateOf(): { state: CardState; open: (opener: HTMLElement) => void;
     state.opener = null;
     if (opener !== null && opener.isConnected && wasFocusInCard) opener.focus({ preventScroll: true });
   }
-  return { state, open, close };
+  /** Focus left the card for something else on the page (not for nowhere, as when the window loses focus): the card
+   *  closes behind it, and focus stays where it went. */
+  function onFocusOut(event: FocusEvent): void {
+    const card = event.currentTarget as HTMLElement;
+    const next = event.relatedTarget;
+    if (state.anchor === null || !(next instanceof Node) || card.contains(next)) return;
+    close();
+    m.redraw();
+  }
+  return { state, open, close, onFocusOut };
 }
 
 function placeCard(at: PopoverAnchor, vnode: m.VnodeDOM): void {
@@ -382,6 +413,7 @@ function indicator(
                 // the card renders inside the page's own render, which puts focus back where it was when it ends.
                 tabindex: -1,
                 style: "left: 0; top: 0;",
+                onfocusout: card.onFocusOut,
                 oncreate: (cardVnode: m.VnodeDOM) => {
                   placeCard(at, cardVnode);
                   const element = cardVnode.dom as HTMLElement;
@@ -454,7 +486,10 @@ export function ContextMeter(): m.Component<{ chatId: string }> {
       }
       const usage = liveUsage ?? emptyUsage();
       if (card.state.anchor === null) isBreakdownOpen = false;
-      const costShown = cost === null || liveUsage === null ? null : costText(cost, isShownCostEstimated(liveUsage));
+      const costShown =
+        cost === null || liveUsage === null
+          ? null
+          : costText(cost, isShownCostEstimated(liveUsage), isShownCostPartial(liveUsage));
       const costLabel = costShown === null ? null : m("span", { class: css.COST_LABEL }, costShown);
       return indicator(
         card,

@@ -192,7 +192,6 @@ from imbue.chat.mention_parser import mentioned_people
 from imbue.chat.mentions import BackgroundMentionDeliverer
 from imbue.chat.mentions import MentionHandler
 from imbue.chat.mentions_endpoints import requester_mention_keys
-from imbue.chat.model_prices import current_prices
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentFilesInterruptResponse
@@ -2766,7 +2765,7 @@ def _get_chat_usage(chat_id: str) -> Response:
     inputs = _chat_usage_inputs(chat_id)
     if isinstance(inputs, Response):
         return inputs
-    return model_response(build_chat_usage(inputs, current_prices()))
+    return model_response(build_chat_usage(inputs, get_state().agent_manager.current_prices()))
 
 
 def _get_chat_usage_records(chat_id: str) -> Response:
@@ -2774,7 +2773,7 @@ def _get_chat_usage_records(chat_id: str) -> Response:
     inputs = _chat_usage_inputs(chat_id)
     if isinstance(inputs, Response):
         return inputs
-    return model_response(build_usage_records(inputs, current_prices()))
+    return model_response(build_usage_records(inputs, get_state().agent_manager.current_prices()))
 
 
 def _stream_subagent_events(chat_id: str, agent_id: str, subagent_session_id: str) -> Response:

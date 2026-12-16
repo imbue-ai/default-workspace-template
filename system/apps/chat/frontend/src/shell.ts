@@ -48,6 +48,7 @@ import {
   stopDictationWhenHidden,
 } from "./views/MessageInput";
 import { mirrorParentTheme, wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
+import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 
 /** The path of a sub-agent view: the chat, the agent whose session it is, and the session. */
 export function subagentViewPath(key: string): string {
@@ -385,10 +386,10 @@ export function openChatPage(chatId: string): void {
 export function openSubagentView(chatId: string, sessionId: string, agentId?: string): void {
   const key = `${chatId}.${agentId ?? getChatById(chatId)?.active_agent.agent_id ?? chatId}.${sessionId}`;
   // A page no shell stands above (a chat opened in a browser tab of its own) has nobody to ask, so it opens the
-  // view in a tab of the browser's instead of posting into the void.
+  // view in a tab of the browser's instead of posting into the void, under the path prefix the page is served at.
   const connection = getShellConnection();
   if (connection === null || !connection.hasShell()) {
-    window.open(subagentViewPath(key), "_blank", "noopener");
+    window.open(apiUrl(subagentViewPath(key)), "_blank", "noopener");
     return;
   }
   connection.openPath(subagentViewPath(key), "focus");

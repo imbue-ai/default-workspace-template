@@ -8,7 +8,13 @@ One small chat, written once and read by both counting implementations (the chat
   reported. New input is fresh input plus cache writes; cached is cache reads; `cost_usd` is each reply's tokens at
   the list prices (uncached input, cache writes, cache reads and output each at its own rate).
 
-Each response is written as two lines with the same response id and counts once. All text is placeholder.
+Each response is written as two lines with the same response id and counts once. In the helper's session each response's
+first line reports fewer output tokens than its last, and the last one is what counts, so both apps' last-line rule is
+tested (`expected.json` holds the last lines' figures; counting the first lines would give 2 helper output tokens, not
+35). The main session's two lines of a response report the same tokens: the Usage page reads the main conversation
+from mngr's converted history, and the converter keeps a response's first line's tokens (below), so a main response
+whose lines differed would be counted differently by the two apps. Recent real Claude Code session files write the
+same usage on every line of a response. All text is placeholder.
 Used by `system/apps/chat/imbue/chat/shared_counting_test.py` and `system/apps/usage/src/usage/shared_counting_test.py`.
 
 `common_transcript.jsonl` is regenerated after any change to `main_session.jsonl`, from the repo root, with the converter

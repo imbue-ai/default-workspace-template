@@ -10,8 +10,6 @@ from typing import Any
 import pytest
 
 from imbue.chat.model_prices import ModelPriceTable
-from imbue.chat.model_prices import configure_model_prices
-from imbue.chat.model_prices import current_prices
 from imbue.chat.model_prices import estimate_reply_cost
 from imbue.chat.model_prices import price_of
 from imbue.chat.usage_breakdown import LedgerReply
@@ -90,9 +88,7 @@ def test_the_saved_table_is_read_without_fetching(tmp_path: Path) -> None:
     path = tmp_path / "model_prices.json"
     path.write_text(json.dumps({"source_url": "https://example.invalid", "fetched_at": 1.0, "prices": _PRICES}))
     table = ModelPriceTable(path=path, is_fetching=False)
-    assert table.prices()["gpt-6-luna"] == _PRICES["gpt-6-luna"]
-    configure_model_prices(table)
-    assert "claude-opus-5-5" in current_prices()
+    assert table.prices() == _PRICES
 
 
 def test_a_missing_or_broken_saved_table_reads_as_empty(tmp_path: Path) -> None:
@@ -223,6 +219,31 @@ def test_a_saved_table_a_day_old_is_used_while_it_is_refetched(tmp_path: Path, p
     assert price_server.hits == 1
 
 
+def _wait_for_refresh_thread_to_end() -> None:
+    """Until no fetch thread is alive: its listeners run on it, so after this none of them is still to run."""
+    wait_for(
+        lambda: not any(thread.name == "model-prices-refresh" for thread in threading.enumerate()),
+        timeout=5.0,
+        poll_interval=0.01,
+        error_message="the price table's fetch thread did not end",
+    )
+
+
+def test_a_refetch_that_brings_the_same_table_tells_no_listener(tmp_path: Path, price_server: _PriceServer) -> None:
+    """A day's refetch of an unchanged table re-prices nothing: every chat would be recounted for no change."""
+    path = tmp_path / "model_prices.json"
+    path.write_text(json.dumps({"source_url": "x", "fetched_at": time.time() - 2 * 86400, "prices": _PRICES}))
+    table = ModelPriceTable(path=path, url=price_server.url)
+    calls: list[str] = []
+    table.add_listener(lambda: calls.append("repriced"))
+    assert table.prices() == _PRICES
+    _wait_for_refresh_thread_to_end()
+    assert price_server.hits == 1
+    assert calls == []
+    # The refetch still counts as one: the saved table is fresh again.
+    assert json.loads(path.read_text())["fetched_at"] > time.time() - 60
+
+
 @pytest.mark.parametrize(("status", "body"), [(500, b"oops"), (200, b"[]"), (200, b"{}"), (200, b"not json")])
 def test_a_failed_fetch_keeps_the_saved_table_and_waits_before_trying_again(
     tmp_path: Path, price_server: _PriceServer, status: int, body: bytes
@@ -244,20 +265,22 @@ def test_a_failed_fetch_keeps_the_saved_table_and_waits_before_trying_again(
     assert price_server.hits == 1
 
 
-@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
-def test_a_failing_listener_leaves_the_new_table_in_place(tmp_path: Path, price_server: _PriceServer) -> None:
+def test_a_failing_listener_does_not_stop_the_others(
+    tmp_path: Path, price_server: _PriceServer, loguru_records: list[str]
+) -> None:
     table = ModelPriceTable(path=tmp_path / "model_prices.json", url=price_server.url)
-    called = threading.Event()
+    landed = threading.Event()
 
     def broken() -> None:
-        called.set()
         raise RuntimeError("listener broke")
 
     table.add_listener(broken)
+    table.add_listener(landed.set)
     assert table.prices() == {}
-    assert called.wait(5.0)
-    _wait_for_refresh(table)
+    assert landed.wait(5.0)
+    # The new table is in place, and the failure is in the chat's log rather than only on the thread's stderr.
     assert table.prices() == _PRICES
+    assert any(record.startswith("ERROR A listener of the model price table failed") for record in loguru_records)
 
 
 @pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")

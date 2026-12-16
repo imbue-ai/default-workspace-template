@@ -2197,29 +2197,39 @@ What each source gives:
   and the chat's running totals read this one ledger, so they never disagree.
 - **The price table.** For a reply whose harness reports no cost, a list-price estimate from LiteLLM's model price
   table, saved as fetched at `data/.apps/chat/model_prices.json` (with its source URL and fetch time) and
-  refetched at most once a day in the background; a table that lands later re-prices every reply already counted
-  (`reprice_usage`). The pure counting functions take the table as an argument; only the routes and the agent
-  manager read the configured one.
+  refetched at most once a day in the background; a table that lands later and differs re-prices every reply
+  already counted (`reprice_usage`). `main` builds the table and hands it to the agent manager; the pure counting
+  functions take its prices as an argument, and the routes ask the manager for them.
 
 **Cost.** Shown only on an account billed per use (an API key or OpenRouter; a subscription's spend is its plan's
 limits). It is the harness session's reported running cost where the harness gives one (claude), which already
 covers its helpers and knows the long-context tier and 1-hour cache writes; else the replies' own costs (pi's), else
 their list-price estimates, marked as estimates. A cost that leaves out replies or helpers that report none is marked
-partial.
+partial, in the breakdown and on the card (`is_chat_cost_partial`).
+
+**The session's running cost across restarts.** Claude Code writes its running cost into the transcript (a
+`cost-state` line) when it exits and restores it on `--resume`, so a graceful restart carries on from where it was;
+a restart that saved nothing (a kill) restores an older saved value, or none. The chat therefore counts the running
+cost by its rises (`SessionCostCounter`): each reading adds what it rose by since the last, and a drop is a reset
+that adds nothing, so a restored older value is never charged twice, nor to the account the chat moved to.
 
 **Account switches.** A rebind keeps the agent and its harness session but moves it to another account, so each
 agent's history is split into spans, one per account, by each reply's time. The switch's relabel
 (`_note_agent_relabeled`, or the observe stream relisting the agent with a new `account` label) moves the agent's
 usage to the new account at once, its span starting at the relabel. Each agent's spans are kept beside its usage
-file (`usage_cost_baseline.json`, with the session's running cost at each move), so a restart counts from the same
-points, and a move made while the app was down starts from when the app first sees it.
+file (`usage_cost_baseline.json`, with the session's counted cost at each move and the counter itself), so a
+restart counts from the same points, and a move made while the app was down starts from when the app first sees
+it. A reading of plan limits learned before the move is the old account's, and is not shown for the new one.
 
 **Running totals.** Each chat's snapshot carries its totals (`usage_totals`: the whole chat, each agent, each
 helper), so the card and the sub-agent cards need no fetch. A batch that moves a reply, a helper or a cost marks the
-chat stale; the usage poller's next pass recounts each stale chat once and pushes the chat list once, off the thread
-that delivered the replies, and a batch that only moves the conversation's clock asks for nothing. A finished
-agent's share is counted once from its transcript and cached; its transcript is read through a loader a page
-already holds, else through one closed after the read, so counting never keeps a chat's history in memory. After a
+chat stale, as does a change to the chat's agents (a handoff's new agent carries the earlier agents' totals before
+it first replies); the usage poller's next pass recounts each stale chat once and pushes the chat list once, off
+the thread that delivered the replies, and a batch that only moves the conversation's clock asks for nothing. A
+recount that fails is logged and tried again on the next pass. A finished agent's share is counted once from its
+transcript, on a reader thread of its own so the poller never waits on a long transcript, and cached until the
+prices or the accounts index change; its transcript is read through a loader a page already holds, else through
+one closed after the read, so counting never keeps a chat's history in memory. After a
 restart the live feed starts from the main conversation's backlog, so each helper's earlier lines are read once
 (`_seed_live_helpers`).
 

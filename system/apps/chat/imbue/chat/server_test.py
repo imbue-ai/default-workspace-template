@@ -223,6 +223,7 @@ from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_creating_chat
 from imbue.chat.testing import seed_failed_chat
 from imbue.chat.testing import serve_app
+from imbue.chat.testing import settle_usage_totals
 from imbue.chat.testing import turns_of_first_messages
 from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import wait_until_true
@@ -6999,7 +7000,7 @@ def test_the_running_usage_totals_read_a_finished_agent_without_keeping_its_tran
             }
         ],
     )
-    manager._usage_state_poller.poll_once()
+    settle_usage_totals(manager)
 
     totals = manager._agents[second].usage_totals
     assert totals is not None and totals.total is not None

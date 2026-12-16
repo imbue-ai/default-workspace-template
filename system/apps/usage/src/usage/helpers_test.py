@@ -62,9 +62,27 @@ def test_helpers_are_looked_for_in_the_agents_own_account_and_in_every_account_o
         own_helper,
         other_helper,
     ]
-    # The agent's own account folder alone, when it names one that exists.
+    # The agent's own account folder alone, when it names one that exists and holds the session.
     (agent.path / "env").write_text(f"CLAUDE_CONFIG_DIR={own}\n")
     assert helper_files(agent, (own, other)) == [own_helper]
+
+
+def test_a_session_from_an_account_the_agent_ran_on_before_is_found_in_that_accounts_folder(
+    tmp_path: Path,
+) -> None:
+    agent = _agent(tmp_path)
+    (agent.path / "claude_session_id_history").write_text(
+        "s-before-switch-80213 1797290000\n"
+    )
+    (agent.path / "claude_session_id").write_text("s-after-switch-80213")
+    earlier, current = tmp_path / "earlier", tmp_path / "current"
+    earlier_helper = _account_with_helper(earlier, "s-before-switch-80213")
+    current_helper = _account_with_helper(current, "s-after-switch-80213")
+    _account_with_helper(earlier, "s-after-switch-80213")
+    (agent.path / "env").write_text(f"CLAUDE_CONFIG_DIR={current}\n")
+
+    # The current account is searched first; only a session it does not hold is looked for in the others.
+    assert helper_files(agent, (earlier, current)) == [earlier_helper, current_helper]
 
 
 def test_only_an_assistant_line_with_a_usage_and_an_id_is_a_counted_reply(

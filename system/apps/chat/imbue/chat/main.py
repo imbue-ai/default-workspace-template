@@ -60,7 +60,6 @@ from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.message_stamps import STAMPS_FILENAME
 from imbue.chat.model_prices import MODEL_PRICES_FILENAME
 from imbue.chat.model_prices import ModelPriceTable
-from imbue.chat.model_prices import configure_model_prices
 from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
 from imbue.chat.roster_client import RosterClient
@@ -159,7 +158,6 @@ def build_production_state(
     data_dir = config.chat_data_dir
     # Replies whose harness prices none are estimated at list price, from the table saved beside the chat's data.
     model_prices = ModelPriceTable(path=data_dir / MODEL_PRICES_FILENAME)
-    configure_model_prices(model_prices)
     # The one client of the shell's layout, shared by the auto-open reactor and the routes; a secondary has none.
     shell = DisconnectedShell() if is_secondary else build_live_chat_shell_client()
     chat_settings = ChatSettingsStore(path=data_dir / SETTINGS_FILENAME)
@@ -186,6 +184,7 @@ def build_production_state(
         background_tasks=BackgroundTaskReader(root=data_dir / BACKGROUND_TASKS_DIRNAME),
         # Which chat each recurring chat's key names, beside the main chat's pointer.
         recurring_chats_store=FileRecurringChatsStore(path=data_dir / RECURRING_CHATS_FILENAME),
+        model_prices=model_prices,
     )
     # A newer table (the first one fetched, or a day's refresh) re-prices what was already counted.
     model_prices.add_listener(agent_manager.reprice_usage)

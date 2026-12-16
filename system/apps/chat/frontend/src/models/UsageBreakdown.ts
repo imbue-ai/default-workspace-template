@@ -3,7 +3,8 @@
  * (``active_agent.usage_totals``): the token count the context indicator shows where it has no ring, whether the
  * context card offers a breakdown, each sub-agent card's tokens and each switch marker's read them, with no fetch. The full breakdown (``ChatUsageBreakdown``, from ``GET /api/chats/<id>/usage``:
  * by agent and account, by model and by helper) is fetched only while it is open, and again only when the pushed
- * totals move; the raw per-reply records behind it (``/usage/records``) only when asked for.
+ * totals move (or, after a failed read, when it is opened again or the user tries again); the raw per-reply records
+ * behind it (``/usage/records``) only when asked for.
  */
 
 import m from "mithril";
@@ -29,13 +30,25 @@ export interface TokenCounts {
   is_cost_estimated?: boolean;
 }
 
-/** A cost as the usage rows show it: "~$1.20" when it is (partly) a list-price estimate. */
-export function costText(usd: number, isEstimated: boolean | undefined): string {
-  return isEstimated === true ? `~${formatCost(usd)}` : formatCost(usd);
+/** A cost as the usage rows show it: "~$1.20" when it is (partly) a list-price estimate, "$1.20+" when it leaves
+ *  out replies that report no cost. */
+export function costText(usd: number, isEstimated: boolean | undefined, isPartial = false): string {
+  const shown = isEstimated === true ? `~${formatCost(usd)}` : formatCost(usd);
+  return isPartial ? `${shown}+` : shown;
 }
 
 /** What the card and panel say under an estimated cost. */
 export const ESTIMATE_NOTE = "~ estimated from public list prices.";
+
+/** What the panel says under a cost marked as leaving replies out. */
+export const PARTIAL_NOTE = "+ leaves out replies that report no cost.";
+
+/** What the panel says when only a helper's cost leaves replies out: the helpers' rows carry no mark of their own. */
+export const HELPER_PARTIAL_NOTE = "Some helpers' replies report no cost, so their costs leave those out.";
+
+/** How much of a row's cost is known: all of it, some ("$1.20+"), or none on an account billed per use ("cost not
+ *  reported"). */
+export type CostCoverage = "whole" | "partial" | "missing";
 
 /** One agent on one account: an agent that moved account has a row per account, split at the move. */
 export interface AgentUsageRow {
@@ -45,15 +58,14 @@ export interface AgentUsageRow {
   account_label: string;
   // How the account is paid for; its tokens carry a cost only when it is "per_use".
   billing?: BillingKind | null;
-  started_at: string | null;
-  // Null for the agent the chat runs on now.
-  ended_at: string | null;
   is_active: boolean;
   last_model: string | null;
   // Null: its replies report no usage ("not reported").
   tokens: TokenCounts | null;
   // On a per-use account, its replies report no cost: the chat's cost leaves it out.
   is_cost_missing?: boolean;
+  // On a per-use account, some of its replies report no cost: its cost leaves them out.
+  is_cost_partial?: boolean;
 }
 
 export interface ModelUsageRow {
@@ -79,7 +91,7 @@ export interface ChatUsageBreakdown {
   total: TokenCounts | null;
   // The main conversation alone.
   main_total: TokenCounts | null;
-  // The total's cost leaves out a per-use account that reports no cost.
+  // The total's cost leaves out a per-use account or helper that reports no cost, or some of their replies.
   is_cost_partial?: boolean;
   agents: AgentUsageRow[];
   models: ModelUsageRow[];
@@ -132,7 +144,8 @@ export interface UsageRecord {
 interface Entry {
   breakdown: ChatUsageBreakdown | null;
   // The pushed totals the breakdown was last asked for against, whether or not that read landed; totals that moved
-  // since ask again. A failed read keeps it too, so it is retried only once the totals move, never on every draw.
+  // since ask again. A failed read keeps it too, so it is not retried on every draw: only once the totals move, the
+  // breakdown is opened again, or the user asks (`retryUsageBreakdown`).
   fetchedKey: string | null;
   inFlight: boolean;
   // Why the last read failed, or null when it landed.
@@ -161,7 +174,7 @@ async function fetchBreakdown(chatId: string, key: string, entry: Entry): Promis
     });
     entry.error = null;
   } catch (error) {
-    // The last breakdown stays as it was; the read is tried again once the pushed totals move.
+    // The last breakdown stays as it was, until the read is tried again.
     entry.error = describeRequestError(error);
   } finally {
     entry.inFlight = false;
@@ -180,6 +193,16 @@ export function openUsageBreakdown(chatId: string): ChatUsageBreakdown | null {
   const key = totalsKey(chatId);
   if (key !== entry.fetchedKey && !entry.inFlight) void fetchBreakdown(chatId, key, entry).then(() => m.redraw());
   return entry.breakdown;
+}
+
+/** Ask for the chat's breakdown again at its next draw, after a failed read: an idle chat's totals never move, so
+ *  reopening the breakdown or "Try again" is what asks. The error gives way to "Counting..." meanwhile. Nothing
+ *  happens while a read is in flight or when the last one landed. */
+export function retryUsageBreakdown(chatId: string): void {
+  const entry = entries.get(chatId);
+  if (entry === undefined || entry.inFlight || entry.error === null) return;
+  entry.fetchedKey = null;
+  entry.error = null;
 }
 
 /** Why the chat's last breakdown read failed, or null when it landed or has not been tried. */
@@ -212,15 +235,30 @@ export function hasBreakdown(chatId: string): boolean {
 }
 
 /** "281k in · 18k out · 25.3M cached", then " · $1.20" where a cost is reported; with `withCached` false only in
- *  and out (and the cost). "not reported" for null. */
-export function countsLine(counts: TokenCounts | null, withCached = true): string {
+ *  and out (and the cost). A cost that leaves replies out is marked ("$1.20+"), and one billed per use with none at
+ *  all says so ("cost not reported"). "not reported" for null. */
+export function countsLine(counts: TokenCounts | null, withCached = true, coverage: CostCoverage = "whole"): string {
   if (counts === null) return "not reported";
   const parts = [`${formatTokens(counts.input_tokens)} in`, `${formatTokens(counts.output_tokens)} out`];
   if (withCached) parts.push(`${formatTokens(counts.cached_tokens)} cached`);
   if (counts.cost_usd !== null && counts.cost_usd !== undefined) {
-    parts.push(costText(counts.cost_usd, counts.is_cost_estimated));
+    parts.push(costText(counts.cost_usd, counts.is_cost_estimated, coverage !== "whole"));
+  } else if (coverage === "missing") {
+    parts.push("cost not reported");
   }
   return parts.join(" · ");
+}
+
+/** How much of `counts`' cost is known, when some of the rows it sums are short of one: none of it when it has no
+ *  cost, else part of it. */
+export function coverageOf(counts: TokenCounts | null, isShort: boolean): CostCoverage {
+  if (!isShort) return "whole";
+  return counts?.cost_usd === null || counts?.cost_usd === undefined ? "missing" : "partial";
+}
+
+/** Whether an agent's row is short of a cost: on an account billed per use, some or all of its replies carry none. */
+export function isCostShort(row: AgentUsageRow): boolean {
+  return row.is_cost_missing === true || row.is_cost_partial === true;
 }
 
 /** One reply's tokens as the meter counts them, or null when the reply reports none. */
@@ -246,11 +284,16 @@ function dateSuffixLength(parts: readonly string[]): number {
 }
 
 /** A model id with no catalog entry made readable: "gpt-6-luna" -> "GPT-6 Luna", "gemini-4-hydrogen" ->
- *  "Gemini 4 Hydrogen", "claude-opus-4-8" -> "Claude Opus 4.8"; a trailing date is dropped
- *  ("claude-sonnet-4-20250514" -> "Claude Sonnet 4", "gpt-4o-2024-08-06" -> "GPT-4o"). Codex's and Antigravity's
- *  models come from each account's own list, not a fixed catalog. */
+ *  "Gemini 4 Hydrogen", "claude-opus-4-8" -> "Claude Opus 4.8"; a vendor's prefix, an @ version tag and a trailing
+ *  date are dropped ("anthropic/claude-sonnet-4.5" -> "Claude Sonnet 4.5", "claude-sonnet-4-5@20250929" ->
+ *  "Claude Sonnet 4.5", "gpt-4o-2024-08-06" -> "GPT-4o"). Codex's and Antigravity's models come from each account's
+ *  own list, not a fixed catalog. The backend's ``readable_model_id`` is its twin; both run the cases in
+ *  ``system/testdata/model_labels/cases.json``. */
 export function readableModelId(modelId: string): string {
-  const parts = modelId.split(/[-_]/).filter((part) => part !== "");
+  // The vendor is everything up to the last "/" (a router's "anthropic/..."); a tag is everything from the "@" on
+  // (Vertex's "...@20250929").
+  const bare = modelId.slice(modelId.lastIndexOf("/") + 1).split("@")[0];
+  const parts = bare.split(/[-_]/).filter((part) => part !== "");
   const words: string[] = [];
   for (const word of parts.slice(0, parts.length - dateSuffixLength(parts))) {
     // A version split into short parts ("4-8") reads as one number ("4.8").
@@ -341,14 +384,6 @@ export function recordTime(iso: string | null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${formatClock(date)}`;
-}
-
-/** An agent's time in the chat: "Dec 12 - Dec 14", or "Dec 14 - now" for the active one; one date when both match. */
-export function agentDateRange(row: AgentUsageRow): string {
-  const start = shortDate(row.started_at);
-  const end = row.ended_at === null ? "now" : shortDate(row.ended_at);
-  if (start === "" || start === end) return end === "now" && start !== "" ? `${start} - now` : end;
-  return `${start} - ${end}`;
 }
 
 /** A sub-agent session's tokens, from the chat's pushed totals; null until they have it. */

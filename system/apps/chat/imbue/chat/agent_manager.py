@@ -206,6 +206,7 @@ from imbue.chat.harnesses.account_binding import AccountLaneUnavailableError
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.activity import HarnessActivityTracker
 from imbue.chat.harnesses.agent_file_poll import AgentFilePoller
+from imbue.chat.harnesses.agent_file_poll import call_guarded
 from imbue.chat.harnesses.binding import is_rebind_supported
 from imbue.chat.harnesses.binding import resolve_binding
 from imbue.chat.harnesses.codex.live_user_turns import drop_live_user_turns
@@ -257,7 +258,7 @@ from imbue.chat.main_chat import MainChatCandidate
 from imbue.chat.main_chat import MainChatStore
 from imbue.chat.main_chat import resolved_main_chat_id
 from imbue.chat.message_stamps import MessageStampStore
-from imbue.chat.model_prices import current_prices
+from imbue.chat.model_prices import ModelPriceTable
 from imbue.chat.models import ActiveAgentSnapshot
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
@@ -342,6 +343,7 @@ from imbue.chat.usage_breakdown import SegmentMeta
 from imbue.chat.usage_breakdown import SegmentUsage
 from imbue.chat.usage_breakdown import account_label_of
 from imbue.chat.usage_breakdown import combine_segments
+from imbue.chat.usage_breakdown import ledger_of
 from imbue.chat.usage_breakdown import reply_figures_of
 from imbue.chat.usage_breakdown import segment_usage
 from imbue.chat.usage_breakdown import spans_of
@@ -351,10 +353,13 @@ from imbue.chat.usage_state import AgentUsage
 from imbue.chat.usage_state import BillingKind
 from imbue.chat.usage_state import COST_BASELINE_NAME
 from imbue.chat.usage_state import CostBaseline
+from imbue.chat.usage_state import SessionCostCounter
 from imbue.chat.usage_state import UsageStateFile
 from imbue.chat.usage_state import cost_since
+from imbue.chat.usage_state import count_session_cost
 from imbue.chat.usage_state import derive_usage
 from imbue.chat.usage_state import read_cost_history
+from imbue.chat.usage_state import read_session_cost_counter
 from imbue.chat.usage_state import read_usage_state
 from imbue.chat.usage_state import with_account_move
 from imbue.chat.usage_state import write_cost_history
@@ -1348,6 +1353,33 @@ class _SwitchTarget(FrozenModel):
 _MAX_FINISHED_SEGMENT_USAGE: Final[int] = 256
 
 
+class AccountSwitchNote(FrozenModel):
+    """A switch of account this app made itself: where it relabeled the agent to, and when."""
+
+    account_id: str | None = Field(description="The account the agent was relabeled to")
+    switched_at: float = Field(description="When this app relabeled it (epoch seconds)")
+
+
+class _AccountView(FrozenModel):
+    """An account as the usage panel shows it, read from the accounts index and the account's credential."""
+
+    name: str | None = Field(description="Its name as the index gives it; None when the index lacks it")
+    billing: BillingKind | None = Field(description="How it is paid for; None when not known")
+
+
+class _FinishedUsageRead(FrozenModel):
+    """A finished agent whose share of its chat's usage is still to be counted, and the live agent whose chat's
+    running totals wait on it."""
+
+    segment: ChatSegmentInfo = Field(description="The finished agent, as its chat's transcript reads it")
+    live_agent_id: str = Field(description="The chat's live agent, whose totals are recounted once the share is in")
+
+
+def _finished_usage_key(segment: ChatSegmentInfo) -> tuple[str, str | None]:
+    """What a finished agent's share of its chat's usage is cached and queued by: its id and when it ended."""
+    return (segment.agent.id, segment.ended_at.isoformat() if segment.ended_at is not None else None)
+
+
 def _own_limits_key(agent_id: str) -> str:
     """Where an agent with no account label keeps its plan limits: under its own id, not shared with any chat."""
     return f"agent:{agent_id}"
@@ -1802,6 +1834,24 @@ def _end_unstarted_recurrence_call(running: _RunningRecurrenceCall, ending: Unst
             assert_never(unreachable)
 
 
+@pure
+def _move_started_at(
+    noted_switch: AccountSwitchNote | None,
+    account_id: str | None,
+    history: Sequence[CostBaseline],
+    now: float,
+) -> float:
+    """When the agent moved to ``account_id``: the time this app noted for the switch it made there, else ``now``,
+    when the move is seen. A note for another account, or older than a move the history already holds, is another
+    move's and is ignored."""
+    if noted_switch is None or noted_switch.account_id != account_id:
+        return now
+    latest_start = max((entry.started_at for entry in history if entry.started_at is not None), default=None)
+    if latest_start is not None and noted_switch.switched_at < latest_start:
+        return now
+    return noted_switch.switched_at
+
+
 def _account_refusal_of(
     replacement_account: Account | RecurrenceRefused | None, harness: HarnessType | None
 ) -> RecurrenceRefused | None:
@@ -2112,9 +2162,12 @@ class AgentManager:
     _billing_account_by_agent: dict[str, str | None]
     # Per agent, the account a switch relabeled it to and when (epoch seconds), so the account's span starts at the
     # switch itself rather than whenever the move is first noticed (``_cost_history_on_account``).
-    _account_switch_by_agent: dict[str, tuple[str | None, float]]
+    _account_switch_by_agent: dict[str, AccountSwitchNote]
     # Per agent, every account it ran on, oldest first, with where each one's costs started (see CostBaseline).
     _cost_history_by_agent: dict[str, tuple[CostBaseline, ...]]
+    # Per agent, its harness session's running cost counted by its rises (see SessionCostCounter), which the
+    # baselines above are taken from; saved with them.
+    _session_cost_by_agent: dict[str, SessionCostCounter]
     # Per account (``_usage_account_key_locked``): its plan limits as whichever of its agents learned them last.
     _account_limits_by_key: dict[str, AccountLimits]
     # Per agent, the usage last derived (None: no file and no reply).
@@ -2124,12 +2177,16 @@ class AgentManager:
     _usage_ledger_by_agent: dict[str, SegmentLedger]
     # A finished agent's share of its chat's usage, counted once from its transcript, by (agent id, end time).
     _finished_segment_usage: dict[tuple[str, str | None], SegmentUsage]
-    # Bumped by each re-pricing (``reprice_usage``), so a finished agent's usage counted at the old prices while a
-    # newer table landed is not cached.
-    _price_generation: int
-    # Reads a finished agent's transcript for its usage: (main events, each helper's events). Set by the app state.
-    # Per (account id, harness): the account's name as the usage panel shows it and how it is paid for, read once
-    # and forgotten when the accounts index changes.
+    # The finished agents' shares still to be counted, by the same key, oldest first: read one at a time on a thread
+    # of their own (``_read_finished_usages``), never on the usage poller's, whose pass would stall on a long
+    # transcript; and whether that thread is running.
+    _finished_usage_reads: dict[tuple[str, str | None], _FinishedUsageRead]
+    _is_finished_usage_reader_running: bool
+    # Bumped by each re-pricing (``reprice_usage``) and each change of the accounts index, so a finished agent's usage
+    # counted at the old prices, or with the old account names and billing, while either landed is not cached.
+    _finished_usage_generation: int
+    # The list prices a reply no harness priced is estimated at (None: none, so no reply is estimated).
+    _model_prices: ModelPriceTable | None
     # Whether usage totals moved since the last push: the usage poller's next pass pushes them, once.
     _is_usage_broadcast_pending: bool
     # The live agents whose replies moved since the usage poller's last pass: its next pass recounts their chats'
@@ -2138,7 +2195,10 @@ class AgentManager:
     # Reads a live agent's helper's events so far; and per live agent, the helpers already read that way.
     _live_helper_reader: Callable[[AgentInfo, str], list[dict[str, Any]]] | None
     _seeded_helpers_by_agent: dict[str, set[str]]
-    _account_view_by_key: dict[tuple[str, HarnessType], tuple[str | None, BillingKind | None]]
+    # Per (account id, harness): the account's name as the usage panel shows it and how it is paid for, read once
+    # and forgotten when the accounts index changes.
+    _account_view_by_key: dict[tuple[str, HarnessType], _AccountView]
+    # Reads a finished agent's transcript for its usage: (main events, each helper's events). Set by the app state.
     _segment_events_loader: (
         Callable[[ChatSegmentInfo], tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]] | None
     )
@@ -2342,6 +2402,7 @@ class AgentManager:
         agent_lister: Callable[[], Sequence[AgentInfo]] = discover_agents,
         kept_recurrences: int | None = KEPT_RECURRENCES,
         opening_acceptance_seconds: float = OPENING_ACCEPTANCE_SECONDS,
+        model_prices: ModelPriceTable | None = None,
     ) -> Self:
         """Build an AgentManager with the given broadcaster.
 
@@ -2380,6 +2441,8 @@ class AgentManager:
         ``kept_recurrences`` is how many ended recurrences pruning keeps of each recurring chat; the default keeps
         every one, and a test gives a finite one. ``opening_acceptance_seconds`` is how long a call of
         ``new_recurrence`` waits for its agent to take the opening message; a test gives a short one.
+        ``model_prices`` is the list-price table a reply its harness does not price is estimated at; the default has
+        none, so no reply is estimated.
         """
         manager = cls.__new__(cls)
         manager._broadcaster = broadcaster
@@ -2447,11 +2510,15 @@ class AgentManager:
         manager._billing_account_by_agent = {}
         manager._account_switch_by_agent = {}
         manager._cost_history_by_agent = {}
+        manager._session_cost_by_agent = {}
         manager._account_limits_by_key = {}
         manager._usage_by_agent = {}
         manager._usage_ledger_by_agent = {}
         manager._finished_segment_usage = {}
-        manager._price_generation = 0
+        manager._finished_usage_reads = {}
+        manager._is_finished_usage_reader_running = False
+        manager._finished_usage_generation = 0
+        manager._model_prices = model_prices
         manager._segment_events_loader = None
         manager._account_view_by_key = {}
         manager._is_usage_broadcast_pending = False
@@ -2689,12 +2756,14 @@ class AgentManager:
             self._billing_account_by_agent.clear()
             self._account_switch_by_agent.clear()
             self._cost_history_by_agent.clear()
+            self._session_cost_by_agent.clear()
             self._account_limits_by_key.clear()
             self._usage_by_agent.clear()
             self._usage_ledger_by_agent.clear()
             self._usage_totals_stale_agents.clear()
             self._seeded_helpers_by_agent.clear()
             self._finished_segment_usage.clear()
+            self._finished_usage_reads.clear()
             self._compaction_pending_by_agent.clear()
             self._compaction_cause_by_agent.clear()
             self._compaction_cause_seen_at_by_agent.clear()
@@ -6431,12 +6500,23 @@ class AgentManager:
         self._chat_record_store.write(record)
         self._chat_record_by_id[record.chat_id] = record
         self._records_changed.notify_all()
+        self._mark_usage_totals_stale_locked(record)
 
     def _delete_record_locked(self, chat_id: ChatId) -> None:
         """Drop a record from the store and from what the manager resolves by: the chat is its one agent again. Lock held."""
         self._chat_record_store.delete(chat_id)
-        self._chat_record_by_id.pop(chat_id, None)
+        record = self._chat_record_by_id.pop(chat_id, None)
         self._records_changed.notify_all()
+        if record is not None:
+            self._mark_usage_totals_stale_locked(record)
+
+    def _mark_usage_totals_stale_locked(self, record: ChatRecord) -> None:
+        """The chat's segments may have changed: its live agent's running usage totals, which carry every agent's, are
+        recounted on the usage poller's next pass. A new live agent (a handoff, a recurrence) starts with none, and
+        may reply nothing for a while. Lock held."""
+        entry = record.active_entry
+        if entry is not None and not is_seed_entry(entry):
+            self._usage_totals_stale_agents.add(entry.agent_id)
 
     def _name_seeded_member_locked(
         self,
@@ -6627,7 +6707,9 @@ class AgentManager:
                 new_account_id = account_id_of(agent_state.harness, merged)
                 is_account_moved = new_account_id != account_id_of(agent_state.harness, agent_state.labels)
                 if is_account_moved:
-                    self._account_switch_by_agent[agent_id] = (new_account_id, time.time())
+                    self._account_switch_by_agent[agent_id] = AccountSwitchNote(
+                        account_id=new_account_id, switched_at=time.time()
+                    )
                 self._agents[agent_id] = agent_state.model_copy_update(
                     to_update(agent_state.field_ref().labels, merged)
                 )
@@ -9642,6 +9724,9 @@ class AgentManager:
         """
         self._recompute_model_choice(agent_id, broadcast_on_change=False)
         self._observe_usage_state(agent_id, broadcast_on_change=False)
+        # A newly tracked agent may be a chat's new live agent: its totals are counted on the next poller pass.
+        with self._lock:
+            self._usage_totals_stale_agents.add(agent_id)
 
     def _stop_model_tracking(self, agent_id: str) -> None:
         """Clear the cached model choice and usage for an agent (the pollers drop their own
@@ -9653,6 +9738,7 @@ class AgentManager:
             self._billing_account_by_agent.pop(agent_id, None)
             self._account_switch_by_agent.pop(agent_id, None)
             self._cost_history_by_agent.pop(agent_id, None)
+            self._session_cost_by_agent.pop(agent_id, None)
             self._usage_by_agent.pop(agent_id, None)
             self._usage_ledger_by_agent.pop(agent_id, None)
             self._usage_totals_stale_agents.discard(agent_id)
@@ -9704,8 +9790,9 @@ class AgentManager:
 
         The disk read stays outside the lock. The file's plan limits go to the agent's ACCOUNT, stamped
         with when the harness learned them (the file's ``observed_at``, else its mtime): a fresher reading from any of the
-        account's agents updates every chat on it, and an older one changes nothing. A missing or
-        unreadable file clears the agent's own figures, so its meter hides.
+        account's agents updates every chat on it, and an older one changes nothing. A reading learned before the
+        agent moved to its current account (its account span's start) is the old account's and is not recorded for
+        the new one. A missing or unreadable file clears the agent's own figures, so its meter hides.
         """
         with self._lock:
             agent_state = self._agents.get(agent_id)
@@ -9713,6 +9800,14 @@ class AgentManager:
             return
         path = get_usage_state_path(agent_state.harness, self._get_agent_state_dir(agent_id))
         usage_state = read_usage_state(path)
+        history_path = path.with_name(COST_BASELINE_NAME)
+        # The session's running cost, counted by its rises: a drop (a restart that restored an older saved cost, or
+        # none) is a reset rather than a new session's whole cost.
+        with self._lock:
+            counted_before = self._session_cost_by_agent.get(agent_id)
+        if counted_before is None:
+            counted_before = read_session_cost_counter(history_path)
+        counted = count_session_cost(counted_before, usage_state.session_cost_usd if usage_state is not None else None)
         # Re-read when the agent's account changed: switching a chat's account keeps its agent.
         account_id = account_id_of(agent_state.harness, agent_state.labels)
         with self._lock:
@@ -9721,11 +9816,16 @@ class AgentManager:
             )
         if not is_billing_known:
             billing = billing_of_account(account_id, agent_state.harness) if account_id is not None else None
-            history = self._cost_history_on_account(agent_id, path, account_id)
+            history = self._cost_history_on_account(agent_id, path, account_id, counted_before, counted)
             with self._lock:
                 self._billing_by_agent[agent_id] = billing
                 self._billing_account_by_agent[agent_id] = account_id
                 self._cost_history_by_agent[agent_id] = history
+        if counted is not None and counted != counted_before:
+            with self._lock:
+                self._session_cost_by_agent[agent_id] = counted
+                history_now = self._cost_history_by_agent.get(agent_id, ())
+            self._save_cost_history(agent_id, history_path, history_now, counted)
         # When the harness learned the figures: the time it wrote into the file (codex: when it made the
         # report), else the file's mtime.
         if usage_state is not None and usage_state.observed_at is not None:
@@ -9746,7 +9846,11 @@ class AgentManager:
                 self._usage_file_by_agent[agent_id] = usage_state
                 key = self._usage_account_key_locked(agent_id, agent_state)
                 account = self._account_limits_by_key.setdefault(key, AccountLimits())
-                is_account_changed = account.observe(usage_state.limits, learned_at)
+                # A reading learned before the agent moved to its current account is the old account's (the file
+                # still holds it after a relabel until the harness next writes): it says nothing of this one.
+                span = self._current_cost_baseline_locked(agent_id)
+                is_on_current_account = span is None or span.started_at is None or learned_at >= span.started_at
+                is_account_changed = is_on_current_account and account.observe(usage_state.limits, learned_at)
             is_changed = self._apply_usage_locked(agent_id)
             # The session's running cost moved, or the account did: the chat's per-account costs follow, recounted
             # on the usage poller's next pass.
@@ -9775,14 +9879,28 @@ class AgentManager:
         since the last pass, then push the chat list once if usage moved since the last push."""
         with self._lock:
             stale_agent_ids, self._usage_totals_stale_agents = self._usage_totals_stale_agents, set()
-        is_moved = False
+        moved_agent_ids: list[str] = []
+        failed_agent_ids: list[str] = []
         for agent_id in sorted(stale_agent_ids):
-            is_moved = self._refresh_usage_totals(agent_id) or is_moved
+            # One chat whose recount fails (a transcript that cannot be read) is logged and recounted on the next
+            # pass; it stops neither the other chats' recounts nor the push.
+            is_recounted = call_guarded(
+                lambda agent_id=agent_id: self._recount_usage_totals(agent_id, moved_agent_ids),
+                f"usage-state-poll: recounting the usage totals of agent {agent_id} failed",
+            )
+            if not is_recounted:
+                failed_agent_ids.append(agent_id)
         with self._lock:
-            is_pending = self._is_usage_broadcast_pending or is_moved
+            self._usage_totals_stale_agents.update(failed_agent_ids)
+            is_pending = self._is_usage_broadcast_pending or bool(moved_agent_ids)
             self._is_usage_broadcast_pending = False
         if is_pending:
             self._broadcast_chats_updated()
+
+    def _recount_usage_totals(self, agent_id: str, moved_agent_ids: list[str]) -> None:
+        """Recount the running usage totals of the chat ``agent_id`` is the live agent of, noting it when they moved."""
+        if self._refresh_usage_totals(agent_id):
+            moved_agent_ids.append(agent_id)
 
     def register_segment_events_loader(
         self,
@@ -9805,10 +9923,16 @@ class AgentManager:
         with self._lock:
             history = self._cost_history_by_agent.get(agent.id)
             usage_file = self._usage_file_by_agent.get(agent.id)
+            counted = self._session_cost_by_agent.get(agent.id)
         if history is None:
             history = read_cost_history(usage_path.with_name(COST_BASELINE_NAME))
         if usage_file is None:
             usage_file = read_usage_state(usage_path)
+        if counted is None:
+            counted = read_session_cost_counter(usage_path.with_name(COST_BASELINE_NAME))
+        # The session's cost as counted by its rises; one written before the counter was kept, as it last read.
+        reported_cost = usage_file.session_cost_usd if usage_file is not None else None
+        final_cost = counted.counted_usd if counted is not None and reported_cost is not None else reported_cost
         fallback_label = account_label_of(agent.harness, HARNESS_LABEL.get(agent.harness, agent.harness.value))
         harness = agent.harness
 
@@ -9824,20 +9948,20 @@ class AgentManager:
                 lambda account_id: self._account_name_or(account_id, harness, fallback_label),
                 lambda account_id: self._account_billing(account_id, harness),
             ),
-            final_session_cost_usd=usage_file.session_cost_usd if usage_file is not None else None,
+            final_session_cost_usd=final_cost,
             model_options=get_catalog(agent.harness).options,
         )
 
     def _account_name_or(self, account_id: str | None, harness: HarnessType, fallback: str) -> str:
         """The account's name as the usage panel shows it, else ``fallback`` (no account, or one the index lacks)."""
-        name = self._account_view(account_id, harness)[0] if account_id is not None else None
+        name = self._account_view(account_id, harness).name if account_id is not None else None
         return name if name is not None else fallback
 
     def _account_billing(self, account_id: str | None, harness: HarnessType) -> BillingKind | None:
         """How the account is paid for; None with no account."""
-        return self._account_view(account_id, harness)[1] if account_id is not None else None
+        return self._account_view(account_id, harness).billing if account_id is not None else None
 
-    def _account_view(self, account_id: str, harness: HarnessType) -> tuple[str | None, BillingKind | None]:
+    def _account_view(self, account_id: str, harness: HarnessType) -> _AccountView:
         """An account's name (None when the index lacks it) and how it is paid for, read once per index change."""
         key = (account_id, harness)
         with self._lock:
@@ -9848,15 +9972,39 @@ class AgentManager:
             name: str | None = account_label_for(account_id)
         except AccountError:
             name = None
-        view = (name, billing_of_account(account_id, harness))
+        view = _AccountView(name=name, billing=billing_of_account(account_id, harness))
         with self._lock:
             self._account_view_by_key[key] = view
         return view
 
     def _on_accounts_index_changed(self, _key: str) -> None:
-        """The accounts index changed: forget the account names and billing read from it, and tell the pages."""
+        """The accounts index changed: forget what was read from it and tell the pages.
+
+        That is the account names and billing the usage panel shows, the finished agents' shares counted with them,
+        and each tracked agent's billing, read again here (a re-sign-in can turn a plan into a pasted key). The live
+        chats' running totals carry the same names and billing, so they are recounted on the usage poller's next pass.
+        """
         with self._lock:
             self._account_view_by_key.clear()
+            self._finished_segment_usage.clear()
+            self._finished_usage_generation += 1
+            account_by_agent = dict(self._billing_account_by_agent)
+            harness_by_agent = {agent_id: agent.harness for agent_id, agent in self._agents.items()}
+        billing_by_agent = {
+            agent_id: billing_of_account(account_id, harness_by_agent[agent_id]) if account_id is not None else None
+            for agent_id, account_id in account_by_agent.items()
+            if agent_id in harness_by_agent
+        }
+        is_changed = False
+        with self._lock:
+            for agent_id, billing in billing_by_agent.items():
+                # An agent that moved account meanwhile had its billing read for the new one already.
+                if self._billing_account_by_agent.get(agent_id) == account_by_agent[agent_id]:
+                    self._billing_by_agent[agent_id] = billing
+                    is_changed = self._apply_usage_locked(agent_id) or is_changed
+            self._usage_totals_stale_agents.update(self._usage_ledger_by_agent)
+        if is_changed:
+            self._schedule_usage_broadcast()
         self._broadcaster.broadcast_accounts_updated()
 
     def _seed_live_helpers(self, segment: ChatSegmentInfo) -> None:
@@ -9873,41 +10021,86 @@ class AgentManager:
                 if ledger is None or reader is None
                 else [helper.session_id for helper in ledger.helpers() if helper.session_id not in seeded]
             )
-        prices = current_prices()
         for session_id in pending:
             events = reader(segment.agent, session_id) if reader is not None else []
             with self._lock:
                 seeded.add(session_id)
                 ledger_now = self._usage_ledger_by_agent.get(agent_id)
+                # Read under the lock, as ``update_session_events`` does, so a re-pricing never lands between the
+                # read and the fold.
                 if ledger_now is not None:
-                    ledger_now.fold(events, prices=prices, lane=session_id)
+                    ledger_now.fold(events, prices=self.current_prices(), lane=session_id)
+
+    def _counted_finished_usage(self, segment: ChatSegmentInfo, live_agent_id: str) -> SegmentUsage | None:
+        """A finished agent's share as already counted; None when it is not yet, and then its read is queued for the
+        finished-usage reader, which recounts ``live_agent_id``'s chat once it is in (lock not held)."""
+        key = _finished_usage_key(segment)
+        with self._lock:
+            cached = self._finished_segment_usage.get(key)
+            if cached is not None:
+                return cached
+            if self._segment_events_loader is None:
+                return None
+            self._finished_usage_reads.setdefault(
+                key, _FinishedUsageRead(segment=segment, live_agent_id=live_agent_id)
+            )
+            is_reader_started = not self._is_finished_usage_reader_running
+            self._is_finished_usage_reader_running = True
+        if is_reader_started:
+            threading.Thread(target=self._read_finished_usages, name="usage-finished-read", daemon=True).start()
+        return None
+
+    def _read_finished_usages(self) -> None:
+        """Count the queued finished agents' shares one at a time, then end; each counted one (or one whose read
+        failed, to try again) has its chat recounted on the usage poller's next pass."""
+        read = self._next_finished_usage_read()
+        while read is not None:
+            # Counted, the share is cached (unless prices or accounts changed meanwhile: the next recount queues it
+            # again); a read that fails is logged and tried again on that recount.
+            call_guarded(
+                lambda read=read: self._finished_usage(read.segment),
+                f"usage-finished-read: counting the usage of finished agent {read.segment.agent.id} failed",
+            )
+            with self._lock:
+                self._finished_usage_reads.pop(_finished_usage_key(read.segment), None)
+                self._usage_totals_stale_agents.add(read.live_agent_id)
+            read = self._next_finished_usage_read()
+
+    def _next_finished_usage_read(self) -> _FinishedUsageRead | None:
+        """The oldest queued finished-usage read; None, with the reader marked ended, when none is left."""
+        with self._lock:
+            read = next(iter(self._finished_usage_reads.values()), None)
+            if read is None:
+                self._is_finished_usage_reader_running = False
+            return read
 
     def _finished_usage(self, segment: ChatSegmentInfo) -> SegmentUsage | None:
         """A finished agent's share of its chat's usage, counted from its transcript once (lock not held)."""
-        key = (segment.agent.id, segment.ended_at.isoformat() if segment.ended_at is not None else None)
+        key = _finished_usage_key(segment)
         with self._lock:
             cached = self._finished_segment_usage.get(key)
             loader = self._segment_events_loader
-            generation = self._price_generation
+            generation = self._finished_usage_generation
         if cached is not None:
             return cached
         if loader is None:
             return None
         main_events, helper_events = loader(segment)
-        ledger = SegmentLedger()
-        prices = current_prices()
-        ledger.fold(main_events, prices=prices)
-        for helper in ledger.helpers():
-            ledger.fold(helper_events.get(helper.session_id, ()), prices=prices, lane=helper.session_id)
-        usage = segment_usage(ledger, self.usage_segment_meta(segment))
+        usage = segment_usage(
+            ledger_of(main_events, helper_events, self.current_prices()), self.usage_segment_meta(segment)
+        )
         with self._lock:
-            if generation != self._price_generation:
-                # Counted at the prices a re-pricing has since replaced: used once, never cached.
+            if generation != self._finished_usage_generation:
+                # Counted at prices, or with accounts, that have since changed: used once, never cached.
                 return usage
             if len(self._finished_segment_usage) >= _MAX_FINISHED_SEGMENT_USAGE:
                 self._finished_segment_usage.pop(next(iter(self._finished_segment_usage)))
             self._finished_segment_usage[key] = usage
         return usage
+
+    def current_prices(self) -> Mapping[str, Any]:
+        """The list prices replies are estimated at now; {} with no table, or before its first fetch lands."""
+        return self._model_prices.prices() if self._model_prices is not None else {}
 
     def reprice_usage(self) -> None:
         """A newer price table landed: estimate every unpriced reply again and push the chats' new costs.
@@ -9915,14 +10108,14 @@ class AgentManager:
         Replies are counted once as they arrive, so without this a table fetched after they were counted (the
         first fetch on a new workspace) would price nothing until the app restarted.
         """
-        prices = current_prices()
+        prices = self.current_prices()
         with self._lock:
             for ledger in self._usage_ledger_by_agent.values():
                 ledger.reprice(prices)
             for agent_id in list(self._usage_ledger_by_agent):
                 self._apply_usage_locked(agent_id)
             self._finished_segment_usage.clear()
-            self._price_generation += 1
+            self._finished_usage_generation += 1
             agent_ids = list(self._usage_ledger_by_agent)
         for agent_id in agent_ids:
             self._refresh_usage_totals(agent_id)
@@ -9944,17 +10137,19 @@ class AgentManager:
         for segment in segments:
             if segment.agent.harness is HarnessType.SEED or segment.is_active:
                 continue
-            finished = self._finished_usage(segment)
+            finished = self._counted_finished_usage(segment, agent_id)
             if finished is None:
+                # Recounted once the share is in: the reader marks this agent stale again.
                 return False
             shares.append(finished)
         self._seed_live_helpers(active)
         meta = self.usage_segment_meta(active)
         with self._lock:
-            ledger = self._usage_ledger_by_agent.get(agent_id)
             agent_state = self._agents.get(agent_id)
-            if ledger is None or agent_state is None:
+            if agent_state is None:
                 return False
+            # A live agent none of whose events has arrived yet still carries its chat's earlier agents' totals.
+            ledger = self._usage_ledger_by_agent.setdefault(agent_id, SegmentLedger())
             # The helpers' backlog just seeded into the ledger moves the card's figures too.
             is_card_changed = self._apply_usage_locked(agent_id)
             totals = totals_of(combine_segments([*shares, segment_usage(ledger, meta)]))
@@ -9967,14 +10162,20 @@ class AgentManager:
         return True
 
     def _cost_history_on_account(
-        self, agent_id: str, usage_path: Path, account_id: str | None
+        self,
+        agent_id: str,
+        usage_path: Path,
+        account_id: str | None,
+        counted_before: SessionCostCounter | None,
+        counted: SessionCostCounter | None,
     ) -> tuple[CostBaseline, ...]:
         """Every account the agent ran on, oldest first, each with where its costs started (lock not held).
 
         The last entry is the current account's. Seen moving to another account while running: a new entry, from
-        the switch (the moment this app relabeled the agent, else now), with the last running cost read on the old
-        account. Seen first (at start): the saved history when its last entry is this account's; when it is another
-        one's, the agent moved while the app was down, so a new entry from now, with the costs as they stand now,
+        the switch (the moment this app relabeled the agent, else now), with the session's counted cost as last read
+        on the old account (``counted_before``). Seen first (at start): the saved history when its last entry is this
+        account's; when it is another one's, the agent moved while the app was down, so a new entry from now, with the
+        counted cost as it stands now (``counted``),
         rather than charging the old account's spend to this one; with none saved, one entry from the agent's start
         with nothing to subtract. Every change is saved beside the usage file, so a later restart counts from the same
         points and can tell a move made while the app was down.
@@ -9983,41 +10184,49 @@ class AgentManager:
         with self._lock:
             is_switch = agent_id in self._billing_account_by_agent
             known = self._cost_history_by_agent.get(agent_id, ())
-            last_file = self._usage_file_by_agent.get(agent_id)
-            noted_switch = self._account_switch_by_agent.get(agent_id)
-        # When the agent moved: the switch's own time where this app made it, else now, when the move is seen.
-        moved_at = noted_switch[1] if noted_switch is not None and noted_switch[0] == account_id else time.time()
+            # A noted switch dates the one move it was noted for, so it is used once.
+            noted_switch = self._account_switch_by_agent.pop(agent_id, None)
         if is_switch:
             previous = known or read_cost_history(history_path)
-            last_cost = last_file.session_cost_usd if last_file is not None else None
+            moved_at = _move_started_at(noted_switch, account_id, previous, time.time())
             entry = CostBaseline(
                 account_id=account_id,
-                session_cost_usd=last_cost if last_cost is not None else 0.0,
+                session_cost_usd=counted_before.counted_usd if counted_before is not None else 0.0,
                 started_at=moved_at,
             )
         else:
             previous = read_cost_history(history_path)
             if previous and previous[-1].account_id == account_id:
                 return previous
+            moved_at = _move_started_at(noted_switch, account_id, previous, time.time())
             if not previous:
                 entry = CostBaseline(account_id=account_id, session_cost_usd=0.0)
             else:
-                current = read_usage_state(usage_path)
-                current_cost = current.session_cost_usd if current is not None else None
                 entry = CostBaseline(
                     account_id=account_id,
-                    session_cost_usd=current_cost if current_cost is not None else 0.0,
+                    session_cost_usd=counted.counted_usd if counted is not None else 0.0,
                     started_at=moved_at,
                 )
         # A label that flickers mid-switch must not leave a near-empty span behind.
         history = with_account_move(previous, entry) if is_switch else (*previous, entry)
-        # A harness that has not made its state directory yet has nothing to count from; nothing to save.
-        if history_path.parent.is_dir():
-            try:
-                write_cost_history(history_path, history)
-            except OSError as error:
-                _loguru_logger.warning("Could not save the cost history for {}: {}", agent_id, error)
+        self._save_cost_history(agent_id, history_path, history, counted)
         return history
+
+    def _save_cost_history(
+        self,
+        agent_id: str,
+        history_path: Path,
+        history: tuple[CostBaseline, ...],
+        counted: SessionCostCounter | None,
+    ) -> None:
+        """Save an agent's account history and counted session cost beside its usage file (lock not held)."""
+        # A harness that has not made its state directory yet has nothing to count from; nothing to save.
+        if not history_path.parent.is_dir():
+            return
+        try:
+            write_cost_history(history_path, history, counted)
+        except OSError as error:
+            _loguru_logger.warning("Could not save the cost history for {}: {}", agent_id, error)
 
     def _current_cost_baseline_locked(self, agent_id: str) -> CostBaseline | None:
         """Where the agent's current account's costs start: its history's last entry; None before it is known."""
@@ -10032,7 +10241,10 @@ class AgentManager:
         ledger = self._usage_ledger_by_agent.get(agent_id)
         usage_file = self._usage_file_by_agent.get(agent_id)
         baseline = self._current_cost_baseline_locked(agent_id)
-        session_cost = usage_file.session_cost_usd if usage_file is not None else None
+        counted = self._session_cost_by_agent.get(agent_id)
+        # The session's cost as counted by its rises, while its harness reports one.
+        is_cost_reported = usage_file is not None and usage_file.session_cost_usd is not None
+        session_cost = counted.counted_usd if counted is not None and is_cost_reported else None
         replies = (
             None
             if ledger is None
@@ -10055,6 +10267,7 @@ class AgentManager:
                 time.time(),
                 self._billing_by_agent.get(agent_id),
                 baseline,
+                session_cost,
             )
         )
         if self._usage_by_agent.get(agent_id) == usage and agent_state.usage == usage:
@@ -10788,13 +11001,16 @@ class AgentManager:
         # The filter asks the watcher, so it runs outside the lock.
         own_events = events if is_main_session_event is None else [e for e in events if is_main_session_event(e)]
         own_ids = {id(event) for event in own_events}
-        prices = current_prices()
         with self._lock:
             # Every reply of the agent, split into the main conversation and its helpers, for the chat's running
             # totals and its usage card. Only a moved reply or helper changes them: a batch that only moves the
             # conversation's clock (a user message, a tool result) leaves both alone. The card is re-derived here,
             # from the ledger alone; the chat's totals, which read every agent of the chat, are recounted on the
-            # usage poller's next pass, once however many batches landed since.
+            # usage poller's next pass, once however many batches landed since. The prices are read under the lock,
+            # so a newer table's re-pricing (``reprice_usage``) comes either before this fold, at those prices, or
+            # after it, and re-prices what it folded.
+            prices = self.current_prices()
+            is_ledger_new = agent_id in self._agents and agent_id not in self._usage_ledger_by_agent
             ledger = (
                 self._usage_ledger_by_agent.setdefault(agent_id, SegmentLedger()) if agent_id in self._agents else None
             )
@@ -10802,7 +11018,8 @@ class AgentManager:
             if ledger is not None:
                 ledger.fold(events, prices=prices, is_main=lambda event: id(event) in own_ids)
             is_counted_changed = ledger is not None and ledger.counted_revision != counted_before
-            if is_counted_changed:
+            # A new ledger is a new live agent, whose chat's totals (the earlier agents' included) it carries from now.
+            if is_counted_changed or is_ledger_new:
                 self._usage_totals_stale_agents.add(agent_id)
             is_card_changed = is_counted_changed and self._apply_usage_locked(agent_id)
         if is_card_changed:

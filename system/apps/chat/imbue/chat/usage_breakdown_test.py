@@ -393,7 +393,12 @@ def test_the_running_totals_equal_a_full_recount() -> None:
     for batch in (feed[:2], feed[2:4], feed[1:5], feed[4:]):
         live.fold(batch, prices={}, is_main=lambda event: event.get("session_id") == "main")
     running = totals_of(
-        combine_segments([segment_usage(ledger_of(finished, {}), finished), segment_usage(live, active)])
+        combine_segments(
+            [
+                segment_usage(ledger_of(finished.main_events, finished.helper_events, {}), finished),
+                segment_usage(live, active),
+            ]
+        )
     )
 
     assert running == recount
@@ -633,9 +638,16 @@ def test_the_cards_cost_adds_up_each_replys_reported_cost_once() -> None:
     assert figures is not None
     assert (figures.cost_usd, figures.costed_replies, figures.last_reply_cost_usd) == (0.75, 2, 0.25)
     assert not figures.is_cost_estimated
-    # No reply with a cost: no cost, rather than $0.
+    # The reply with usage but no cost is left out, so the cost is partial, as the breakdown marks its span.
+    assert figures.is_cost_partial
+    every_reply_priced = reply_figures_of(
+        _ledger_of_lines(_reply("a1", "kimi-k2", _priced(0.5), timestamp=_at(1)), prices={}), None, None
+    )
+    assert every_reply_priced is not None and not every_reply_priced.is_cost_partial
+    # No reply with a cost: no cost, rather than $0, and nothing to call partial.
     unpriced = reply_figures_of(_ledger_of_lines(_reply("a3", "kimi-k2", _usage(1, 1)), prices={}), None, None)
     assert unpriced is not None and (unpriced.cost_usd, unpriced.costed_replies) == (None, 0)
+    assert not unpriced.is_cost_partial
 
 
 def test_the_cards_cost_counts_only_the_replies_written_after_the_move_to_the_account() -> None:
@@ -722,6 +734,37 @@ def test_an_agent_switched_away_from_before_it_replied_has_no_account_row() -> N
     assert not totals.has_breakdown
 
 
+def test_two_agents_on_one_account_with_one_model_have_no_breakdown_to_open() -> None:
+    """A handoff that kept the account and the model leaves the panel nothing beyond the total to show."""
+    plan = _span("acct-plan", "Claude (1)", BillingKind.SUBSCRIPTION)
+    first = _segment(
+        "agent-1", HarnessType.CLAUDE, [_reply("a1", "claude-opus-4-8", _usage(10, 1))], is_active=False, spans=(plan,)
+    )
+    second = _segment("agent-2", HarnessType.CLAUDE, [_reply("b1", "claude-opus-4-8", _usage(20, 2))], spans=(plan,))
+    breakdown = build_chat_usage([first, second], {})
+    assert len(breakdown.agents) == 2 and len(breakdown.models) == 2
+    assert not totals_of(breakdown).has_breakdown
+    # Another account, another model, or a helper each give it a section.
+    moved = _segment(
+        "agent-2",
+        HarnessType.CLAUDE,
+        [_reply("b1", "claude-opus-4-8", _usage(20, 2))],
+        spans=(_span("acct-key", "Claude (2)", BillingKind.PER_USE),),
+    )
+    assert totals_of(build_chat_usage([first, moved], {})).has_breakdown
+    other_model = _segment(
+        "agent-2", HarnessType.CLAUDE, [_reply("b1", "claude-sonnet-4-6", _usage(20, 2))], spans=(plan,)
+    )
+    assert totals_of(build_chat_usage([first, other_model], {})).has_breakdown
+    with_helper = _segment(
+        "agent-2",
+        HarnessType.CLAUDE,
+        [_reply("b1", "claude-opus-4-8", _usage(20, 2), tool_calls=[_helper_call("t1", "h1", "Find tests")])],
+        spans=(plan,),
+    )
+    assert totals_of(build_chat_usage([first, with_helper], {})).has_breakdown
+
+
 def test_an_earlier_account_with_no_replies_has_no_row_but_the_live_account_keeps_one() -> None:
     spans = (
         _span("acct-plan", "Claude plan", BillingKind.SUBSCRIPTION),
@@ -768,6 +811,9 @@ def test_a_reply_that_reported_no_usage_still_keeps_its_account_row() -> None:
         ("claude-opus-4-8-20251101", "Claude Opus 4.8"),
         ("model-4-1234", "Model 4 1234"),
         ("20250514", "20250514"),
+        # Everything from the first "@" is a tag, dated or not, and everything up to the last "/" a provider.
+        ("claude-sonnet-4-5@001", "Claude Sonnet 4.5"),
+        ("openrouter/anthropic/claude-opus-4-8", "Claude Opus 4.8"),
     ],
 )
 def test_a_model_with_no_catalog_entry_reads_as_the_reply_line_names_it(model_id: str, readable: str) -> None:
@@ -775,11 +821,36 @@ def test_a_model_with_no_catalog_entry_reads_as_the_reply_line_names_it(model_id
     assert readable_model_id(model_id) == readable
 
 
+# The model-naming cases the frontend's tests read too (HarnessCatalog.test.ts, UsageBreakdown.test.ts).
+_MODEL_LABEL_CASES: dict[str, Any] = json.loads(
+    (Path(__file__).resolve().parents[3].parent / "testdata" / "model_labels" / "cases.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+@pytest.mark.parametrize(
+    ("model_id", "readable"),
+    [(case["id"], case["readable"]) for case in _MODEL_LABEL_CASES["readable_cases"]],
+)
+def test_a_readable_model_id_matches_the_shared_cases(model_id: str, readable: str) -> None:
+    assert readable_model_id(model_id) == readable
+
+
+@pytest.mark.parametrize(
+    ("model_id", "label"),
+    [(case["id"], case["label"]) for case in _MODEL_LABEL_CASES["label_cases"]],
+)
+def test_a_catalog_label_matches_the_shared_cases(model_id: str, label: str | None) -> None:
+    options = tuple(_option(option_id, name) for option_id, name in _MODEL_LABEL_CASES["catalog"].items())
+    assert catalog_label(model_id, options) == label
+
+
 def _option(option_id: str, label: str, reported: str | None = None) -> ModelOption:
     return ModelOption(id=option_id, label=label, efforts=(), supports_fast=False, harness_reported_model_id=reported)
 
 
-def test_a_dated_or_suffixed_variant_takes_the_label_of_the_longest_catalog_id_it_extends() -> None:
+def test_a_dated_or_aliased_variant_takes_the_label_of_the_catalog_id_it_extends() -> None:
     options = (
         _option("gpt-5", "GPT-5"),
         _option("gpt-5-codex", "GPT-5 Codex"),
@@ -791,9 +862,14 @@ def test_a_dated_or_suffixed_variant_takes_the_label_of_the_longest_catalog_id_i
     assert catalog_label("claude-opus-5-5", options) == "Opus 5.5"
     assert catalog_label("claude-opus-5-5-20261101", options) == "Opus 5.5"
     assert catalog_label("claude-opus-5-5@20261101", options) == "Opus 5.5"
-    assert catalog_label("gpt-5-codex-mini", options) == "GPT-5 Codex"
+    assert catalog_label("gpt-5-codex-2026-01-01", options) == "GPT-5 Codex"
     assert catalog_label("gpt-5-2026-01-01", options) == "GPT-5"
-    # "gpt-5.1" is a model of its own, not a variant of "gpt-5".
+    # Another model that only starts like a catalog id gets no catalog label.
+    assert catalog_label("gpt-5-codex-mini", options) is None
+    assert catalog_label("claude-opus-5-5-1", options) is None
+    # A date only counts after its separator.
+    assert catalog_label("claude-opus-5-520261101", options) is None
+    assert catalog_label("claude-opus-5-5_20261101", options) is None
     assert catalog_label("gpt-5.1", options) is None
     assert catalog_label("gpt-6", options) is None
 

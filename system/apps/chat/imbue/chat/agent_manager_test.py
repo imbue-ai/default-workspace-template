@@ -42,10 +42,12 @@ from workspace_layout.testing import connected_client
 from imbue.chat.account_labels import account_id_of
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import account_dir
+from imbue.chat.accounts import account_label_for
 from imbue.chat.accounts import commit_account
 from imbue.chat.accounts import delete_account
 from imbue.chat.accounts import mint_account_dir
 from imbue.chat.accounts import read_index
+from imbue.chat.accounts import rename_account
 from imbue.chat.accounts import resolve_account
 from imbue.chat.accounts import set_mru
 from imbue.chat.activity_state import ActivityState
@@ -57,6 +59,7 @@ from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
 from imbue.chat.agent_discovery import agent_state_dir
 from imbue.chat.agent_manager import AWAITING_CHAT_TIMEOUT_SECONDS
+from imbue.chat.agent_manager import AccountSwitchNote
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.agent_manager import FAST_ROLE_TEMPLATE
 from imbue.chat.agent_manager import FULL_SNAPSHOTS_BEFORE_A_CREATED_AGENT_IS_LET_GO
@@ -194,8 +197,6 @@ from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.mock_chat_record_store_test import RefusingChatRecordStore
 from imbue.chat.mock_recurring_chats_store_test import UnguardedFileRecurringChatsStore
 from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
-from imbue.chat.model_prices import configure_model_prices
-from imbue.chat.model_prices import current_prices
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentNameConflictError
@@ -279,6 +280,7 @@ from imbue.chat.testing import remove_background_task_marker
 from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_failed_chat
 from imbue.chat.testing import serve_app
+from imbue.chat.testing import settle_usage_totals
 from imbue.chat.testing import turns_of_first_messages
 from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import wait_until_true
@@ -6674,6 +6676,32 @@ def test_a_move_made_while_the_app_was_down_keeps_counting_from_the_first_restar
     assert _usage_of(agent_manager).session_cost_usd == pytest.approx(3.0)
 
 
+def test_a_session_cost_that_drops_after_a_restart_charges_the_new_account_only_what_it_rose_by(
+    agent_manager: AgentManager,
+) -> None:
+    """Claude restores its saved running cost on --resume; after a kill it restores an older saved one. A drop is a
+    reset: the old account's spend is never charged to the new one, and what was counted is never lost."""
+    first, second = _claude_account(is_api_key=True), _claude_account(is_api_key=True)
+    _seed_agent_on(agent_manager, first)
+    now = time.time()
+
+    def reading(cost_usd: float, offset: float) -> float | None:
+        _write_usage(agent_manager, "agent-a", 30, now + offset, cost_usd=cost_usd)
+        agent_manager._usage_state_poller.poll_once()
+        return _usage_of(agent_manager).session_cost_usd
+
+    assert reading(50.0, 0) == 50.0
+    agent_manager._agents["agent-a"].labels["account"] = second
+    assert reading(52.0, 1) == pytest.approx(2.0)
+    # Killed and resumed: the running cost is back at an older saved value, below the move's baseline.
+    assert reading(45.0, 2) == pytest.approx(2.0)
+    assert reading(46.5, 3) == pytest.approx(3.5)
+    # The chat app restarting (forgetting what it saw) keeps counting from what it saved.
+    _forget_usage_bookkeeping(agent_manager)
+    agent_manager._session_cost_by_agent.clear()
+    assert reading(47.0, 4) == pytest.approx(4.0)
+
+
 def test_a_moved_chat_counts_only_the_reply_costs_run_up_on_its_new_account(agent_manager: AgentManager) -> None:
     """The cost on the new account counts the replies written after the switch, by their times."""
     first, second = _claude_account(is_api_key=True), _claude_account(is_api_key=True)
@@ -6787,8 +6815,53 @@ def test_an_agent_the_observe_stream_relists_on_another_account_follows_it(agent
     assert [entry.account_id for entry in agent_manager._cost_history_by_agent[manager_agent_id]] == [plan, key]
 
 
+@pytest.mark.parametrize("relabel_path", ["noted_by_this_app", "observe_stream"])
+def test_a_switched_chat_brings_none_of_its_old_accounts_limits_to_the_new_one(
+    agent_manager: AgentManager, relabel_path: str
+) -> None:
+    """After a switch the agent's usage file still holds the old account's limits until its harness next writes
+    (claude writes none until its first reply): every chat on each account keeps that account's own figures."""
+    first, second = _claude_account(is_api_key=False), _claude_account(is_api_key=False)
+    moved, on_second, on_first = MngrAgentId(), MngrAgentId(), MngrAgentId()
+    for agent_id, name, account in (
+        (moved, "Chat-moved", first),
+        (on_second, "Chat-second", second),
+        (on_first, "Chat-first", first),
+    ):
+        agent_manager._handle_observe_event(
+            make_agent_state_event(_agent_details(name, agent_id=agent_id, labels={"account": account}))
+        )
+    now = time.time()
+    # The moved chat learned the first account's limit most recently; the second account's is older.
+    _write_usage(agent_manager, str(moved), 30, now - 10)
+    _write_usage(agent_manager, str(on_second), 70, now - 100)
+    _write_usage(agent_manager, str(on_first), 30, now - 50)
+    agent_manager._usage_state_poller.poll_once()
+
+    def session_pct(agent_id: MngrAgentId) -> float:
+        return _usage_of(agent_manager, str(agent_id)).meters[0].used_pct
+
+    assert (session_pct(moved), session_pct(on_second), session_pct(on_first)) == (30, 70, 30)
+
+    if relabel_path == "noted_by_this_app":
+        agent_manager._note_agent_relabeled(str(moved), {"account": second})
+    else:
+        agent_manager._handle_observe_event(
+            make_agent_state_event(_agent_details("Chat-moved", agent_id=moved, labels={"account": second}))
+        )
+    agent_manager._usage_state_poller.poll_once()
+
+    assert [entry.account_id for entry in agent_manager._cost_history_by_agent[str(moved)]] == [first, second]
+    # Every chat on the second account shows the second account's figure, and the first account keeps its own.
+    assert (session_pct(moved), session_pct(on_second), session_pct(on_first)) == (70, 70, 30)
+    # The moved chat's first reading on its new account counts as usual.
+    _write_usage(agent_manager, str(moved), 75, time.time() + 1)
+    agent_manager._usage_state_poller.poll_once()
+    assert (session_pct(moved), session_pct(on_second)) == (75, 75)
+
+
 def test_a_price_table_landing_after_the_replies_were_counted_prices_them_and_pushes_the_chat(
-    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, model_price_table: FixedPriceTable
 ) -> None:
     """The first fetch of the price table lands after a pay-per-use chat's replies were counted (claude prices
     none of them): re-pricing gives the card and the running totals their list-price estimates, and tells the page."""
@@ -6807,9 +6880,9 @@ def test_a_price_table_landing_after_the_replies_were_counted_prices_them_and_pu
     assert (before.chat_cost_usd, before.is_chat_cost_estimated) == (None, False)
     client_queue = broadcaster.register()
 
-    configure_model_prices(
-        FixedPriceTable({"claude-opus-4-8": {"input_cost_per_token": 1e-05, "output_cost_per_token": 1e-04}})
-    )
+    model_price_table.fixed_prices = {
+        "claude-opus-4-8": {"input_cost_per_token": 1e-05, "output_cost_per_token": 1e-04}
+    }
     agent_manager.reprice_usage()
 
     estimate = 1000 * 1e-05 + 100 * 1e-04
@@ -6823,6 +6896,57 @@ def test_a_price_table_landing_after_the_replies_were_counted_prices_them_and_pu
     assert pushed is not None
     (chat,) = [chat for chat in pushed["chats"] if chat["chat_id"] == "agent-a"]
     assert chat["active_agent"]["usage"]["is_chat_cost_estimated"] is True
+
+
+class _TableLandingOnFirstRead(FixedPriceTable):
+    """A table whose fetch lands just as a reader looks: the first read answers the old prices, and right then the
+    newer table is in place and ``on_land`` runs (what the fetch thread's listener does)."""
+
+    newer_prices: Mapping[str, Any] = Field(description="The table the fetch brings")
+    on_land: Callable[[], None] | None = Field(default=None, description="Run once, at the first read")
+
+    def prices(self) -> Mapping[str, Any]:
+        answered = self.fixed_prices
+        land = self.on_land
+        if land is not None:
+            self.on_land = None
+            self.fixed_prices = self.newer_prices
+            land()
+        return answered
+
+
+def test_a_price_table_landing_while_a_batch_is_folded_leaves_none_of_it_unpriced(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """The fetch swaps the table and re-prices every ledger between a batch's look at the prices and its fold: the
+    batch must not stay at the old (empty) prices until the next day's fetch."""
+    rates = {"claude-opus-4-8": {"input_cost_per_token": 1e-05, "output_cost_per_token": 1e-04}}
+    table = _TableLandingOnFirstRead(fixed_prices={}, newer_prices=rates)
+    # Its own manager, in the environment the fixture set up, for the table that lands mid-read.
+    manager = AgentManager.build(broadcaster, chat_files_root=tmp_path / "priced-chats", model_prices=table)
+    _seed_agent_on(manager, _claude_account(is_api_key=True))
+    _write_usage(manager, "agent-a", 30, time.time())
+    manager._usage_state_poller.poll_once()
+    repricings: list[threading.Thread] = []
+
+    def land() -> None:
+        repricing = threading.Thread(target=manager.reprice_usage, name="test-price-listener")
+        repricing.start()
+        repricings.append(repricing)
+        # Read outside the manager's lock, the fetch's re-pricing runs to its end before the fold: the race itself.
+        # Read under it, the re-pricing waits for the fold, and re-prices what it folded.
+        if not manager._lock.locked():
+            repricing.join(timeout=5.0)
+
+    table.on_land = land
+    reply = {**_reply_now("r1", {"input_tokens": 1000, "output_tokens": 100}), "model": "claude-opus-4-8"}
+    manager.update_session_events("agent-a", [reply])
+    for repricing in repricings:
+        repricing.join(timeout=5.0)
+
+    usage = _usage_of(manager)
+    assert usage.chat_cost_usd == pytest.approx(1000 * 1e-05 + 100 * 1e-04)
+    assert usage.is_chat_cost_estimated
 
 
 def test_a_finished_agents_usage_counted_while_a_repricing_landed_is_not_kept(agent_manager: AgentManager) -> None:
@@ -6850,7 +6974,7 @@ def test_a_finished_agents_usage_counted_while_a_repricing_landed_is_not_kept(ag
         if len(loads) == 1:
             # A newer table lands while the first read is under way.
             with agent_manager._lock:
-                agent_manager._price_generation += 1
+                agent_manager._finished_usage_generation += 1
         return [], {}
 
     agent_manager.register_segment_events_loader(loader, lambda agent, session_id: [])
@@ -6871,6 +6995,41 @@ def test_an_agent_without_an_account_leaves_no_limits_behind(agent_manager: Agen
     assert "agent:agent-other" not in agent_manager._account_limits_by_key
 
 
+def test_a_switch_this_app_noted_dates_only_its_own_move(agent_manager: AgentManager) -> None:
+    """A move to B this app made (noted), then B to A and A to B again through the observe stream (noted by nobody):
+    the last move starts when it is seen, not at the old note, so the spans stay in order."""
+    first, second = _claude_account(is_api_key=False), _claude_account(is_api_key=False)
+    _seed_agent_on(agent_manager, first)
+    now = time.time()
+    _write_usage(agent_manager, "agent-a", 30, now - 400)
+    agent_manager._usage_state_poller.poll_once()
+
+    def move_to(account_id: str) -> None:
+        agent_manager._agents["agent-a"].labels["account"] = account_id
+        agent_manager._ensure_model_tracking("agent-a")
+
+    # This app switched the chat to the second account five minutes ago (as ``_note_agent_relabeled`` notes it).
+    agent_manager._account_switch_by_agent["agent-a"] = AccountSwitchNote(account_id=second, switched_at=now - 300)
+    move_to(second)
+    # The stream moved it back; that move is dated 100 s ago, so the next one is no flicker of it.
+    move_to(first)
+    with agent_manager._lock:
+        *settled, back = agent_manager._cost_history_by_agent["agent-a"]
+        agent_manager._cost_history_by_agent["agent-a"] = (
+            *settled,
+            back.model_copy_update(to_update(back.field_ref().started_at, now - 100)),
+        )
+    move_to(second)
+
+    history = agent_manager._cost_history_by_agent["agent-a"]
+    assert [entry.account_id for entry in history] == [first, second, first, second]
+    starts = [entry.started_at for entry in history[1:] if entry.started_at is not None]
+    assert len(starts) == 3
+    assert starts == sorted(starts)
+    last_start = history[-1].started_at
+    assert last_start is not None and last_start >= now
+
+
 def test_an_account_label_flickering_mid_switch_saves_one_move(agent_manager: AgentManager) -> None:
     """The label going to the new account, back, then to the new one again within seconds is one switch."""
     plan, key = _claude_account(is_api_key=False), _claude_account(is_api_key=True)
@@ -6886,6 +7045,132 @@ def test_an_account_label_flickering_mid_switch_saves_one_move(agent_manager: Ag
     )
     assert [entry.account_id for entry in read_cost_history(history_path)] == [plan, key]
     assert [entry.account_id for entry in agent_manager._cost_history_by_agent["agent-a"]] == [plan, key]
+
+
+def test_one_chat_whose_recount_fails_stops_neither_the_other_chats_nor_the_push(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, loguru_records: list[str]
+) -> None:
+    """A recount that fails (here its read of a helper's earlier events) is logged: the next chat is still recounted,
+    the pass still pushes, and the failed chat is recounted again on the next pass."""
+    key = _claude_account(is_api_key=True)
+    for agent_id in ("agent-2", "agent-3"):
+        _seed_agent_on(agent_manager, key, agent_id)
+    is_helper_readable = False
+
+    def read_live_helper(agent: AgentInfo, session_id: str) -> list[dict[str, Any]]:
+        if not is_helper_readable:
+            raise OSError("helper transcript unreadable")
+        return []
+
+    agent_manager.register_segment_events_loader(lambda segment: ([], {}), read_live_helper)
+    helper_call = {"tool_call_id": "t1", "description": "Find tests", "subagent_metadata": {"session_id": "h1"}}
+    # Both chats' live agents reply; "agent-2" (whose reply started a helper) is recounted first.
+    agent_manager.update_session_events(
+        "agent-2", [{**_reply_now("r2", {"input_tokens": 5, "output_tokens": 1}), "tool_calls": [helper_call]}]
+    )
+    agent_manager.update_session_events("agent-3", [_reply_now("r3", {"input_tokens": 7, "output_tokens": 2})])
+    client_queue = broadcaster.register()
+
+    agent_manager._usage_state_poller.poll_once()
+
+    totals = agent_manager._agents["agent-3"].usage_totals
+    assert totals is not None and totals.total is not None
+    assert (totals.total.input_tokens, totals.total.output_tokens) == (7, 2)
+    pushed = _last_chats_updated(_drain(client_queue))
+    assert pushed is not None
+    (chat,) = [chat for chat in pushed["chats"] if chat["chat_id"] == "agent-3"]
+    assert chat["active_agent"]["usage_totals"]["total"]["input_tokens"] == 7
+    assert agent_manager._agents["agent-2"].usage_totals is None
+    assert any("recounting the usage totals of agent agent-2 failed" in record for record in loguru_records)
+    # Readable again, the failed chat is recounted on the next pass.
+    is_helper_readable = True
+    agent_manager._usage_state_poller.poll_once()
+    recounted = agent_manager._agents["agent-2"].usage_totals
+    assert recounted is not None and recounted.total is not None
+    assert recounted.total.input_tokens == 5
+
+
+@pytest.mark.parametrize("is_backlog_delivered", [True, False])
+def test_a_chats_totals_still_show_after_a_handoff_before_its_new_agent_replies(
+    agent_manager: AgentManager, is_backlog_delivered: bool
+) -> None:
+    """The totals ride on the chat's live agent, so a handoff's new agent must carry the earlier agents' totals from
+    the start: its backlog holds no reply yet (or nothing has arrived at all, as for pi or codex, which write no
+    usage file to set off a recount)."""
+    key = _claude_account(is_api_key=True)
+    _seed_agent_on(agent_manager, key, "agent-1")
+    chat_id = ChatId("agent-1")
+    earlier_reply = {**_reply_now("f1", {"input_tokens": 40, "output_tokens": 4}), "model": "claude-opus-4-8"}
+    agent_manager.register_segment_events_loader(lambda segment: ([earlier_reply], {}), lambda agent, session_id: [])
+    agent_manager.update_session_events("agent-1", [earlier_reply])
+    settle_usage_totals(agent_manager)
+    before = agent_manager._agents["agent-1"].usage_totals
+    assert before is not None and before.total is not None and before.total.input_tokens == 40
+
+    # The handoff: the first agent is archived and the new one is the chat's live agent.
+    _seed_agent_on(agent_manager, key, "agent-2")
+    with agent_manager._lock:
+        agent_manager._write_record_locked(
+            ChatRecord(
+                chat_id=chat_id,
+                agents=(
+                    make_chat_agent_entry(1, "agent-1", is_archived=True, account_id=key),
+                    make_chat_agent_entry(2, "agent-2", is_archived=False, account_id=key),
+                ),
+            )
+        )
+    settle_usage_totals(agent_manager)
+    if is_backlog_delivered:
+        agent_manager.update_session_events(
+            "agent-2",
+            [{"type": "user_message", "event_id": "u1", "timestamp": datetime.now(tz=timezone.utc).isoformat()}],
+        )
+        settle_usage_totals(agent_manager)
+
+    after = agent_manager._agents["agent-2"].usage_totals
+    assert after is not None and after.total is not None
+    assert (after.total.input_tokens, after.total.output_tokens) == (40, 4)
+    assert [agent.agent_id for agent in after.agents] == ["agent-1", "agent-2"]
+
+
+def test_a_change_to_the_accounts_index_reaches_the_chats_totals_and_billing(agent_manager: AgentManager) -> None:
+    """An account renamed (or signed in again with a pasted key) changes what the chats' totals and cards say: the
+    finished agents' shares counted with the old name are not kept, and every agent's billing is read again."""
+    plan = _claude_account(is_api_key=False)
+    _seed_agent_on(agent_manager, plan, "agent-1")
+    _seed_agent_on(agent_manager, plan, "agent-2")
+    chat_id = ChatId("agent-1")
+    with agent_manager._lock:
+        agent_manager._write_record_locked(
+            ChatRecord(
+                chat_id=chat_id,
+                agents=(
+                    make_chat_agent_entry(1, "agent-1", is_archived=True, account_id=plan),
+                    make_chat_agent_entry(2, "agent-2", is_archived=False, account_id=plan),
+                ),
+            )
+        )
+    earlier_reply = {**_reply_now("f1", {"input_tokens": 40, "output_tokens": 4}), "model": "claude-opus-4-8"}
+    agent_manager.register_segment_events_loader(lambda segment: ([earlier_reply], {}), lambda agent, session_id: [])
+    _write_usage(agent_manager, "agent-2", 30, time.time())
+    agent_manager._accounts_index_poller.poll_once()
+    settle_usage_totals(agent_manager)
+    totals = agent_manager._agents["agent-2"].usage_totals
+    assert totals is not None
+    first_labels = [agent.account_label for agent in totals.agents]
+    assert len(first_labels) == 2 and "Work" not in first_labels[0]
+    assert _usage_of(agent_manager, "agent-2").billing is BillingKind.SUBSCRIPTION
+
+    rename_account(plan, "Work")
+    (account_dir(plan) / "settings.json").write_text(json.dumps({"env": {ANTHROPIC_API_KEY_ENV_VAR: "sk-ant-test"}}))
+    agent_manager._accounts_index_poller.poll_once()
+    settle_usage_totals(agent_manager)
+
+    renamed = agent_manager._agents["agent-2"].usage_totals
+    assert renamed is not None
+    assert [agent.account_label for agent in renamed.agents] == [account_label_for(plan)] * 2
+    assert "Work" in account_label_for(plan)
+    assert _usage_of(agent_manager, "agent-2").billing is BillingKind.PER_USE
 
 
 def test_the_chats_running_usage_totals_match_a_full_recount_and_count_a_finished_agent_once(
@@ -6962,7 +7247,7 @@ def test_the_chats_running_usage_totals_match_a_full_recount_and_count_a_finishe
     }
     agent_manager.update_session_events("agent-2", [main])
     agent_manager.update_session_events("agent-2", [helper, main])
-    agent_manager._usage_state_poller.poll_once()
+    settle_usage_totals(agent_manager)
 
     totals = agent_manager._agents["agent-2"].usage_totals
     assert totals is not None
@@ -6987,12 +7272,12 @@ def test_the_chats_running_usage_totals_match_a_full_recount_and_count_a_finishe
                 helper_events={"h1": (earlier_helper, helper)},
             ),
         ],
-        current_prices(),
+        agent_manager.current_prices(),
     )
     assert totals == totals_of(recount)
     # The snapshot carries them, so the card needs no fetch; the finished agent is not read again.
     agent_manager.update_session_events("agent-2", [{**main, "event_id": "a2", "api_message_id": "msg_2"}])
-    agent_manager._usage_state_poller.poll_once()
+    settle_usage_totals(agent_manager)
     assert loads == ["agent-1"]
     snapshot = _usage_totals_snapshot(agent_manager, chat_id)
     assert snapshot is not None and snapshot.total is not None and snapshot.total.input_tokens == 163
@@ -7046,6 +7331,49 @@ def test_the_usage_cards_figures_agree_with_the_chats_running_totals_after_a_res
     assert card.chat_cost_usd == pytest.approx(totals.total.cost_usd) == pytest.approx(0.5)
 
 
+def test_a_finished_agents_first_count_runs_off_the_usage_pollers_thread(agent_manager: AgentManager) -> None:
+    """Reading a finished agent's whole transcript can take a while: the usage poller's pass does not wait for it,
+    so every agent's usage file is still polled each second, and the chat's totals follow once the read is in."""
+    key = _claude_account(is_api_key=True)
+    _seed_agent_on(agent_manager, key, "agent-1")
+    _seed_agent_on(agent_manager, key, "agent-2")
+    with agent_manager._lock:
+        agent_manager._write_record_locked(
+            ChatRecord(
+                chat_id=ChatId("agent-1"),
+                agents=(
+                    make_chat_agent_entry(1, "agent-1", is_archived=True, account_id=key),
+                    make_chat_agent_entry(2, "agent-2", is_archived=False, account_id=key),
+                ),
+            )
+        )
+    release = threading.Event()
+    reads: list[str] = []
+    finished_reads: list[str] = []
+
+    def slow_loader(segment: ChatSegmentInfo) -> tuple[list[dict[str, Any]], dict[str, list[dict[str, Any]]]]:
+        reads.append(threading.current_thread().name)
+        release.wait(timeout=10.0)
+        finished_reads.append(segment.agent.id)
+        return [{**_reply_now("f1", {"input_tokens": 40, "output_tokens": 4}), "model": "claude-opus-4-8"}], {}
+
+    agent_manager.register_segment_events_loader(slow_loader, lambda agent, session_id: [])
+    agent_manager.update_session_events("agent-2", [_reply_now("r1", {"input_tokens": 5, "output_tokens": 1})])
+
+    agent_manager._usage_state_poller.poll_once()
+    # The pass is over while the read is still under way, on a thread of its own.
+    assert finished_reads == []
+    wait_for(lambda: reads != [], timeout=5.0, poll_interval=0.01, error_message="the finished agent was never read")
+    assert reads == ["usage-finished-read"]
+    release.set()
+    settle_usage_totals(agent_manager)
+
+    totals = agent_manager._agents["agent-2"].usage_totals
+    assert totals is not None and totals.total is not None
+    assert totals.total.input_tokens == 45
+    assert finished_reads == ["agent-1"]
+
+
 def test_the_chats_totals_are_recounted_on_the_usage_poller_and_only_when_a_reply_moved(
     agent_manager: AgentManager,
 ) -> None:
@@ -7081,7 +7409,7 @@ def test_the_chats_totals_are_recounted_on_the_usage_poller_and_only_when_a_repl
     # Not on the delivering thread: the chat's totals wait for the poller's pass.
     assert agent_manager._agents["agent-2"].usage_totals is None
     assert loads == []
-    agent_manager._usage_state_poller.poll_once()
+    settle_usage_totals(agent_manager)
     totals = agent_manager._agents["agent-2"].usage_totals
     assert totals is not None and totals.total is not None and totals.total.input_tokens == 10
     assert loads == ["agent-1"]
@@ -7094,11 +7422,11 @@ def test_the_chats_totals_are_recounted_on_the_usage_poller_and_only_when_a_repl
         {"type": "tool_result", "event_id": "t1", "tool_call_id": "call-1", "timestamp": "2026-12-14T10:05:01Z"},
     ]
     agent_manager.update_session_events("agent-2", clock_only)
-    agent_manager._usage_state_poller.poll_once()
+    settle_usage_totals(agent_manager)
     assert loads == ["agent-1"]
     # A moved reply does, on the next pass.
     agent_manager.update_session_events("agent-2", [{**reply, "event_id": "a2", "timestamp": "2026-12-14T10:06:00Z"}])
-    agent_manager._usage_state_poller.poll_once()
+    settle_usage_totals(agent_manager)
     assert loads == ["agent-1", "agent-1"]
     moved = agent_manager._agents["agent-2"].usage_totals
     assert moved is not None and moved.total is not None and moved.total.input_tokens == 20

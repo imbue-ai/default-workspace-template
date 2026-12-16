@@ -10,6 +10,7 @@ contract. The fixture beside this file is a byte copy of
 """
 
 import json
+import os
 import shutil
 import subprocess
 import time
@@ -271,7 +272,9 @@ def test_statusline_keeps_the_stamp_while_the_limits_are_unchanged(tmp_path: Pat
     first = read_usage_state(usage_file)
     assert first is not None and first.observed_at is not None
     assert before - 1 <= first.observed_at <= time.time() + 1
-    usage_file.write_text(usage_file.read_text().replace(f'"observed_at":{int(first.observed_at)}', '"observed_at":1000'))
+    usage_file.write_text(
+        usage_file.read_text().replace(f'"observed_at":{int(first.observed_at)}', '"observed_at":1000')
+    )
 
     payload["context_window"]["used_percentage"] = 55
     _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
@@ -285,3 +288,84 @@ def test_statusline_keeps_the_stamp_while_the_limits_are_unchanged(tmp_path: Pat
     assert relimited is not None and relimited.observed_at is not None
     assert relimited.observed_at >= before - 1
     assert [limit.used_pct for limit in relimited.limits if limit.key == "five_hour"] == [99]
+
+
+def _bin_dir_with_mv_wrapper(bin_dir: Path, mv_body: str) -> str:
+    """A PATH holding jq, rm and an ``mv`` that runs ``mv_body`` (a sh snippet) instead of moving."""
+    sh_path = shutil.which("sh")
+    assert sh_path is not None
+    bin_dir.mkdir()
+    for tool in ("jq", "rm"):
+        tool_path = shutil.which(tool)
+        assert tool_path is not None
+        (bin_dir / tool).symlink_to(tool_path)
+    wrapper = bin_dir / "mv"
+    wrapper.write_text(f"#!{sh_path}\n{mv_body}\n")
+    wrapper.chmod(0o755)
+    return str(bin_dir)
+
+
+def test_statusline_moves_a_tmp_file_of_its_own(tmp_path: Path) -> None:
+    # Overlapping runs must not share a tmp name, or one moves the other's half-written file.
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required by the statusline script")
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+    log = tmp_path / "mv_args.log"
+    mv_path = shutil.which("mv")
+    path = _bin_dir_with_mv_wrapper(tmp_path / "bin", f'echo "$2" >> "{log}"\nexec "{mv_path}" "$@"')
+
+    _run_statusline(state_dir, json.dumps(payload), path)
+    sources = [Path(line).name for line in log.read_text().splitlines()]
+    assert [name.rsplit(".", 1)[0] for name in sources] == ["model_state.json.tmp", "usage_state.json.tmp"]
+    assert all(name.rsplit(".", 1)[1].isdigit() for name in sources)
+    assert _usage_without_stamp(state_dir / "usage_state.json")["context_used_pct"] == 17
+
+
+def test_statusline_removes_tmp_files_a_killed_run_left(tmp_path: Path) -> None:
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required by the statusline script")
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    state_dir = tmp_path
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    usage_file = state_dir / "usage_state.json"
+    left_behind = [state_dir / "usage_state.json.tmp", state_dir / "usage_state.json.tmp.12345"]
+    for stale in left_behind:
+        stale.write_text("half written")
+        os.utime(stale, (1000.0, 1000.0))
+    in_flight = state_dir / "usage_state.json.tmp.67890"
+    in_flight.write_text("another run is writing this")
+    future = usage_file.stat().st_mtime + 3600
+    os.utime(in_flight, (future, future))
+
+    payload["context_window"]["used_percentage"] = 55
+    _run_statusline(state_dir, json.dumps(payload), "/usr/bin:/bin")
+    assert [stale.exists() for stale in left_behind] == [False, False]
+    assert in_flight.read_text() == "another run is writing this"
+    assert _usage_without_stamp(usage_file)["context_used_pct"] == 55
+
+
+def test_statusline_cleans_up_when_cancelled_mid_write(tmp_path: Path) -> None:
+    # Claude Code cancels an in-flight statusline run; one stopped between its write and its move
+    # must not leave its tmp file behind.
+    if shutil.which("jq") is None:
+        pytest.skip("jq is required by the statusline script")
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    (state_dir / "claude_session_id").write_text(payload["session_id"])
+    path = _bin_dir_with_mv_wrapper(tmp_path / "bin", 'kill -TERM "$PPID"\nexit 1')
+    bash_path = shutil.which("bash")
+    assert bash_path is not None
+    subprocess.run(
+        [bash_path, str(_find_statusline_script())],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env={"PATH": path, "MNGR_AGENT_STATE_DIR": str(state_dir)},
+        check=False,
+    )
+    assert sorted(path.name for path in state_dir.iterdir()) == ["claude_session_id"]

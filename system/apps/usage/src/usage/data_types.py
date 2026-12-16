@@ -5,6 +5,7 @@ group and what it opens in the JSON the page reads, an account's billing as the 
 they are lowercase.
 """
 
+import math
 from collections.abc import Mapping
 from decimal import Decimal
 from enum import auto
@@ -19,11 +20,45 @@ Usd = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="js
 ZERO_USD: Final = Decimal(0)
 
 
+# The largest token count read as one: a bigger figure is a broken record, and would not fit SQLite's INTEGER.
+MAX_TOKEN_COUNT: Final = 2**53
+# The latest time a record may name, in epoch seconds: the end of the year 9999, the last a datetime holds.
+MAX_EPOCH_SECONDS: Final = 253402300799.0
+# The largest cost read as one, in dollars, either way: a bigger figure is a broken record.
+MAX_ABS_USD: Final = Decimal(10**12)
+
+
+def finite_number_of(value: Any) -> float | None:
+    """A number read from a source record; None when it is not one or is not finite (JSON's NaN and Infinity)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def count_of(value: Any) -> int | None:
+    """A token count read from a source record (a negative one as 0); None when it is not a count in range."""
+    number = finite_number_of(value)
+    if number is None or number > MAX_TOKEN_COUNT:
+        return None
+    return max(0, int(value) if isinstance(value, int) else int(number))
+
+
+def epoch_seconds_of(value: Any) -> float | None:
+    """A time in epoch seconds read from a source record or a store column; None when it is not one a date can hold."""
+    number = finite_number_of(value)
+    return number if number is not None and 0 <= number <= MAX_EPOCH_SECONDS else None
+
+
 def usd_of(value: Any) -> Decimal | None:
-    """A cost read from a source record or a store column as dollars; None when it is not a number."""
+    """A cost read from a source record or a store column as dollars; None when it is not a finite number in range."""
     if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return None
-    return Decimal(str(value))
+    usd = Decimal(str(value))
+    return usd if usd.is_finite() and abs(usd) <= MAX_ABS_USD else None
 
 
 class AgentKind(LowerCaseStrEnum):
@@ -78,13 +113,17 @@ class AccountListing(FrozenModel):
     account_id: str = Field(description="The account id")
     label: str | None = Field(description="What the chat calls it")
     provider: str | None = Field(description="Its provider, when it has no label")
-    is_api_key: bool = Field(description="Whether it signs in with an API key, so each use is paid for")
+    is_api_key: bool = Field(
+        description="Whether it signs in with an API key, so each use is paid for"
+    )
 
 
 class Accounts(FrozenModel):
     """The workspace's accounts as the chat app lists them: a label and how each is billed."""
 
-    by_id: Mapping[str, AccountListing] = Field(description="Each listed account, by its id")
+    by_id: Mapping[str, AccountListing] = Field(
+        description="Each listed account, by its id"
+    )
 
     def label(self, account_id: str | None) -> str:
         if not account_id:
@@ -130,14 +169,20 @@ class ModelPrice(FrozenModel):
 
     input: Decimal = Field(description="Per uncached input token")
     output: Decimal = Field(description="Per output token")
-    cache_read: Decimal = Field(description="Per input token read from the prompt cache")
-    cache_write: Decimal = Field(description="Per input token written to the prompt cache")
+    cache_read: Decimal = Field(
+        description="Per input token read from the prompt cache"
+    )
+    cache_write: Decimal = Field(
+        description="Per input token written to the prompt cache"
+    )
 
 
 class TokenCounts(FrozenModel):
     """Tokens in the store's four buckets."""
 
-    input_uncached: int = Field(description="Input not read from or written to the cache")
+    input_uncached: int = Field(
+        description="Input not read from or written to the cache"
+    )
     cache_read: int = Field(description="Input read from the prompt cache")
     cache_write: int = Field(description="Input written to the prompt cache")
     output: int = Field(description="Output tokens")

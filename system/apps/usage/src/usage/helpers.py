@@ -13,7 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Final
 
-from usage.agents import AgentDir, StepUsage, as_count, normalize_timestamp
+from usage.agents import AgentDir, StepUsage, normalize_timestamp
+from usage.data_types import count_of
 
 SESSION_ID_FILE: Final = "claude_session_id"
 SESSION_HISTORY_FILE: Final = "claude_session_id_history"
@@ -27,7 +28,11 @@ def default_config_roots() -> tuple[Path, ...]:
     """Where signed-in accounts keep their Claude files: one folder per account, and the default folder."""
     home = Path(os.environ.get("HOME") or Path.home())
     accounts = home / ".minds" / "accounts"
-    folders = sorted(path for path in accounts.iterdir() if path.is_dir()) if accounts.is_dir() else []
+    folders = (
+        sorted(path for path in accounts.iterdir() if path.is_dir())
+        if accounts.is_dir()
+        else []
+    )
     return (*folders, home / ".claude")
 
 
@@ -62,21 +67,33 @@ def config_dir_of(agent: AgentDir) -> Path | None:
 def helper_files(agent: AgentDir, roots: tuple[Path, ...]) -> list[Path]:
     """The helper session files of every session the agent has run, in a stable order.
 
-    Looks in the agent's own account folder first; a removed agent keeps no environment file, so every account
-    folder is searched for its session ids (a session id is unique, so a hit is the right one).
+    Each session is looked for in the agent's own account folder first, and in every other account folder only when
+    that one does not hold it: an agent that moved accounts ran its earlier sessions under another folder. A removed
+    agent keeps no environment file, so every account folder is searched (a session id is unique, so a hit is the
+    right one).
     """
     own = config_dir_of(agent)
-    candidates = (own,) if own is not None and own.is_dir() else roots
+    own_roots = (own,) if own is not None and own.is_dir() else ()
+    other_roots = tuple(root for root in roots if root not in own_roots)
     found: list[Path] = []
     for session_id in session_ids_of(agent):
-        for root in candidates:
-            projects = root / "projects"
-            if projects.is_dir():
-                found.extend(sorted(projects.glob(f"*/{session_id}/subagents/*.jsonl")))
+        in_own = _session_helper_files(own_roots, session_id)
+        found.extend(in_own or _session_helper_files(other_roots, session_id))
     return found
 
 
-def helper_usage(event: dict[str, Any], agent_id: str, path: Path, observed_at: datetime) -> StepUsage | None:
+def _session_helper_files(roots: tuple[Path, ...], session_id: str) -> list[Path]:
+    found: list[Path] = []
+    for root in roots:
+        projects = root / "projects"
+        if projects.is_dir():
+            found.extend(sorted(projects.glob(f"*/{session_id}/subagents/*.jsonl")))
+    return found
+
+
+def helper_usage(
+    event: dict[str, Any], agent_id: str, path: Path, observed_at: datetime
+) -> StepUsage | None:
     """The counted reply a helper's session line is, or None when it is not one.
 
     Counted: an ``assistant`` line whose ``message`` carries an API response id and a ``usage``. Several lines share
@@ -88,14 +105,16 @@ def helper_usage(event: dict[str, Any], agent_id: str, path: Path, observed_at: 
     if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
         return None
     message_id = message.get("id")
-    key = message_id if isinstance(message_id, str) and message_id else event.get("uuid")
+    key = (
+        message_id if isinstance(message_id, str) and message_id else event.get("uuid")
+    )
     if not isinstance(key, str) or not key:
         return None
     usage = message["usage"]
-    new_input = as_count(usage.get("input_tokens"))
-    cache_write = as_count(usage.get("cache_creation_input_tokens"))
-    cache_read = as_count(usage.get("cache_read_input_tokens"))
-    output = as_count(usage.get("output_tokens"))
+    new_input = count_of(usage.get("input_tokens"))
+    cache_write = count_of(usage.get("cache_creation_input_tokens"))
+    cache_read = count_of(usage.get("cache_read_input_tokens"))
+    output = count_of(usage.get("output_tokens"))
     is_reported = new_input is not None or output is not None
     model = message.get("model")
     ts, ts_estimated = normalize_timestamp(event.get("timestamp"), observed_at)
@@ -123,8 +142,8 @@ def helper_usage(event: dict[str, Any], agent_id: str, path: Path, observed_at: 
         cache_write=(cache_write or 0) if is_reported else None,
         output=output if is_reported else None,
         cost_usd=None,
-        raw_ref=json.dumps({"path": str(path), "message_id": message_id, "uuid": event.get("uuid")}),
+        raw_ref=json.dumps(
+            {"path": str(path), "message_id": message_id, "uuid": event.get("uuid")}
+        ),
         raw_json=json.dumps(raw, separators=(",", ":")),
     )
-
-

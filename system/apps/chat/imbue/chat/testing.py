@@ -171,16 +171,29 @@ FORTRESS_CHROMIUM_PATH = Path("/opt/fortress/tilion-fortress/tilion")
 
 
 class FixedPriceTable(ModelPriceTable):
-    """A price table that never reads or fetches: replies are estimated at ``prices`` (LiteLLM's own shape)."""
+    """A price table that never reads or fetches: replies are estimated at ``fixed_prices`` (LiteLLM's own shape)."""
 
-    _fixed: Mapping[str, Any] = PrivateAttr(default_factory=dict)
-
-    def __init__(self, prices: Mapping[str, Any]) -> None:
-        super().__init__(path=Path("/nonexistent/model_prices.json"), is_fetching=False)
-        self._fixed = prices
+    path: Path = Field(default=Path("/nonexistent/model_prices.json"), frozen=True, description="Never read")
+    is_fetching: bool = Field(default=False, frozen=True, description="Never fetches")
+    fixed_prices: Mapping[str, Any] = Field(
+        description="The prices every reply is estimated at; a test sets new ones to stand for a newer table"
+    )
 
     def prices(self) -> Mapping[str, Any]:
-        return self._fixed
+        return self.fixed_prices
+
+
+def settle_usage_totals(manager: AgentManager) -> None:
+    """Run the usage poller until every chat's running totals are counted: a pass queues the finished agents' shares
+    it lacks for their own reader thread, and the pass after that thread is done counts them in."""
+    manager._usage_state_poller.poll_once()
+    wait_for(
+        lambda: not manager._is_finished_usage_reader_running,
+        timeout=10.0,
+        poll_interval=0.01,
+        error_message="the finished agents' usage reads did not finish",
+    )
+    manager._usage_state_poller.poll_once()
 
 
 @contextmanager

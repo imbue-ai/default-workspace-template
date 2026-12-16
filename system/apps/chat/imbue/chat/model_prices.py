@@ -53,7 +53,7 @@ def price_of(prices: Mapping[str, Any], model: str) -> Mapping[str, Any] | None:
         return None
     for prefix in _PROVIDER_PREFIXES:
         entry = prices.get(f"{prefix}{bare}")
-        if isinstance(entry, dict) and _rate(entry, "input_cost_per_token") is not None:
+        if isinstance(entry, dict) and nonnegative_amount(entry.get("input_cost_per_token")) is not None:
             return entry
     return None
 
@@ -69,31 +69,33 @@ def estimate_reply_cost(prices: Mapping[str, Any], model: str | None, usage: Map
     entry = price_of(prices, model)
     if entry is None:
         return None
-    input_rate = _rate(entry, "input_cost_per_token")
-    output_rate = _rate(entry, "output_cost_per_token")
+    input_rate = nonnegative_amount(entry.get("input_cost_per_token"))
+    output_rate = nonnegative_amount(entry.get("output_cost_per_token"))
     if input_rate is None or output_rate is None:
         return None
-    write_rate = _rate(entry, "cache_creation_input_token_cost")
-    read_rate = _rate(entry, "cache_read_input_token_cost")
+    write_rate = nonnegative_amount(entry.get("cache_creation_input_token_cost"))
+    read_rate = nonnegative_amount(entry.get("cache_read_input_token_cost"))
     return (
-        _count(usage.get("input_tokens")) * input_rate
-        + _count(usage.get("cache_write_tokens")) * (write_rate if write_rate is not None else input_rate)
-        + _count(usage.get("cache_read_tokens")) * (read_rate if read_rate is not None else input_rate)
-        + _count(usage.get("output_tokens")) * output_rate
+        token_count(usage.get("input_tokens")) * input_rate
+        + token_count(usage.get("cache_write_tokens")) * (write_rate if write_rate is not None else input_rate)
+        + token_count(usage.get("cache_read_tokens")) * (read_rate if read_rate is not None else input_rate)
+        + token_count(usage.get("output_tokens")) * output_rate
     )
 
 
-def _rate(entry: Mapping[str, Any], key: str) -> float | None:
-    value = entry.get(key)
+@pure
+def nonnegative_amount(value: Any) -> float | None:
+    """A price, rate or cost as a transcript or the price table records it; None when it is not a number >= 0."""
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
         return None
     return float(value)
 
 
-def _count(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        return 0
-    return int(value)
+@pure
+def token_count(value: Any) -> int:
+    """A token count as a transcript records it; 0 when it is not a number >= 0."""
+    amount = nonnegative_amount(value)
+    return int(amount) if amount is not None else 0
 
 
 class ModelPriceTable(MutableModel):
@@ -112,9 +114,9 @@ class ModelPriceTable(MutableModel):
     _listeners: list[Callable[[], None]] = PrivateAttr(default_factory=list)
 
     def add_listener(self, listener: Callable[[], None]) -> None:
-        """Call ``listener`` (on the fetching thread) each time a newly fetched table replaces the saved one.
+        """Call ``listener`` (on the fetching thread) each time a newly fetched table that differs replaces the saved one.
 
-        A listener that raises ends the fetching thread there, after the table is in place.
+        Listeners run one after another, after the table is in place; one that raises is logged and the rest still run.
         """
         with self._lock:
             self._listeners.append(listener)
@@ -137,21 +139,26 @@ class ModelPriceTable(MutableModel):
         return prices
 
     def _refresh(self) -> None:
-        """Fetch and save the table, then tell the listeners; the refresh ends however the fetch went."""
+        """Fetch and save the table, then tell the listeners when it differs from the one it replaces; the refresh
+        ends however the fetch went."""
         fetched: tuple[Mapping[str, Any], float] | None = None
         try:
             fetched = self._fetch_and_save()
         finally:
             with self._lock:
                 self._is_refresh_running = False
+                is_changed = False
                 if fetched is None:
                     self._next_try_at = time.time() + _RETRY_SECONDS
                 else:
+                    # A day's refetch usually brings the same table: re-pricing every chat for it would move nothing.
+                    is_changed = fetched[0] != (self._prices or {})
                     self._prices, self._fetched_at = fetched
-                listeners = list(self._listeners) if fetched is not None else []
-        # The new table is in place before any listener runs, so one that fails costs no prices.
+                listeners = list(self._listeners) if is_changed else []
+        # The new table is in place before any listener runs, so one that fails costs no prices; each runs under a
+        # logged catch of its own, so one that raises stops none of the others.
         for listener in listeners:
-            listener()
+            logger.catch(message="A listener of the model price table failed")(listener)()
 
     def _fetch_and_save(self) -> tuple[Mapping[str, Any], float] | None:
         """The fetched table and when it was fetched, saved beside the chat's state; None when the fetch failed."""
@@ -190,19 +197,3 @@ def _read_saved(path: Path) -> tuple[Mapping[str, Any] | None, float | None]:
         return None, None
     fetched_at = data.get("fetched_at")
     return data["prices"], float(fetched_at) if isinstance(fetched_at, (int, float)) else None
-
-
-# The chat app's table, set at startup (``configure_model_prices``); None leaves every reply unpriced (tests, tools).
-_table: ModelPriceTable | None = None
-
-
-def configure_model_prices(table: ModelPriceTable | None) -> None:
-    """Set the table replies are priced from: the app's saved one at startup, a fixed one in tests, None for none."""
-    global _table
-    _table = table
-
-
-def current_prices() -> Mapping[str, Any]:
-    """The prices replies are estimated at now; {} when no table is configured or none has been fetched yet."""
-    table = _table
-    return table.prices() if table is not None else {}

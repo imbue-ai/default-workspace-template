@@ -38,8 +38,19 @@ export const MODEL_SUBMENU_MAX_HEIGHT =
   SUBMENU_CHROME + SUBMENU_VISIBLE_ROWS * SUBMENU_ROW_HEIGHT + SEARCH_FIELD_HEIGHT;
 
 // The composer trigger
+/** The shared quiet button (words that act, no box or fill) at a small control's height with the bar's side
+ *  padding: the chip under the composer and the usage indicators beside it. Its corner steps down to the 28px
+ *  control's (md) in place of the quiet recipe's own (sm, for words in a line of text), so the focus ring follows
+ *  the control's size; swapped rather than added, since two radius utilities would tie-break by bundle order. */
+export function quietControlClass(extra = ""): string {
+  return buttonClass("quiet", { extra: `h-control-sm px-2${extra === "" ? "" : ` ${extra}`}` }).replace(
+    /(^|\s)rounded-sm(?=\s|$)/,
+    "$1rounded-md",
+  );
+}
+
 /** The chip under the composer: quiet words with a small control's height and the bar's side padding. */
-export const TRIGGER = buttonClass("quiet", { extra: "h-control-sm px-2" });
+export const TRIGGER = quietControlClass();
 /** The trigger's shape with nothing to open: a chat with no agent yet names its account. */
 export const PROVISIONAL_CHIP =
   "flex h-control-sm items-center px-2 type-caption whitespace-nowrap text-content-subtlest";

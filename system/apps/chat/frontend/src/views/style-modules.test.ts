@@ -138,6 +138,18 @@ describe("the shared style modules", () => {
     });
   }
 
+  it("draws the usage indicators and links as the shared quiet button, the indicators with a 28px control's corner", () => {
+    const classes = (value: string): string[] => value.split(/\s+/);
+    for (const indicator of [usageCss.RING_BUTTON, usageCss.PLAN_BUTTON, menuCss.TRIGGER]) {
+      expect(classes(indicator)).toEqual(expect.arrayContaining(["btn", "btn--quiet", "h-control-sm", "rounded-md"]));
+      // One corner only: two radius utilities tie-break by their order in the bundle, not in the class.
+      expect(classes(indicator).filter((cls) => /^rounded-/.test(cls))).toEqual(["rounded-md"]);
+    }
+    for (const link of [usageCss.BREAKDOWN_LINK, usageCss.PANEL_RAW_LINK, usageCss.RAW_SHOW_ALL]) {
+      expect(classes(link)).toEqual(expect.arrayContaining(["btn", "btn--quiet"]));
+    }
+  });
+
   it("defines the elevation tokens the modules reach for", () => {
     for (const shadow of ["--shadow-raised", "--shadow-overlay"]) {
       expect(STYLE_SHEET, `${shadow} is missing`).toContain(shadow);

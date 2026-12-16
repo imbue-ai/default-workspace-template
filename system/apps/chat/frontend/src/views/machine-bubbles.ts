@@ -53,11 +53,12 @@ export interface AgentProseAttrs {
 
 /** Inside the prose under its text, its row always reserved so showing it moves nothing, and only ever as wide as
  *  the prose (it is cut short with its full text in a tooltip, rather than widening a short reply). Shown while the
- *  reply is hovered or holds focus, and always on a touchscreen, which has no hover. */
+ *  reply is hovered or holds focus, and always on a touchscreen, which has no hover: there it wraps onto more lines
+ *  instead, since no tooltip would show the rest. */
 const USAGE_LINE_CLASS =
   "agent-reply-usage mt-1 w-0 min-w-full max-w-full truncate type-micro tabular-nums text-content-subtlest " +
   "opacity-0 transition-opacity duration-base group-hover/reply:opacity-100 group-focus-within/reply:opacity-100 " +
-  "pointer-coarse:opacity-100";
+  "pointer-coarse:opacity-100 pointer-coarse:whitespace-normal";
 
 function usageLine(attrs: AgentProseAttrs): m.Vnode | null {
   const line = attrs.usageLine ?? null;

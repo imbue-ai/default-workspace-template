@@ -48,7 +48,10 @@ FIXTURE_PRICES = {
         "cache_read_input_token_cost": 2e-07,
         "cache_creation_input_token_cost": 5e-06,
     },
-    "gemini/gemini-4-hydrogen": {"input_cost_per_token": 1e-06, "output_cost_per_token": 4e-06},
+    "gemini/gemini-4-hydrogen": {
+        "input_cost_per_token": 1e-06,
+        "output_cost_per_token": 4e-06,
+    },
 }
 
 
@@ -56,7 +59,15 @@ FIXTURE_PRICES = {
 def prices_file(tmp_path: Path) -> Path:
     path = tmp_path / "chat" / "model_prices.json"
     path.parent.mkdir()
-    path.write_text(json.dumps({"source_url": "https://example.test/prices.json", "fetched_at": 1797300000.0, "prices": FIXTURE_PRICES}))
+    path.write_text(
+        json.dumps(
+            {
+                "source_url": "https://example.test/prices.json",
+                "fetched_at": 1797300000.0,
+                "prices": FIXTURE_PRICES,
+            }
+        )
+    )
     return path
 
 

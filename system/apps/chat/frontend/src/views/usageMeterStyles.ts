@@ -4,13 +4,13 @@
  * `meter`; `style-modules.test.ts` checks every colour named here resolves to a token.
  */
 
+import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { quietControlClass } from "./modelProviderMenuStyles";
 
 // The indicators
-/** Quiet like the model chip beside them: no frame at rest, the neutral hover fill, a small control's height. */
-const INDICATOR =
-  "flex h-control-sm shrink-0 items-center gap-1.5 rounded-full px-2 type-caption tabular-nums " +
-  "text-content-subtle hover:bg-neutral-hover aria-expanded:bg-neutral-hover focus-ring-gap";
+/** The model chip's own button beside them: the shared quiet button at a small control's height. */
+const INDICATOR = quietControlClass("tabular-nums");
 /** The context window ring: always there while the agent reports how full its context is. */
 export const RING_BUTTON = `context-ring ${INDICATOR}`;
 /** The usage ring beside it: only while a plan limit runs high, its figure in that limit's warning colour. */
@@ -50,20 +50,24 @@ export const ROW_LABEL = "flex items-center gap-1 text-content-subtle";
 export const ROW_VALUE = "text-content";
 export const CONTEXT = "context-window";
 export const CONTEXT_NOTE = "context-window-note type-caption text-content-subtlest";
+/** Under the breakdown, what a cost's "+" means: it leaves out replies that report no cost. */
+export const PARTIAL_NOTE = "usage-partial-note type-caption text-content-subtlest";
 
 export const TIP =
   "usage-tip mt-3 flex items-center gap-2.5 rounded-lg bg-surface-sunken px-3 py-2 type-caption text-content";
 export const FOOT = "usage-foot mt-2.5 type-caption text-content-subtlest";
 
-/** "See breakdown" at the foot of the card: a quiet link, right-aligned. */
+/** "See breakdown" at the foot of the card: the shared quiet button, right-aligned. */
 export const BREAKDOWN_LINK_ROW = "flex justify-end";
-export const BREAKDOWN_LINK =
-  "usage-see-breakdown cursor-pointer rounded-sm type-caption text-content-accent hover:underline focus-ring-gap";
+/** With the breakdown open above it, the link row sticks to the card's foot while the card scrolls: it reaches into
+ *  the card's bottom padding and covers what scrolls beneath it with the card's own surface. */
+export const BREAKDOWN_LINK_ROW_OPEN = "sticky -bottom-3.5 -mb-3.5 bg-surface-overlay pb-3.5 pt-2";
+export const BREAKDOWN_LINK = buttonClass("quiet", { extra: "usage-see-breakdown" });
 
 // The breakdown, inside the context card
 /** The card widens while the breakdown is open, so its rows and the records table have room; never past the
  *  viewport's width less a margin. */
-export const CARD_WIDE = "usage-card--wide w-[460px]";
+export const CARD_WIDE = "usage-card--wide w-[520px]";
 export const BREAKDOWN = "usage-breakdown mt-2.5 border-t border-border-subtle pt-2.5";
 export const PANEL_SUBLINE = "usage-panel-subline mt-0.5 type-caption tabular-nums text-content-subtlest";
 export const PANEL_SECTION = "mb-4";
@@ -74,18 +78,19 @@ export const PANEL_ROW_BUTTON =
   "usage-panel-row usage-panel-helper -mx-1.5 flex w-[calc(100%+12px)] cursor-pointer items-baseline " +
   "justify-between gap-3 rounded-md px-1.5 py-1 text-left type-body hover:bg-neutral-hover focus-ring-gap";
 export const PANEL_ROW_NAME = "flex min-w-0 flex-col text-content";
-/** The row's second line under its name: an agent's dates, a model's account. */
-export const PANEL_ROW_DETAIL = "type-caption text-content-subtlest";
 export const PANEL_ROW_VALUE =
   "usage-panel-tokens shrink-0 whitespace-nowrap type-caption tabular-nums text-content-subtle";
-export const PANEL_RAW_LINK =
-  "usage-panel-raw-link cursor-pointer rounded-sm type-caption text-content-subtlest hover:text-content-subtle " +
-  "hover:underline focus-ring-gap";
+export const PANEL_RAW_LINK = buttonClass("quiet", { extra: "usage-panel-raw-link" });
+
+/** A read that failed: why, in the danger colour, with "Try again" after it. */
+export const READ_ERROR = "flex flex-wrap items-baseline gap-x-2";
+export const READ_ERROR_TEXT = "type-caption text-content-danger";
 
 // The raw records
-/** The table scrolls sideways on its own below its least readable width, so no column is squeezed to nothing. */
+/** The table scrolls sideways on its own below its least readable width (a narrow window), so no column is squeezed
+ *  to nothing; in the widened card it fits. */
 export const RAW_SCROLL = "usage-raw mt-2 overflow-x-auto";
-export const RAW_TABLE = "usage-raw-table w-full min-w-[560px] type-caption tabular-nums";
+export const RAW_TABLE = "usage-raw-table w-full min-w-[440px] type-caption tabular-nums";
 /** A column head: the caption role on the cell itself, so it is not drawn bold as a table head is by default. */
 export const RAW_HEAD_CELL = "py-1 pr-3 text-left type-caption whitespace-nowrap text-content-subtlest";
 export const RAW_HEAD_CELL_NUMBER = "py-1 pr-3 text-right type-caption whitespace-nowrap text-content-subtlest";
@@ -94,10 +99,10 @@ export const RAW_ROW = "usage-raw-row cursor-pointer border-t border-border-subt
  *  reaches it too. */
 export const RAW_ROW_TOGGLE = "usage-raw-toggle cursor-pointer rounded-sm text-left focus-ring-gap";
 export const RAW_CELL = "py-1.5 pr-3 align-top whitespace-nowrap text-content-subtle";
-export const RAW_CELL_WHERE = "max-w-[180px] truncate py-1.5 pr-3 align-top text-content-subtle";
+/** "Where" takes the room the other columns leave and cuts a long helper title short (the whole of it in a tooltip). */
+export const RAW_CELL_WHERE = "w-full max-w-0 truncate py-1.5 pr-3 align-top text-content-subtle";
 export const RAW_CELL_NUMBER = "py-1.5 pr-3 align-top whitespace-nowrap text-right text-content";
 export const RAW_MERGED = "ml-1 text-content-subtlest";
 /** The expanded record: the whole row's width, its JSON in the app's own code block, scrolling sideways in it. */
 export const RAW_DETAIL_CELL = "usage-raw-detail pb-2";
-export const RAW_SHOW_ALL =
-  "usage-raw-show-all mt-2 cursor-pointer rounded-sm type-caption text-content-accent hover:underline focus-ring-gap";
+export const RAW_SHOW_ALL = buttonClass("quiet", { extra: "usage-raw-show-all mt-2" });

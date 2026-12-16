@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ chat: null as unknown, opened: [] as [string, string, string | undefined][] }));
@@ -19,8 +21,9 @@ import { appendEvents } from "../models/Response";
 import type { AssistantMessageEvent } from "../models/Response";
 import type { ChatUsageBreakdown, ChatUsageTotals, TokenCounts, UsageRecord } from "../models/UsageBreakdown";
 import {
-  agentDateRange,
   countsLine,
+  HELPER_PARTIAL_NOTE,
+  PARTIAL_NOTE,
   hasBreakdown,
   openUsageBreakdown,
   readableModelId,
@@ -32,6 +35,7 @@ import { switchUsageLine } from "./handoff-node";
 import { renderAgentProse } from "./machine-bubbles";
 import { renderSubagentCard } from "./message-renderers";
 import { UsageBreakdownView, rawRecordsTable, sumCounts, usagePanelSections } from "./UsageBreakdownView";
+import * as css from "./usageMeterStyles";
 
 const ROOT = () => document.getElementById("root") as HTMLElement;
 
@@ -52,8 +56,6 @@ function breakdown(overrides: Partial<ChatUsageBreakdown> = {}): ChatUsageBreakd
         agent_id: "agent-1",
         harness: "claude",
         account_label: "Claude plan",
-        started_at: "2026-12-12T09:00:00",
-        ended_at: "2026-12-14T08:00:00",
         is_active: false,
         last_model: "Opus 5.5",
         tokens: counts(259_000, 16_000, 25_120_000),
@@ -62,8 +64,6 @@ function breakdown(overrides: Partial<ChatUsageBreakdown> = {}): ChatUsageBreakd
         agent_id: "agent-2",
         harness: "codex",
         account_label: "ChatGPT plan",
-        started_at: "2026-12-14T08:00:00",
-        ended_at: null,
         is_active: true,
         last_model: "gpt-5.6-terra",
         tokens: null,
@@ -205,7 +205,7 @@ describe("the usage breakdown", () => {
       for (let index = 0; index < 5; index += 1) draw();
       await Promise.resolve();
       expect(request).toHaveBeenCalledTimes(1);
-      expect(ROOT().querySelector(".usage-breakdown-error")?.textContent).toBe(
+      expect(ROOT().querySelector(".usage-breakdown-error p")?.textContent).toBe(
         "Could not count this chat's usage: request failed (HTTP 500)",
       );
       expect(ROOT().textContent).not.toContain("Counting...");
@@ -218,6 +218,70 @@ describe("the usage breakdown", () => {
       draw();
       expect(ROOT().querySelector(".usage-breakdown-error")).toBeNull();
       expect(ROOT().querySelector(".usage-panel-main")).not.toBeNull();
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("asks again after a failed read when the breakdown is opened again, though the totals have not moved", async () => {
+    const request = vi.spyOn(m, "request").mockRejectedValue(Object.assign(new Error(""), { code: 500 }));
+    try {
+      withTotals(totals());
+      const draw = (): void => m.render(ROOT(), m(UsageBreakdownView as never, { chatId: "chat-1" }));
+      draw();
+      await vi.waitFor(() => expect(usageBreakdownError("chat-1")).not.toBeNull());
+      draw();
+      expect(ROOT().querySelector(".usage-breakdown-error")).not.toBeNull();
+      // Closed and opened again on an idle chat: one more read, which lands this time.
+      m.render(ROOT(), null);
+      request.mockResolvedValue(breakdown());
+      draw();
+      expect(request).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(openUsageBreakdown("chat-1")).not.toBeNull());
+      draw();
+      expect(ROOT().querySelector(".usage-breakdown-error")).toBeNull();
+      expect(ROOT().querySelector(".usage-panel-main")).not.toBeNull();
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("offers to try a failed breakdown read again, and a failed records read too", async () => {
+    const request = vi.spyOn(m, "request").mockRejectedValue(Object.assign(new Error(""), { code: 500 }));
+    try {
+      withTotals(totals());
+      const draw = (): void => m.render(ROOT(), m(UsageBreakdownView as never, { chatId: "chat-1" }));
+      draw();
+      await vi.waitFor(() => expect(usageBreakdownError("chat-1")).not.toBeNull());
+      draw();
+      const retry = ROOT().querySelector<HTMLButtonElement>(".usage-breakdown-retry");
+      expect(retry?.textContent).toBe("Try again");
+      request.mockResolvedValue(breakdown());
+      retry?.click();
+      draw();
+      expect(request).toHaveBeenCalledTimes(2);
+      // Asking again says so, rather than the old error.
+      expect(ROOT().textContent).toContain("Counting...");
+      await vi.waitFor(() => expect(openUsageBreakdown("chat-1")).not.toBeNull());
+      draw();
+      expect(ROOT().querySelector(".usage-panel-main")).not.toBeNull();
+
+      // The raw records fail to load, then load on the second try.
+      request.mockRejectedValue(Object.assign(new Error(""), { code: 502 }));
+      ROOT().querySelector<HTMLButtonElement>(".usage-panel-raw-link")?.click();
+      await vi.waitFor(() => {
+        draw();
+        expect(ROOT().querySelector(".usage-records-error")).not.toBeNull();
+      });
+      expect(ROOT().querySelector(".usage-records-error")?.textContent).toContain("request failed (HTTP 502)");
+      request.mockResolvedValue({ records: [] });
+      ROOT().querySelector<HTMLButtonElement>(".usage-records-retry")?.click();
+      await vi.waitFor(() => {
+        draw();
+        expect(ROOT().querySelector(".usage-raw-records")).not.toBeNull();
+      });
+      expect(ROOT().querySelector(".usage-records-error")).toBeNull();
+      expect(request).toHaveBeenCalledTimes(4);
     } finally {
       request.mockRestore();
     }
@@ -254,13 +318,11 @@ describe("the usage breakdown", () => {
     const [agent] = breakdown().agents;
     const split = breakdown({
       agents: [
-        { ...agent, account_label: "Claude (1)", billing: "subscription", ended_at: "2026-12-13T08:00:00" },
+        { ...agent, account_label: "Claude (1)", billing: "subscription" },
         {
           ...agent,
           account_label: "Claude (2)",
           billing: "per_use",
-          started_at: "2026-12-13T08:00:00",
-          ended_at: null,
           is_active: true,
           tokens: { ...counts(20_000, 2_000, 0), cost_usd: 2.5 },
         },
@@ -331,6 +393,60 @@ describe("the usage breakdown", () => {
     expect(ROOT().textContent).not.toContain("~$");
   });
 
+  it("marks a cost that leaves out replies with no cost, on the conversation and on each account it comes from", () => {
+    const [agent] = breakdown().agents;
+    const panel = breakdown({
+      main_total: { ...counts(30_000, 3_000, 0), cost_usd: 1.5 },
+      is_cost_partial: true,
+      agents: [
+        // Priced in full.
+        {
+          ...agent,
+          account_label: "OpenRouter",
+          billing: "per_use",
+          tokens: { ...counts(10_000, 1_000, 0), cost_usd: 1 },
+        },
+        // Some of its replies carry no cost.
+        {
+          ...agent,
+          account_label: "Anthropic 2",
+          billing: "per_use",
+          is_cost_partial: true,
+          tokens: { ...counts(10_000, 1_000, 0), cost_usd: 0.5 },
+        },
+        // None of its replies does.
+        {
+          ...agent,
+          account_label: "Pi key",
+          billing: "per_use",
+          is_cost_missing: true,
+          tokens: counts(10_000, 1_000, 0),
+        },
+      ],
+    });
+    m.render(ROOT(), m("div", usagePanelSections("chat-1", panel)));
+    const agentRows = [...ROOT().querySelectorAll(".usage-by-agent .usage-panel-row")].map((row) => row.textContent);
+    expect(agentRows).toEqual([
+      "OpenRouter10k in · 1k out · 0 cached · $1.00",
+      "Anthropic 210k in · 1k out · 0 cached · $0.50+",
+      "Pi key10k in · 1k out · 0 cached · cost not reported",
+    ]);
+    expect(ROOT().querySelector(".usage-panel-main")?.textContent).toBe(
+      "This conversation30k in · 3k out · 0 cached · $1.50+",
+    );
+    expect(ROOT().querySelector(".usage-partial-note")?.textContent).toBe(PARTIAL_NOTE);
+    // Every cost whole: no mark and no note.
+    m.render(ROOT(), m("div", usagePanelSections("chat-1", breakdown())));
+    expect(ROOT().querySelector(".usage-partial-note")).toBeNull();
+    expect(ROOT().textContent).not.toContain("+");
+  });
+
+  it("says a helper's cost leaves replies out when only a helper's does", () => {
+    m.render(ROOT(), m("div", usagePanelSections("chat-1", breakdown({ is_cost_partial: true }))));
+    expect(ROOT().querySelector(".usage-partial-note")?.textContent).toBe(HELPER_PARTIAL_NOTE);
+    expect(ROOT().textContent).not.toContain("+");
+  });
+
   it("sums an estimate into a stretch's total only when it has a cost", () => {
     const estimated = { ...counts(10, 1, 0), cost_usd: null, is_cost_estimated: true };
     expect(sumCounts([estimated, counts(5, 1, 0)])?.is_cost_estimated).toBe(false);
@@ -357,7 +473,6 @@ describe("the usage breakdown", () => {
       "This conversation259k in · 16k out · 25.1M cached",
     ]);
     expect(ROOT().querySelector(".usage-panel-helper")).toBeNull();
-    expect(agentDateRange(single.agents[0])).toBe("Dec 12 - Dec 14");
   });
 
   it("shows one row per counted reply, opening onto its raw lines as JSON in a code block", () => {
@@ -415,6 +530,19 @@ describe("the usage breakdown", () => {
     draw();
     const json = ROOT().querySelector(".usage-raw-json pre code")?.textContent ?? "";
     expect(JSON.parse(json)).toEqual(records[0].raw);
+  });
+
+  it("fits the records table in the widened card, cutting the helper's title short rather than scrolling", () => {
+    const px = (classes: string, prefix: string): number => {
+      const match = new RegExp(`(?:^|\\s)${prefix}-\\[(\\d+)px\\]`).exec(classes);
+      if (match === null) throw new Error(`no ${prefix} in ${classes}`);
+      return Number(match[1]);
+    };
+    // The card's sides are px-4 (16px each); the table scrolls sideways only below its least width.
+    expect(css.CARD_EXTRA.split(/\s+/)).toContain("px-4");
+    expect(px(css.RAW_TABLE, "min-w")).toBeLessThanOrEqual(px(css.CARD_WIDE, "w") - 2 * 16);
+    // The "Where" column takes what room is left and cuts a long title short, with the whole of it in a tooltip.
+    expect(css.RAW_CELL_WHERE.split(/\s+/)).toEqual(expect.arrayContaining(["w-full", "max-w-0", "truncate"]));
   });
 
   it("opens a record from the keyboard through a button in its first cell", () => {
@@ -479,6 +607,11 @@ describe("the usage breakdown", () => {
     // Inside the reply, its row kept while it is faded out.
     expect(footer?.parentElement?.hasAttribute("data-agent-prose")).toBe(true);
     expect(footer?.className).toContain("opacity-0");
+    // A touchscreen has no hover to show the tooltip with the whole line, so there the line wraps instead of being
+    // cut short.
+    const classes = footer?.className.split(/\s+/) ?? [];
+    expect(classes).toContain("truncate");
+    expect(classes).toContain("pointer-coarse:whitespace-normal");
   });
 
   it("shows a helper's tokens on its card, and what the agent used before a switch", () => {
@@ -519,6 +652,21 @@ describe("readableModelId", () => {
     expect(readableModelId("model-4-1234")).toBe("Model 4 1234");
     // An id that is only a date keeps it, rather than naming nothing.
     expect(readableModelId("20250514")).toBe("20250514");
+  });
+
+  it("drops a vendor's prefix and an @ version tag before naming the model", () => {
+    expect(readableModelId("openai/gpt-6-luna")).toBe("GPT-6 Luna");
+    expect(readableModelId("claude-opus-4-8@20251101")).toBe("Claude Opus 4.8");
+    expect(readableModelId("google/gemini-4-hydrogen@001")).toBe("Gemini 4 Hydrogen");
+  });
+
+  it("names every shared case as the backend does", () => {
+    // The cases the backend's ``readable_model_id`` runs too, so the two stay identical.
+    const { readable_cases: cases } = JSON.parse(
+      readFileSync(join(__dirname, "../../../../../testdata/model_labels/cases.json"), "utf8"),
+    ) as { readable_cases: { id: string; readable: string }[] };
+    expect(cases.length).toBeGreaterThan(0);
+    expect(cases.map(({ id }) => ({ id, readable: readableModelId(id) }))).toEqual(cases);
   });
 });
 

@@ -137,15 +137,19 @@ def test_two_quotas_on_the_same_window_stay_two_limits(tmp_path: Path) -> None:
             "gemini-weekly": {"remaining_fraction": 0.5, "reset_time": None},
             "flash-weekly": {"remaining_fraction": 0.25, "reset_time": None},
             "gemini-daily": {"remaining_fraction": 1, "reset_time": None},
+            "flash-burst": {"remaining_fraction": 0.9, "reset_time": None},
         }
     }
     _run(tmp_path, json.dumps(payload))
     usage = read_usage_state(tmp_path / USAGE_STATE_NAME)
     assert usage is not None
+    # Each shared-window quota keeps its window in its key, so a reader can still place it; a name
+    # with no known window stays as agy gives it.
     assert [(limit.key, limit.used_pct) for limit in usage.limits] == [
-        ("gemini-weekly", 50.0),
-        ("flash-weekly", 75.0),
+        ("seven_day:gemini-weekly", 50.0),
+        ("seven_day:flash-weekly", 75.0),
         ("1_day", 0.0),
+        ("flash-burst", 10.0),
     ]
 
 
@@ -168,3 +172,48 @@ def test_a_context_change_alone_keeps_the_quotas_stamp(tmp_path: Path) -> None:
     requoted = read_usage_state(path)
     assert requoted is not None and requoted.observed_at is not None
     assert requoted.observed_at > 1000
+
+
+def test_tmp_files_a_killed_run_left_are_removed(tmp_path: Path) -> None:
+    payload = json.loads(_PAYLOAD_FIXTURE.read_text())
+    _run(tmp_path, json.dumps(payload))
+    path = tmp_path / USAGE_STATE_NAME
+    left_behind = tmp_path / f"{USAGE_STATE_NAME}.tmp.12345"
+    left_behind.write_text("half written")
+    os.utime(left_behind, (1000.0, 1000.0))
+    in_flight = tmp_path / f"{USAGE_STATE_NAME}.tmp.67890"
+    in_flight.write_text("another run is writing this")
+    future = path.stat().st_mtime + 3600
+    os.utime(in_flight, (future, future))
+
+    payload["context_window"]["used_percentage"] = 41.5
+    _run(tmp_path, json.dumps(payload))
+    assert not left_behind.exists()
+    assert in_flight.read_text() == "another run is writing this"
+    usage = read_usage_state(path)
+    assert usage is not None
+    assert usage.context_used_pct == 41.5
+
+
+def test_a_run_cancelled_mid_write_leaves_no_tmp_file(tmp_path: Path) -> None:
+    sh_path, jq_path = shutil.which("sh"), shutil.which("jq")
+    rm_path, bash_path = shutil.which("rm"), shutil.which("bash")
+    assert sh_path is not None and jq_path is not None and rm_path is not None and bash_path is not None
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "jq").symlink_to(jq_path)
+    (bin_dir / "rm").symlink_to(rm_path)
+    mv = bin_dir / "mv"
+    mv.write_text(f'#!{sh_path}\nkill -TERM "$PPID"\nexit 1\n')
+    mv.chmod(0o755)
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    subprocess.run(
+        [bash_path, str(_find_script())],
+        input=_PAYLOAD_FIXTURE.read_text(),
+        capture_output=True,
+        text=True,
+        env={"PATH": str(bin_dir), "MNGR_AGENT_STATE_DIR": str(state_dir)},
+        check=False,
+    )
+    assert list(state_dir.iterdir()) == []

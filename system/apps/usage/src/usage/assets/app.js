@@ -10,7 +10,9 @@ const SERIES = [
 const RANGE_WORD = { today: "today", "7d": "last 7 days", "30d": "last 30 days" };
 const TOP_N = 7;
 const REFRESH_MS = 30000;
-const TZ = -new Date().getTimezoneOffset();
+// The browser's time zone, which decides where each day begins: its IANA name, so a day across a daylight-saving
+// change is split at its own midnight, and its current offset for a server that does not know the name.
+const TZ_QUERY = `tz=${-new Date().getTimezoneOffset()}&tz_name=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || "")}`;
 
 const state = { range: "7d", kind: "all", showAll: false, data: null, openKey: null };
 
@@ -44,17 +46,25 @@ function fmtIso(iso) {
   return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+// A failed request's error carries the app's own one-line reason (``detail``) when it answered with one.
 async function getJson(url) {
   const response = await fetch(url, { headers: { Accept: "application/json" } });
-  if (!response.ok) throw new Error(`${response.status} from ${url}`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const error = new Error(`${response.status} from ${url}`);
+    error.detail = body && typeof body.detail === "string" ? body.detail : null;
+    throw error;
+  }
   return response.json();
 }
 
 async function load() {
   try {
-    state.data = await getJson(`/api/summary?range=${state.range}&tz=${TZ}`);
+    state.data = await getJson(`/api/summary?range=${state.range}&${TZ_QUERY}`);
   } catch (error) {
-    $("health").textContent = "Could not load the figures just now; retrying shortly.";
+    $("health").textContent = error.detail
+      ? `${error.detail}. Retrying shortly.`
+      : "Could not load the figures just now; retrying shortly.";
     return;
   }
   render();
@@ -113,7 +123,12 @@ function renderLimits(cards, accounts = []) {
             (m, i) => `<div class="meter">
               <div class="meter-label"><span>${esc(m.label)}</span><span class="pct">${Math.round(m.used_pct)}% used</span></div>
               <div class="bar${m.used_pct >= 80 ? " warn" : ""}"><i style="width:${Math.min(100, m.used_pct)}%"></i></div>
-              <div class="small">${fmtTokens(m.tokens_in_window)} tokens used here${m.resets_at ? " &middot; resets " + esc(fmtWhen(m.resets_at)) : ""}</div>
+              <div class="small">${[
+                m.tokens_in_window === null ? "" : `${fmtTokens(m.tokens_in_window)} tokens used here`,
+                m.resets_at ? "resets " + esc(fmtWhen(m.resets_at)) : "",
+              ]
+                .filter(Boolean)
+                .join(" &middot; ")}</div>
               <div class="trend">
                 <div class="small trend-title">Used over this window</div>
                 <svg class="spark" data-card="${esc(card.account_id)}" data-meter="${i}" aria-label="${esc(m.label)} used over its current window"></svg>
@@ -150,7 +165,8 @@ function sparkline(svg, meter) {
   svg.parentElement.querySelector(".trend-title").hidden = !hasGraph(meter);
   if (!hasGraph(meter)) {
     svg.setAttribute("hidden", "");
-    note.textContent = trendNote(meter);
+    note.textContent =
+      meter.window_start === null ? "Its provider does not say how long this limit lasts, so no history is drawn." : trendNote(meter);
     return;
   }
   svg.removeAttribute("hidden");
@@ -352,6 +368,7 @@ function renderAccounts(accounts) {
 
 function renderHealth(h) {
   const parts = [`${h.rows.toLocaleString()} replies and calls on record`];
+  if (h.ingest_stopped) parts.unshift(`Ingest stopped: ${h.ingest_stopped}; figures may be out of date, retrying`);
   if (h.last_tick_at) parts.push(`last checked ${fmtWhen(h.last_tick_at)}`);
   if (h.skipped_lines) parts.push(`${h.skipped_lines} unreadable ${h.skipped_lines === 1 ? "line" : "lines"} skipped`);
   $("health").textContent = parts.join(" · ");
@@ -406,7 +423,7 @@ async function openDrawer(key) {
   $("drawer").hidden = false;
   let detail;
   try {
-    detail = await getJson(`/api/entity?key=${encodeURIComponent(key)}&range=${state.range}&tz=${TZ}`);
+    detail = await getJson(`/api/entity?key=${encodeURIComponent(key)}&range=${state.range}&${TZ_QUERY}`);
   } catch (error) {
     $("d-title").textContent = "Not found";
     $("d-body").innerHTML = `<p class="small">Nothing is on record for this in the period.</p>`;

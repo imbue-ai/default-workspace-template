@@ -51,11 +51,24 @@ if [[ "$OUT" == *$'\n'* ]]; then
 fi
 
 # Write $2 to $MNGR_AGENT_STATE_DIR/$1 only on a change: the chat app reacts to
-# every rewrite of these files. Fixed tmp name: Claude Code cancels in-flight
-# statusline scripts, and a fixed name self-heals orphaned tmp files on the next
-# fire.
+# every rewrite of these files. The tmp file carries this run's pid, so two
+# overlapping runs never move each other's half-written file. Claude Code
+# cancels in-flight statusline scripts: the trap removes this run's tmp file on
+# a signal, and a later run removes any tmp file older than its target, one a
+# killed run left (a run still in flight wrote its tmp after the target last
+# changed, so it is newer and is left alone). rm runs only when there is
+# something to remove, so an ordinary run still spawns nothing but jq and mv.
+CURRENT_TMP=""
+remove_current_tmp() {
+    if [[ -n "$CURRENT_TMP" && -e "$CURRENT_TMP" ]]; then
+        rm -f "$CURRENT_TMP"
+    fi
+}
+trap remove_current_tmp EXIT
+trap 'exit 143' TERM INT HUP
+
 write_if_changed() {
-    local target="$MNGR_AGENT_STATE_DIR/$1" content="$2" current=""
+    local target="$MNGR_AGENT_STATE_DIR/$1" content="$2" current="" stale
     if [[ -z "$content" ]]; then
         return 0
     fi
@@ -65,10 +78,17 @@ write_if_changed() {
     if [[ "$content" == "$current" ]]; then
         return 0
     fi
-    local tmp="$target.tmp"
-    if printf '%s' "$content" > "$tmp" 2>/dev/null; then
-        mv -f "$tmp" "$target" 2>/dev/null || true
+    for stale in "$target".tmp*; do
+        if [[ -e "$stale" && -e "$target" && "$stale" -ot "$target" ]]; then
+            rm -f "$stale"
+        fi
+    done
+    CURRENT_TMP="$target.tmp.$$"
+    if printf '%s' "$content" > "$CURRENT_TMP" 2>/dev/null; then
+        mv -f "$CURRENT_TMP" "$target" 2>/dev/null || true
     fi
+    remove_current_tmp
+    CURRENT_TMP=""
 }
 
 # Stamp the usage with observed_at, when the plan limits were learned. The

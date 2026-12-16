@@ -25,21 +25,35 @@ class Cursor(FrozenModel):
     """Where reading a file stopped."""
 
     inode: int = Field(description="The file's inode when it was read")
-    byte_offset: int = Field(description="The offset just past the last whole line read")
+    byte_offset: int = Field(
+        description="The offset just past the last whole line read"
+    )
 
 
 class NewLines(FrozenModel):
     """The whole lines added to a file since its cursor, and the cursor after them."""
 
     lines: tuple[bytes, ...] = Field(description="Each new line, without its newline")
-    cursor: Cursor = Field(description="The cursor to store once the lines are ingested")
-    is_rescan: bool = Field(description="Whether the file was read again from its start")
-    skipped_long_lines: int = Field(description="Lines passed over because one was longer than a whole read")
+    cursor: Cursor = Field(
+        description="The cursor to store once the lines are ingested"
+    )
+    is_rescan: bool = Field(
+        description="Whether the file was read again from its start"
+    )
+    skipped_long_lines: int = Field(
+        description="Lines passed over because one was longer than a whole read"
+    )
 
 
 def load_cursor(connection: sqlite3.Connection, path: Path) -> Cursor | None:
-    row = connection.execute("SELECT inode, byte_offset FROM cursor WHERE path = ?", (str(path),)).fetchone()
-    return None if row is None else Cursor(inode=row["inode"], byte_offset=row["byte_offset"])
+    row = connection.execute(
+        "SELECT inode, byte_offset FROM cursor WHERE path = ?", (str(path),)
+    ).fetchone()
+    return (
+        None
+        if row is None
+        else Cursor(inode=row["inode"], byte_offset=row["byte_offset"])
+    )
 
 
 def save_cursor(connection: sqlite3.Connection, path: Path, cursor: Cursor) -> None:
@@ -58,9 +72,13 @@ def has_news(stat: os.stat_result, cursor: Cursor | None) -> bool:
     return stat.st_ino != cursor.inode or stat.st_size != cursor.byte_offset
 
 
-def read_new_lines(path: Path, stat: os.stat_result, cursor: Cursor | None) -> NewLines | None:
+def read_new_lines(
+    path: Path, stat: os.stat_result, cursor: Cursor | None
+) -> NewLines | None:
     """The whole lines past ``cursor``; None when there are none (the cursor still holds)."""
-    is_rescan = cursor is not None and (stat.st_ino != cursor.inode or stat.st_size < cursor.byte_offset)
+    is_rescan = cursor is not None and (
+        stat.st_ino != cursor.inode or stat.st_size < cursor.byte_offset
+    )
     start = 0 if cursor is None or is_rescan else cursor.byte_offset
     if stat.st_size <= start and not is_rescan:
         return None
@@ -69,15 +87,25 @@ def read_new_lines(path: Path, stat: os.stat_result, cursor: Cursor | None) -> N
         chunk = handle.read(MAX_READ_BYTES)
         last_newline = chunk.rfind(b"\n")
         # A read with no newline in it is one line longer than a read: pass over it once it has ended.
-        line_end = _offset_past_next_newline(handle) if last_newline < 0 and len(chunk) == MAX_READ_BYTES else None
+        line_end = (
+            _offset_past_next_newline(handle)
+            if last_newline < 0 and len(chunk) == MAX_READ_BYTES
+            else None
+        )
     if line_end is not None:
         return NewLines(
-            lines=(), cursor=Cursor(inode=stat.st_ino, byte_offset=line_end), is_rescan=is_rescan, skipped_long_lines=1
+            lines=(),
+            cursor=Cursor(inode=stat.st_ino, byte_offset=line_end),
+            is_rescan=is_rescan,
+            skipped_long_lines=1,
         )
     if last_newline < 0:
         if is_rescan:
             return NewLines(
-                lines=(), cursor=Cursor(inode=stat.st_ino, byte_offset=0), is_rescan=True, skipped_long_lines=0
+                lines=(),
+                cursor=Cursor(inode=stat.st_ino, byte_offset=0),
+                is_rescan=True,
+                skipped_long_lines=0,
             )
         return None
     whole = chunk[: last_newline + 1]

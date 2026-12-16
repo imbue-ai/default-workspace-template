@@ -13,9 +13,9 @@ set -euo pipefail
 # The payload's figures (agy 1.5): ``context_window.used_percentage`` (0-100), and ``quota``, an
 # object of named windows, each ``{"remaining_fraction": 0-1, "reset_time": ISO 8601, ...}``. A
 # quota named ``*-weekly`` is the chat's ``seven_day`` limit (``*-daily`` -> ``1_day``,
-# ``*-monthly`` -> ``30_day``); any other name is kept as agy gives it, and so is the name of every
-# quota whose window another quota shares (two ``*-weekly`` quotas stay two limits). agy reports no
-# cost.
+# ``*-monthly`` -> ``30_day``); any other name is kept as agy gives it. Quotas that share a window
+# stay apart as ``<window>:<agy name>`` (two ``*-weekly`` quotas: ``seven_day:gemini-weekly`` and
+# ``seven_day:flash-weekly``), so a reader still knows each one's window. agy reports no cost.
 #
 # ``observed_at`` is when the quota was learned: a change to the context fill alone keeps the earlier
 # stamp, so an idle agent's old quota never passes for a fresh one across the account. One jq per
@@ -51,7 +51,9 @@ USAGE=$(jq -c --arg previous "$PREVIOUS" '
                                else null end)}]
              | [.[].key] as $keys
              | map(.key as $key
-                   | (if ([$keys[] | select(. == $key)] | length) > 1 then .key = .name else . end)
+                   | (if ([$keys[] | select(. == $key)] | length) > 1
+                      then .key = (if $key == .name then .name else "\($key):\(.name)" end)
+                      else . end)
                    | del(.name)))
   }
   | select(.context_used_pct != null or (.limits | length) > 0)
@@ -65,9 +67,23 @@ if [[ -z "$USAGE" ]]; then
 fi
 
 TMP="$FILE.tmp.$$"
+# A run killed between the write and the move would leave its tmp file behind. The trap removes it on
+# a signal; a later run removes any tmp file older than the file itself, one a killed run left (a run
+# still in flight wrote its tmp after the file last changed, so it is newer and is left alone). rm
+# runs only when there is something to remove.
+remove_tmp() {
+    if [[ -e "$TMP" ]]; then
+        rm -f "$TMP"
+    fi
+}
+trap remove_tmp EXIT
+trap 'exit 143' TERM INT HUP
+for stale in "$FILE".tmp.*; do
+    if [[ -e "$stale" && -e "$FILE" && "$stale" != "$TMP" && "$stale" -ot "$FILE" ]]; then
+        rm -f "$stale"
+    fi
+done
 if printf '%s' "$USAGE" > "$TMP" 2>/dev/null; then
-    mv -f "$TMP" "$FILE" || rm -f "$TMP"
-else
-    rm -f "$TMP"
+    mv -f "$TMP" "$FILE"
 fi
 exit 0

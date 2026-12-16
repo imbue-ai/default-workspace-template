@@ -34,3 +34,19 @@ class WorkspaceInterface(MutableModel, ABC):
     @abstractmethod
     def prices(self) -> PriceSourceInterface:
         """The list prices replies with no reported cost are estimated at."""
+
+
+class IngestStatusInterface(MutableModel, ABC):
+    """Whether the ingest is reading its sources, which the page and the health probe show; shared across threads."""
+
+    @abstractmethod
+    def record_failure(self, reason: str) -> None:
+        """Note that the ingest's last attempt failed, and why."""
+
+    @abstractmethod
+    def record_success(self) -> None:
+        """Note that the ingest's last attempt read its sources."""
+
+    @abstractmethod
+    def stopped_reason(self) -> str | None:
+        """Why the ingest is not reading, while its last attempt failed; None while it reads."""
