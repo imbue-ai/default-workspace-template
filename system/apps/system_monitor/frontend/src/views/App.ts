@@ -131,7 +131,7 @@ export const App: m.Component<AppAttrs> = {
       case "apps":
         body = m(AppsView, {
           apps: model.apps,
-          removing: model.removing,
+          uninstallStarted: model.uninstallStarted,
           onUninstall: (app) => model.askToUninstall(app),
         });
         break;

@@ -18,8 +18,8 @@ import { HINT_CLASS, section } from "./parts";
 
 export interface AppsViewAttrs {
   apps: AppsResponse | null;
-  /** The apps a chat is removing, by name: their button stands down. */
-  removing: ReadonlySet<string>;
+  /** The apps a chat has been asked to remove, by name: their row says so, and Uninstall can still be pressed. */
+  uninstallStarted: ReadonlySet<string>;
   onUninstall: (app: AppEntry) => void;
 }
 
@@ -47,7 +47,7 @@ function appIcon(app: AppEntry): m.Children {
   });
 }
 
-function appRow(app: AppEntry, isRemoving: boolean, onUninstall: (app: AppEntry) => void): m.Vnode {
+function appRow(app: AppEntry, isUninstallStarted: boolean, onUninstall: (app: AppEntry) => void): m.Vnode {
   return m("tr", { key: app.name, "data-app": app.name }, [
     m(
       "td",
@@ -56,9 +56,11 @@ function appRow(app: AppEntry, isRemoving: boolean, onUninstall: (app: AppEntry)
         appIcon(app),
         m("div", { class: "min-w-0 flex-1" }, [
           m("div", { class: "font-medium text-content" }, app.display_name),
-          app.description === ""
-            ? null
-            : m("div", { class: "truncate type-caption text-content-subtle max-phone:hidden" }, app.description),
+          isUninstallStarted
+            ? m("div", { class: "uninstall-started type-caption text-content-subtle" }, "Uninstall started in a chat")
+            : app.description === ""
+              ? null
+              : m("div", { class: "truncate type-caption text-content-subtle max-phone:hidden" }, app.description),
         ]),
       ]),
     ),
@@ -80,18 +82,17 @@ function appRow(app: AppEntry, isRemoving: boolean, onUninstall: (app: AppEntry)
         {
           sm: true,
           extra: "uninstall-button",
-          "aria-label": isRemoving ? `A chat is removing ${app.display_name}` : `Uninstall ${app.display_name}`,
-          disabled: isRemoving,
+          "aria-label": `Uninstall ${app.display_name}`,
           onclick: () => onUninstall(app),
         },
-        isRemoving ? "Removing…" : "Uninstall",
+        "Uninstall",
       ),
     ),
   ]);
 }
 
 export const AppsView: m.Component<AppsViewAttrs> = {
-  view({ attrs: { apps, removing, onUninstall } }) {
+  view({ attrs: { apps, uninstallStarted, onUninstall } }) {
     return m("div", { class: "view", "data-view": "apps" }, [
       section({}, [
         m(
@@ -120,7 +121,7 @@ export const AppsView: m.Component<AppsViewAttrs> = {
                 ),
                 m(
                   "tbody",
-                  apps.apps.map((app) => appRow(app, removing.has(app.name), onUninstall)),
+                  apps.apps.map((app) => appRow(app, uninstallStarted.has(app.name), onUninstall)),
                 ),
               ]),
       ]),

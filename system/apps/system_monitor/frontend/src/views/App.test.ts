@@ -534,22 +534,25 @@ describe("the apps view", () => {
     expect(startedChats).toEqual(["Uninstall the Sensor Watch app (sensor-watch)."]);
     expect(model.uninstallQuestion).toBeNull();
     m.redraw.sync();
-    const button = root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button");
-    expect(button?.textContent).toBe("Removing…");
-    expect(button?.disabled).toBe(true);
+    expect(text(root, "[data-app='sensor-watch'] .uninstall-started")).toBe("Uninstall started in a chat");
+    // The chat may decline, so the row never stands down: Uninstall asks again.
+    root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button")?.click();
+    await settle();
+    expect(model.uninstallQuestion?.app.name).toBe("sensor-watch");
+    model.dismissUninstall();
 
-    // Gone from the list once the chat removed it; listed again later, it can be uninstalled again.
+    // Gone from the list once the chat removed it; listed again later, it reads as never started.
     apps = () => ({ apps: [bookTracker] });
     await vi.advanceTimersByTimeAsync(EVERY_MS);
     await settle();
-    expect(model.removing.size).toBe(0);
+    expect(model.uninstallStarted.size).toBe(0);
     apps = () => ({ apps: [bookTracker, sensorWatch] });
     await vi.advanceTimersByTimeAsync(EVERY_MS);
     await settle();
-    expect(text(root, "[data-app='sensor-watch'] .uninstall-button")).toBe("Uninstall");
+    expect(root.querySelector("[data-app='sensor-watch'] .uninstall-started")).toBeNull();
   });
 
-  it("leaves the app's Uninstall button as it was when the shell could not open the chat", async () => {
+  it("leaves the app's row as it was when the shell could not open the chat", async () => {
     apps = () => ({ apps: [bookTracker, sensorWatch] });
     chatOutcome = { isOpened: false, failure: { message: "No answer.", details: null, isHelpOwed: false } };
     const { root, model } = await openPage("/apps");
@@ -560,9 +563,7 @@ describe("the apps view", () => {
 
     expect(startedChats).toEqual(["Uninstall the Sensor Watch app (sensor-watch)."]);
     expect(model.uninstallQuestion).toBeNull();
-    expect(model.removing.size).toBe(0);
-    const button = root.querySelector<HTMLButtonElement>("[data-app='sensor-watch'] .uninstall-button");
-    expect(button?.textContent).toBe("Uninstall");
-    expect(button?.disabled).toBe(false);
+    expect(model.uninstallStarted.size).toBe(0);
+    expect(root.querySelector("[data-app='sensor-watch'] .uninstall-started")).toBeNull();
   });
 });
