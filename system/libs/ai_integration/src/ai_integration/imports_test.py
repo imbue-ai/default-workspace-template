@@ -1,4 +1,4 @@
-"""The library imports only the standard library and its declared dependencies; importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm nor openai, and ``account_index`` loads no mngr or chat code."""
+"""The library imports only the standard library and its declared dependencies; importing ``ai_integration.ai`` or ``ai_integration.account_index`` loads neither litellm, openai nor mngr, and ``account_index`` loads no chat code either."""
 
 import ast
 import csv
@@ -180,10 +180,16 @@ def test_importing_ai_loads_only_declared_dependencies() -> None:
     assert _undeclared(loaded, _dependency_closure()) == []
 
 
-def test_importing_ai_loads_neither_litellm_nor_openai() -> None:
+def test_importing_ai_loads_neither_litellm_openai_nor_mngr() -> None:
     loaded = _modules_loaded_by_importing("ai_integration.ai")
 
-    assert sorted({_top_level(name) for name in loaded} & {"litellm", "openai"}) == []
+    assert (
+        sorted(
+            {_import_root(name) for name in loaded}
+            & {"litellm", "openai", "imbue.mngr", "imbue.mngr_grok"}
+        )
+        == []
+    )
 
 
 def test_importing_the_account_index_loads_neither_litellm_openai_mngr_nor_the_chat() -> (
