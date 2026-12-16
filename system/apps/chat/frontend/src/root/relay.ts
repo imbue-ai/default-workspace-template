@@ -180,7 +180,10 @@ function forwardAvatarFlight(inner: Window, data: Record<string, unknown>): void
     inner.postMessage({ type: SHELL_AVATAR_FLIGHT_TAKEN, isTaken: false }, "*");
     return;
   }
-  window.parent.postMessage({ type: SHELL_AVATAR_FLIGHT, box: boxInFramingViewport(box, frame) }, "*");
+  window.parent.postMessage(
+    { type: SHELL_AVATAR_FLIGHT, box: boxInFramingViewport(box, frame), sentAt: data.sentAt },
+    "*",
+  );
 }
 
 /**

@@ -178,17 +178,32 @@ export const SHELL_AGENT_WORKING = "shell:agent-working";
  *  avatar says so again; while any page holds it, the avatar floating over the desktop is laid out but unseen. */
 export const SHELL_AVATAR_HOLD = "shell:avatar-hold";
 
-/** App to shell: ``{box}``, fly the agent's character the page draws in ``box`` (a ``PageBox``: the resting body's
- *  box in the page's viewport) into the workspace's avatar. The shell answers ``shell:avatar-flight-taken``. A shell
- *  that takes the flight draws the character in the box before it answers, flies it into the avatar floating over
- *  the desktop over ``AVATAR_FLIGHT_MS``, and keeps the avatar out of sight until it lands there; a shell with no such
- *  avatar, or that cannot see the box, answers no. A relay that forwards the message (the chat root) puts the box in
- *  its own viewport first (``boxInFramingViewport``). */
+/** App to shell: ``{box, sentAt}``, fly the agent's character the page draws in ``box`` (a ``PageBox``: the resting
+ *  body's box in the page's viewport) into the workspace's avatar; ``sentAt`` is when the page asked (``Date.now()``).
+ *  The shell answers ``shell:avatar-flight-taken``. A shell that takes the flight draws the character in the box before
+ *  it answers, flies it into the avatar floating over the desktop over ``AVATAR_FLIGHT_MS``, and keeps the avatar out
+ *  of sight until it lands there; a shell with no such avatar, that cannot see the box, or that hears the request more
+ *  than ``AVATAR_FLIGHT_FRESH_MS`` after it was asked, answers no. A relay that forwards the message (the chat root)
+ *  puts the box in its own viewport first (``boxInFramingViewport``) and keeps ``sentAt``. */
 export const SHELL_AVATAR_FLIGHT = "shell:avatar-flight";
 
 /** Shell to app: whether the shell took the page's ``shell:avatar-flight`` (``{isTaken}``). Yes: the shell draws the
  *  character now, so the page stops drawing its own. No: the character stays the page's to draw. */
 export const SHELL_AVATAR_FLIGHT_TAKEN = "shell:avatar-flight-taken";
+
+/** How long a page waits for the shell's answer to ``shell:avatar-flight`` before it takes no answer for a no (a shell
+ *  that does not know the message never answers) and keeps drawing the character itself. */
+export const AVATAR_FLIGHT_ANSWER_WAIT_MS = 1000;
+
+/** How long after a page asked the shell still takes its ``shell:avatar-flight``: half the page's wait, which leaves
+ *  the answer time to reach the page while it still waits. */
+export const AVATAR_FLIGHT_FRESH_MS = AVATAR_FLIGHT_ANSWER_WAIT_MS / 2;
+
+/** Whether a ``shell:avatar-flight`` that says it was asked at ``sentAt`` is still fresh at ``now``: a time, and no
+ *  more than ``AVATAR_FLIGHT_FRESH_MS`` before ``now``. */
+export function isAvatarFlightFresh(sentAt: unknown, now: number): boolean {
+  return typeof sentAt === "number" && Number.isFinite(sentAt) && now - sentAt <= AVATAR_FLIGHT_FRESH_MS;
+}
 
 /** How long the shell's flight of the agent's character into the avatar takes, from its answer to the landing. */
 export const AVATAR_FLIGHT_MS = 950;
@@ -491,8 +506,9 @@ export interface ShellConnection {
   agentWorking(isWorking: boolean): void;
   /** Say whether this page holds the workspace's avatar out of sight, drawing the agent's character itself. */
   avatarHold(isHeld: boolean): void;
-  /** Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar; the shell's
-   *  answer comes to ``onAvatarFlightTaken``. */
+  /** Ask the shell to fly the agent's character this page draws in ``box`` into the workspace's avatar, stamped with
+   *  when it was asked (``sentAt``); the shell's answer comes to ``onAvatarFlightTaken``, and a page that has none
+   *  within ``AVATAR_FLIGHT_ANSWER_WAIT_MS`` takes it for a no. */
   avatarFlight(box: PageBox): void;
   /** Say whether the first run's provider page is still owed to this workspace's owner. */
   firstRunProviderStep(isPending: boolean): void;
@@ -952,7 +968,10 @@ export function connectToShell(handlers: ShellConnectionHandlers): ShellConnecti
     agentWorking: (isWorking: boolean) => send(SHELL_AGENT_WORKING, { isWorking }),
     avatarHold: (isHeld: boolean) => send(SHELL_AVATAR_HOLD, { isHeld }),
     avatarFlight: (box: PageBox) =>
-      send(SHELL_AVATAR_FLIGHT, { box: { left: box.left, top: box.top, width: box.width, height: box.height } }),
+      send(SHELL_AVATAR_FLIGHT, {
+        box: { left: box.left, top: box.top, width: box.width, height: box.height },
+        sentAt: Date.now(),
+      }),
     firstRunProviderStep: (isPending: boolean) => send(SHELL_FIRST_RUN_PROVIDER_STEP, { isPending }),
     firstConversationStep: (isPending: boolean, isTourAsked: boolean) =>
       send(SHELL_FIRST_CONVERSATION_STEP, { isPending, isTourAsked }),

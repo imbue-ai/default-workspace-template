@@ -1,0 +1,1 @@
+The welcome's request to fly its character into the floating avatar carries when it was asked, and the chat root keeps that time when it passes the request on, so the desktop takes the flight only while the page still waits for its answer.

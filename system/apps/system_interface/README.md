@@ -747,14 +747,16 @@ workspace's avatar, docked in the tray by default -- between the tray and a spot
 floating above the windows, and opens the avatar chooser. While a page says it
 draws the agent's character itself (`shell:avatar-hold {isHeld}`, kept and
 dropped per page like `shell:agent-working`), the floating avatar keeps its
-place unseen. A page's `shell:avatar-flight {box}` (the chat's
+place unseen. A page's `shell:avatar-flight {box, sentAt}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
 small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The
 shell answers `shell:avatar-flight-taken {isTaken}`, and the page finishes on
 its own when the answer is no: the page hidden or covered, the avatar docked in
-the tray or drawn as an image design, the box off screen, or a flight already
-under way. Shortcuts are added, moved, and removed on the backdrop.
+the tray or drawn as an image design, the box off screen, a request heard more
+than half a second after the page asked (the page stops waiting for an answer
+after a second, so a later yes would show the character twice), or a flight
+already under way. Shortcuts are added, moved, and removed on the backdrop.
 
 **Desktops** (the multiplayer spec, section 8; `frontend/src/views/Overview.ts`,
 `model/Ownership.ts`). The overview button (four squares, "Manage Desktops")
