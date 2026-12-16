@@ -1678,6 +1678,15 @@ def _washing_chrome_app() -> Flask:
     return app
 
 
+def _seed_first_run_with_its_account_connected_on_the_provider_page(server: RunningWorkspace) -> str:
+    """Seed the first-run main chat; the workspace's signed-in account stands for one its owner connected on the
+    provider page, so the page was on screen before it and stays up until they leave it. Returns the chat's id."""
+    manager = server.chat_state.agent_manager
+    main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+    manager.note_first_run_provider_step_shown()
+    return main_chat_id
+
+
 def _leave_the_provider_page_over_the_first_run_chat(
     page: Page, server: RunningWorkspace, shell: Frame, main_chat_id: str
 ) -> float:
@@ -1715,8 +1724,7 @@ def test_the_first_run_welcome_waits_out_a_chrome_washing_the_provider_pages_exi
     for the chrome's colour to cover the window, and the first-run chat under it plays its welcome only once the
     page is down."""
     with running_workspace(tmp_path, is_chat_pinned=True) as server, serve_app(_washing_chrome_app()) as chrome:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        main_chat_id = _seed_first_run_with_its_account_connected_on_the_provider_page(server)
         page.goto(f"{chrome.http_url}/?" + urllib.parse.urlencode({"workspace": f"{server.shell_url}/"}))
         shell = page.frame_locator("#workspace")
         expect(shell.locator(f'[data-desktop-id="{_HOME_DESKTOP_ID}"]')).to_be_visible(timeout=15000)
@@ -1737,8 +1745,7 @@ def test_the_first_run_welcome_plays_as_the_provider_page_is_left_and_its_sugges
     down, the suggestions rising once it is done. Leaving the page also creates the chat's agent; once the create is
     done and the chat lists the agent, idle with no turn taken, the suggestions are still open."""
     with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        main_chat_id = _seed_first_run_with_its_account_connected_on_the_provider_page(server)
         _land(page, server)
         _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
         chat = _chat_frame(page, main_chat_id)
@@ -1758,8 +1765,7 @@ def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat
     of the accounts takes to say the step ended. Waiting for that read would leave the welcome on screen whole from
     the page's going until the read came back, then take it away to play it."""
     with running_workspace(tmp_path, is_chat_pinned=True) as server:
-        manager = server.chat_state.agent_manager
-        main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        main_chat_id = _seed_first_run_with_its_account_connected_on_the_provider_page(server)
         _land(page, server)
         held_reads: list[Route] = []
         is_step_left = False
@@ -3935,7 +3941,7 @@ def test_a_message_sent_from_the_launcher_as_the_first_run_provider_page_is_left
     monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
     messenger = RecordingMngrMessenger()
     with running_workspace(tmp_path, messenger=messenger, is_chat_pinned=True) as server:
-        main_chat_id = server.chat_state.agent_manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id
+        main_chat_id = _seed_first_run_with_its_account_connected_on_the_provider_page(server)
         try:
             _land(page, server)
             # Entering the workspace, the Imbue Studio app asks for the chat list, whose page tells the shell the
