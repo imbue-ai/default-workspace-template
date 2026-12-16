@@ -1,8 +1,9 @@
 /**
- * The show-around tour's cards (the new-onboarding spec, section 2.6): what each says, what it points at, and the
- * picture or link it carries. A card points at something on screen (``target``), names a control of the Imbue Studio
- * chrome for the chrome to ring (``chromeAnchor``), or neither, in which case the agent's avatar says it. The
- * pictures are hosted under content-addressed names; nothing is bundled.
+ * The show-around tour's cards (the new-onboarding spec, section 2.6): what each says, what it points at, and what it
+ * carries under its words (a row of service logos, a code to scan, links out). A card points at something on screen
+ * (``target``), names a control of the Imbue Studio chrome for the chrome to ring (``chromeAnchor``), or neither, in
+ * which case the agent's avatar says it. Every card reads the same way: a title, a short description, and one line
+ * that says what to do.
  */
 
 import type { ShellChromeAnchor, ShellCoachCardPlace, ShellTourTarget } from "@imbue/workspace-ui/src/app_contract";
@@ -47,26 +48,46 @@ export interface TourImage {
   readonly aspect: number;
 }
 
+/** The places a card's link can go to; the stylesheet gives each one's button that place's own colour. */
+export type TourLinkBrand = "discord" | "slack";
+
 export interface TourLink {
   readonly label: string;
   readonly url: string;
+  readonly brand: TourLinkBrand;
+  /** Whether a code for the link stands above its button, to follow it from a phone. */
+  readonly hasQr: boolean;
 }
 
 export interface TourCard {
   readonly id: string;
-  /** The card's words: one or more short paragraphs, separated by a blank line. */
+  /** The card's words: one or more short paragraphs, separated by a blank line. A paragraph wholly between a pair of
+   *  ``**`` is the card's title; elsewhere a pair sets a run in bold, ``_word_`` sets one in italics, and
+   *  ``{icon:plus}`` or ``{icon:settings}`` draws that control's icon in the line. */
   readonly text: string;
   /** Lines listed under the text, when the card has them. */
   readonly bullets: readonly string[] | null;
   readonly target: TourTarget | null;
   readonly chromeAnchor: ChromeAnchor | null;
   readonly image: TourImage | null;
-  readonly link: TourLink | null;
+  /** Buttons under the words, side by side, each with its code above it when it has one. */
+  readonly links: readonly TourLink[];
   /** The label of the card's forward button; "Next" when null, "Done" on the last card. */
   readonly buttonLabel: string | null;
+  /** Its own width in px, for a short card that wraps better narrower; null for the width every other card has. */
+  readonly width: number | null;
+  /** Whether the row of service logos slides by under its words. */
+  readonly hasLogoStrip: boolean;
+  /** Whether it carries the code that opens the workspace on a phone, its last paragraph beside the code. A
+   *  workspace with no address to open (one never shared) shows ``TOUR_PHONE_LINK_MISSING_TEXT`` in that
+   *  paragraph's place, and no code. */
+  readonly hasPhoneQr: boolean;
 }
 
-const ONBOARDING_MEDIA_BASE_URL = "https://onboarding-media.imbueminds.com";
+/** Where a card's picture is hosted, under a content-addressed name: the one origin beyond its own the shell's page
+ *  admits images from (``ONBOARDING_MEDIA_ORIGIN`` in ``shell/tour.py``, which a test holds this to). No card ships
+ *  with a picture today; one that gains one takes it from here. */
+export const ONBOARDING_MEDIA_BASE_URL = "https://onboarding-media.imbueminds.com";
 
 function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCard {
   return {
@@ -74,8 +95,11 @@ function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCa
     target: null,
     chromeAnchor: null,
     image: null,
-    link: null,
+    links: [],
     buttonLabel: null,
+    width: null,
+    hasLogoStrip: false,
+    hasPhoneQr: false,
     ...fields,
   };
 }
@@ -83,85 +107,89 @@ function card(fields: Partial<TourCard> & Pick<TourCard, "id" | "text">): TourCa
 export const TOUR_CARDS: readonly TourCard[] = [
   card({
     id: "agent",
-    text: "Hi! I’m your Studio agent. Let me show you around.\n\nClick me anytime to open our chat.",
+    text: "**👋\u2002Hi, I’m your agent!**\n\nClick me to show or hide the chat. Drag me to any spot you like.",
     target: "avatar",
+    width: 280,
   }),
   card({
     id: "workspace",
     text:
-      "This is your workspace: a virtual computer where everything is customizable, from the apps you build to " +
-      "the interface itself.",
+      "**Meet your workspace**\n\n" +
+      "Your own virtual computer, where _everything_ is customizable, from your apps to the interface itself.\n\n" +
+      "Add more and switch between them here.",
     chromeAnchor: "workspace-switcher",
   }),
   card({
     id: "providers",
-    text: "You can switch AI providers and models here, even mid-chat.",
+    text:
+      "**Pick your AI**\n\n" +
+      "Mix providers and models however you like. Got more than one plan? Use them all.\n\n" +
+      "Switch here, _even mid-chat_.",
     target: "model-picker",
   }),
   card({
     id: "connect",
     text:
-      "Bring in info from the apps and folders you already use: “Connect your data”, under this +.\n\n" +
-      "Or just ask me to connect them. Your logins stay secure.",
-    bullets: ["Apps like Gmail, Slack, and 100’s more", "Folders on your computer, or in Google Drive, Dropbox, etc"],
+      "**Connect your data**\n\n" +
+      "Gmail, Slack, Drive, hundreds more apps, and your own folders. _Your logins stay secure._\n\n" +
+      "Click {icon:plus} or ask me in chat.",
     target: "composer-plus",
-    image: {
-      url: `${ONBOARDING_MEDIA_BASE_URL}/e8d3b6777dd115923888f1486459766765c0822a44a2b429a7db7b118b8b49f5.gif`,
-      alt: "Logos of services a workspace can connect to, sliding by: Gmail, Slack, Google Calendar, Notion, GitHub, and more",
-      aspect: 420 / 56,
-    },
+    hasLogoStrip: true,
+    // Just wide enough for its description to take two lines, so its right edge sits close to the words.
+    width: 328,
   }),
   card({
     id: "security",
-    text: "Your workspace is encrypted and backed up automatically.\n\nOnly people you share it with can see it.",
+    text:
+      "**Your work is safe**\n\n" +
+      "Encrypted and backed up automatically. Roll back anytime, or download it all and take it elsewhere.\n\n" +
+      "Manage backups under {icon:settings}.",
     chromeAnchor: "settings",
   }),
   card({
     id: "share",
-    text: "Share your whole workspace, or any app you build, with your team, friends, or family.",
+    text:
+      "**Share what you make**\n\n" +
+      "Invite your team, friends, or family to the whole workspace, or share a single app.\n\n" +
+      "Only the people you invite can see it.",
     chromeAnchor: "share",
   }),
   card({
     id: "devices",
-    text: "Everything you make works on any device.",
-    target: "avatar",
-    image: {
-      url: `${ONBOARDING_MEDIA_BASE_URL}/688427f2d430397eaba2072c7089bc4e94e5ed6f81e8dff00ed7f4f1579e8bcd.png`,
-      alt: "The same workspace on a computer and on a phone",
-      aspect: 800 / 450,
-    },
+    text:
+      "**Take it anywhere**\n\n" +
+      "Everything you make works on any device: laptop, tablet, phone.\n\n" +
+      "Scan to open this workspace on your phone. You can find this code again under Share.",
+    chromeAnchor: "share",
+    hasPhoneQr: true,
   }),
   card({
     id: "feedback",
     text:
-      "Something not working? Tell me and I’ll let the team know.\n\n" +
-      "You can also share feedback with us on Discord.",
+      "**We’d love to hear from you**\n\n" +
+      "Found a bug? Tell me, or report it here.\n\n" +
+      "Come hang out with the team and other Studio users:",
     chromeAnchor: "help",
-    link: { label: "Join our Discord", url: "https://discord.com/invite/GvK8MsCVgk" },
-  }),
-  card({
-    id: "durable",
-    text: "Apps built in Studio are made to last, with tests that keep them working over time.",
-    target: "avatar",
+    width: 330,
+    links: [
+      { label: "Join Discord", url: "https://discord.com/invite/x6yc5dduzq", brand: "discord", hasQr: true },
+      { label: "Join Slack", url: "https://tryimbue.link/studioslack", brand: "slack", hasQr: true },
+    ],
   }),
   card({
     id: "done",
     text:
-      "That’s the tour.\n\nYou can take it again anytime from the launcher.\n\n" +
-      "Click on any of the entries in the onboarding checklist to learn more!",
+      "**You’re all set!**\n\n" +
+      "Try something from your checklist, or just ask me anything.\n\n" +
+      "Replay this anytime: “Show me around”, in the launcher.",
     target: "launcher",
     buttonLabel: "Done",
   }),
 ];
 
-/** What the exit badge says, by the launcher, when the tour is left early. */
-export const TOUR_EXIT_BADGE_TEXT =
-  "You can take the tour again any time: open the launcher and choose Show me around.";
-export const TOUR_EXIT_BADGE_BUTTON_LABEL = "Got it";
-
-/** What the card after an interrupted one says: the agent answered while the tour was on, so it waits. */
-export const TOUR_PAUSED_TEXT = "Looks like I’m done.\n\nLet’s go take a look, and we’ll finish the tour later.";
-export const TOUR_PAUSED_BUTTON_LABEL = "OK";
+/** What the card with the phone's code says in its last paragraph's place in a workspace that has no address for a
+ *  phone to open: sharing gives it one. */
+export const TOUR_PHONE_LINK_MISSING_TEXT = "To open this workspace on your phone, turn on sharing under Share.";
 
 /** The one button of a coach card, whose words come from the page that asked for it. */
 export const COACH_CARD_BUTTON_LABEL = "Got it";

@@ -7,9 +7,11 @@ and the suggestions offered under each scripted reply, which follow from the ste
 text with no model asked.
 
 The step moves when a message is taken in the chat, so by the time a reply's turn ends the step names
-that reply: ``categories`` is the question about what the workspace is for, ``connectors`` the one about
-the apps the user has, ``ideas`` the list of ideas. The file also says whether the conversation ended on "See
-what Studio can do", which the shell answers with its show-around tour.
+that reply. Every answer to the welcome ends the tree. The ``categories``, ``connectors`` and ``ideas`` steps
+(the question about what the workspace is for, the one about the apps the user has, the list of ideas) are
+the ideas flow an older welcome's "Get ideas for what to make" began; only a conversation already in that flow
+reaches them. The file also says whether the conversation ended on an older welcome's "See what Studio can
+do", which the shell answers with its show-around tour; no message of today's tree asks for it.
 """
 
 import re
@@ -35,16 +37,17 @@ from imbue.imbue_common.pure import pure
 FIRST_RUN_TREE_FILENAME: Final[str] = "first_run_tree.json"
 FIRST_RUN_TREE_FILE_VERSION: Final[int] = 1
 
-# The replies offered under the welcome and under the tree's own replies. The skill names the same words, so a
-# click and its reply stay matched only while the two are edited together.
+# The replies offered under the welcome and under the tree's own replies. The skill names the welcome's words, so
+# a click and its reply stay matched only while the two are edited together; the rest are the ideas flow's, whose
+# replies only an older version of the skill scripted.
 START_DESCRIBE_LABEL: Final[str] = "Describe what you want to make"
-START_IDEAS_LABEL: Final[str] = "Get ideas for what to make"
-START_FEATURES_LABEL: Final[str] = "See what Studio can do"
+START_SHOWCASE_LABEL: Final[str] = "See what others have made"
+START_LEARN_LABEL: Final[str] = "Learn about Studio"
 SHOW_IDEAS_LABEL: Final[str] = "Show me some ideas"
 MORE_IDEAS_LABEL: Final[str] = "More ideas"
 SOMETHING_ELSE_LABEL: Final[str] = "Something else"
 
-# An idea as the skill has the agent list it: a list item that opens on the idea's name in bold.
+# An idea as an older version of the skill had the agent list it: a list item that opens on the idea's name in bold.
 _IDEA_ITEM_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\*\*(?P<name>[^*\n]+)\*\*", re.MULTILINE
 )
@@ -55,7 +58,7 @@ class FirstRunTreeStep(LowerCaseStrEnum):
 
     # The welcome is up, and nothing was answered.
     START = auto()
-    # The user asked for ideas, and is asked what the workspace is for.
+    # The user asked for ideas (an older welcome's pick), and is asked what the workspace is for.
     CATEGORIES = auto()
     # The user is asked which apps they use.
     CONNECTORS = auto()
@@ -76,7 +79,7 @@ class FirstRunTree(FrozenModel):
     step: FirstRunTreeStep = Field(description="Where the conversation stands")
     is_tour_asked: bool = Field(
         default=False,
-        description="Whether the conversation ended on the first pick that asks to see what Studio can do",
+        description="Whether the conversation ended on an older welcome's pick that asked to see what Studio can do",
     )
 
 
@@ -84,23 +87,28 @@ class FirstConversationState(FrozenModel):
     """What the shell is told of the workspace's first conversation, read off the first-run chats this app lists."""
 
     is_pending: bool = Field(description="Whether one is still following its tree")
-    is_tour_asked: bool = Field(description="Whether one ended on the first pick that asks to see what Studio can do")
+    # CLEANUP: only a tree file an older build wrote can say the tour was asked for. Once no workspace is left whose
+    # first conversation ended on "See what Studio can do" with its tour not yet seen, drop this field and what reads
+    # it (``is_tour_asked_by_first_conversation`` on ``chats_updated``, ``isTourAsked`` on
+    # ``shell:first-conversation-step``, the tour's start on it in the shell's ``model/tour.ts``). Keep
+    # ``FirstRunTree.is_tour_asked``: the file is read strictly, and old files hold the key.
+    is_tour_asked: bool = Field(
+        description="Whether one ended on an older welcome's pick that asked to see what Studio can do"
+    )
 
 
 @pure
 def next_first_run_tree(tree: FirstRunTree, message: str) -> FirstRunTree:
     """The tree as it stands once the user has said ``message``.
 
-    A suggestion's words count whether they were clicked or typed. A step that offers picks ends the tree on any
-    other message; the two questions take whatever is answered, since their answer is typed. Only the welcome's
-    pick that asks to see what Studio can do ends the tree asking for the tour.
+    A suggestion's words count whether they were clicked or typed. Any answer to the welcome ends the tree, and
+    none asks for the tour. In the ideas flow, a step that offers picks ends the tree on any other message; the two
+    questions take whatever is answered, since their answer is typed.
     """
     said = message.strip()
     match tree.step:
         case FirstRunTreeStep.START:
-            if said == START_IDEAS_LABEL:
-                return FirstRunTree(step=FirstRunTreeStep.CATEGORIES, is_tour_asked=False)
-            return FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=said == START_FEATURES_LABEL)
+            return FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=False)
         case FirstRunTreeStep.CATEGORIES:
             return FirstRunTree(step=FirstRunTreeStep.CONNECTORS, is_tour_asked=False)
         case FirstRunTreeStep.CONNECTORS:
@@ -136,7 +144,8 @@ def write_first_run_tree(chat_dir: Path, step: FirstRunTreeStep, is_tour_asked: 
 @pure
 def idea_names(reply_text: str) -> tuple[str, ...]:
     """The ideas a reply lists, by name and in order: the bold text that opens each list item, which is the form
-    the skill gives an idea. A name is kept when it can be a suggestion's label and no earlier one says the same."""
+    an older version of the skill gave an idea. A name is kept when it can be a suggestion's label and no earlier
+    one says the same."""
     names: list[str] = []
     seen_names: set[str] = {MORE_IDEAS_LABEL.casefold(), SOMETHING_ELSE_LABEL.casefold()}
     for item in _IDEA_ITEM_PATTERN.finditer(reply_text):

@@ -113,6 +113,11 @@ needs a directory put on `sys.path`, and each stub says which. See
   with the directory cron reads its drop-ins from.
 - The changelog gate: `workspace_scripts/check_changelog_entries.py`. A changelog
   consolidation branch owes no entry.
+- The ledger starter check: `workspace_scripts/check_ledger_starter.py` fails when
+  the shipped `docs/VERSION_HISTORY.md` differs from update-self's
+  `VERSION_HISTORY_STARTER`. Only the template's CI runs it (the
+  `ENFORCE_LEDGER_STARTER` repository variable): a workspace's ledger holds its
+  own entries.
 
 Several of these are Imbue Studio's way into the workspace: the app runs them by path, with
 arguments it fixes, and reads their output and exit codes. Which ones, and how, is the app's

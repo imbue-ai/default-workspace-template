@@ -558,7 +558,7 @@ def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_firs
     new_chat_done = _item_done("new_chat")
     assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
 
-    # The app is on disk and registered while its sketch frames it, which is not yet an app a person can open.
+    # The app is on disk and registered while it is still a UI sketch, which is not yet an app a person can open.
     _write_user_built_app(tmp_path / "repo", "todo_list", "todo-list")
     write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123", is_internal=True))
     shell.inventory.reload_registry()
@@ -691,7 +691,7 @@ def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: F
     ``null``."""
     _register_client(app, "c1", "home")
     reports: list[dict[str, Any]] = [
-        {"suggestion_id": "start-ideas", "client_id": "c1", "is_owner": True},
+        {"suggestion_id": "start-learn", "client_id": "c1", "is_owner": True},
         {"suggestion_id": "idea-3", "client_id": "a-client-nobody-arrived-as", "is_owner": False},
         {"suggestion_id": "something-else"},
     ]
@@ -700,7 +700,7 @@ def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: F
     assert client.post("/api/first-chat-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
 
     assert _events_of(app, "first_chat_suggestion_clicked") == [
-        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-ideas", "is_owner": True},
+        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-learn", "is_owner": True},
         {"type": "first_chat_suggestion_clicked", "client_id": "", "suggestion_id": "idea-3", "is_owner": False},
         {
             "type": "first_chat_suggestion_clicked",

@@ -98,7 +98,6 @@ import { renderHeldSends, renderProvisionalHeldSends } from "./HeldSendView";
 import { HandoffFailedNotice } from "./HandoffFailedNotice";
 import { AgentWorkingReport } from "./AgentWorkingReport";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
-import { ChatSuggestions } from "./ChatSuggestions";
 import { followFirstRunWelcome, welcomeStaging } from "./first-run-welcome";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { InterruptedNotice } from "./InterruptedNotice";
@@ -239,7 +238,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
   // on the render version + idle flag), not on every scroll-driven redraw.
   let rowsCacheKey: string | null = null;
   let cachedRows: RowDescriptor[] = [];
-  // The layer of open suggestion pills over the transcript's end, which the scroll engine reads.
+  // The layer the chat's strip of suggestions floats in over the transcript's end, which the scroll engine reads.
   let suggestionLayerElement: HTMLElement | null = null;
   // Whether the cached rows show the reply draft, in the step live at their tail.
   let isReplyDraftInStep = false;
@@ -1170,7 +1169,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                   {
                     // A column, so the suggestion layer that ends it sits at its bottom edge under a short
                     // transcript too. No padding at its end: what the transcript ends on brings its own margin,
-                    // which is all that stands between it and the footer's line or the first pill.
+                    // which is all that stands between it and the footer, or the room the layer keeps over its strip.
                     class:
                       "app-content transcript-scroll flex flex-1 flex-col overflow-y-auto bg-surface *:shrink-0 " +
                       (isCompact ? "px-4 pt-4" : "px-6 pt-6"),
@@ -1224,7 +1223,6 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 m(CloudConnectionsDialog, { chatId }),
                 m(HandoffFailedNotice, { chatId }),
                 m(AgentWorkingReport, { chatId }),
-                m(ChatSuggestions, { chatId, isGutterHeld }),
                 m(InterruptedNotice, { chatId }),
                 m(MessageInput, {
                   chatId,

@@ -113,6 +113,11 @@ class ShellLayoutClient(ShellLayoutInterface):
     shell_url: str = Field(frozen=True, description="The shell's base URL, without a trailing slash")
     requester: OpRequester | None = Field(frozen=True, description="Who every op says asked; None for nobody")
     timeout_seconds: float = Field(frozen=True, description="How long one request may take before it is abandoned")
+    op_timeout_seconds: float | None = Field(
+        default=None,
+        frozen=True,
+        description="How long one op may take before it is abandoned; None for timeout_seconds",
+    )
 
     def _request(
         self,
@@ -148,7 +153,8 @@ class ShellLayoutClient(ShellLayoutInterface):
     def post_op(self, body: OpBody, model: type[_Answer], timeout_seconds: float | None = None) -> _Answer:
         """Post one op under this client's requester and read the shell's answer as ``model``."""
         asked = body.model_copy_update(to_update(body.field_ref().requester, self.requester))
-        answered = self._request("POST", LAYOUT_OP_ROUTE, op_request_body(asked), asked.op, timeout_seconds).body
+        op_timeout_seconds = self.op_timeout_seconds if timeout_seconds is None else timeout_seconds
+        answered = self._request("POST", LAYOUT_OP_ROUTE, op_request_body(asked), asked.op, op_timeout_seconds).body
         return parse_answer(model, answered, asked.op)
 
     def show(self, args: ShowArgs) -> ShowAnswer:

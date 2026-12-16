@@ -92,7 +92,7 @@ applies again:
 
 ```bash
 MESSAGE="The apply rolled back: <the cause, one plain line>. Retry per Step 8 of your worker guide, catching up to $(git rev-parse HEAD), then report done again."
-WORKER_ID=$(sed -n 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
+WORKER_ID=$(sed -n -e 's/^worker_chat_id: *//p' -e 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
 python3 system/scripts/message_chat.py "$WORKER_ID" -m "$MESSAGE"
 ```
 

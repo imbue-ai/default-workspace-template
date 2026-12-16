@@ -22,7 +22,7 @@ A genuinely breaking case is a migration-required update instead
 
 A catch-up, a retry after a rollback (`apply-outcomes.md`, "Exit 2") and a
 user's decision (`resuming-after-a-decision.md`) all reach the worker the
-same way: `message_chat.py`, addressed by the agent id the launcher stamped
+same way: `message_chat.py`, addressed by the chat id the launcher stamped
 into the task file, with `MESSAGE` set in the same command. It starts a
 worker that stopped. When `system/scripts/message_chat.py` does not exist, or
 `WORKER_ID` comes back empty, send as `older-workspaces.md` ("Sending the
@@ -50,7 +50,8 @@ them, including behavior the shell depends on from every app page (the
 `shell:input` activity reports its presence reads). An update applied without
 the rebuild leaves every page running the old code while the tree says
 otherwise. The apply command does the rebuild itself: a change under any
-frontend source directory or `workspace_ui` re-emits the bundles. So the rule
+frontend source directory or a library they compile in (`workspace_ui`,
+`workspace_voice`) re-emits the bundles. So the rule
 matters only when landing such an update any other way: never hand-apply one
 without running `npm run build` for every affected frontend.
 
@@ -90,7 +91,7 @@ worker:
 
 ```bash
 MESSAGE="Catch up to $(git rev-parse HEAD) per Step 7 of your worker guide, then report done again."
-WORKER_ID=$(sed -n 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
+WORKER_ID=$(sed -n -e 's/^worker_chat_id: *//p' -e 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
 python3 system/scripts/message_chat.py "$WORKER_ID" -m "$MESSAGE"
 ```
 
@@ -158,10 +159,10 @@ Only when the update touches any of these:
   `system/apps/files/frontend/`, `system/apps/routines/frontend/`,
   `system/apps/screen/frontend/`, `system/apps/style_guide/frontend/`,
   `system/apps/onboarding_checklist/frontend/`, `system/apps/system_monitor/frontend/`;
-- `system/libs/workspace_ui/`, `system/libs/workspace_layout/` or
-  `system/libs/workspace_themes/`: the shared library compiled into every
-  frontend, and the layout wire contract and theme library the critical apps
-  run;
+- `system/libs/workspace_ui/`, `system/libs/workspace_voice/`,
+  `system/libs/workspace_layout/` or `system/libs/workspace_themes/`: the
+  libraries compiled into the frontends, and the layout wire contract and
+  theme library the critical apps run;
 - `system/libs/ai_integration/`: the model-call runners the chat imports at
   start;
 - `system/package.json` or `system/package-lock.json`, whose change rebuilds
@@ -170,8 +171,9 @@ Only when the update touches any of these:
 Then take the `editing critical app <name>` lease for each critical app the
 update touches, as the `update-app` skill's careful flow does, and hold
 them through the apply. `<name>` is the app's `app.toml` name, so
-`system/apps/terminal_pty/` is `terminal-pty`. The six frontends above,
-`workspace_ui` and the npm files count as both `system_interface` and `chat`.
+`system/apps/terminal_pty/` is `terminal-pty`. The frontends above,
+`workspace_ui`, `workspace_voice` and the npm files count as both
+`system_interface` and `chat`.
 `workspace_layout` and `workspace_themes` each count as `system_interface`,
 `chat` and `terminal`. `ai_integration` counts as `chat`.
 
@@ -212,13 +214,11 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
     --merge-ref mngr/update-self --ff-only --target-ref "$REF"
 ```
 
-When the report names the worker's **built frontend bundles**, append one
-`--worker-bundle <app>=<path>` for each of the nine (`system_interface`,
-`chat`, `getting_started`, `files`, `routines`, `screen`, `style_guide`,
-`onboarding_checklist`, `system_monitor`), so
-the exact builds the worker validated are installed instead of a live build.
-The apply installs them only as a set (one `npm run build` emits them all),
-and builds live when any is missing or stale.
+When the report names the worker's **built frontend bundles**, append
+`--worker-tree <the work_dir it names>`, so the exact builds the worker
+validated are installed instead of a live build. The apply installs them only
+as a set (one `npm run build` emits them all), and builds live when any is
+missing or stale.
 
 That one command is the whole landing: it fast-forwards to the worker's
 branch, refreshes, rebuilds and restarts what the update changed, probes the
