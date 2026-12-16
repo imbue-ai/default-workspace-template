@@ -1024,8 +1024,9 @@ through the workspace that is not answering.
 A phone-sized viewport (at most 500px one way and 1000px the other) gets the phone layout
 (`frontend/src/views/phone/`, `docs/system/blueprint/desktop-interface/plan-phone-interface.md`)
 over the same store: a bar of home, a pill naming what is on screen, and the
-pinned chat's control, which shows the chat and, pressed again, goes back to
-what was on screen before it (a workspace with no pinned chat has plus there);
+chat's control, the workspace's avatar, which shows the chat and, pressed again,
+goes back to what was on screen before it (with no chat window to show it
+launches the chat app, and in a workspace with no chat app opens the start sheet);
 a home grid of the apps on the first desktop's wallpaper; a windows sheet listing
 every desktop's windows, what this phone showed first, led by a row that opens
 the start sheet; and a start sheet that is the launcher's menu made tappable.

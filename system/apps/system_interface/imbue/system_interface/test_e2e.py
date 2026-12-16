@@ -3833,7 +3833,8 @@ def _check_a_phone_and_a_laptop_share_the_windows(e2e_server: E2EServer, page: P
         assert _placements(e2e_server.base_url, laptop_client) == laptop_placements
         assert laptop_window not in _placements(e2e_server.base_url, phone_client)
 
-        phone.locator("[data-phone-new]").tap()
+        # This workspace has no chat app, so the bar's avatar has only the start sheet to open.
+        phone.locator("[data-phone-chat]").tap()
         field = phone.locator("[data-phone-start-field]")
         expect(field).to_have_attribute("placeholder", "Open an app or send a message")
         expect(field).not_to_be_focused()
@@ -3940,9 +3941,8 @@ def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Pa
             chat.tap()
             _phone_shows(phone, pinned["id"])
 
-            # The chat's control stands where the bar's plus would, so the start sheet opens from the windows sheet.
+            # The start sheet opens from the windows sheet.
             phone.locator("[data-phone-home]").tap()
-            expect(phone.locator("[data-phone-new]")).to_have_count(0)
             _phone_pill(phone).tap()
             phone.locator("[data-phone-open-something]").tap()
             field = phone.locator("[data-phone-start-field]")

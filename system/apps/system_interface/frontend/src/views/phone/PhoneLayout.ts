@@ -23,6 +23,7 @@ import {
   homeGridApps,
   isChatShown,
   openWindowCount,
+  phoneChatAppOf,
   phonePillOf,
   phoneReturnFromChat,
   pinnedChatWindowOf,
@@ -227,8 +228,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           onCloseAll: () => {
             isConfirmingCloseAll = openWindowCount(state) > 0;
           },
-          // The chat's control stands where the bar's plus would, so the start sheet is opened from here.
-          onOpenSomething: pinnedChatWindowOf(state) === null ? null : () => openStartSheet(store),
+          onOpenSomething: () => openStartSheet(store),
           onDismiss: () => store.openPhoneSheet(null),
         });
       case "start": {
@@ -284,6 +284,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
       // the window the phone lands on.
       const isHome = state.phone.shown?.kind === "home";
       const pinnedChat = pinnedChatWindowOf(state);
+      const chatApp = phoneChatAppOf(state);
       const bootFailure = store.getBootFailure();
       const thresholdPx = store.getMetrics().dragThreshold;
       const menuRows =
@@ -362,10 +363,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             ? null
             : m(PhoneBar, {
                 pill: phonePillOf(state),
-                chat:
-                  pinnedChat === null
-                    ? null
-                    : { window: pinnedChat, app: appByName(state, pinnedChat.app), isShown: isChatShown(state) },
+                chatName: chatApp?.display_name ?? null,
+                isChatShown: isChatShown(state),
                 count: openWindowCount(state),
                 avatar: state.avatar,
                 onHome: () => {
@@ -381,14 +380,19 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                   if (shownWindow !== null) openMenuAt({ kind: "window", windowId: shownWindow.id }, target);
                 },
                 onChat: () => {
-                  if (pinnedChat === null) return;
+                  // With no chat window to show, the chat app is launched as its home tile would launch it; a
+                  // workspace with no chat app has only the start sheet to offer.
+                  if (pinnedChat === null) {
+                    if (chatApp === null) openStartSheet(store);
+                    else void store.runHomeTile(chatApp.name);
+                    return;
+                  }
                   const next = isChatShown(state)
                     ? phoneReturnFromChat(state)
                     : ({ kind: "window", windowId: pinnedChat.id } as const);
                   if (next.kind === "home") reportTitlebar(true);
                   store.showOnPhone(next);
                 },
-                onNew: () => openStartSheet(store),
                 thresholdPx,
               }),
           m(Toasts, {

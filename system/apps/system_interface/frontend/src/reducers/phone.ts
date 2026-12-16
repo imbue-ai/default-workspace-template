@@ -59,6 +59,14 @@ export function phoneLanding(state: DesktopState): PhoneShown {
   return pinned === null ? { kind: "home" } : { kind: "window", windowId: pinned.id };
 }
 
+/** The app the bar's chat control stands for: the pinned chat window's, else, where no such window is there, the
+ *  first openable app that pins one; null in a workspace with no chat app at all. */
+export function phoneChatAppOf(state: DesktopState): AppRecord | null {
+  const pinned = pinnedChatWindowOf(state);
+  if (pinned !== null) return appByName(state, pinned.app) ?? null;
+  return openableApps(state).find((app) => app.pin !== null) ?? null;
+}
+
 /** Whether the pinned chat window is the page on screen. */
 export function isChatShown(state: DesktopState): boolean {
   const pinned = pinnedChatWindowOf(state);

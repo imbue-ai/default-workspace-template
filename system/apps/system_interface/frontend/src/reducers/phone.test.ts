@@ -20,6 +20,7 @@ import {
   homeGridApps,
   isChatShown,
   openWindowCount,
+  phoneChatAppOf,
   phoneLanding,
   phonePillOf,
   phoneReturnFromChat,
@@ -241,6 +242,19 @@ describe("the bar's chat control", () => {
     expect(isChatShown(phoneState(...shown("notes-1")))).toBe(false);
     expect(isChatShown(phoneState({ type: "phone_shown", shown: { kind: "home" } }))).toBe(false);
     expect(isChatShown(phoneState())).toBe(false);
+  });
+
+  it("stands for the pinned window's app, else an app that pins one, else none", () => {
+    expect(phoneChatAppOf(phoneState())?.name).toBe("chat");
+
+    // No pinned window yet (the desktops have not been read): the app that pins one is still the chat.
+    let unread = initialDesktopState("client-1", { isPhone: true, isTouch: true });
+    unread = reduceDesktopState(unread, { type: "apps_updated", apps: [docs, notes, chat, helper] });
+    expect(phoneChatAppOf(unread)?.name).toBe("chat");
+
+    let chatless = initialDesktopState("client-1", { isPhone: true, isTouch: true });
+    chatless = reduceDesktopState(chatless, { type: "apps_updated", apps: [docs, notes, helper] });
+    expect(phoneChatAppOf(chatless)).toBeNull();
   });
 
   it("goes back from the chat to the window shown before it", () => {

@@ -1761,6 +1761,15 @@ describe("a dialog's failed save", () => {
 describe("the switch to the phone layout", () => {
   recordResizeObservers();
 
+  // The bar draws the avatar from its first paint, before the workspace's design is read: until then it is the
+  // workspace's own character, a rig that asks the browser about motion, which jsdom cannot answer.
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })),
+    );
+  });
+
   /** A phone's store over the fake shell in hand, which a test fills before it asks for this. */
   function phoneStore(): DesktopStore {
     return new DesktopStore({
@@ -1812,12 +1821,38 @@ describe("the switch to the phone layout", () => {
     expect(rightClick().defaultPrevented).toBe(true);
   });
 
+  it("launches the chat app from the bar's avatar where no chat window is there, and opens the start sheet where there is no chat app", async () => {
+    const tapAvatar = async (): Promise<void> => {
+      (document.querySelector("[data-phone-chat]") as HTMLElement).click();
+      await settle();
+      m.redraw.sync();
+    };
+    // The desktop holds a docs window alone, and docs is the only app: there is no chat to show or to launch.
+    store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
+    m.redraw.sync();
+    expect(document.querySelector("[data-phone-new]")).toBeNull();
+    await tapAvatar();
+    expect(store.getState().phone.sheet).toBe("start");
+    expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([]);
+    pressEscape();
+
+    // A chat app with no window: the avatar launches it, as its home tile would.
+    offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
+    m.redraw.sync();
+    expect(document.querySelector("[data-phone-chat]")?.getAttribute("aria-label")).toBe("Show Chat");
+    await tapAvatar();
+    expect(store.getState().phone.sheet).toBeNull();
+    expect(api.calls.filter((call) => call.startsWith("launch:home:chat:"))).toHaveLength(1);
+  });
+
   it("toasts a failed start-sheet run, drawing nothing in the sheet, and keeps a text that did not go for its next opening", async () => {
     offerApps(api, socket, [appRecord("docs"), chatLikeAppRecord("chat")]);
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
     const openStartSheet = (): HTMLTextAreaElement => {
-      (document.querySelector("[data-phone-new]") as HTMLElement).click();
+      (document.querySelector("[data-phone-pill]") as HTMLElement).click();
+      m.redraw.sync();
+      (document.querySelector("[data-phone-open-something]") as HTMLElement).click();
       m.redraw.sync();
       return document.querySelector("[data-phone-start-field]") as HTMLTextAreaElement;
     };
@@ -1869,11 +1904,6 @@ describe("the switch to the phone layout", () => {
     /** A phone over a desktop holding a docs window and the pinned chat, framed by a chrome, once it has landed. */
     beforeEach(async () => {
       unmountViews();
-      // The workspace's own character is a rig that asks the browser about motion.
-      vi.stubGlobal(
-        "matchMedia",
-        vi.fn(() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })),
-      );
       chrome = { postMessage: vi.fn() };
       Object.defineProperty(window, "parent", { value: chrome, configurable: true });
       api = new FakeDesktopApi();
@@ -1900,7 +1930,6 @@ describe("the switch to the phone layout", () => {
       // With nothing recorded the phone lands on the chat, so its control is pressed and leads home.
       expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
       expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("shown");
-      expect(document.querySelector("[data-phone-new]")).toBeNull();
       tap("[data-phone-chat]");
       expect(store.getState().phone.shown).toEqual({ kind: "home" });
       expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("hidden");
@@ -1943,7 +1972,7 @@ describe("the switch to the phone layout", () => {
       expect(titlebarWanted()).toEqual([true, false, true, false, true]);
     });
 
-    it("opens the start sheet from the windows sheet, which the chat's control took the bar's plus from", () => {
+    it("opens the start sheet from the windows sheet", () => {
       tap("[data-phone-pill]");
       expect(document.querySelector("[data-phone-window-row]")).not.toBeNull();
       tap("[data-phone-open-something]");

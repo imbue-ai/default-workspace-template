@@ -80,7 +80,7 @@ export interface DesktopState {
 export type PhoneShown = { readonly kind: "home" } | { readonly kind: "window"; readonly windowId: string };
 
 /** The phone's sheets: the windows sheet the pill opens, and the start sheet its "Open something" row opens (the
- *  bar's plus, in a workspace with no pinned chat). */
+ *  bar's chat control too, in a workspace with no chat app). */
 export type PhoneSheet = "windows" | "start";
 
 export interface PhoneState {

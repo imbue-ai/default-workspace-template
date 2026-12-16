@@ -31,7 +31,7 @@ function mountSheet(
   query: string,
   onShow: (windowId: string) => void,
   shownWindowId: string | null = null,
-  onOpenSomething: (() => void) | null = null,
+  onOpenSomething: () => void = () => undefined,
 ): Element {
   return mountView(() =>
     m(WindowsSheet, {
@@ -111,7 +111,7 @@ describe("the windows sheet's row for the window on screen", () => {
 });
 
 describe("the windows sheet's way to the start sheet", () => {
-  it("leads the list with a row that opens it, where the bar has no plus", () => {
+  it("leads the list with a row that opens it", () => {
     const onOpenSomething = vi.fn();
     const root = mountSheet(rows(2), "", () => undefined, null, onOpenSomething);
 
@@ -124,10 +124,5 @@ describe("the windows sheet's way to the start sheet", () => {
     expect(row?.hasAttribute("data-phone-window-row")).toBe(false);
     row?.click();
     expect(onOpenSomething).toHaveBeenCalledOnce();
-  });
-
-  it("draws no such row where the bar's own plus opens it", () => {
-    const root = mountSheet(rows(2), "", () => undefined);
-    expect(root.querySelector("[data-phone-open-something]")).toBeNull();
   });
 });

@@ -3,7 +3,7 @@
  * only, in the order ``reducers/phone`` gives. A tap shows the window; each row's X closes it for everyone (the
  * pinned window has none, since it is never closed) and its kebab opens the window's menu. "Close all" closes
  * every other window after the owner confirms; past ``WINDOW_SEARCH_THRESHOLD`` windows a field filters the rows
- * by title and app. Where the bar has no plus, the list is led by a row that opens the start sheet.
+ * by title and app. The list is led by a row that opens the start sheet.
  */
 
 import m from "mithril";
@@ -37,8 +37,8 @@ export interface WindowsSheetAttrs {
   readonly onClose: (windowId: string) => void;
   readonly onMenu: (windowId: string, target: HTMLElement) => void;
   readonly onCloseAll: () => void;
-  /** Open the start sheet in this one's place; null where the bar's own plus does. */
-  readonly onOpenSomething: (() => void) | null;
+  /** Open the start sheet in this one's place. */
+  readonly onOpenSomething: () => void;
   readonly onDismiss: () => void;
 }
 
@@ -96,28 +96,26 @@ export const WindowsSheet: m.Component<WindowsSheetAttrs> = {
               }),
             ])
           : null,
-        onOpenSomething === null
-          ? null
-          : m(
-              "button",
-              {
-                type: "button",
-                "data-phone-open-something": "",
-                class: listRowClass({
-                  extra:
-                    "phone-window-row mx-2 flex h-(--desk-phone-row-height) shrink-0 items-center gap-3 pr-1 pl-2 text-left",
-                }),
-                onclick: onOpenSomething,
-              },
-              [
-                m(
-                  "span",
-                  { class: "flex size-(--desk-phone-row-icon) shrink-0 items-center justify-center text-content" },
-                  m.trust(glyph("plus", OPEN_SOMETHING_GLYPH_SIZE)),
-                ),
-                m("span", { class: "min-w-0 flex-1 truncate type-body text-content" }, START_SHEET_TITLE),
-              ],
+        m(
+          "button",
+          {
+            type: "button",
+            "data-phone-open-something": "",
+            class: listRowClass({
+              extra:
+                "phone-window-row mx-2 flex h-(--desk-phone-row-height) shrink-0 items-center gap-3 pr-1 pl-2 text-left",
+            }),
+            onclick: onOpenSomething,
+          },
+          [
+            m(
+              "span",
+              { class: "flex size-(--desk-phone-row-icon) shrink-0 items-center justify-center text-content" },
+              m.trust(glyph("plus", OPEN_SOMETHING_GLYPH_SIZE)),
             ),
+            m("span", { class: "min-w-0 flex-1 truncate type-body text-content" }, START_SHEET_TITLE),
+          ],
+        ),
         m(
           "div",
           { class: "phone-window-list min-h-0 flex-1 overflow-y-auto pt-1 pb-(--desk-phone-safe-bottom)" },
