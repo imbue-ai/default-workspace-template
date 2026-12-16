@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Final
 
@@ -150,7 +152,7 @@ def test_a_named_model_is_refused_without_running_grok(
     assert not launched_path.exists()
 
 
-def test_an_account_config_that_cannot_be_read_raises_a_provider_error_without_running_grok(
+def test_an_account_config_that_cannot_be_copied_raises_a_provider_error_without_running_grok(
     tmp_path: Path, stub_bin_dir: Path
 ) -> None:
     launched_path = tmp_path / "launched"
@@ -161,17 +163,42 @@ def test_an_account_config_that_cannot_be_read_raises_a_provider_error_without_r
     )
     account_dir = tmp_path / "account"
     account_dir.mkdir()
-    config = account_dir / "config.toml"
-    config.write_text('[models]\ndefault = "grok-build"\n')
-    config.chmod(0)
-    try:
-        with pytest.raises(
-            ProviderCallError, match="could not copy the account's grok config"
-        ):
-            _complete(account_dir)
-    finally:
-        config.chmod(0o600)
+    (account_dir / "config.toml").write_text('[models]\ndefault = "grok-build"\n')
+    # A zero file-size limit lets the scratch home be made but not the config's copy written, a stand-in for a
+    # full disk that works even as root (which reads past a chmod). It binds the whole process, so the call runs
+    # in a child of its own.
+    completion_in_a_child = f"""
+import resource
+import signal
+import tempfile
+from pathlib import Path
 
+from ai_integration.errors import ProviderCallError
+from ai_integration.harnesses.grok.runner import GrokRunner
+from ai_integration.harnesses.runner import HarnessCompletion
+
+# tempfile finds its directory by writing a probe file, which the limit would refuse.
+tempfile.gettempdir()
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (0, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
+completion = HarnessCompletion(
+    prompt="Plan Rome", system="Name this chat.", account_dir=Path({str(account_dir)!r}), model=None, timeout_seconds=8.0
+)
+try:
+    GrokRunner().complete(completion)
+except ProviderCallError as e:
+    raise SystemExit(str(e))
+"""
+
+    result = subprocess.run(
+        [sys.executable, "-c", completion_in_a_child],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == 1
+    assert "could not copy the account's grok config" in result.stderr
     assert not launched_path.exists()
 
 
