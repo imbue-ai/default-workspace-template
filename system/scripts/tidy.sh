@@ -59,6 +59,9 @@ if [ ! -x "$binary" ]; then
     tar -xzf "$staging/$archive" -C "$staging" tidy
     # Rename into place so a concurrent run never sees a partial binary.
     mv -f "$staging/tidy" "$binary"
+    # exec skips the EXIT trap, so clean up here.
+    rm -rf "$staging"
+    trap - EXIT
 fi
 
 exec "$binary" "$@"
