@@ -234,6 +234,12 @@ what this workspace records about an app its agent built or installed, which
   upgraded and who depends on it (`classify_lockfile_change`).
   `scope.list_changed_files` is the diff both `footprint` and `select-tests`
   read, and `select_tests_for_pass_scope` selects from a pass scope file.
+- `app_manifest.critical_reach`: the critical apps a change reaches, behind
+  `app-manifest critical-reach` (below). `read_critical_apps` gives each
+  critical app with everything whose change reaches it, `match_critical_reach`
+  matches paths against them, and `find_critical_reach` and
+  `find_critical_reach_for_diff` do both for paths or a diff. It follows the
+  runtime edges `workspace_graph.python_runtime_consumers` reads.
 - `app_manifest.user_apps`: `user_built_app_names(repo_root, registry)`, the
   apps the workspace's user built that the registry holds, and
   `has_user_built_app(repo_root, registry)`, whether it holds any: a row that is neither
@@ -657,6 +663,42 @@ over HTTP, a file one component writes and another reads) is invisible to the
 selection. When the consumer is an app, listing the path among its references
 (its manifest's `[[references]]` for a built-in app, its record's for a user
 app) is what makes a change to the path select it.
+
+## The critical apps a change reaches
+
+    app-manifest critical-reach PATH [PATH ...] [--repo-root DIR]
+    app-manifest critical-reach --diff-base REF [--diff-ref REF] [--repo-root DIR]
+
+`critical-reach` prints each critical app (`critical = true` in its manifest)
+that a change to the paths reaches, one line per app and what of it the change
+touched, judged by the tree at the repo root:
+
+    chat <- system/libs/workspace_profile (python dependency)
+    system_interface <- system/package-lock.json (npm root)
+
+It prints nothing when the change reaches no critical app. The app is its
+registered name, which its `editing critical app <name>` lease is named after.
+A path reaches an app through:
+
+- **own tree**: the app's own directory.
+- **program**: code its supervisord programs run from elsewhere: the package
+  declaring a console script a program's command runs out of `.venv/bin/`
+  (the terminal's pty origin runs the terminal package's), and a repo file a
+  command names, as its package (the OOM-tagging wrapper every program runs
+  under).
+- **python dependency**: a Python package that code, or a package inside the
+  app's directory, depends on through its `[project] dependencies`,
+  transitively. A dependency group or an extra is not installed for the app to
+  import, so neither counts here, though both select tests.
+- **npm dependency**: an npm package one of the app's own npm packages depends
+  on, transitively.
+- **npm root**: the npm root's files every bundle's build reads, for an app
+  whose own npm package builds a bundle.
+
+A directory path also reaches every source inside it. A manifest that does not
+load and says `critical = true`, or is not TOML, fails the command, since which
+apps are critical is then unknown. The update-app skill's careful flow routes,
+leases and freshness-checks a change by this command.
 
 ## Installing and building the frontends
 
