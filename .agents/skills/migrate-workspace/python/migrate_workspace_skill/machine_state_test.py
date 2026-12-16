@@ -43,6 +43,12 @@ def test_every_entry_the_state_readme_names_is_sorted() -> None:
     """data/.state/README.md is the workspace's inventory of its machine state. An entry it names that the
     migration has not sorted would reach every migrating user as a question."""
     readme = Path(__file__).resolve().parents[5] / "data" / ".state" / "README.md"
+    import os, subprocess
+    root = Path(__file__).resolve().parents[5]
+    print("DEBUG root", root, "data:", sorted(os.listdir(root / "data")) if (root / "data").exists() else "missing")
+    print("DEBUG .state:", sorted(os.listdir(root / "data" / ".state")) if (root / "data" / ".state").exists() else "missing")
+    print("DEBUG git:", subprocess.run(["git", "status", "--short", "--", "data"], cwd=root, capture_output=True, text=True).stdout[:2000])
+    print("DEBUG ls-files:", subprocess.run(["git", "ls-files", "--", "data"], cwd=root, capture_output=True, text=True).stdout[:2000])
     named = {
         match.group(1).split("/", 1)[0]
         for match in re.finditer(
