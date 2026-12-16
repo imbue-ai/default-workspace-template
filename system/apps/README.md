@@ -32,9 +32,10 @@ Built-in apps:
   `system/libs/onboarding_activity/`), each showing where it is when clicked,
   or for connecting data asking the agent for help, or starting the desktop's
   tour. Its desktop shortcut and launcher row come right after the chat's;
-  the shell opens it on the agent's first work and as the tour ends, by the
-  message type its manifest registers, and its window first shows at the
-  bottom-left of the desktop, where its manifest's `[window]` table says.
+  the shell opens it once the agent has worked for a while and as the tour
+  ends, by the message type its manifest registers, and its window first
+  shows at the bottom-left of the desktop, where its manifest's `[window]`
+  table says.
   Served on port 8070 by the `onboarding-checklist` package; it stores nothing.
 - `terminal/` - The terminal (ttyd over the web), including its named
   persistent sessions; a Python package with two entry points: `terminal-app`

@@ -4297,11 +4297,13 @@ def test_a_chat_changes_account_in_place_from_the_page(tmp_path: Path, page: Pag
         messenger = server.chat_state.agent_manager._messenger
         assert isinstance(messenger, RecordingMngrMessenger)
         wait_for(lambda: (FIXTURE_AGENT_ID, "Carry on on the other account") in messenger.sent, timeout=10.0)
-        # The pick reached the agent through the model bar's own commands before the message did.
-        assert messenger.sent[-4:] == [
+        # The pick reached the agent through the model bar's own commands, then the note of the move, then the
+        # message.
+        assert [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent[-5:]] == [
             (FIXTURE_AGENT_ID, "/model haiku"),
             (FIXTURE_AGENT_ID, "/effort high"),
             (FIXTURE_AGENT_ID, "/fast off"),
+            (FIXTURE_AGENT_ID, "<account-switch-note>"),
             (FIXTURE_AGENT_ID, "Carry on on the other account"),
         ]
         # The page keeps the transcript, no handoff node remains (the agent did not change), the held
@@ -5428,8 +5430,8 @@ def test_the_phone_keyboard_keeps_what_sat_just_above_the_composer_there(tmp_pat
         _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
 
 
-# the onboarding checklist, opened by the shell as the agent first works and as the tour ends, and asking the shell
-# and the chat for its pointers and the tour
+# the onboarding checklist, opened by the shell once the agent has worked a while and as the tour ends, and asking the
+# shell and the chat for its pointers and the tour
 
 _CHECKLIST_APP_NAME = "onboarding-checklist"
 _CHECKLIST_LABELS = [
@@ -5568,9 +5570,15 @@ def _size_the_page_for_the_tour(page: Page) -> None:
     page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
 
 
+# The shell's query parameter that sets how long the agent works before the checklist comes up by itself. The tests
+# here are about what comes up and what holds it back, so they have it come up as soon as the agent works; the
+# length of the wait is the shell's unit tests' to pin.
+_CHECKLIST_AT_ONCE_QUERY = "?checklist_wait_ms=0"
+
+
 def _land_on_the_desktop(page: Page, server: RunningWorkspace) -> None:
     _size_the_page_for_the_tour(page)
-    _land(page, server)
+    _land(page, server, _CHECKLIST_AT_ONCE_QUERY)
 
 
 def _start_the_tour(page: Page) -> Locator:
@@ -6123,9 +6131,9 @@ def _put_an_agent_to_work(server: RunningWorkspace) -> None:
 def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left_and_no_tour(
     tmp_path: Path, page: Page
 ) -> None:
-    """In a new workspace, the first time an agent goes to work the checklist's window opens at the desktop's
-    bottom-left, fitted to its list and in front, and no tour card shows. The workspace's record says the checklist
-    was offered and no tour seen."""
+    """In a new workspace whose shell has no checklist wait, the first time an agent goes to work the checklist's
+    window opens at the desktop's bottom-left, fitted to its list and in front, and no tour card shows. The
+    workspace's record says the checklist was offered and no tour seen."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is False
@@ -6145,6 +6153,75 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
             "is_checklist_offered": True,
         }
         page.screenshot(path=str(tmp_path / "checklist-on-the-agents-first-work.png"))
+
+
+# The shell's query parameter for how long the agent works before the checklist comes up (``checklistWaitFromSearch``).
+_CHECKLIST_WAIT_QUERY_PARAM = "checklist_wait_ms"
+
+# The window whose page frame holds the shell document's focus, or null when no page's frame does.
+_WINDOW_OF_THE_ACTIVE_FRAME_JS = "() => document.activeElement?.getAttribute('data-live-page') ?? null"
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_coming_up_by_itself_leaves_the_keyboard_in_the_chat_composer(
+    tmp_path: Path, page: Page
+) -> None:
+    """Someone typing a follow-up in the chat as the checklist comes up by itself keeps typing into the composer:
+    every key pressed before, while and after the checklist's window appears lands there, with no click, and the
+    checklist stands in front of the chat window it overlaps."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _size_the_page_for_the_tour(page)
+        query = urllib.parse.urlencode(
+            {"open": f"{CHAT_APP_NAME}:{_FIXTURE_ROOT_PATH}", _CHECKLIST_WAIT_QUERY_PARAM: "3000"}
+        )
+        _land(page, server, "?" + query)
+        textbox = _chat(page).locator(".message-input-textbox")
+        expect(textbox).to_be_editable(timeout=15000)
+        textbox.fill("Build me a tracker")
+        textbox.press("Enter")
+        expect(textbox).to_have_value("")
+        _put_an_agent_to_work(server)
+        textbox.click()
+        chat_frame = _chat_frame(page)
+
+        def has_keyboard_in_composer() -> bool:
+            # ``hasFocus``: the page holds the keyboard, which its own active element alone does not say.
+            return bool(
+                chat_frame.evaluate(
+                    "() => document.hasFocus() && document.activeElement?.classList.contains('message-input-textbox')"
+                )
+            )
+
+        assert has_keyboard_in_composer()
+        chat_window_id = page.evaluate(_WINDOW_OF_THE_ACTIVE_FRAME_JS)
+        assert chat_window_id is not None
+        # Typed a key at a time, as a person types, until the shell has opened the checklist's window and on after.
+        typed = ""
+        while len(_app_windows(server, _CHECKLIST_APP_NAME)) == 0:
+            assert len(typed) < 400, "the checklist never came up while typing"
+            page.keyboard.type("a")
+            typed += "a"
+            page.wait_for_timeout(50)
+        checklist_id = _checklist_window_id(server)
+        for letter in " as it came up":
+            page.keyboard.type(letter)
+            typed += letter
+            page.wait_for_timeout(50)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        page.keyboard.type(" and after")
+        typed += " and after"
+
+        expect(textbox).to_have_value(typed)
+        assert has_keyboard_in_composer()
+        assert page.evaluate(_WINDOW_OF_THE_ACTIVE_FRAME_JS) == chat_window_id
+        chat_box = _box(page.locator(f'[data-window-id="{chat_window_id}"]'))
+        checklist_box = _box(page.locator(f'[data-window-id="{checklist_id}"]'))
+        assert chat_box["left"] < checklist_box["right"] and checklist_box["top"] < chat_box["bottom"]
+        # In front still, with no click: the keyboard in the chat's page raised nothing back over it.
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert page.evaluate(_WINDOW_IS_IN_FRONT_JS, checklist_id) is True
+        page.screenshot(path=str(tmp_path / "checklist-up-while-typing-in-the-chat.png"))
 
 
 @_needs_the_checklist_frontend
@@ -6293,7 +6370,8 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
 ) -> None:
     """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
     tour's first card and opens no checklist. Exit puts the tour away and opens none either; the checklist comes with
-    the agent's next work, as it would have had no tour been asked for."""
+    the agent's next stretch of work, as it would have had no tour been asked for (at once here, where the shell's
+    checklist wait is none)."""
     with _new_onboarding_workspace(tmp_path) as server:
         first_run_chat_id = _land_mid_first_conversation(page, server)
 
