@@ -126,6 +126,30 @@ def test_a_grok_that_outlives_its_timeout_raises_a_timeout_error(
         _complete(tmp_path / "account", timeout_seconds=1.0)
 
 
+def test_a_named_model_is_refused_without_running_grok(
+    tmp_path: Path, stub_bin_dir: Path
+) -> None:
+    launched_path = tmp_path / "launched"
+    write_stub_executable(
+        stub_bin_dir,
+        "grok",
+        f"import pathlib\npathlib.Path({str(launched_path)!r}).touch()\n",
+    )
+
+    with pytest.raises(ProviderCallError, match="default model, not grok-4.7"):
+        GrokRunner().complete(
+            HarnessCompletion(
+                prompt="Plan Rome",
+                system="Name this chat.",
+                account_dir=tmp_path / "account",
+                model="grok-4.7",
+                timeout_seconds=8.0,
+            )
+        )
+
+    assert not launched_path.exists()
+
+
 def test_a_result_that_ended_its_turn_is_the_answer() -> None:
     assert parse_grok_print_result(_SUCCESS_RESULT).text == "Rome trip"
 

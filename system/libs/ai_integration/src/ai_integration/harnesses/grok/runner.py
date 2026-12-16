@@ -150,9 +150,13 @@ def parse_grok_print_result(stdout: str) -> HarnessAnswer:
 
 
 class GrokRunner(FrozenModel, HarnessRunner):
-    """``grok -p`` from a scratch home holding a copy of the account's config, every tier on its default model."""
+    """``grok -p`` from a scratch home holding a copy of the account's config, on the account's default model."""
 
     def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        if completion.model is not None:
+            raise ProviderCallError(
+                f"grok -p runs only on the account's default model, not {completion.model}"
+            )
         with tempfile.TemporaryDirectory(prefix="grok_completion_") as scratch:
             grok_home = Path(scratch) / "home"
             work_dir = Path(scratch) / "work"
