@@ -21,6 +21,16 @@ vi.mock("./models/Chats", () => ({
   addChatsUpdatedListener,
   addHeldSendFailedListener: () => undefined,
 }));
+// The composer's module brings in the whole chat page, which every test's fresh import of the shell module would
+// evaluate again; the shell only calls into its composer.
+const focusComposerUnasked = vi.fn(() => false);
+vi.mock("./views/MessageInput", () => ({
+  focusComposerUnasked,
+  prependToComposer: vi.fn(),
+  raiseFailureNotice: vi.fn(),
+  setComposerHint: vi.fn(),
+  stopDictationWhenHidden: vi.fn(),
+}));
 vi.mock("./presence", () => ({
   startPresenceReporting: vi.fn(),
   reportPresence: vi.fn(),
@@ -32,13 +42,6 @@ const ensureParticipants = vi.fn(() => Promise.resolve());
 vi.mock("./models/Participants", () => ({ ensureParticipants }));
 const rereadNextStepSuggestions = vi.fn();
 vi.mock("./models/Suggestions", () => ({ rereadNextStepSuggestions }));
-const raiseFailureNotice = vi.fn();
-const focusComposerUnasked = vi.fn(() => false);
-vi.mock("./views/MessageInput", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./views/MessageInput")>()),
-  raiseFailureNotice,
-  focusComposerUnasked,
-}));
 
 import { CHAT_ON_SCREEN, PROVIDER_CHOOSER_ON_SCREEN } from "@imbue/workspace-ui/src/embed";
 import { SHELL_HANDSHAKE, SHELL_HIDDEN, SHELL_LOCATION, SHELL_SHOWN } from "@imbue/workspace-ui/src/app_contract";
@@ -623,6 +626,31 @@ describe("whether the chrome said it relays no provider sign-in", () => {
   });
 });
 
+describe("whether the chrome said it grants the microphone on request", () => {
+  const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
+
+  it("is no until a handshake says so, and follows the chrome's own word after it", async () => {
+    const parent = framed();
+    vi.resetModules();
+    const shell = await import("./shell");
+    const microphone = await import("./models/microphoneRequest");
+    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver(HANDSHAKE, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(true);
+
+    deliver(CAPABILITIES, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver({ ...CAPABILITIES, grantsMicrophoneOnRequest: true }, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(true);
+  });
+});
+
 describe("the chat's suggestions when its page is shown again", () => {
   it("are read again when the shell shows the page", async () => {
     const parent = framed();
@@ -712,7 +740,7 @@ describe("startChatOnAccount", () => {
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
 
-    await startChatOnAccount("agent-1", "account-1");
+    await startChatOnAccount("account-1");
 
     // The create names the client the shell's handshake gave this page: a person asked for the chat.
     expect(createChat).toHaveBeenCalledWith("", "account-1", "", null, "client-1");
@@ -729,37 +757,29 @@ describe("startChatOnAccount", () => {
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
 
-    await startChatOnAccount("agent-1", "account-1");
+    await startChatOnAccount("account-1");
 
     expect(createChat).toHaveBeenCalledWith("", "account-1", "", null, "client-1");
   });
 
-  it("passes a first message through and reports whether the chat opened", async () => {
+  it("passes a first message through", async () => {
     const parent = framed();
     const { connectChatToShell, startChatOnAccount } = await loadShell();
     connection = connectChatToShell("agent-1", { isPresenceReported: false, path: "/agent-1" });
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
-    expect(await startChatOnAccount("agent-1", "account-1", "Carry on here")).toBe(true);
+    await startChatOnAccount("account-1", "Carry on here");
     expect(createChat).toHaveBeenCalledWith("", "account-1", "Carry on here", null, "client-1");
-
-    createChat.mockRejectedValueOnce(new Error("no usable account"));
-    expect(await startChatOnAccount("agent-1", "account-1", "Carry on here")).toBe(false);
   });
 
-  it("tells the user when the create fails rather than opening nothing silently", async () => {
+  it("hands a refused create back to the caller to tell, opening nothing", async () => {
     const parent = framed();
     const { connectChatToShell, startChatOnAccount } = await loadShell();
     connection = connectChatToShell("agent-1", { isPresenceReported: false, path: "/agent-1" });
     createChat.mockRejectedValueOnce(new Error("no usable account"));
 
-    await startChatOnAccount("agent-1", "account-1");
+    await expect(startChatOnAccount("account-1")).rejects.toThrow("no usable account");
 
-    // In the notice of the chat the button was pressed in.
-    expect(raiseFailureNotice).toHaveBeenCalledWith("agent-1", {
-      title: "Couldn't start a new chat",
-      detail: "no usable account",
-    });
     expect(parent.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "shell:open" }), "*");
   });
 });

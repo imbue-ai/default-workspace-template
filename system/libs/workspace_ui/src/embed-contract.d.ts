@@ -9,6 +9,8 @@ declare module "@minds/embed-contract" {
 
   export const OPEN_REQUEST_MODAL: "minds:open-request-modal";
   export const OPEN_HELP: "minds:open-help";
+  // The longest errorDetails OPEN_HELP takes (contract v22). Probed like PERMISSION_RESOLUTIONS below.
+  export const MAX_HELP_ERROR_DETAILS_LENGTH: number;
   export const OPEN_AI_KEYS_PAGE: "minds:open-ai-keys-page";
   export const BRING_APP_TO_FRONT: "minds:bring-app-to-front";
   export const CLOSE_ACTIVE_TAB: "minds:close-active-tab";
@@ -62,6 +64,8 @@ declare module "@minds/embed-contract" {
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.
   export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings";
+  // Asking the chrome for the microphone it held back from the frame (contract v24). Probed like the ones above.
+  export const REQUEST_MICROPHONE: "minds:request-microphone";
 
   export const REQUEST_ID_PATTERN: RegExp;
   export const AGENT_ID_PATTERN: RegExp;

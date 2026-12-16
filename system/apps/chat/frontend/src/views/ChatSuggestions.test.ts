@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   events: [] as unknown[],
   isTranscriptLoaded: true,
   submitSuggestion: vi.fn(),
-  focusComposer: vi.fn(() => true),
   opensWorkspaceSettings: false,
   openWorkspaceSettings: vi.fn(),
   showsCoachMarks: true,
@@ -40,7 +39,6 @@ vi.mock("../shell", () => ({
 }));
 vi.mock("./MessageInput", () => ({
   submitSuggestion: mocks.submitSuggestion,
-  focusComposer: mocks.focusComposer,
 }));
 
 import type { ChatSettings } from "../models/ChatSettings";
@@ -225,7 +223,6 @@ beforeEach(() => {
   mocks.opensWorkspaceSettings = false;
   mocks.showsCoachMarks = true;
   mocks.submitSuggestion.mockClear();
-  mocks.focusComposer.mockClear();
   mocks.openWorkspaceSettings.mockClear();
   mocks.openShareSettingsWithCoachMark.mockClear();
   // The chat list frames the page, and draws the coach mark at its New chat button.
@@ -463,20 +460,17 @@ describe("a click on a new-chat suggestion", () => {
     expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Can you help me connect my data?");
   });
 
-  it("points a coach mark at the page's own composer for building an app", async () => {
+  it("sends the chat's agent a request for help building an app, as a picked suggestion is sent", async () => {
     stored.offered = { suggestions: [BUILD_APP] };
     resetNewChatSuggestionsForTests();
     await drawAndSettle();
-    const textbox = document.createElement("textarea");
-    textbox.className = "message-input-textbox";
-    document.body.appendChild(textbox);
 
     clickPill("new_chat", BUILD_APP.label);
+    await settle();
 
-    expect(document.querySelector(".coach-mark .coach-mark-text")?.textContent).toBe(
-      "Provide some context on a problem you're facing and tell the agent to build an app to help with it.",
-    );
-    expect(mocks.focusComposer).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledTimes(1);
+    expect(mocks.submitSuggestion).toHaveBeenCalledWith(CHAT, "Can you help me build an app?");
+    expect(document.querySelector(".coach-mark")).toBeNull();
   });
 });
 

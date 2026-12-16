@@ -15,6 +15,8 @@ dependencies = [
     "loguru>=0.7",
     "pydantic>=2.0",
     "tomlkit>=0.12",
+    # The update's run record, which a pause for the update holds only while it names a run under way.
+    "workspace-update-control",
 ]
 
 [project.scripts]
@@ -29,7 +31,7 @@ dev = [
     "pytest>=8.0",
     "inline-snapshot>=0.13",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
@@ -46,4 +48,4 @@ ignore = ["E501"]
 force-single-line = true
 case-sensitive = true
 order-by-type = false
-known-first-party = ["routines", "imbue", "app_manifest", "chat_background_tasks"]
+known-first-party = ["routines", "imbue", "app_manifest", "chat_background_tasks", "workspace_update_control"]

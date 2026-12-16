@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recordingFailureConnection, refusedWith } from "../testing/failures";
 import { desktopRecord } from "../testing/records";
 import { WallpaperChooserDialog, isSameWallpaper } from "./WallpaperChooserDialog";
 import type { WallpaperChooserDialogAttrs } from "./WallpaperChooserDialog";
@@ -16,6 +17,10 @@ function render(overrides: Partial<WallpaperChooserDialogAttrs> = {}): Wallpaper
   const attrs: WallpaperChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
     wallpapers: [HARBOUR, DAWN],
+    loadError: null,
+    failureConnection: recordingFailureConnection(),
+    onRetry: vi.fn(),
+    onFailure: vi.fn(),
     onPick: vi.fn(async () => undefined),
     onAddWallpaper: vi.fn(),
     onGenerateWallpaper: vi.fn(),
@@ -76,11 +81,14 @@ describe("WallpaperChooserDialog", () => {
     expect(attrs.onPick).not.toHaveBeenCalled();
   });
 
-  it("shows the shell's refusal of a pick and goes back to the desktop's own wallpaper", async () => {
-    render({ onPick: vi.fn(async () => Promise.reject(new Error("no such wallpaper"))) });
+  it("hands a refused pick to the shell to toast, draws nothing of it, and goes back to the desktop's own wallpaper", async () => {
+    const refusal = refusedWith(500, null, "boom");
+    const attrs = render({ onPick: vi.fn(async () => Promise.reject(refusal)) });
     press("bundled:dawn");
     await settled();
-    expect(card().textContent).toContain("no such wallpaper");
+    expect(attrs.onFailure).toHaveBeenCalledWith("The wallpaper couldn't be saved", refusal);
+    expect(card().querySelector("[role=alert], .see-details")).toBeNull();
+    expect(card().textContent).not.toContain("couldn't");
     expect(pressed()).toEqual(["default"]);
   });
 

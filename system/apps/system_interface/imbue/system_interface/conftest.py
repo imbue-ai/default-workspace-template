@@ -9,6 +9,7 @@ from collections.abc import Generator
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from typing import Final
 
 import pytest
 from flask import Flask
@@ -115,14 +116,25 @@ def browser_type(playwright: Playwright) -> BrowserType:
     return playwright.chromium
 
 
+# What a ``fake_microphone`` test's browser is launched with: Chromium's own stand-in for an audio input, and its
+# answer of yes to the browser's question about it, so that a page a frame lets listen opens a microphone on a
+# host that has none and asks nobody.
+_FAKE_MICROPHONE_BROWSER_ARGS: Final[tuple[str, ...]] = (
+    "--use-fake-device-for-media-stream",
+    "--use-fake-ui-for-media-stream",
+)
+
+
 @pytest.fixture
-def browser_type_launch_args(pytestconfig: pytest.Config) -> dict[str, Any]:
+def browser_type_launch_args(pytestconfig: pytest.Config, request: pytest.FixtureRequest) -> dict[str, Any]:
     # Mirrors pytest-playwright's upstream browser_type_launch_args body
     # (see .venv/.../pytest_playwright/pytest_playwright.py `browser_type_launch_args`).
     # Do not add `device` here -- that's a context-level option consumed by
     # browser_context_args in upstream, not a valid kwarg for
     # browser_type.launch(), which would raise TypeError.
     launch_options: dict[str, Any] = {}
+    if request.node.get_closest_marker("fake_microphone") is not None:
+        launch_options["args"] = list(_FAKE_MICROPHONE_BROWSER_ARGS)
     headed = pytestconfig.getoption("--headed", default=False)
     if headed:
         launch_options["headless"] = False

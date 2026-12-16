@@ -144,6 +144,10 @@ _LEGACY_MAIN_BRANCH_SIGNAL = STATE_DIR / "initial_chat_created"
 # ``DEFAULT_STATE_DIRECTORY``, spelled out rather than imported to keep this first-boot program's
 # dependencies minimal.
 OFFER_TOUR_SIGNAL = STATE_DIR / "system_interface" / "offer_tour"
+# Tells the system interface this workspace began on a build that logs its owner's first arrival, so it may write
+# ``owner_arrived``. ``offer_tour`` cannot say that: builds from before that event wrote it too. A workspace that
+# already existed never gets it. The name is system_interface's ``LOG_OWNER_ARRIVAL_FILENAME``.
+LOG_OWNER_ARRIVAL_SIGNAL = STATE_DIR / "system_interface" / "log_owner_arrival"
 # Tells the chat app that this workspace owes its owner a welcome chat (its
 # ``first_boot_welcome.OWES_WELCOME_CHAT_RELATIVE_PATH``), which that app opens and then removes this.
 OWE_WELCOME_CHAT_SIGNAL = STATE_DIR / "chat" / "owes_welcome_chat"
@@ -265,6 +269,16 @@ def _offer_tour_on_first_boot() -> None:
     if _is_main_branch_initialized():
         return
     _touch(OFFER_TOUR_SIGNAL)
+
+
+def _log_owner_arrival_on_first_boot() -> None:
+    """Mark a workspace booting for the first time as one whose owner's first arrival the system interface logs.
+
+    Must run before ``_initialize_workspace_main_branch``, as the tour's signal must.
+    """
+    if _is_main_branch_initialized():
+        return
+    _touch(LOG_OWNER_ARRIVAL_SIGNAL)
 
 
 def _owe_welcome_chat_on_first_boot() -> None:
@@ -1234,8 +1248,8 @@ def main() -> None:
 
     # Every boot, not once: `pool_bake` unsets the repo identity on finalize and expects the
     # adopted workspace to supply it again. Only-if-unset, so it never overwrites the user's.
-    # Then, on a first boot only, mark the workspace new so the shell offers its tour and the
-    # chat app opens its welcome chat.
+    # Then, on a first boot only, mark the workspace new so the shell offers its tour and logs
+    # its owner's first arrival, and the chat app opens its welcome chat.
     # Then commit the rsynced template and put the work_dir on `main`. Its OWN one-shot
     # signal: "does this workspace have a main branch" and "does it have a chat" are
     # different questions with different answers, so they cannot share one.
@@ -1244,6 +1258,7 @@ def main() -> None:
     ):
         _ensure_git_identity()
         _offer_tour_on_first_boot()
+        _log_owner_arrival_on_first_boot()
         _owe_welcome_chat_on_first_boot()
         _initialize_workspace_main_branch()
 

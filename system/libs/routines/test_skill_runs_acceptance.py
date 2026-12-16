@@ -55,6 +55,7 @@ from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.runner import Runner
 from routines.state import FileStateStore
+from routines.testing import update_watch_of
 
 pytestmark = [pytest.mark.acceptance, pytest.mark.real_claude]
 
@@ -188,6 +189,7 @@ def test_a_skill_routines_second_run_answers_its_own_skill_knowing_nothing_of_th
                     ),
                     notifier=notifier,
                     clock=clock,
+                    update_watch=update_watch_of(git_paths),
                 )
 
                 _commit_skill(workspace, f"{MADE_UP_WORD_FIRST_ASK}: {word}. Answer with the word alone.")

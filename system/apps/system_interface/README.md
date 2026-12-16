@@ -39,9 +39,11 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one). The shortcut of an app
-  that is internal at the moment (a UI sketch's app while its frame is up) is
-  not drawn, and is drawn again once the app is an ordinary one.
+  when it has none) or `new` mode (always open one). An internal app gets no
+  shortcut, and a shortcut a desktop already holds of an app that is internal
+  at the moment is not drawn, and is drawn again once the app is an ordinary
+  one. A new app built through `build-app` is internal until it goes real, so
+  its shortcut is added then.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -76,7 +78,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `/api/browsers/<browser>/arrive` a page posts first, and
   `/api/browsers/<browser>/client`, which a page whose arrival failed asks
   which client it is), client activity
-  (`/api/client-activity`), the inventory (`/api/inventory`), each client's
+  (`/api/client-activity`, and the chat app's provider and first-conversation
+  reports and the page's own onboarding reports, `/api/provider-activity`,
+  `/api/first-chat-activity` and `/api/onboarding-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
   (`/api/clients/<client>/shown`, which only the phone layout posts, so the
@@ -177,20 +181,27 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - The show-around tour's record (`GET` and `POST /api/tour`, `{"is_seen",
   "resume_card_id", "is_finished", "is_checklist_offered"}`): whether the tour
   of the desktop (`frontend/src/model/tourCards.ts`) has run in this
-  workspace, the id of the card it resumes at, whether it has nothing left to
+  workspace, the id of the card a tour was to resume at (which only a
+  release whose tour the agent's reply paused wrote: the page reads past it
+  and writes `null`), whether it has nothing left to
   show, and whether the shell has put the onboarding checklist on screen by
-  itself. A tour that waits to resume is not finished. A record written with
+  itself. A record written with
   `is_finished` true also sets the `tour_finished` marker (see the state
   paragraph below), which outlives a later record that asks for the tour
-  again. The first time the agent of a new workspace (one the bootstrap
-  marked with `offer_tour` on its first boot) goes to work, the page has the
-  onboarding checklist put on screen, once per workspace (so the owner has
-  something to try while waiting for a reply; the page's `tour_start_ms`
-  query parameter makes it wait for a task that is taking a while instead).
+  again. Once the agent of a new workspace (one the bootstrap marked with
+  `offer_tour` on its first boot) has worked for 15 seconds without a break,
+  the page has the onboarding checklist put on screen, once per workspace (so
+  the owner has something to try while waiting for a reply): a reply that
+  finishes sooner brings up nothing, and the next one waits again from the
+  start, so a workspace whose replies are all quick gets the checklist only
+  from its desktop shortcut, the launcher or the tour's end. The page's
+  `checklist_wait_ms` query parameter sets another wait for that visit. The
+  tour's own begin below waits for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
-  the tour has never run; the agent answering interrupts it, and the next
-  time the agent works it resumes from the card that would have come next.
+  the tour has never run; only an older build's welcome offered that pick, so
+  today the tour runs from the checklist or the launcher. A tour on screen stays there whatever the agent
+  does: the person taking it ends it, with Done or Exit.
   An agent is at work while the avatar's status says so or a page the shell
   frames does (`frontend/src/model/agentWorking.ts`): the status follows
   mngr's agent events, which are prompt only for an agent that reports its
@@ -207,15 +218,29 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   sooner than its chat page can say that conversation is under way, and a
   shell with no chat window on screen is never told. When a page says that
   conversation is over, or the wait ends with no page having spoken, the
-  shell acts right then if an agent is already at work, and with the next
-  work otherwise, while a word dropped with its page only stops holding it.
+  shell acts right then if an agent is already at work (the checklist's wait
+  starting there), and with the next work otherwise, while a word dropped
+  with its page only stops holding it.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
-  in a pulled-out window. Each card points an arrow at what it is about. A
-  card the avatar says stands beside the avatar, as a speech bubble. A card
+  in a pulled-out window. The tour only goes forward: a card has Exit and
+  Next, the last one Done alone. Each card is a speech bubble in an outline
+  of every hue, turning slowly, with a tail joined to it that points at what
+  the card is about; from one card to the next, where motion is welcome, the
+  bubble travels to the next card's place and takes its size, the last
+  card's words fading out as it sets off and the next card's coming in, with
+  the tail and the ring, once it is there. A card holds a title, a short
+  description, and what it carries under them: the row of service logos
+  (Imbue Studio's own icon set, fetched with the mngr assets), a code that
+  opens the workspace on a phone (the shell app's sharing address; a
+  workspace with none is told how to get one instead), or a link out with a
+  code to follow it from a phone. A
+  card the avatar says stands beside the avatar. A card
   about a control of the Imbue Studio chrome asks the chrome to ring it
-  (`minds:highlight-chrome`) and stands under it, its arrow at where the
+  (`minds:highlight-chrome`; once the card's bubble has arrived, when it
+  travelled there, `frontend/src/model/chromeRing.ts`) and stands under it,
+  its arrow at where the
   chrome says the control is (`minds:locate-chrome-anchor`, answered with
   `minds:chrome-anchor-box`; the shell asks about every control as the
   tour's box comes up and every 400 ms while it is up). A chrome that does
@@ -236,9 +261,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (minimized, or pulled out), the avatar says the card and nothing is ringed.
   The page records the tour as finished as its last card shows and when Exit
   is pressed, and the owner's page does so for a record that reads seen with
-  nothing to resume, when it is a page the tour could begin on (the desktop
-  layout, not a pulled-out window). As the last card shows, and when
-  Exit is pressed on a card before it, the page writes the record and
+  no tour on screen, when it is a page the tour could begin on (the desktop
+  layout, not a pulled-out window). Exit puts the tour away and brings
+  nothing up in its place; a checklist the shell has yet to put up comes with
+  a later stretch of the agent's work, after the wait above. As the last card shows, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
   the checklist reads its tour item done. The relay asks the shell to start
   the checklist's app first when it is stopped, and to wait for it, so a
@@ -249,8 +275,12 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   says its windows first open (the desktop's bottom-left corner), and one
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
-  The last card and the exit badge stand above the launcher field, their
-  arrow at it, which puts them over the checklist window while they are up.
+  It comes in front without taking the keyboard from another window's page
+  or a field of the shell's own, so somebody typing in the chat keeps typing
+  there; with nothing holding the keyboard, its page takes it as any raised
+  window's does (the page layer's `leaveKeyboardWhileShowing`).
+  The last card stands above the launcher field, its tail at it, which puts
+  it over the checklist window while it is up, and rings the field.
   The shell holds the message's type, never an app's name, nothing happens
   when no app registered it, and a relay that fails is logged to the console
   with no notice.
@@ -283,9 +313,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   agent's avatar (`target: "avatar"`), beside it with its arrow at it, whose
   window the shell first brings forward. It is drawn in the tour's box: while
   the tour shows nothing, in place of a coach card that is up, and in place of
-  the tour's last card or its exit badge, which it closes as that card's own
-  button would. During any other tour card, or the pause notice, it is
-  dropped, and it gives way to a tour that starts. The phone layout and a
+  the tour's last card, which it closes as Done would. During any other tour
+  card it is dropped, and it gives way to a tour that starts. The phone layout and a
   pulled-out window's own shell draw no such box, so a request there is
   dropped. A text that is empty or longer than 500 characters, or a place
   that is not exactly one the shell knows, is dropped. The shell names no app
@@ -296,16 +325,35 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
-offered), `placements/<desktop>/<client>.json`,
+offered), `shortcut_names.json` (what each shortcut's app and launch path were
+called while the app was registered), `placements/<desktop>/<client>.json`,
 `window_paths/<client>.json` (a client's own paths for independent windows),
 `clients.json`, `users.json` (the desktop made for each visiting user),
 `visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
-`avatar_selection.json`, and the client-activity
+`avatar_selection.json`, `onboarding_facts.json` (the onboarding facts already
+written to the log below, so each is written once), and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
-reads). Wallpapers are listed from `static/wallpapers/` (bundled) and
+reads). Beside messages and desktop switches the log records every window
+opened and closed and input in a window once a minute, each saying whether its
+client is the owner's (`is_owner`), and what was done with the
+onboarding surfaces: how the show-around tour ran, which entry of the
+onboarding checklist was clicked, which tile,
+template or app of Getting Started was used, the first run's provider page shown and left, an AI
+provider connected or removed (with the account's number among its lane's and
+whether its credential is a subscription's or an API key), and which
+suggestion of the first conversation was picked, by its fixed id. The shell also writes three facts itself, each
+once per workspace: an onboarding item becoming done (`checklist_item_done`,
+found as the shell starts, on a change of the registry or of the onboarding
+markers, which it watches, and as a client arrives), an app the user built
+first registered as one a person can open (`user_app_built`), and the owner's
+first arrival (`owner_arrived`, only in a workspace whose first boot left
+`log_owner_arrival`; one an update brought to this release never writes it). Those events hold members of fixed sets and
+short identifiers only (an app, a card's id, a kind of provider, a count),
+never a path, a title, text a person typed, or an account's name
+(`docs/system/blueprint/desktop-interface/contracts.md` section 6). Wallpapers are listed from `static/wallpapers/` (bundled) and
 `data/.apps/system_interface/wallpapers/` (files the user adds); avatar designs
 an agent registers live in `data/.apps/system_interface/avatars/catalog.json`
 beside the seven bundled ones (`docs/system/avatar-designs.md`). Presence lives
@@ -517,7 +565,8 @@ closes every window of the app and stops it at once; critical apps offer
 nothing there and are never stopped or parked.
 The stop and start routes remain for agents. A framed page reaches the shell only
 through the contract module (`shell:open`, `shell:focused`, `shell:location`,
-`shell:capabilities`, `shell:start-with-text`); a page that reports the path it is showing gets it
+`shell:capabilities`, `shell:start-with-text`, `shell:ask-agent`,
+`shell:report-bug`, ...); a page that reports the path it is showing gets it
 stored on its window and reopens there, one that declared `navigation`
 is sent `shell:navigate` when an agent points its window elsewhere, and one
 that declared `closeChord` keeps its window on the close chord (it is only sent
@@ -786,8 +835,31 @@ chrome's own. The chat app answers the chat about the app: the one labelled
 titled "<App display name> Chat", made with both on the default provider when
 there is none (so the chat app's own windows open "Chat Chat"), with a pending
 intake whose `hint` the chat root puts on the composer as its placeholder, "How
-do you want to change <App>?", and focuses. The shell names no app in any of
-this.
+do you want to change <App>?", and focuses. A page's ask (`shell:ask-agent`, `store/DesktopStore.ts` `askAgent`;
+a failure's "Ask an agent to fix this" sends it) reaches that same chat. The
+shell writes the message the agent reads, the one place that does
+(`assistRequest`): `/assist `, so the agent runs the workspace's assist flow,
+then the app and the window the ask was pressed in, then the ask's text. For a
+page in a window of an app that is not internal, the shell runs the first
+launch path of the machine that declares `app_params` and a `text_param` (the
+chat app's `app-chat` again) with the app's name, its display name, and the
+ask's message in that `text_param`,
+through the same `show` target beside the page's window, and the chat app sends
+it to the chat about the app as a message (making that chat with it when there
+is none, and sending it to the main chat when that chat cannot take it). With
+no such launch path, an internal app, no window (an ask of the shell's own that
+is about no app), or an ask sent with the `main-chat` delivery, the ask runs
+the primary free-text row instead, as `shell:start-with-text` does; the `draft`
+delivery leaves the message unsent in a chat's message box. The shell's own
+"Ask an agent to ..." buttons follow the same rule (`askAgentAbout`), each with
+a task `agentFixTask` words (what the person was shown, the details, and what
+to do): one about an app (a failure of the app's own, such as a launch it
+answered with an error) goes to the chat about that app, wherever the `show`
+target puts it; one about no app (the update notice's "Ask an agent to finish
+it") runs the primary free-text row, and so does a full disk's "Ask an agent to
+free up space" whatever it is about, since a new chat needs disk. Where the app
+an ask would go through is the app the ask is about (the chat app), no agent
+can be asked, and "Report a bug" is offered in its place. The shell names no app in any of this.
 
 **The tray** (the multiplayer spec, section 6; `frontend/src/views/SystemTray.ts`
 and `views/tray/`) is where the people and the agent live: the share button (a
@@ -870,11 +942,19 @@ launch that failed before any app took it (no answer, a gateway's bare `502`,
 could not be woken, or answered `503`) is asked again for up to a minute, as a
 workspace that was just started draws its desktop before every app is ready,
 and after any other failure, or that minute, the toast says why and the text
-is still there to send again. A framed page starts a chat
+is still there to send again, the field's Enter being its Try again. An app
+that took the text but whose window could not be opened did get it: the field
+lets it go, and the toast says the message was sent. A framed page starts a chat
 without naming the chat app through `shell:start-with-text`, which the shell
 answers by running the primary free-text row (the Getting Started app's
-intents and templates use it), and drafts a text into the chat on screen
-through `shell:draft-text`, which the shell answers by running the pinned
+intents and templates use it) and then
+telling the page how it went with `shell:start-with-text-result`, asks an
+agent about its own app through `shell:ask-agent` (see "App chat" above; a
+failure's "Ask an agent to fix this" uses it), which the shell answers with
+`shell:ask-agent-result` (the chat's window opened, or the failure, which
+the shell toasts itself, with "Draft it in a chat" and "Report a bug" where
+it owes help; no page draws it),
+and drafts a text into the chat on screen through `shell:draft-text`, which the shell answers by running the pinned
 app's launch path with a `draft_param` into the pinned window, as the avatar
 dialog's "Design your own..." does (the element context menu's "Explain..."
 uses it). The shell names no app in any of this. A
@@ -887,7 +967,57 @@ of any app that declares no open frame does.
 
 A refused operation (an open, a close, a shortcut move) says so in a toast at
 the foot of the screen (the shared toasts of `system/libs/workspace_ui`) rather
-than a browser alert.
+than a browser alert. A failure that owes the person help (one the server did
+not explain, or wrote a sentence about without calling it routine), and a
+refusal that leaves the person unable to do what they meant to (an app that
+couldn't be found, a launch path an app no longer offers), offers an agent,
+decided in one place (the store's notice builder): "Ask an agent to fix this",
+asked in the chat about the app when the failure is the app's (a launch it
+answered with an error, a quit, a message it refused), else in the main chat,
+with the failure's sentence and details as `agentFixTask` words them; a full
+disk offers "Ask an agent to free up space" instead, whose task says so. No
+help is owed where the shell recovers by itself (a gone window or desktop,
+which it reads again), for a deliberate rule, or for a request nothing
+answered. "Report a bug" stands in for the agent only where
+none can be asked: the ask would go through what failed (a failure of the app
+agents are asked through, Chat on a stock workspace), or no app that takes one
+is known (the workspace has none, or the app list has not loaded). It is
+offered whenever the Imbue Studio chrome says it opens one, decided as the
+toast draws, and the report it opens carries the toast's sentence and details
+(`minds:open-help {errorDetails}`); the shared failure state below does the
+same, and so does a
+page's `shell:report-bug` with the failure the page sent. Only built-in apps
+(`system = true` in `app.toml`) get it: a user's own app's page is told
+`canReportBug: false` and its `shell:report-bug` is dropped, and a note about a
+launch such an app refused or could not answer offers no "Report a bug"
+(`DesktopStore.isBuiltInApp`, `canReportBugFor`). A send from the
+launcher that Chat itself refused, whose field keeps the typed text, also
+offers "Open Chat", where the person can send it themselves. "Ask
+an agent to ..." and "Report a bug" leave their toast up; Try again takes it
+down. Pressed, an "Ask an agent to ..." button reads "Asking an agent…" and
+takes no second press until the agent's chat is on the desktop, and its toast
+goes then (`askOnce` answers the hand-off as delivered). An ask that
+fails leaves the toast it was pressed in up and is told in a toast of its own, which offers no second ask: where the
+failure owes help it offers "Draft it in a chat", which leaves the same request
+unsent in a chat's message box for the person to send, beside "Report a bug".
+
+A failed action (a dialog's Save, a wallpaper pick, a change to the keyboard
+shortcuts, a press on the update notice, a launch) is that toast, made to stay,
+with its details and remedies; one raised while its dialog is still open offers
+no Try again, the dialog's own button (or the wallpaper chooser's tiles) being
+right there. A value out of range stays under
+its field. A render that failed shows `workspace_ui`'s shared failure state in
+its place instead: a window whose app couldn't be found (with Close window),
+the keyboard shortcuts, the avatar designs, the wallpapers or the themes that
+couldn't be read (in their dialogs), and the theme gallery page (each with Try
+again). Its remedies ask through the store's
+`failureConnection`, in the main chat, a refused ask toasted as a page's is.
+Until the page's startup reads answer (which client it is, then the desktops
+and apps) it shows a spinner, and once one went unanswered and is tried again
+on a timer, "The workspace is not responding right now. Trying again…" under
+it, in the same failure state, with "Report a bug" after a minute where the
+chrome opens one (`views/BootNotice.ts`); no agent is offered, the ask going
+through the workspace that is not answering.
 
 ### The phone layout
 
@@ -996,9 +1126,7 @@ hardened by a background worker at approval, and applied through the general
 
 ```bash
 python3 .agents/skills/update-self/scripts/update_self.py apply \
-    --merge-ref "mngr/update-<slug>" \
-    --worker-bundle "system_interface=<work_dir>/system/apps/system_interface/imbue/system_interface/static" \
-    --worker-bundle "chat=<work_dir>/system/apps/chat/imbue/chat/static" \
+    --merge-ref "mngr/update-<slug>" --worker-tree "<work_dir>" \
     --keep-rollback-point --pass-scope "data/.tasks/harden/update-<slug>/pass-scope.json"
 ```
 

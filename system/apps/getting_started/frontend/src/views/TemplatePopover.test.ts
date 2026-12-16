@@ -17,18 +17,20 @@ const MEDIA = "https://onboarding-media.imbueminds.com/showcase/apps/relay";
 function render(
   app: ShowcaseApp,
   requirements: readonly TemplateRequirement[] = [],
-): { root: HTMLElement; started: string[]; closed: number[] } {
+): { root: HTMLElement; started: string[]; closed: number[]; actions: [string, string][] } {
   const started: string[] = [];
   const closed: number[] = [];
+  const actions: [string, string][] = [];
   const root = mountView(() =>
     m(TemplatePopover, {
       app,
       requirements,
       onClose: () => closed.push(1),
       onStartWithText: (text) => started.push(text),
+      onAction: (actionKind, actionKey) => actions.push([actionKind, actionKey]),
     }),
   );
-  return { root, started, closed };
+  return { root, started, closed, actions };
 }
 
 function mainStill(root: HTMLElement): string | null {
@@ -113,11 +115,12 @@ describe("the app pop-over", () => {
   });
 
   it("ends on Add to my workspace, which adopts the template, with no dropdown and no rule above it", () => {
-    const { root, started } = render(showcaseAppRecord("relay"));
+    const { root, started, actions } = render(showcaseAppRecord("relay"));
     const adopt = root.querySelector<HTMLElement>(".new-tab-template-adopt")!;
     expect(adopt.textContent).toBe(ADD_TO_WORKSPACE_LABEL);
     adopt.click();
     expect(started).toEqual(["/use-template https://github.com/someone/relay"]);
+    expect(actions).toEqual([["template_adopted", "relay"]]);
     expect(root.querySelector("[aria-haspopup]")).toBeNull();
     expect(adopt.parentElement!.className).not.toContain("border-t");
     // The main action is the last thing in the text column.
@@ -125,13 +128,17 @@ describe("the app pop-over", () => {
     expect(column.lastElementChild!.contains(adopt)).toBe(true);
   });
 
-  it("links the repository inline, with its icon, in a new tab", () => {
-    const { root } = render(showcaseAppRecord("relay", { connectsTo: ["Gmail"] }));
+  it("links the repository inline, with its icon, in a new tab, and tells a click on it by the app's slug", () => {
+    const { root, started, actions } = render(showcaseAppRecord("relay", { connectsTo: ["Gmail"] }));
     const link = root.querySelector<HTMLAnchorElement>(".getting-started-repository-link")!;
     expect(link.textContent).toBe("View the repository");
     expect(link.getAttribute("href")).toBe("https://github.com/someone/relay");
     expect(link.getAttribute("target")).toBe("_blank");
     expect(link.querySelector("svg")).not.toBeNull();
+    // jsdom follows no link: the click runs the handler and goes nowhere.
+    link.click();
+    expect(actions).toEqual([["template_repository_opened", "relay"]]);
+    expect(started).toEqual([]);
   });
 
   it("an app not published yet says so and offers nothing to take on", () => {

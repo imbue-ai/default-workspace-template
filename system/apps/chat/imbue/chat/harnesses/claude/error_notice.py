@@ -35,8 +35,10 @@ from typing import Any
 from typing import Final
 
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import CONTEXT_TOO_LONG_KIND
 from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
 from imbue.chat.harnesses.error_patterns import classify_api_error
+from imbue.chat.harnesses.error_patterns import is_anthropic_context_too_long_text
 from imbue.chat.harnesses.error_patterns import kind_for_status
 from imbue.imbue_common.frozen_model import FrozenModel
 
@@ -77,9 +79,9 @@ class ErrorNotice(FrozenModel):
     is_auth_error: bool = False
     # The turn failed against the model API: renders as a failure rather than as prose.
     is_api_error: bool = False
-    # Normalized kind, which decides what the failed turn's card says: the provider-fault wording, or a
-    # usage limit's offer to switch provider. None when the failure is real but unclassified,
-    # which still renders -- just without a named cause.
+    # Normalized kind, which decides what the failed turn's card says: the provider-fault wording, a usage limit's
+    # offer to switch provider, or a conversation too long for the model. None when the failure is real but
+    # unclassified, which still renders -- just without a named cause.
     api_error_kind: str | None = None
     # When a usage limit lifts, when Claude Code stated it; None otherwise.
     limit_resets_at: datetime | None = None
@@ -128,6 +130,9 @@ def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
         return ErrorNotice(is_auth_error=True)
     if raw.get("apiError") == _USAGE_LIMIT_API_ERROR:
         return ErrorNotice(is_api_error=True, api_error_kind=USAGE_LIMIT_KIND, limit_resets_at=_limit_resets_at(raw))
+    # A prompt too long for the model is stamped as an ordinary 400, so its wording is read before the status.
+    if is_anthropic_context_too_long_text(text):
+        return ErrorNotice(is_api_error=True, api_error_kind=CONTEXT_TOO_LONG_KIND)
     kind = kind_for_status(status) or _KIND_BY_CLAUDE_ERROR.get(claude_kind) or classify_api_error(text)
     if kind is None and raw.get("isApiErrorMessage") is not True:
         return _NO_ERROR

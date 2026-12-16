@@ -29,6 +29,7 @@ from routines.errors import BrokenDefinitionError
 from routines.errors import ChatAppError
 from routines.errors import DefinitionValidationError
 from routines.errors import DuplicateRoutineError
+from routines.errors import RoutinesPausedError
 from routines.errors import RunInFlightError
 from routines.errors import RunNotFoundError
 from routines.fix_brief import build_fix_brief
@@ -52,6 +53,7 @@ from routines.registry import app_display_names
 from routines.registry import registry_path_of
 from routines.repository import GitRepository
 from routines.run_results import read_result
+from routines.runner import PAUSED_MESSAGE
 from routines.runner import Runner
 from routines.runner import is_run_process_alive
 from routines.runner import spawn_run_process
@@ -61,6 +63,7 @@ from routines.schedule import is_same_schedule
 from routines.schedule import schedule_of
 from routines.state import FileStateStore
 from routines.tails import read_tail
+from routines.update_watch import WorkspaceUpdateWatch
 
 DEFAULT_RUN_LIMIT: Final[int] = 25
 # How long a manual start waits for the spawned run to take hold (a fresh interpreter importing the library).
@@ -293,12 +296,15 @@ class RoutinesService(MutableModel):
     def start_run_detached(self, routine_id: RoutineId, requesting_chat_id: str | None) -> RunStartReceipt:
         """A manual run in a process of its own, started by ``requesting_chat_id``'s agent when one asked; raises
         RunInFlightError when one is already going, including one that took the routine between this check and the
-        spawn (the spawned run then stops at the lock)."""
+        spawn (the spawned run then stops at the lock), and RoutinesPausedError while the workspace's update has
+        routines paused."""
         loaded = self.definitions.load(routine_id)
         if loaded.definition is None:
             raise DefinitionValidationError(f"{routine_id} cannot run: {loaded.error}")
         if self.is_running(routine_id):
             raise RunInFlightError(f"A run of {routine_id} is already going.")
+        if self.runner.is_paused_for_update():
+            raise RoutinesPausedError(PAUSED_MESSAGE)
         run_id = RunId.generate()
         spawn_run_process(self.paths, routine_id, RunTrigger.MANUAL, run_id, requesting_chat_id)
         self._wait_for_run_to_take_hold(routine_id, run_id)
@@ -342,6 +348,7 @@ def build_service(paths: RoutinesPaths, environ: dict[str, str]) -> RoutinesServ
         chat_app=chat_app,
         notifier=notifier,
         clock=clock,
+        update_watch=WorkspaceUpdateWatch(repo_root=paths.repo_root, environ=environ),
     )
     return RoutinesService(
         paths=paths,

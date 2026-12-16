@@ -12,10 +12,9 @@ const state = vi.hoisted(() => {
     events: [] as unknown[],
     accounts: [] as { id: string; harness: string; lane: string; label: string }[],
     options: [] as unknown[],
-    optionsError: null as string | null,
+    optionsError: null as string | Error | null,
     switches: [] as unknown[][],
     started: [] as unknown[][],
-    startedFrom: [] as string[],
     notices: [] as unknown[],
     draft: "",
     draftAttachments: [] as unknown[],
@@ -34,6 +33,7 @@ vi.mock("../models/Chats", () => ({
   getChatById: () => state.chat ?? undefined,
   addChatsUpdatedListener: () => undefined,
   addActiveAgentChangedListener: () => undefined,
+  ChatNotStartedError: class extends Error {},
   launchChat: (...args: unknown[]) => {
     state.launches.push(args);
     return state.launchRefusal === null ? Promise.resolve({}) : Promise.reject(new Error(state.launchRefusal));
@@ -66,10 +66,9 @@ vi.mock("../models/Handoffs", () => ({
   }),
 }));
 vi.mock("../shell", () => ({
-  startChatOnAccount: (fromChatId: string, ...args: unknown[]) => {
-    state.startedFrom.push(fromChatId);
+  startChatOnAccount: (...args: unknown[]) => {
     state.started.push(args);
-    return Promise.resolve(state.isStartAccepted);
+    return state.isStartAccepted ? Promise.resolve() : Promise.reject(new Error("Chat creation refused"));
   },
 }));
 vi.mock("./MessageInput", () => ({
@@ -87,15 +86,23 @@ vi.mock("./MessageInput", () => ({
   },
   restoreComposerDraft: (_chatId: string, taken: unknown) => state.restored.push(taken),
   raiseFailureNotice: (_chatId: string, notice: unknown) => state.notices.push(notice),
+  prependToComposer: () => undefined,
+}));
+vi.mock("../chatToasts", () => ({
+  toastNewChatFailure: (error: unknown) => state.notices.push({ newChatFailure: error }),
 }));
 vi.mock("../models/AccountModelOptions", () => ({
   fetchAccountModelOptions: () =>
-    state.optionsError === null ? Promise.resolve(state.options) : Promise.reject(new Error(state.optionsError)),
+    state.optionsError === null
+      ? Promise.resolve(state.options)
+      : Promise.reject(typeof state.optionsError === "string" ? new Error(state.optionsError) : state.optionsError),
 }));
 
 import m from "mithril";
 import { DROPDOWN_OPTION_ATTR, DROPDOWN_PART_ATTR } from "@imbue/workspace-ui/src/components/dropdown";
 import type { ChatSnapshot } from "../models/Chats";
+import type { RetryMeans } from "@imbue/workspace-ui/src/models/failure";
+import type { FailureLines } from "./failure-lines";
 import { chatSnapshotFixture } from "../models/chatSnapshotFixture";
 import { getPendingAccountId, getPendingPick, setPendingAccount } from "../models/PendingLane";
 import type { ProviderAccount } from "../models/Providers";
@@ -206,7 +213,6 @@ describe("the switch dialog", () => {
     state.optionsError = null;
     state.switches.length = 0;
     state.started.length = 0;
-    state.startedFrom.length = 0;
     state.notices.length = 0;
     state.restored.length = 0;
     state.draft = "";
@@ -230,7 +236,8 @@ describe("the switch dialog", () => {
   it("raises the composer's failure notice when the room's launch is refused", async () => {
     state.launchRefusal = "no room for you";
     await launchAwaitingChatAsRoom("agent-first");
-    expect(state.notices).toEqual([{ title: "Couldn't make a room", detail: "no room for you" }]);
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "redo").body).toEqual(["The room couldn't be made. Try again."]);
   });
 
   it("switches a chat with no user turn at once, with no dialog and nothing to say", async () => {
@@ -323,10 +330,20 @@ describe("the switch dialog", () => {
   it("reports a refused immediate switch through the composer's notice", async () => {
     state.events = [WELCOME];
     const { switchChat } = await import("../models/Handoffs");
-    vi.mocked(switchChat).mockRejectedValueOnce(new Error("no such account"));
+    const sentence = "That account is signed out. Sign in to it again, or pick another one.";
+    vi.mocked(switchChat).mockRejectedValueOnce(
+      Object.assign(new Error("{}"), {
+        code: 400,
+        response: { detail: "no such account: acct-openai", user_facing_message: sentence },
+      }),
+    );
     beginSwitchTo("agent-1", CODEX as ProviderAccount);
     await flush();
-    expect(state.notices).toEqual([{ title: "Couldn't switch to OpenAI (Codex)", detail: "no such account" }]);
+    const [notice] = state.notices as { describe: (e: unknown, retry: RetryMeans) => FailureLines; error: unknown }[];
+    expect(notice.describe(notice.error, "button").body).toEqual([
+      "This chat couldn't be moved to OpenAI (Codex). It's still running where it was.",
+      sentence,
+    ]);
   });
 
   it("asks a chat with context, and arms the switch with the model picked", async () => {
@@ -436,8 +453,6 @@ describe("the switch dialog", () => {
     expect(state.started).toEqual([
       ["acct-openai", "moving house + attachments", { model_id: "gpt-6-astra", effort: "low", fast: false }],
     ]);
-    // A refused create is told in this chat's notice.
-    expect(state.startedFrom).toEqual(["agent-1"]);
     expect(getPendingAccountId("agent-1")).toBeNull();
     expect(state.switches).toEqual([]);
     render();
@@ -461,6 +476,27 @@ describe("the switch dialog", () => {
         attachments: [{ localId: "a1", fileName: "plan.pdf" }],
       },
     ]);
+    expect(state.notices).toEqual([{ newChatFailure: new Error("Chat creation refused") }]);
+  });
+
+  it("offers a new chat on the target, not another try, for a fresh chat that can't be moved there", async () => {
+    state.events = [WELCOME];
+    const { switchChat } = await import("../models/Handoffs");
+    vi.mocked(switchChat).mockRejectedValueOnce(
+      Object.assign(new Error("{}"), {
+        code: 400,
+        response: {
+          detail: "Chat 'agent-1' cannot change to account acct-openai in place; it is on another harness or lane",
+          user_facing_message: "This chat can't be moved to that account. Start a new chat on it instead.",
+          kind: "cannot_move_to_account",
+        },
+      }),
+    );
+    beginSwitchTo("agent-1", CODEX as ProviderAccount);
+    await flush();
+    const [notice] = state.notices as { retry?: unknown; action?: { label: string } }[];
+    expect(notice.retry).toBeUndefined();
+    expect(notice.action?.label).toBe("Start a new chat");
   });
 
   it("says the models could not be loaded rather than that the harness has none", async () => {
@@ -470,10 +506,25 @@ describe("the switch dialog", () => {
     await flush();
     render();
     const text = ROOT().textContent ?? "";
-    expect(text).toContain("Could not load Codex's models");
-    expect(text).toContain("the daemon is not answering");
+    expect(text).toContain(
+      "Couldn't load the list of models. Codex will start on its " +
+        "default model, and you can change it once it's running.",
+    );
+    expect(ROOT().querySelector(".see-details-text")?.textContent).toContain("the daemon is not answering");
     // The switch itself needs no model, so the dialog stays usable.
     expect(text).toContain("Switch this chat");
+  });
+
+  it("says only that the workspace didn't answer when nothing answered the model list", async () => {
+    state.optionsError = Object.assign(new Error("Backend timed out"), { code: 504, response: null });
+    beginSwitchTo("agent-1", CODEX as ProviderAccount);
+    render();
+    await flush();
+    render();
+    expect(ROOT().querySelector(".switch-dialog-models-failed p")?.textContent).toBe(
+      "The workspace didn't answer. Codex will start on its default model, and you can change " +
+        "it once it's running.",
+    );
   });
 
   it("arms a rebind at once, with no dialog and no pick, for an account on the chat's own harness and lane", () => {
@@ -649,5 +700,132 @@ describe("the switch dialog", () => {
     expect(ROOT().textContent).toContain("Codex starts on its default model");
     pressButton("Switch this chat");
     expect(getPendingPick("agent-1")).toBeNull();
+  });
+
+  describe("started now, as a failed turn's card starts it", () => {
+    it("rebinds at once with nothing to say, rather than arming the switch for the next send", async () => {
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
+      render();
+      expect(ROOT().textContent).toBe("");
+    });
+
+    it("still rebinds at once when pressed while the transcript's load is in flight", async () => {
+      loadInFlightLanding([WELCOME, TYPED]);
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
+    });
+
+    it("moves a chat whose account was signed out to another harness at once, with no dialog", async () => {
+      state.accounts = [CODEX, OTHER_CLAUDE];
+      beginSwitchToAccountId("agent-1", CODEX.id, "now");
+      await flush();
+      expect(state.switches).toEqual([["agent-1", CODEX.id, "", "m-1", null]]);
+      render();
+      expect(ROOT().textContent).toBe("");
+    });
+
+    it("says a handoff picks up where it stopped, and carries it out with the model picked", async () => {
+      beginSwitchToAccountId("agent-1", CODEX.id, "now");
+      await flush();
+      render();
+      expect(ROOT().textContent).toContain(
+        "Claude Code hands the conversation to OpenAI (Codex), which picks up where it stopped.",
+      );
+      expect(state.switches).toEqual([]);
+      choose("switch-dialog-model", "gpt-6-astra");
+      choose("switch-dialog-effort", "high");
+      pressButton("Switch this chat");
+      await flush();
+      expect(state.switches).toEqual([
+        ["agent-1", CODEX.id, "", "m-1", { model_id: "gpt-6-astra", effort: "high", fast: false }],
+      ]);
+      render();
+      expect(ROOT().textContent).toBe("");
+    });
+
+    interface RaisedNotice {
+      retry?: () => Promise<void>;
+    }
+
+    /** Have the switch route refuse its next call: an answered refusal for a ``code`` of 500, none for 0. */
+    async function refuseNextSwitch(code: 0 | 500): Promise<void> {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(
+        code === 0
+          ? Object.assign(new Error(""), { code, response: null })
+          : Object.assign(new Error("{}"), { code, response: {} }),
+      );
+    }
+
+    /** Begin the switch to OTHER_CLAUDE now; the notices raised once it settles. */
+    async function switchNowNotices(): Promise<RaisedNotice[]> {
+      beginSwitchToAccountId("agent-1", OTHER_CLAUDE.id, "now");
+      await flush();
+      return state.notices as RaisedNotice[];
+    }
+
+    it("tells a refused switch on the composer, leaving it armed for the next send, and tries it again", async () => {
+      await refuseNextSwitch(500);
+      const [notice] = await switchNowNotices();
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+      await notice.retry?.();
+      // The refused call is not recorded: only Try again's is.
+      expect(state.switches).toEqual([["agent-1", OTHER_CLAUDE.id, "", "m-1", null]]);
+    });
+
+    it("offers no Try again for a switch nothing answered, which may already have moved the chat", async () => {
+      await refuseNextSwitch(0);
+      const [notice] = await switchNowNotices();
+      expect(notice.retry).toBeUndefined();
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+    });
+
+    it("offers a new chat on the account, not another try, for a chat that can't be moved there", async () => {
+      const { switchChat } = await import("../models/Handoffs");
+      vi.mocked(switchChat).mockRejectedValueOnce(
+        Object.assign(new Error("{}"), {
+          code: 400,
+          response: {
+            detail: "Chat 'agent-1' cannot change to account acct-anthropic-2 in place",
+            user_facing_message: "This chat can't be moved to that account. Start a new chat on it instead.",
+            kind: "cannot_move_to_account",
+          },
+        }),
+      );
+      const [notice] = (await switchNowNotices()) as (RaisedNotice & { action?: { label: string } })[];
+      expect(notice.retry).toBeUndefined();
+      expect(notice.action?.label).toBe("Start a new chat");
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+    });
+
+    it("tells a Try again nothing answered afresh, with no further Try again", async () => {
+      await refuseNextSwitch(500);
+      await refuseNextSwitch(0);
+      const [refused] = await switchNowNotices();
+      await refused.retry?.();
+      const [, unanswered] = state.notices as RaisedNotice[];
+      expect(unanswered.retry).toBeUndefined();
+    });
+
+    it("asks for nothing on a Try again once the chat already runs on the account", async () => {
+      await refuseNextSwitch(500);
+      const [notice] = await switchNowNotices();
+      state.chat = chatSnapshotFixture("agent-1", {
+        active_agent: { harness: "claude", account_id: OTHER_CLAUDE.id },
+      });
+      await notice.retry?.();
+      expect(state.switches).toEqual([]);
+    });
+
+    it("arms the account Try again moves to, even once the refused choice was taken back", async () => {
+      await refuseNextSwitch(500);
+      const [notice] = await switchNowNotices();
+      takeBackSwitch("agent-1");
+      await notice.retry?.();
+      expect(getPendingAccountId("agent-1")).toBe(OTHER_CLAUDE.id);
+    });
   });
 });

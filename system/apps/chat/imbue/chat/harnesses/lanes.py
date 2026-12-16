@@ -23,11 +23,13 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Final
+from typing import assert_never
 
 from ai_integration.account_types import ACCOUNT_TYPES
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
 from ai_integration.account_types import HARNESS_LABELS
 from ai_integration.account_types import KeyProvider
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.pty_auth import DEFAULT_PTY_COLUMNS
@@ -96,6 +98,8 @@ class PtyMethod(FrozenModel):
     id: str
     label: str
     description: str
+    # What the sign-in leaves the account holding, for the shell's activity log.
+    credential_kind: ProviderCredentialKind
 
     argv: tuple[str, ...] = ()
     # A pattern the screen MUST match before any key is sent. Without it a keystroke script
@@ -183,6 +187,21 @@ class AppServerMethod(FrozenModel):
 SignInMethod = PtyMethod | PasteMethod | AppServerMethod
 
 
+def method_credential_kind(method: SignInMethod) -> ProviderCredentialKind:
+    """What a sign-in by ``method`` leaves the account holding: a pasted key is an API key and a ChatGPT login a
+    subscription's; a terminal sign-in says for itself. A claude paste is refined by what was pasted
+    (``auth_flows.claude_env_credential_kind``)."""
+    match method:
+        case PtyMethod():
+            return method.credential_kind
+        case PasteMethod():
+            return ProviderCredentialKind.API_KEY
+        case AppServerMethod():
+            return ProviderCredentialKind.SUBSCRIPTION
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
 class Lane(FrozenModel):
     id: str
     provider_name: str
@@ -257,6 +276,7 @@ LANE_ANTHROPIC = _lane(
             id="subscription",
             label="Continue with Claude subscription",
             description="Sign in with your Claude Pro or Max account.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             argv=("auth", "login", "--claudeai"),
             scrape=_CLAUDE_URL_SCRAPE,
             success=r"Login successful",
@@ -274,6 +294,7 @@ LANE_ANTHROPIC = _lane(
             id="setup_token",
             label="Get a long-lived token",
             description="Mint a 1-year subscription token.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             argv=("setup-token",),
             scrape=_CLAUDE_URL_SCRAPE,
             failures=_CLAUDE_FAILURES,
@@ -284,6 +305,7 @@ LANE_ANTHROPIC = _lane(
             id="console",
             label="Anthropic Console (API billing)",
             description="Sign in with a Console account to pay per token.",
+            credential_kind=ProviderCredentialKind.API_KEY,
             argv=("auth", "login", "--console"),
             scrape=_CLAUDE_URL_SCRAPE,
             success=r"Login successful",
@@ -352,6 +374,7 @@ LANE_GOOGLE = _lane(
             id="oauth",
             label="Continue with Google",
             description="Sign in with your Google account.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             expect_before_keys=_AGY_MENU,
             # The cursor already sits on "1. Google OAuth", so Enter selects it.
             keys=("\r",),
@@ -365,6 +388,7 @@ LANE_GOOGLE = _lane(
             id="gcloud",
             label="Use a Google Cloud project",
             description="Sign in through a Google Cloud project instead.",
+            credential_kind=ProviderCredentialKind.UNKNOWN,
             expect_before_keys=_AGY_MENU,
             # Down to "2. Use a Google Cloud project", Enter, then Enter again on the
             # "Continue with Google Cloud" row of the second menu. Measured against the
@@ -408,6 +432,7 @@ LANE_GROK = _lane(
             id="cursor",
             label="Continue with Cursor",
             description="Approve the sign-in on Cursor's page, from any device.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             argv=("login",),
             scrape=_GROK_URL_SCRAPE,
             success=r"Signed in",

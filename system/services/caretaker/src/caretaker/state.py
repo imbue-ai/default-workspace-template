@@ -42,6 +42,10 @@ class FindingKind(UpperCaseStrEnum):
     MEMORY_STOPS = auto()
     # The chat app is up but could not say who is at work.
     AGENT_LISTING = auto()
+    # Processes still running after what started them is gone.
+    LEFTOVER_PROCESSES = auto()
+    # Finished processes their parent never collected.
+    ZOMBIE_PROCESSES = auto()
 
 
 class FindingStatus(UpperCaseStrEnum):
@@ -106,6 +110,17 @@ class PendingIssue(FrozenModel):
     files: tuple[NonEmptyStr, ...] = Field(default=(), description="The leftover report files it came from")
 
 
+class UpdateWait(FrozenModel):
+    """Where tonight's wait for the update began, kept so a check that takes over the one the update's pause stopped
+    goes on with the same wait instead of starting it over."""
+
+    run_id: NonEmptyStr = Field(description="The routine run of the check that is waiting")
+    started_at: datetime = Field(description="When the night's wait began")
+    quiet_hours_close: datetime | None = Field(
+        description="When the night's quiet hours close, as the wait began; None when it began outside them"
+    )
+
+
 class CaretakerState(FrozenModel):
     """Everything the Caretaker carries from one night to the next."""
 
@@ -151,6 +166,11 @@ class CaretakerState(FrozenModel):
         default=None,
         description="When tonight's check waited for an update, the end of the night's quiet hours moved later by "
         "as long as it waited: harden passes may start until then. None on a night it did not wait",
+    )
+    update_wait: UpdateWait | None = Field(
+        default=None,
+        description="Where the wait for the update of the last check a routine ran began, which every such check "
+        "records as it starts, whether or not it then waits; None before any",
     )
 
     def finding(self, key: str) -> FindingRecord | None:

@@ -103,15 +103,15 @@ records itself in the state, writes `run_started` to the ledger (a manual
 run started by a chat's agent, whose environment has `MINDS_CHAT_ID`, names
 that chat as its `requesting_chat_id` there and in the state), streams the
 command's output to `data/.state/routines/<id>/runs/<run id>/log`, and writes
-`run_finished` with the outcome (`SUCCEEDED`, `FAILED`, `TIMED_OUT` or
-`INTERRUPTED`). A command runs with `ROUTINES_ROUTINE_ID`, `ROUTINES_RUN_ID`,
-`ROUTINES_RUN_DIR` and `ROUTINES_TRIGGER` (`scheduled` or `manual`) in its
-environment. A command may leave `$ROUTINES_RUN_DIR/result.json` with a
-one-line `summary`, `links` for the run page, the `chat_id` of a chat it
-used, an `outcome` that says how the work ended better than its exit code
-(`FAILED` for work that failed although the command exited 0, which
-`routines report-failure` writes; `TIMED_OUT` for a failed exit; a non-zero
-exit is never a success), and `warnings`
+`run_finished` with the outcome (`SUCCEEDED`, `FAILED`, `TIMED_OUT`,
+`INTERRUPTED` or `PAUSED`). A command runs with `ROUTINES_ROUTINE_ID`,
+`ROUTINES_RUN_ID`, `ROUTINES_RUN_DIR` and `ROUTINES_TRIGGER` (`scheduled` or
+`manual`) in its environment. A command may leave
+`$ROUTINES_RUN_DIR/result.json` with a one-line `summary`, `links` for the run
+page, the `chat_id` of a chat it used, an `outcome` that says how the work
+ended better than its exit code (`FAILED` for work that failed although the
+command exited 0, which `routines report-failure` writes; `TIMED_OUT` for a
+failed exit; a non-zero exit is never a success), and `warnings`
 (`routines wake` writes all of these, so a run that wakes a chat keeps the
 chat, a timed-out wake is a timed-out run, and a previous run the wake replaced
 shows as the run's warning).
@@ -144,6 +144,23 @@ That holds for a skill run and for `routines wake` inside a command run alike.
 Removing a routine stops its chat and removes its key; the chat stays as an
 ordinary chat.
 
+While the workspace's update applies, routines are paused: the update's lead
+runs `routines pause-for-update` (through update-self's `run-status
+stop-chats`) and `routines resume-after-update` once the apply is over. The
+pause is `data/.state/routines/update-pause.json`, naming the update run; it
+stops every run in flight (its runner, then its command's process group) and
+records it `PAUSED`, which is no failure and tells the feed nothing, and keeps
+it as the state's `paused_run`. No run starts while the pause holds, and a run
+by hand is refused. A pause whose update run is no longer under way (its record
+has a verdict, names another run, or its lead is gone) is lifted by the next
+tick. The run after a pause goes as soon as the pause lifts and takes the
+paused run over: a command gets its id in `ROUTINES_RESUMES_RUN_ID`, and a
+wake (a skill run's, or a command's `routines wake`) waits on the chat's turn
+the paused run was waiting on while the chat is still at it, rather than
+starting another recurrence that would interrupt it. Such a wake keeps the
+failure report that turn has left, which a wake clears only before a
+recurrence it starts.
+
 The due moment is the last success plus the cadence, moved to `at` on that day
 (the day the successful run started, so a run that crosses midnight claims no
 second day) and to the next listed weekday; a never-run routine is due now; a
@@ -175,6 +192,8 @@ routines remove <id>
 routines wake <skill> [--routine <id>] [--title "..."] [--timeout 1h]
 routines report-failure "<one line why>"
 routines tick
+routines pause-for-update
+routines resume-after-update
 routines migrate-cron
 ```
 

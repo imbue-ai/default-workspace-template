@@ -20,6 +20,7 @@ import {
   SHELL_NAVIGATE,
   SHELL_OPEN,
   SHELL_OPEN_LINK,
+  SHELL_REPORT_BUG,
   SHELL_SHOWN,
   SHELL_SHOW_COACH_CARD,
   SHELL_AGENT_WORKING,
@@ -27,20 +28,30 @@ import {
   SHELL_AVATAR_FLIGHT_TAKEN,
   SHELL_AVATAR_HOLD,
   SHELL_FIRST_CONVERSATION_STEP,
+  SHELL_ONBOARDING_ACTIVITY,
   SHELL_START_TOUR,
   SHELL_LOCATE_TOUR_TARGET,
   SHELL_TOUR_TARGET,
   SHELL_CONTENT_HEIGHT,
   SHELL_KEYBINDINGS_CHANGED,
+  SHELL_ASK_AGENT,
+  SHELL_ASK_AGENT_RESULT,
+  assistRequest,
+  SHELL_START_WITH_TEXT,
+  SHELL_START_WITH_TEXT_RESULT,
+  CHANGE_NOT_ANSWERED_SENTENCE,
   SHELL_THEME,
   FRAME_FOCUS_REQUEST,
   ShellContractError,
   TOUR_TARGET_ATTRIBUTE,
+  askAgentToFix,
   boxInFramingViewport,
+  bugReportText,
   coachCardPlaceOf,
   connectToShell,
   followShellTheme,
   pageBoxOf,
+  reportedFailureOf,
 } from "./app_contract";
 import type { ShellConnection } from "./app_contract";
 
@@ -51,6 +62,7 @@ const HANDSHAKE = {
   desktopId: "home",
   app: "chat",
   path: "/?chat=agent-1",
+  shellId: "shell-1",
 };
 
 let connection: ShellConnection | null = null;
@@ -110,11 +122,14 @@ describe("connectToShell", () => {
       desktopId: "home",
       app: "chat",
       path: "/?chat=agent-1",
+      canReportBug: false,
       opensLocalFiles: false,
       opensWorkspaceSettings: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
+      grantsMicrophoneOnRequest: false,
       isViewing: false,
+      shellId: "shell-1",
     });
     expect(handlers.onShown).toHaveBeenCalledTimes(1);
     expect(handlers.onHidden).toHaveBeenCalledTimes(1);
@@ -152,11 +167,14 @@ describe("connectToShell", () => {
       desktopId: "home",
       app: "",
       path: "",
+      canReportBug: false,
       opensLocalFiles: false,
       opensWorkspaceSettings: false,
       showsCoachMarks: false,
       declinesProviderRelay: false,
+      grantsMicrophoneOnRequest: false,
       isViewing: false,
+      shellId: "",
     });
   });
 
@@ -196,6 +214,16 @@ describe("connectToShell", () => {
     deliver({ ...HANDSHAKE, declinesProviderRelay: "true" }, parent);
     deliver(HANDSHAKE, parent);
     expect(onHandshake.mock.calls.map((call) => call[0].declinesProviderRelay)).toEqual([true, false, false]);
+  });
+
+  it("reads whether the embedder said it grants the microphone on request, and anything but true as no", () => {
+    const parent = framed();
+    const onHandshake = vi.fn();
+    connection = connectToShell({ onHandshake });
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: "true" }, parent);
+    deliver(HANDSHAKE, parent);
+    expect(onHandshake.mock.calls.map((call) => call[0].grantsMicrophoneOnRequest)).toEqual([true, false, false]);
   });
 
   it("reads whether the window is being viewed on somebody else's desktop, and anything but true as no", () => {
@@ -290,32 +318,42 @@ describe("connectToShell", () => {
     ]);
   });
 
-  it("posts focused, location, openPath, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, sendMessage, and openLink to the parent with the contract shapes", () => {
-    const parent = framed();
-    connection = connectToShell({});
+  it("posts focused, location, openPath, the text start, the ask, draftText, showCoachCard, agentWorking, avatarHold, avatarFlight, firstConversationStep, startTour, reportOnboardingActivity, sendMessage, and openLink with the contract shapes", () => {
+    const parent = shellFramed();
+    const live = connection as ShellConnection;
 
-    connection.focused();
-    connection.location("/docs", "Docs");
-    connection.openPath("/?chat=agent-3", "focus");
-    connection.openPath("/new", "new");
-    connection.draftText("Explain this element:");
-    connection.showCoachCard("Your connections live here.", { chromeAnchor: "permissions" });
-    connection.showCoachCard("Tell the agent what to build.", { target: "avatar" });
-    connection.agentWorking(true);
-    connection.agentWorking(false);
-    connection.avatarHold(true);
-    connection.avatarFlight({ left: 12.5, top: 40, width: 19.2, height: 19.2 });
-    connection.firstConversationStep(true, false);
-    connection.firstConversationStep(false, true);
-    connection.startTour();
-    connection.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
-    connection.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
+    live.focused();
+    live.location("/docs", "Docs");
+    live.openPath("/?chat=agent-3", "focus");
+    live.openPath("/new", "new");
+    live.startWithText("Free up space.");
+    live.askAgent("Fix this.");
+    live.draftText("Explain this element:");
+    live.showCoachCard("Your connections live here.", { chromeAnchor: "permissions" });
+    live.showCoachCard("Tell the agent what to build.", { target: "avatar" });
+    live.agentWorking(true);
+    live.agentWorking(false);
+    live.avatarHold(true);
+    live.avatarFlight({ left: 12.5, top: 40, width: 19.2, height: 19.2 });
+    live.firstConversationStep(true, false);
+    live.firstConversationStep(false, true);
+    live.startTour();
+    live.reportOnboardingActivity({ kind: "checklist_item_clicked", itemId: "new_chat", isDone: true });
+    live.reportOnboardingActivity({
+      kind: "getting_started_action",
+      actionKind: "template_adopted",
+      actionKey: "orchard",
+    });
+    live.sendMessage("open:file", { path: "/home/user/plan.md", type: "ignored" });
+    live.openLink("http://files-ab12cd34.host-0123.localhost:8421/");
 
     expect(sentAfterConnect(parent)).toEqual([
       [{ type: SHELL_FOCUSED }, "*"],
       [{ type: SHELL_LOCATION, path: "/docs", title: "Docs" }, "*"],
       [{ type: SHELL_OPEN, path: "/?chat=agent-3", ifPresent: "focus" }, "*"],
       [{ type: SHELL_OPEN, path: "/new", ifPresent: "new" }, "*"],
+      [{ type: SHELL_START_WITH_TEXT, text: "Free up space.", requestId: expect.any(String) }, "*"],
+      [{ type: SHELL_ASK_AGENT, text: "Fix this.", requestId: expect.any(String) }, "*"],
       [{ type: SHELL_DRAFT_TEXT, text: "Explain this element:" }, "*"],
       [{ type: SHELL_SHOW_COACH_CARD, text: "Your connections live here.", chromeAnchor: "permissions" }, "*"],
       [{ type: SHELL_SHOW_COACH_CARD, text: "Tell the agent what to build.", target: "avatar" }, "*"],
@@ -326,6 +364,16 @@ describe("connectToShell", () => {
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: true, isTourAsked: false }, "*"],
       [{ type: SHELL_FIRST_CONVERSATION_STEP, isPending: false, isTourAsked: true }, "*"],
       [{ type: SHELL_START_TOUR }, "*"],
+      [{ type: SHELL_ONBOARDING_ACTIVITY, kind: "checklist_item_clicked", itemId: "new_chat", isDone: true }, "*"],
+      [
+        {
+          type: SHELL_ONBOARDING_ACTIVITY,
+          kind: "getting_started_action",
+          actionKind: "template_adopted",
+          actionKey: "orchard",
+        },
+        "*",
+      ],
       [{ type: SHELL_MESSAGE, message: { type: "open:file", path: "/home/user/plan.md" } }, "*"],
       [{ type: SHELL_OPEN_LINK, url: "http://files-ab12cd34.host-0123.localhost:8421/" }, "*"],
     ]);
@@ -345,6 +393,26 @@ describe("connectToShell", () => {
     connection = connectToShell({});
     deliver(HANDSHAKE, window);
     expect(connection.hasShell()).toBe(false);
+  });
+
+  it("can report a bug while the shell's latest handshake says so, and asks the shell to open the report", () => {
+    const parent = framed();
+    connection = connectToShell({});
+    expect(connection.canReportBug()).toBe(false);
+    deliver(HANDSHAKE, parent);
+    expect(connection.canReportBug()).toBe(false);
+    // The shell hands every page a fresh handshake once Imbue Studio says it opens its bug report.
+    deliver({ ...HANDSHAKE, canReportBug: true }, parent);
+    expect(connection.canReportBug()).toBe(true);
+    deliver({ ...HANDSHAKE, canReportBug: false }, {});
+    expect(connection.canReportBug()).toBe(true);
+    connection.reportBug({ message: "Docs couldn't save.", details: "HTTP 500\nboom" });
+    expect(parent.postMessage).toHaveBeenLastCalledWith(
+      { type: SHELL_REPORT_BUG, message: "Docs couldn't save.", details: "HTTP 500\nboom" },
+      "*",
+    );
+    deliver({ ...HANDSHAKE, canReportBug: "yes" }, parent);
+    expect(connection.canReportBug()).toBe(false);
   });
 
   it("is inert on a top-level page", () => {
@@ -871,6 +939,223 @@ describe("a framed page's scripted popups", () => {
   });
 });
 
+describe("askAgentToFix", () => {
+  /** The task the shell was asked to give an agent. */
+  function askedText(parent: { postMessage: ReturnType<typeof vi.fn> }): string {
+    const [message] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    expect(message.type).toBe(SHELL_ASK_AGENT);
+    return message.text as string;
+  }
+
+  it("asks the shell with a task that says what failed and carries the details as they are", () => {
+    const parent = shellFramed();
+    const details = "HTTP 502\ndocs answered the launch with 500: boom\n  at render (``` in a template)";
+    askAgentToFix(connection as ShellConnection, { whatFailed: "Docs couldn't open that", details });
+
+    const text = askedText(parent);
+    expect(text.startsWith("Imbue Studio showed the user this failure: Docs couldn't open that.\n\n")).toBe(true);
+    // Imbue Studio wrote it, so it never speaks as the user.
+    expect(text).toMatch(/tell the user what was wrong/);
+    expect(text).not.toMatch(/\b(me|my|I)\b/);
+    // The details sit whole inside a fence the backticks among them cannot close.
+    const fenced = text.match(/^(`{4,})\n([\s\S]*?)\n\1$/m);
+    expect(fenced?.[2]).toBe(details);
+  });
+
+  it("gives a failure without details as its sentence and the task alone", () => {
+    const parent = shellFramed();
+    askAgentToFix(connection as ShellConnection, { whatFailed: "This window couldn't be closed.", details: "  " });
+    const text = askedText(parent);
+    expect(text.startsWith("Imbue Studio showed the user this failure: This window couldn't be closed.\n\n")).toBe(
+      true,
+    );
+    expect(text).not.toContain("`");
+    expect(text).not.toContain("closed..");
+  });
+
+  it("ends the task with the instruction the ask names in place of the default, and says where the ask goes", () => {
+    const parent = shellFramed();
+    const instruction = "Start it again, then tell the user what was wrong.";
+    askAgentToFix(
+      connection as ShellConnection,
+      { whatFailed: "Terminal isn't running.", details: null, instruction },
+      "main-chat",
+    );
+    const [message] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    expect(message.text).toBe(`Imbue Studio showed the user this failure: Terminal isn't running.\n\n${instruction}`);
+    expect(message.delivery).toBe("main-chat");
+
+    // An ask about a notice that reports no failure leads with that.
+    askAgentToFix(connection as ShellConnection, {
+      whatFailed: "The previous version is restored.",
+      details: null,
+      instruction,
+      shown: "notice",
+    });
+    const [notice] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    expect(notice.text).toBe(
+      `Imbue Studio showed the user this notice: The previous version is restored.\n\n${instruction}`,
+    );
+
+    // The default delivery is left off the wire.
+    askAgentToFix(connection as ShellConnection, { whatFailed: "Terminal isn't running.", details: null });
+    const [plain] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    expect("delivery" in plain).toBe(false);
+  });
+});
+
+describe("assistRequest", () => {
+  it("puts the assist command first, then the app and the window an ask was pressed in", () => {
+    expect(assistRequest("Fix this.")).toBe("/assist Fix this.");
+    expect(assistRequest("Fix this.", { appName: "files", appDisplayName: "Files", windowId: "win-3" })).toBe(
+      "/assist This is about the Files app (`files`, window `win-3`).\n\nFix this.",
+    );
+    expect(assistRequest("Fix this.", { appName: "files", appDisplayName: "Files", windowId: null })).toBe(
+      "/assist This is about the Files app (`files`).\n\nFix this.",
+    );
+  });
+});
+
+describe("askAgent's answer", () => {
+  /** The request id of the last ``shell:ask-agent`` the page sent. */
+  function lastRequestId(parent: { postMessage: ReturnType<typeof vi.fn> }): string {
+    const [message] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    expect(message.type).toBe(SHELL_ASK_AGENT);
+    return message.requestId as string;
+  }
+
+  /** Whether ``promise`` has settled by the time the microtasks queued now have run. */
+  async function settledValue<T>(promise: Promise<T>): Promise<T | "pending"> {
+    return Promise.race([promise, new Promise<"pending">((resolve) => setTimeout(() => resolve("pending"), 0))]);
+  }
+
+  it("settles on the shell's answer to its own request, and on no other", async () => {
+    const parent = shellFramed();
+    const live = connection as ShellConnection;
+    const first = live.askAgent("Fix this.");
+    const firstId = lastRequestId(parent);
+    const second = live.askAgent("Fix that.");
+    const secondId = lastRequestId(parent);
+    expect(secondId).not.toBe(firstId);
+
+    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId: firstId, isOpened: true }, {});
+    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId: "someone-else", isOpened: true }, parent);
+    expect(await settledValue(first)).toBe("pending");
+
+    const failure = { message: "Chat couldn't open that.", details: "HTTP 400\nno account", isHelpOwed: false };
+    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId: secondId, isOpened: false, failure }, parent);
+    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId: firstId, isOpened: true }, parent);
+    expect(await first).toEqual({ isOpened: true });
+    expect(await second).toEqual({ isOpened: false, failure });
+  });
+
+  it("keeps a request pending through the same shell's handshakes, and settles it on the answer", async () => {
+    const parent = shellFramed();
+    const pending = (connection as ShellConnection).askAgent("Fix this.");
+    const requestId = lastRequestId(parent);
+    // The shell greets a page again when the embedder says it opens a bug report, a window moves, viewing changes.
+    deliver({ ...HANDSHAKE, canReportBug: true }, parent);
+    deliver({ ...HANDSHAKE, desktopId: "work", isViewing: true }, parent);
+    expect(await settledValue(pending)).toBe("pending");
+    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId, isOpened: true }, parent);
+    expect(await pending).toEqual({ isOpened: true });
+  });
+
+  it("answers startWithText the same way, through shell:start-with-text-result", async () => {
+    const parent = shellFramed();
+    const live = connection as ShellConnection;
+    const asked = live.startWithText("Free up space.");
+    const [message] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    expect(message).toMatchObject({ type: SHELL_START_WITH_TEXT, text: "Free up space." });
+    deliver({ ...HANDSHAKE, canReportBug: true }, parent);
+    expect(await settledValue(asked)).toBe("pending");
+    const failure = { message: "Chat couldn't open that.", details: "HTTP 400", isHelpOwed: false };
+    deliver({ type: SHELL_START_WITH_TEXT_RESULT, requestId: message.requestId, isOpened: false, failure }, parent);
+    expect(await asked).toEqual({ isOpened: false, failure });
+
+    const second = live.startWithText("Free up space.");
+    const [again] = parent.postMessage.mock.lastCall as [Record<string, unknown>, string];
+    deliver({ type: SHELL_START_WITH_TEXT_RESULT, requestId: again.requestId, isOpened: true }, parent);
+    expect(await second).toEqual({ isOpened: true });
+  });
+
+  it("settles a request as not answered once a shell that started again greets the page", async () => {
+    const parent = shellFramed();
+    const pending = (connection as ShellConnection).askAgent("Fix this.");
+    expect(await settledValue(pending)).toBe("pending");
+    deliver({ ...HANDSHAKE, shellId: "shell-2" }, parent);
+    expect(await pending).toEqual({
+      isOpened: false,
+      failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
+    });
+  });
+
+  it("settles a pending request as not answered once the page disconnects", async () => {
+    shellFramed();
+    const live = connection as ShellConnection;
+    const pending = live.askAgent("Fix this.");
+    expect(await settledValue(pending)).toBe("pending");
+    live.disconnect();
+    expect(await pending).toEqual({
+      isOpened: false,
+      failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
+    });
+  });
+
+  it("settles at once as not answered, asking nothing of the shell, once the page has disconnected", async () => {
+    const parent = shellFramed();
+    const live = connection as ShellConnection;
+    live.disconnect();
+    const sentBefore = parent.postMessage.mock.calls.length;
+    expect(await settledValue(live.askAgent("Fix this."))).toEqual({
+      isOpened: false,
+      failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
+    });
+    expect(parent.postMessage.mock.calls.length).toBe(sentBefore);
+  });
+
+  it("settles at once as not answered on a page no shell frames", async () => {
+    connection = connectToShell({});
+    expect(await connection.askAgent("Fix this.")).toEqual({
+      isOpened: false,
+      failure: { message: CHANGE_NOT_ANSWERED_SENTENCE, details: null, isHelpOwed: false },
+    });
+  });
+
+  it("is what askAgentToFix answers", async () => {
+    const parent = shellFramed();
+    const asked = askAgentToFix(connection as ShellConnection, {
+      whatFailed: "Docs couldn't open that",
+      details: null,
+    });
+    deliver({ type: SHELL_ASK_AGENT_RESULT, requestId: lastRequestId(parent), isOpened: true }, parent);
+    expect(await asked).toEqual({ isOpened: true });
+  });
+});
+
+describe("the failure a bug report carries", () => {
+  it("reads a shell:report-bug payload's failure, and none from a payload not in that shape", () => {
+    expect(reportedFailureOf({ message: "Docs couldn't save.", details: "HTTP 500" })).toEqual({
+      message: "Docs couldn't save.",
+      details: "HTTP 500",
+    });
+    expect(reportedFailureOf({ message: "Docs couldn't save." })).toEqual({
+      message: "Docs couldn't save.",
+      details: null,
+    });
+    expect(reportedFailureOf({})).toBeNull();
+    expect(reportedFailureOf({ message: " ", details: "HTTP 500" })).toBeNull();
+    expect(reportedFailureOf({ message: "Docs couldn't save.", details: { status: 500 } })).toBeNull();
+  });
+
+  it("is the sentence the user saw, then everything under it", () => {
+    expect(bugReportText({ message: "Docs couldn't save.", details: "HTTP 500\nboom" })).toBe(
+      "Docs couldn't save.\n\nHTTP 500\nboom",
+    );
+    expect(bugReportText({ message: "Docs couldn't save.", details: null })).toBe("Docs couldn't save.");
+  });
+});
+
 describe("the place a coach card names", () => {
   it("is the chrome control or the shell's own target it names, one of them and no more", () => {
     expect(coachCardPlaceOf({ text: "x", chromeAnchor: "permissions" })).toEqual({ chromeAnchor: "permissions" });
@@ -935,5 +1220,111 @@ describe("a box put in the framing document's viewport", () => {
       width: 20,
       height: 20,
     });
+  });
+});
+
+describe("a framed page's microphone", () => {
+  const REFUSAL = Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+  const REQUEST_MICROPHONE = { type: "minds:request-microphone" };
+  let getUserMedia: ReturnType<typeof vi.fn>;
+  let isMicrophoneAllowedByFrame: boolean;
+
+  beforeEach(() => {
+    getUserMedia = vi.fn(() => Promise.reject(REFUSAL));
+    isMicrophoneAllowedByFrame = false;
+    Object.defineProperty(window.navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
+    Object.defineProperty(document, "featurePolicy", {
+      value: { allowsFeature: (feature: string) => feature !== "microphone" || isMicrophoneAllowedByFrame },
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    connection?.disconnect();
+    connection = null;
+    Object.defineProperty(window.navigator, "mediaDevices", { value: undefined, configurable: true });
+    Object.defineProperty(document, "featurePolicy", { value: undefined, configurable: true });
+  });
+
+  /** A page the shell greeted, under a chrome that held the microphone back and asks for it. */
+  function greetedUnderAskingChrome(): { postMessage: ReturnType<typeof vi.fn> } {
+    const parent = shellFramed();
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    return parent;
+  }
+
+  it("asks the chrome for a microphone the window around the page held back, and fails as the browser did", async () => {
+    const parent = greetedUnderAskingChrome();
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(sentAfterConnect(parent)).toEqual([[REQUEST_MICROPHONE, "*"]]);
+  });
+
+  it("asks nothing where the shell's word for this page is no, whatever the chrome says to every frame", async () => {
+    const parent = shellFramed();
+    // The chrome's own word reaches every frame of the shell, which hands the microphone to some apps' frames only.
+    deliver({ type: "minds:embedder-capabilities", grantsMicrophoneOnRequest: true }, parent);
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([]);
+  });
+
+  it("asks the chrome framing the page itself, with no shell between them, for the microphone it held back", async () => {
+    const parent = framed();
+    connection = connectToShell({});
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([[REQUEST_MICROPHONE, "*"]]);
+  });
+
+  it("asks where the browser cannot say what the frame allows, as the chrome held the microphone back", async () => {
+    Object.defineProperty(document, "featurePolicy", { value: undefined, configurable: true });
+    const parent = greetedUnderAskingChrome();
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([[REQUEST_MICROPHONE, "*"]]);
+  });
+
+  it("asks nothing for a camera alone, a frame given the microphone, or a failure that is no refusal", async () => {
+    const parent = greetedUnderAskingChrome();
+    await expect(navigator.mediaDevices.getUserMedia({ video: true })).rejects.toBe(REFUSAL);
+
+    const missing = Object.assign(new Error("Requested device not found"), { name: "NotFoundError" });
+    getUserMedia.mockImplementationOnce(() => Promise.reject(missing));
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(missing);
+
+    isMicrophoneAllowedByFrame = true;
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).rejects.toBe(REFUSAL);
+
+    expect(sentAfterConnect(parent)).toEqual([]);
+  });
+
+  it("opens the microphone as the browser does when the frame has it", async () => {
+    const stream = { id: "stream-1" };
+    getUserMedia.mockImplementationOnce(() => Promise.resolve(stream));
+    const parent = greetedUnderAskingChrome();
+
+    await expect(navigator.mediaDevices.getUserMedia({ audio: true })).resolves.toBe(stream);
+
+    expect(sentAfterConnect(parent)).toEqual([]);
+  });
+
+  it("gives the browser's own request back on disconnect, and leaves a page no window frames with it", () => {
+    framed();
+    connection = connectToShell({});
+    expect(navigator.mediaDevices.getUserMedia).not.toBe(getUserMedia);
+
+    connection.disconnect();
+    connection = null;
+    expect(navigator.mediaDevices.getUserMedia).toBe(getUserMedia);
+
+    Object.defineProperty(window, "parent", { value: window, configurable: true });
+    connection = connectToShell({});
+    expect(navigator.mediaDevices.getUserMedia).toBe(getUserMedia);
   });
 });

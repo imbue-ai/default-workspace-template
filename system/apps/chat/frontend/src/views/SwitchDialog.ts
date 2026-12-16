@@ -12,13 +12,23 @@
  * armed at once, and so is a switch off an account that was signed out, which leaves the chat no
  * provider to stay on. The rebind's variant of the dialog is what "Change" opens for it: the same
  * picker, starting from "Keep the current model".
+ *
+ * A switch begun from a failed turn's card starts ``"now"``: what the rebind or the dialog would arm is
+ * carried out at once with nothing to say, and the chat app tells the agent the chat lands on to carry on
+ * with the work the failure stopped.
  */
 
 import m from "mithril";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { getShellConnection } from "../shellConnection";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import type { Failure } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestError, describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { composerFailureKindOf, describeSwitchFailure } from "./composer-failures";
+import { plainFailureLines } from "./failure-lines";
 import { fetchAccountModelOptions } from "../models/AccountModelOptions";
 import { getChatById, launchChat } from "../models/Chats";
 import type { ChatSnapshot, TransitionKind } from "../models/Chats";
@@ -29,9 +39,11 @@ import type { ModelIdentity } from "../models/ModelSettings";
 import {
   getPendingAccountId,
   getPendingPick,
+  isSwitchSending,
   isSwitchTarget,
   setPendingAccount,
   setPendingSwitch,
+  setSwitchSending,
   switchKind,
 } from "../models/PendingLane";
 import type { PendingPick } from "../models/PendingLane";
@@ -41,8 +53,14 @@ import { getEventsForChat, isTranscriptLoaded, mintMessageId, whenTranscriptLoad
 import { startChatOnAccount } from "../shell";
 import { harnessLabel } from "./harness-labels";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
-import { raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { prependToComposer, raiseFailureNotice, restoreComposerDraft, takeComposerDraft } from "./MessageInput";
+import { toastNewChatFailure } from "../chatToasts";
+import type { TakenComposerDraft } from "./MessageInput";
 import { hasUserTurn } from "./turn-grouping";
+
+/** When a switch the press does not carry out on its own starts: with the composer's next send, which carries
+ *  it out, or at once. */
+export type SwitchStart = "next-send" | "now";
 
 /** The value of the model select's first row: no pick, so the target harness's default on a handoff and the
  *  agent's own model on a rebind. */
@@ -56,17 +74,24 @@ interface OpenDialog {
   /** The target account's pickable models, once fetched; null while loading. */
   options: CatalogModelOption[] | null;
   /** Why the models could not be fetched, when they could not be; null otherwise. */
-  optionsError: string | null;
+  optionsError: Failure | null;
   modelId: string;
   effort: string | null;
   fast: boolean;
   isBusy: boolean;
+  /** Whether "Switch this chat" arms the switch for the next send or carries it out. */
+  start: SwitchStart;
 }
 
 let open: OpenDialog | null = null;
 
-// The account pressed for each chat whose transcript load the press is waiting out.
-const pressWaitingOnLoadByChat = new Map<string, ProviderAccount>();
+interface WaitingPress {
+  target: ProviderAccount;
+  start: SwitchStart;
+}
+
+// The press made for each chat whose transcript load the press is waiting out.
+const pressWaitingOnLoadByChat = new Map<string, WaitingPress>();
 
 /**
  * Switch ``chatId`` to ``target``, arm the switch, or ask first; nothing, when the chat is not in
@@ -77,26 +102,27 @@ const pressWaitingOnLoadByChat = new Map<string, ProviderAccount>();
  * armed for that account, if any: the next send carries it out, so a turn in progress is not cut
  * short by the press. So is a switch off a signed-out account: the chat can no longer stay where
  * it is, and choosing a provider for it is the answer the dialog would ask for. A handoff with
- * context gets the dialog.
+ * context gets the dialog. A ``start`` of ``"now"`` carries out what either would arm instead, and has the
+ * dialog's "Switch this chat" carry the handoff out rather than arm it.
  */
-export function beginSwitchTo(chatId: string, target: ProviderAccount): void {
+export function beginSwitchTo(chatId: string, target: ProviderAccount, start: SwitchStart = "next-send"): void {
   // A new chat's page asks for its transcript before the chat app knows the chat and asks again
   // once it does, so a press right after the chat comes up can land before that load: wait it out
   // rather than read the not-yet-loaded window.
   if (isTranscriptLoaded(chatId)) {
     pressWaitingOnLoadByChat.delete(chatId);
-    decideSwitchTo(chatId, target);
+    decideSwitchTo(chatId, target, start);
     return;
   }
   // Only the latest press made during the wait is decided: the menu closes on a press and nothing
   // shows until the load lands, so a second press is the user's newer choice, not another switch.
   const isAlreadyWaiting = pressWaitingOnLoadByChat.has(chatId);
-  pressWaitingOnLoadByChat.set(chatId, target);
+  pressWaitingOnLoadByChat.set(chatId, { target, start });
   if (isAlreadyWaiting) return;
   void whenTranscriptLoadSettles(chatId).then(() => {
     const latest = pressWaitingOnLoadByChat.get(chatId);
     pressWaitingOnLoadByChat.delete(chatId);
-    if (latest !== undefined) decideSwitchTo(chatId, latest);
+    if (latest !== undefined) decideSwitchTo(chatId, latest.target, latest.start);
   });
 }
 
@@ -107,7 +133,7 @@ export function takeBackSwitch(chatId: string): void {
   setPendingAccount(chatId, null);
 }
 
-function decideSwitchTo(chatId: string, target: ProviderAccount): void {
+function decideSwitchTo(chatId: string, target: ProviderAccount, start: SwitchStart): void {
   const chat = getChatById(chatId);
   if (chat === undefined || !isSwitchTarget(chat, target)) return;
   // Only a loaded transcript can say there is no user turn: an unloaded (or failed) one reads as
@@ -117,18 +143,62 @@ function decideSwitchTo(chatId: string, target: ProviderAccount): void {
     return;
   }
   if (switchKind(chat, target) === "rebind" || isAccountSignedOut(chat.active_agent.account_id)) {
-    setPendingSwitch(chatId, target.id, getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null);
+    const pick = getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null;
+    if (start === "now") {
+      void switchNow(chatId, target, pick);
+      return;
+    }
+    setPendingSwitch(chatId, target.id, pick);
     m.redraw();
     return;
   }
-  openSwitchDialog(chatId, target);
+  openSwitchDialog(chatId, target, start);
 }
 
 /** Switch ``chatId`` to the account with ``accountId``, when the page knows it: what the provider
  *  chooser's pick and a finished sign-in hand back. */
-export function beginSwitchToAccountId(chatId: string, accountId: string): void {
+export function beginSwitchToAccountId(chatId: string, accountId: string, start: SwitchStart = "next-send"): void {
   const account = accountForAgent(accountId);
-  if (account !== null) beginSwitchTo(chatId, account);
+  if (account !== null) beginSwitchTo(chatId, account, start);
+}
+
+/**
+ * Carry the switch to ``target`` out now, with nothing to say: the chat app tells the agent the chat lands on
+ * where it runs and to carry on with the work it was doing. The choice is armed as it is for the next send,
+ * so the page reads the switch as underway while each attempt is out and, should it fail, the next send still
+ * carries it out. A failed attempt raises its own notice, so a Try again that fails is told afresh.
+ */
+async function switchNow(chatId: string, target: ProviderAccount, pick: PendingPick | null): Promise<void> {
+  // A Try again can come after the chat already moved to ``target`` another way.
+  const chat = getChatById(chatId);
+  if (chat === undefined || !isSwitchTarget(chat, target) || isSwitchSending(chatId)) return;
+  const identity = pick?.identity ?? null;
+  setPendingSwitch(chatId, target.id, pick);
+  setSwitchSending(chatId, true);
+  m.redraw();
+  try {
+    prependToComposer(chatId, (await switchChat(chatId, target.id, "", mintMessageId(), identity)).returned_block);
+  } catch (error) {
+    console.error(`Failed to switch chat ${chatId} to ${target.id}: ${describeRequestError(error)}`);
+    raiseFailureNotice(chatId, {
+      describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
+      error,
+      // An unanswered switch may already have moved the chat, so it offers no Try again; the choice stays armed.
+      ...(isRefusedForNewChat(error)
+        ? {
+            action: {
+              label: "Start a new chat",
+              onclick: () => void startNewChatWithDraft(chatId, target.id, identity),
+            },
+          }
+        : composerFailureKindOf(error) === "not_answered"
+          ? {}
+          : { retry: () => switchNow(chatId, target, pick) }),
+    });
+  } finally {
+    setSwitchSending(chatId, false);
+    m.redraw();
+  }
 }
 
 /** Make the chat a room (the multiplayer spec, section 7.6): a switch with nothing to hand over, since the room
@@ -138,7 +208,10 @@ export async function switchToRoom(chatId: string): Promise<void> {
   try {
     await switchChat(chatId, "", "", mintMessageId(), null, "room");
   } catch (error) {
-    raiseFailureNotice(chatId, { title: "Couldn't make this chat a room", detail: describeRequestError(error) });
+    raiseFailureNotice(chatId, {
+      describe: (failed, retry) => plainFailureLines(failed, "This chat couldn't be made a room", { retry }),
+      error,
+    });
   }
   m.redraw();
 }
@@ -149,7 +222,10 @@ export async function launchAwaitingChatAsRoom(chatId: string): Promise<void> {
   try {
     await launchChat(chatId, "", "", "room");
   } catch (error) {
-    raiseFailureNotice(chatId, { title: "Couldn't make a room", detail: describeRequestError(error) });
+    raiseFailureNotice(chatId, {
+      describe: (failed, retry) => plainFailureLines(failed, "The room couldn't be made", { retry }),
+      error,
+    });
   }
   m.redraw();
 }
@@ -160,8 +236,11 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
     await switchChat(chatId, target.id, "", mintMessageId());
   } catch (error) {
     raiseFailureNotice(chatId, {
-      title: `Couldn't switch to ${target.label}`,
-      detail: describeRequestError(error),
+      describe: (failure, retry) => describeSwitchFailure(failure, target.label, false, retry),
+      error,
+      ...(isRefusedForNewChat(error)
+        ? { action: { label: "Start a new chat", onclick: () => void startNewChatWithDraft(chatId, target.id, null) } }
+        : { retry: () => switchChat(chatId, target.id, "", mintMessageId()).then(() => undefined) }),
     });
   }
   m.redraw();
@@ -169,7 +248,7 @@ async function switchFreshChat(chatId: string, target: ProviderAccount): Promise
 
 /** Open the dialog for switching ``chatId`` to ``target``; the picker loads the target's models, starting from the
  *  pick already armed for that account, if any. */
-export function openSwitchDialog(chatId: string, target: ProviderAccount): void {
+export function openSwitchDialog(chatId: string, target: ProviderAccount, start: SwitchStart = "next-send"): void {
   const chat = getChatById(chatId);
   const armedPick = getPendingAccountId(chatId) === target.id ? getPendingPick(chatId) : null;
   open = {
@@ -182,7 +261,13 @@ export function openSwitchDialog(chatId: string, target: ProviderAccount): void 
     effort: armedPick?.identity.effort ?? null,
     fast: armedPick?.identity.fast ?? false,
     isBusy: false,
+    start,
   };
+  loadModelOptions(chatId, target);
+}
+
+/** Read ``target``'s models into the open dialog, which is still the one for ``chatId`` and ``target``. */
+function loadModelOptions(chatId: string, target: ProviderAccount): void {
   m.redraw();
   void fetchAccountModelOptions(target.id)
     .then((options) => {
@@ -194,7 +279,7 @@ export function openSwitchDialog(chatId: string, target: ProviderAccount): void 
       // claim about the harness rather than a report that the request failed.
       if (open !== null && open.chatId === chatId && open.target.id === target.id) {
         open.options = [];
-        open.optionsError = describeRequestError(error);
+        open.optionsError = describeRequestFailure(error, "read");
       }
     })
     .finally(() => {
@@ -246,12 +331,30 @@ function renderPicker(dialog: OpenDialog): m.Children {
     return m("p", { class: "switch-dialog-loading type-caption text-content-subtle" }, "Loading models…");
   }
   if (dialog.optionsError !== null) {
-    return m(
-      "p",
-      { class: "switch-dialog-models-failed type-caption text-content-subtle" },
-      `Could not load ${harness}'s models (${dialog.optionsError}). ` +
-        `${whenNothingIsPicked}; you can change it once it is running.`,
-    );
+    const fallback =
+      dialog.kind === "rebind"
+        ? `${harness} will keep its current model`
+        : `${harness} will start on its default model`;
+    return m(FailureState, {
+      connection: getShellConnection(),
+      failure: {
+        message:
+          `${failureSentence(dialog.optionsError, "Couldn't load the list of models", { retry: "button" }).message} ` +
+          `${fallback}, and you can change it once it's running.`,
+        details: dialog.optionsError.details,
+        isHelpOwed: false,
+      },
+      action: {
+        label: "Try again",
+        onclick: () => {
+          dialog.options = null;
+          dialog.optionsError = null;
+          loadModelOptions(dialog.chatId, dialog.target);
+        },
+      },
+      inline: true,
+      extra: "switch-dialog-models-failed mb-4",
+    });
   }
   if (dialog.options.length === 0) {
     return m(
@@ -314,17 +417,49 @@ async function startNewChat(dialog: OpenDialog): Promise<void> {
     pickOf(dialog)?.identity ?? (dialog.kind === "rebind" ? currentModelIdentity(getChatById(dialog.chatId)) : null);
   dialog.isBusy = true;
   m.redraw();
-  const draft = await takeComposerDraft(dialog.chatId);
-  if (draft === null) {
+  const isDraftTaken = await startNewChatWithDraft(dialog.chatId, dialog.target.id, pick);
+  if (!isDraftTaken) {
     dialog.isBusy = false;
     m.redraw();
     return;
   }
-  setPendingAccount(dialog.chatId, null);
-  const isStarted = await startChatOnAccount(dialog.chatId, dialog.target.id, draft.finalText, pick);
-  if (!isStarted) restoreComposerDraft(dialog.chatId, draft);
   if (open === dialog) open = null;
   m.redraw();
+}
+
+/** Open a new chat on ``accountId`` beside ``chatId`` with ``chatId``'s draft moved over; a failure puts the draft
+ *  back and is told on ``chatId``'s composer. False when the composer would not give up its draft (its own notice
+ *  says why), so nothing was started. */
+export async function startNewChatWithDraft(
+  chatId: string,
+  accountId: string,
+  pick: ModelIdentity | null,
+): Promise<boolean> {
+  const draft = await takeComposerDraft(chatId);
+  if (draft === null) return false;
+  setPendingAccount(chatId, null);
+  const startWith = async (taken: TakenComposerDraft): Promise<void> => {
+    try {
+      await startChatOnAccount(accountId, taken.finalText, pick);
+    } catch (error) {
+      restoreComposerDraft(chatId, taken);
+      throw error;
+    }
+  };
+  try {
+    await startWith(draft);
+  } catch (error) {
+    toastNewChatFailure(error, async () => {
+      const again = await takeComposerDraft(chatId);
+      if (again !== null) await startWith(again);
+    });
+  }
+  return true;
+}
+
+/** A switch refusal whose way forward is a new chat on the target, not another try. */
+export function isRefusedForNewChat(error: unknown): boolean {
+  return describeRequestFailure(error).kind === "cannot_move_to_account";
 }
 
 export function SwitchDialog(): m.Component<{ chatId: string }> {
@@ -337,12 +472,15 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
       const from = harnessLabel(chat?.active_agent.harness ?? "");
       const target = current.target;
       const isRebind = current.kind === "rebind";
+      const isNow = current.start === "now";
       const handoffBody = isAccountSignedOut(chat?.active_agent.account_id)
         ? `This conversation moves to ${target.label}, starting with your next message.`
-        : chat?.status === "working"
-          ? `${from} wraps up what it is doing and hands the conversation to ${target.label}, ` +
-            "starting with your next message."
-          : `${from} hands the conversation to ${target.label}, starting with your next message.`;
+        : isNow
+          ? `${from} hands the conversation to ${target.label}, which picks up where it stopped.`
+          : chat?.status === "working"
+            ? `${from} wraps up what it is doing and hands the conversation to ${target.label}, ` +
+              "starting with your next message."
+            : `${from} hands the conversation to ${target.label}, starting with your next message.`;
       return m(
         dialog,
         {
@@ -365,10 +503,16 @@ export function SwitchDialog(): m.Component<{ chatId: string }> {
             },
             {
               label: "Switch this chat",
-              tooltip: `Your next message moves this chat to ${target.label}`,
+              tooltip: isNow
+                ? `Moves this chat to ${target.label} now`
+                : `Your next message moves this chat to ${target.label}`,
               isDisabled: current.isBusy,
               run: () => {
-                setPendingSwitch(current.chatId, target.id, pickOf(current));
+                if (isNow) {
+                  void switchNow(current.chatId, target, pickOf(current));
+                } else {
+                  setPendingSwitch(current.chatId, target.id, pickOf(current));
+                }
                 closeSwitchDialog();
               },
             },

@@ -34,7 +34,7 @@ off, so a class that is off the system (`text-sm`, `bg-gray-100`, `rounded-2xl`,
 | Shape | `rounded-sm` 6 (badges, 20px controls), `-md` 8 (rows, thumbnails, tooltips, segments, 28px controls), `-lg` 12 (36px controls, windows, toasts), `-xl` 16 (cards, menus, dialogs), `-full`, `-squircle` (32%, app icons). A control's corner steps down with its height. The checkbox's 4px corner and a chat bubble's 4px tail corner are their own, outside the scale. |
 | Depth | a shadow only where a thing is on a layer of its own: `shadow-raised` (a part above what is around it, such as a switch's knob; never a card or a tile, which sit on the page), `shadow-overlay` (menus, dialogs, popovers, windows), `drop-shadow-legible` (content over imagery) |
 | Motion | `duration-fast` 80 (a press), `-base` 120 (hover, colour), `-slow` 200 (appearing, leaving, moving), `-gesture` 300 (a deliberate gesture); `ease-out`, and `ease-emphasized` for things that travel across the screen |
-| Layers | `z-content`, `z-floating` (above windows), `z-overlay` (modals, toasts), `z-popover` (menus), `z-tooltip`; small local numbers (1, 2, 3) inside a component |
+| Layers | `z-content`, `z-floating` (above windows), `z-overlay` (modals, the lightbox), `z-toast` (toasts, above an open dialog), `z-popover` (menus), `z-tooltip`; small local numbers (1, 2, 3) inside a component |
 | Focus | `focus-ring-edge` (anything with its own border: secondary buttons, fields), `focus-ring-gap` (anything filled or bare), `focus-ring-inside` (rows, segments) |
 | Disabled, dimmed | `opacity-disabled` (40%); `opacity-dimmed` (70%) for something that works but isn't the active one |
 | Narrow layouts | `max-phone:` for a window or screen under 480 wide (`max-phone:hidden`); never a hand-written `max-[480px]:` |
@@ -47,8 +47,8 @@ with `var(--...)`, never a literal.
 Before building a control, reach for the one in `system/libs/workspace_ui/src/components/`:
 
 - `Button`: variants `primary`, `secondary`, `ghost`, `destructive`,
-  `ghost-destructive`, `inverse`, `ghost-inverse`, and `quiet` (words that act in a line of text: caption, no box
-  or fill); options `sm`, `xs` (icon only), `touch` (44px; `"auto"` for 44px only inside a touch
+  `ghost-destructive`, `inverse`, the dark surface's `primary-inverse`, `secondary-inverse` and `ghost-inverse`, and
+  `quiet` (words that act in a line of text: caption, no box or fill); options `sm`, `xs` (icon only), `touch` (44px; `"auto"` for 44px only inside a touch
   layout), `icon`, `iconStart: "<icon name>"` (the Button draws the icon before its label and tightens the left side) and `iconEnd` (the same after the label, on the right), `round`, `selected`, `pressed`, `readonly`, `block`, and `hoverTone: "danger"` for a ghost bin.
 - `inputClass({ mono, multiline, withAction, inline })` for fields (`inline` is a name edited in its row, with
   `compact` for caption text and `fit` for a width of its own); `fieldShellClass({ invalid, touch, multiline, open })`
@@ -64,7 +64,8 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 - `bannerClass(marker, tone, { compact, block, floating })` (`notice.ts`; `marker` is the element's own class
   name): a banner sits in the page on its tone's pair, the subtle one or, for
   `neutral-bold`, the inverse surface (`block` for one of several lines). `floating` lifts it onto the overlay
-  shadow, and a toast is that: a floating `neutral-bold` banner. `Toasts` stacks toasts.
+  shadow, and a toast is that: a floating `neutral-bold` banner, which also takes a hairline edge. `Toasts` stacks
+  toasts.
 - `page.ts`: the page column and `pageHeader`, `SECTION_HEADING_CLASS`, `listRowClass({ current })` (and
   `LIST_ROW_CLASS`), `LINK_CLASS`, `CRUMB_LINK_CLASS`, `TOOLBAR_CLASS`, `statTile`, `emptyState` and
   `EMPTY_NOTE_CLASS`.
@@ -85,6 +86,21 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
   icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.
+
+### Buttons on failures and dark surfaces
+
+- **First primary, the rest secondary, nothing bare.** On every failure surface (a toast, a notice, the in-page
+  failure state, a dark cover) the first button is primary and the rest are secondary. The surface orders them with
+  the remedy most likely to work first: its own way out ("Try again", "Start") where it has one, else its first
+  remedy. One row: a surface with several ways out passes the rest as `FailureState`'s `moreActions`. A toast's close, "See details" and a field's own controls are not remedies and keep their look.
+- **On a dark surface** (anything drawn on the inverse surface: a toast, the Screen's cover, a Terminal's ending) the
+  workspace colour may not read, so the pair is `primary-inverse` (a light fill in `content-inverse`) and
+  `secondary-inverse` (an edge in `content-inverse-subtle`), the focus ring in `content-inverse`. The page kit draws
+  the same as `data-variant="primary-inverse"` and `"secondary-inverse"`.
+- `FailureState`, `mountFailureState` and `Toasts` apply the rule themselves (`failureButtonVariant` in the app
+  contract); a surface that draws its own buttons follows it.
+- **Toasts have a hairline edge** in `content-inverse-subtle` beside their shadow, so a toast stands off a dark surface
+  under it, where the shadow does not show.
 
 ### Plain-HTML apps
 
@@ -115,6 +131,8 @@ The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls a
 The files are Imbue's, at imbue.com's fixed `/fonts/` addresses; the shell fetches them into `data/.state/fonts/`
 when it starts, and every app serves them from there at its own origin, at `/_static/fonts/` (`workspace_themes.fonts`).
 A face that cannot be had falls back to the system's.
+Caslon Ionic, the brand's display face, is fetched and served the same way, outside the roles: the first run's
+provider page sets its title in it, at 28/34 in the regular weight, as Imbue Studio's own first-run pages do.
 
 ## Colour
 
