@@ -1131,21 +1131,35 @@ describe("MessageInput layout with attachments", () => {
     vi.unstubAllGlobals();
   });
 
-  /** Lay the composer out, as the browser would, for one line of text that fits; returns whether the row stacked. */
-  function stacksOneLineOfText(): boolean {
+  /** Lay the composer out, as the browser would, for a box holding `value` that measures `scrollHeight` (one line
+   *  is 28 px); returns whether the row stacked and the height the box was given. */
+  function layOut(value = "a short message", scrollHeight = 28): { isStacked: boolean; height: string } {
     const tree = MessageInput().view!({ attrs: { chatId: "agent-1" } } as never);
     const rowVnode = findByClass(tree, "message-input-row");
     const attributes = new Set<string>();
     if (rowVnode?.attrs?.["data-attachments"] !== undefined) attributes.add("data-attachments");
     const row = fakeComposerRow(attributes);
-    const textarea = { style: {}, scrollHeight: 28, clientHeight: 28, focus: () => undefined };
+    const textarea = { value, style: { height: "" }, scrollHeight, clientHeight: 28, focus: () => undefined };
     (rowVnode?.attrs?.oncreate as (vnode: unknown) => void)({ dom: row });
     (findByTag(tree, "textarea")?.attrs?.onupdate as (vnode: unknown) => void)({ dom: textarea });
-    return attributes.has("data-stacked");
+    return { isStacked: attributes.has("data-stacked"), height: textarea.style.height };
+  }
+
+  function stacksOneLineOfText(): boolean {
+    return layOut().isStacked;
   }
 
   it("keeps one line of text beside its buttons with no attachments", () => {
     expect(stacksOneLineOfText()).toBe(false);
+  });
+
+  it("stacks text that wraps under its buttons", () => {
+    expect(layOut("a long message", 56)).toEqual({ isStacked: true, height: "56px" });
+  });
+
+  it("keeps an empty box one line beside its buttons when its placeholder wraps", () => {
+    // An empty box's scrollHeight is its placeholder's, here two lines.
+    expect(layOut("", 56)).toEqual({ isStacked: false, height: "28px" });
   });
 
   it("stacks the row whenever it holds attachments, even for one line of text", () => {

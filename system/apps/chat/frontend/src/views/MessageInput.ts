@@ -540,12 +540,12 @@ function fitComposer(row: HTMLElement, textarea: HTMLTextAreaElement, isTyping: 
   row.removeAttribute("data-stacked");
   textarea.style.overflowY = "hidden";
   textarea.style.height = "auto";
-  row.toggleAttribute(
-    "data-stacked",
-    row.hasAttribute("data-attachments") || textarea.scrollHeight > textarea.clientHeight,
-  );
-  textarea.style.height = `${Math.min(textarea.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
-  const isOverflowing = textarea.scrollHeight > MAX_TEXTAREA_HEIGHT_PX;
+  // An empty box's scrollHeight measures its placeholder, which wraps when it is wider than the room beside the
+  // buttons; an empty box is one line tall whatever its placeholder says.
+  const contentHeightPx = textarea.value === "" ? textarea.clientHeight : textarea.scrollHeight;
+  row.toggleAttribute("data-stacked", row.hasAttribute("data-attachments") || contentHeightPx > textarea.clientHeight);
+  textarea.style.height = `${Math.min(contentHeightPx, MAX_TEXTAREA_HEIGHT_PX)}px`;
+  const isOverflowing = contentHeightPx > MAX_TEXTAREA_HEIGHT_PX;
   textarea.style.overflowY = isOverflowing ? "auto" : "hidden";
   const targetScrollTopPx =
     isOverflowing && isTypingAtEnd ? textarea.scrollHeight - textarea.clientHeight : scrollTopPx;
@@ -2870,7 +2870,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                     class:
                       "message-input-textbox col-start-2 row-start-1 w-full resize-none border-none bg-transparent " +
                       "px-1 py-1 type-body text-content focus:outline-none " +
-                      "placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
+                      "placeholder:truncate placeholder:text-content-subtlest group-data-stacked/row:col-span-3 group-data-stacked/row:col-start-1 " +
                       "disabled:cursor-not-allowed disabled:opacity-disabled",
                     // A name of its own, so a screen reader does not call the composer by whatever its placeholder says.
                     "aria-label": "Message",
