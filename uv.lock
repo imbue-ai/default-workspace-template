@@ -606,6 +606,7 @@ dependencies = [
     { name = "launch-task-skill" },
     { name = "onboarding-activity" },
     { name = "supervisord-client" },
+    { name = "tomlkit" },
     { name = "workspace-layout" },
     { name = "workspace-scripts" },
 ]
@@ -619,6 +620,7 @@ requires-dist = [
     { name = "launch-task-skill", editable = ".agents/skills/launch-task/python" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "supervisord-client", editable = "system/libs/supervisord_client" },
+    { name = "tomlkit", specifier = ">=0.12" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
     { name = "workspace-scripts", editable = "system/scripts" },
 ]

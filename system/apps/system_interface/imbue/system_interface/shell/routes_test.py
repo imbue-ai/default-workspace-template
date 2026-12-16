@@ -558,7 +558,7 @@ def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_firs
     new_chat_done = _item_done("new_chat")
     assert _events_of(app, "checklist_item_done", "user_app_built") == [new_chat_done]
 
-    # The app is on disk and registered while its sketch frames it, which is not yet an app a person can open.
+    # The app is on disk and registered while it is still a UI sketch, which is not yet an app a person can open.
     _write_user_built_app(tmp_path / "repo", "todo_list", "todo-list")
     write_two_app_registry(tmp_path, registry_row_toml("todo-list", "http://localhost:8123", is_internal=True))
     shell.inventory.reload_registry()
