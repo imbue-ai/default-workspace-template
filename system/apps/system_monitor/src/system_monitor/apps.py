@@ -14,18 +14,17 @@ from pathlib import Path
 from typing import Any, Final
 
 from app_manifest.errors import AppRecordNotFoundError, RecordLoadError
-from app_manifest.records import load_record
+from app_manifest.records import app_directory_prefix, load_record
 
 from system_monitor import disk, programs
 
-APPS_DIR: Final[Path] = Path("system/apps")
 APPS_USAGE_ROW_ID: Final[str] = "apps"
 
 
-def package_of(repo_root: Path, name: str) -> str | None:
+def app_folder(repo_root: Path, name: str) -> Path | None:
     """The app's folder under ``system/apps/``, from its record; None when it has no readable record."""
     try:
-        return load_record(repo_root, name).package
+        return repo_root / app_directory_prefix(load_record(repo_root, name))
     except (AppRecordNotFoundError, RecordLoadError):
         return None
 
@@ -40,7 +39,7 @@ def user_app_rows(
         for row in registry_rows
         if row.get("priority") == programs.USER_PRIORITY
         and row.get("name")
-        and package_of(repo_root, str(row["name"])) is not None
+        and app_folder(repo_root, str(row["name"])) is not None
     ]
     return sorted(rows, key=lambda row: programs.display_name(row).lower())
 
@@ -64,10 +63,10 @@ def measure_disk(
     paths_by_name: dict[str, list[Path]] = {}
     for row in rows:
         name = str(row["name"])
-        package = package_of(repo_root, name)
+        folder = app_folder(repo_root, name)
         paths = [repo_root / disk.APP_DATA_DIR / name]
-        if package is not None:
-            paths.append(repo_root / APPS_DIR / package)
+        if folder is not None:
+            paths.append(folder)
         paths_by_name[name] = paths
     measured = measure([path for paths in paths_by_name.values() for path in paths], [])
     if measured is None:
