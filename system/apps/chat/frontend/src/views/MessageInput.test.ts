@@ -1109,6 +1109,47 @@ describe("MessageInput send button", () => {
       setMentionsForTesting([]);
     }
   });
+
+  describe("focus after a send", () => {
+    beforeEach(() => {
+      mocks.sendMessage.mockClear();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    /** Send "hello" on a touch device or a desktop, running the frames the send asks for, and return the composer's
+     *  stand-in box, whose ``focus`` and ``blur`` record what the send did with the focus. */
+    async function sendFromBox(isTouch: boolean) {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+        callback(0);
+        return 0;
+      });
+      const box = { value: "", style: {}, scrollHeight: 28, clientHeight: 28, focus: vi.fn(), blur: vi.fn() };
+      const component = MessageInput();
+      const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
+      (findByTag(tree, "textarea")?.attrs?.oncreate as (vnode: unknown) => void)({ dom: box });
+      box.focus.mockClear();
+      await typeAndSend(component, "agent-1", "hello");
+      return box;
+    }
+
+    it("lets go of the focus on a touch device, which closes its on-screen keyboard, and does not take it back", async () => {
+      const box = await sendFromBox(true);
+      expect(mocks.sendMessage).toHaveBeenCalled();
+      expect(box.blur).toHaveBeenCalledTimes(1);
+      expect(box.focus).not.toHaveBeenCalled();
+    });
+
+    it("keeps the focus in the composer on a desktop", async () => {
+      const box = await sendFromBox(false);
+      expect(mocks.sendMessage).toHaveBeenCalled();
+      expect(box.blur).not.toHaveBeenCalled();
+      expect(box.focus).toHaveBeenCalled();
+    });
+  });
 });
 
 /** The composer's row as fitComposer touches it, holding its attributes in `attributes`. */
@@ -2600,45 +2641,6 @@ describe("MessageInput switching harness", () => {
     expect(button, "the button should be rendered").toBeTruthy();
     (button!.attrs!.onclick as () => void)();
   }
-
-  /** Send "hello" from a composer whose box is `box`, on a touch device or a desktop, and run the frames the send
-   *  asked for. */
-  async function sendFromBox(isTouch: boolean) {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      callback(0);
-      return 0;
-    });
-    const box = { value: "", style: {}, scrollHeight: 28, clientHeight: 28, focus: vi.fn(), blur: vi.fn() };
-    const component = MessageInput();
-    const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
-    (findByTag(tree, "textarea")?.attrs?.oncreate as (vnode: unknown) => void)({ dom: box });
-    box.focus.mockClear();
-    await typeAndSend(component, "agent-1", "hello");
-    return box;
-  }
-
-  it("lets go of the focus on a touch device, which closes its on-screen keyboard, and does not take it back", async () => {
-    try {
-      const box = await sendFromBox(true);
-      expect(mocks.sendMessage).toHaveBeenCalled();
-      expect(box.blur).toHaveBeenCalledTimes(1);
-      expect(box.focus).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("keeps the focus in the composer on a desktop", async () => {
-    try {
-      const box = await sendFromBox(false);
-      expect(mocks.sendMessage).toHaveBeenCalled();
-      expect(box.blur).not.toHaveBeenCalled();
-      expect(box.focus).toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 
   it("reads Switch and send while a switch is armed, and says what the next message does", () => {
     mocks.switching.target = TARGET;
