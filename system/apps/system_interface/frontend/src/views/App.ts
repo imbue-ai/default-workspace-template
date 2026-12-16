@@ -552,8 +552,10 @@ export function App(): m.Component<AppAttrs> {
    */
   function flyAvatarFrom(from: PageBox): boolean {
     if (avatarFlight !== null) return false;
-    // The flight lands where the avatar floats at home, which a visit draws elsewhere.
-    if (visit?.isActive() === true) {
+    // The flight lands where the avatar floats at home, which a visit draws elsewhere or mid-spin. A window still
+    // held for a visit, or sliding in alone, is left to slide in alone (``avatar-flying``).
+    const visitFrame = visit?.frame() ?? null;
+    if (visit !== null && visitFrame !== null && (visitFrame.isAvatarAway || visitFrame.spin !== null)) {
       visit.end();
       m.redraw.sync();
     }

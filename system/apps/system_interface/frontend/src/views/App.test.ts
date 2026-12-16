@@ -2478,12 +2478,29 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     expect(avatar().style.left).toBe(homeLeft);
   });
 
+  /** Give win-1's page room to be shown: every box measures as empty under jsdom, and a page over a content box
+   *  with no area is hidden. */
+  function giveTheDocsPageRoom(): void {
+    const content = document.querySelector('[data-window-id="win-1"] [data-window-content]') as HTMLElement;
+    content.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+  }
+
+  /** win-1's page flies the character it draws into the avatar (``shell:avatar-flight``). */
+  function flyTheDocsPagesCharacter(): void {
+    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: SHELL_AVATAR_FLIGHT, box: { left: 300, top: 400, width: 96, height: 96 } },
+        source: frame.contentWindow,
+        origin: window.location.origin,
+      }),
+    );
+  }
+
   it("ends before a page's character flies into the avatar, so the flight lands at home", async () => {
     desktopWithTheChecklistPutAway();
     const homeLeft = avatar().style.left;
-    // Every box measures as empty under jsdom, and a page over a content box with no area is hidden.
-    const content = document.querySelector('[data-window-id="win-1"] [data-window-content]') as HTMLElement;
-    content.getBoundingClientRect = () => ({ left: 100, top: 60, width: 500, height: 400 }) as DOMRect;
+    giveTheDocsPageRoom();
     await introduceTheChecklist();
     sayTheChecklistsHeight();
     advance(1000);
@@ -2495,20 +2512,30 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
       return { left: 900, top: 700, width: 48, height: 48 } as DOMRect;
     };
 
-    const frame = document.querySelector('iframe[data-live-page="win-1"]') as HTMLIFrameElement;
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: { type: SHELL_AVATAR_FLIGHT, box: { left: 300, top: 400, width: 96, height: 96 } },
-        source: frame.contentWindow,
-        origin: window.location.origin,
-      }),
-    );
+    flyTheDocsPagesCharacter();
 
     expect(document.querySelector("[data-avatar-flight]")).not.toBeNull();
     expect(awayWhenMeasured).toEqual([null]);
     expect(avatar().style.left).toBe(homeLeft);
     expect(speech()).toBeNull();
     expect(visit.isActive()).toBe(false);
+  });
+
+  it("leaves a window still held to slide in alone when a page's character flies into the avatar", async () => {
+    desktopWithTheChecklistPutAway();
+    giveTheDocsPageRoom();
+    const character = document.querySelector(FLOATING_CHARACTER_SELECTOR) as HTMLElement;
+    character.getBoundingClientRect = () => ({ left: 900, top: 700, width: 48, height: 48 }) as DOMRect;
+    await introduceTheChecklist();
+
+    flyTheDocsPagesCharacter();
+    expect(document.querySelector("[data-avatar-flight]")).not.toBeNull();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+
+    sayTheChecklistsHeight();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(animations.some((animation) => animation.element === avatar())).toBe(false);
   });
 });
 
