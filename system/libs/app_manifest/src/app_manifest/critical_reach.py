@@ -57,6 +57,9 @@ _PYTHON_ROOT_FILES: Final[tuple[RepoRelativePath, ...]] = (RepoRelativePath("pyp
 # A program command's word that runs a console script out of a virtual environment.
 _VENV_SCRIPT_PATTERN: Final[re.Pattern[str]] = re.compile(r"(?:^|/)\.venv/bin/(?P<script>[^/]+)$")
 
+# The shells whose ``-c`` script a program command runs, as app-install writes every user app's program.
+_SHELLS: Final[frozenset[str]] = frozenset({"bash", "sh"})
+
 
 class ReachReason(LowerCaseStrEnum):
     """How a changed path reaches a critical app, strongest first."""
@@ -128,20 +131,40 @@ def _owning_directory(directories: Iterable[str], path: str) -> str | None:
     return max(covering, key=len) if covering else None
 
 
+def _split_words(text: str, is_shell_script: bool) -> list[str]:
+    """``text``'s words; a shell script's operators (``&&``, ``;``, redirections) are words of their own."""
+    lexer = shlex.shlex(text, posix=True, punctuation_chars=is_shell_script)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        return list(lexer)
+    except ValueError as e:
+        raise CriticalReachError(f"cannot split the program command {text!r}: {e}") from e
+
+
+def _command_words(command: str, is_shell_script: bool) -> list[str]:
+    """The words of a program command, each script a shell runs through ``-c`` replaced by its own words."""
+    words = _split_words(command, is_shell_script)
+    expanded: list[str] = []
+    for index, word in enumerate(words):
+        if index >= 2 and words[index - 1] == "-c" and Path(words[index - 2]).name in _SHELLS:
+            expanded.extend(_command_words(word, is_shell_script=True))
+        else:
+            expanded.append(word)
+    return expanded
+
+
 def _program_code(
     repo_root: Path, commands: Sequence[str], python_packages: Sequence[PythonMember]
 ) -> tuple[str, ...]:
     """What the app's programs run, as package directories (a file in no package as itself): the
-    package declaring each console script a command runs, and each repo file a command names."""
+    package declaring each console script a command runs, and each repo file a command names,
+    a ``bash -c`` script's included."""
     directory_by_script = {script: str(package.directory) for package in python_packages for script in package.scripts}
     package_directories = [str(package.directory) for package in python_packages]
     code: list[str] = []
     for command in commands:
-        try:
-            words = shlex.split(command)
-        except ValueError as e:
-            raise CriticalReachError(f"cannot split the program command {command!r}: {e}") from e
-        for word in words:
+        for word in _command_words(command, is_shell_script=False):
             script = _VENV_SCRIPT_PATTERN.search(word)
             if script is not None:
                 directory = directory_by_script.get(script.group("script"))

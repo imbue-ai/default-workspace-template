@@ -689,7 +689,8 @@ A path reaches an app through:
   declaring a console script a program's command runs out of `.venv/bin/`
   (the terminal's pty origin runs the terminal package's), and a repo file a
   command names, as its package (the OOM-tagging wrapper every program runs
-  under).
+  under). A `bash -c` script's words count as the command's own, so the setup
+  scripts app-install chains before a user app's server reach it too.
 - **python dependency**: a Python package that code, or a package inside the
   app's directory, depends on through its `[project] dependencies`,
   transitively. A dependency group or an extra is not installed for the app to
