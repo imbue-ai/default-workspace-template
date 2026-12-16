@@ -537,9 +537,9 @@ export function App(): m.Component<AppAttrs> {
 
   /** End the wait for a page's first word once no page of the app the avatar stands for (the pinned entry that
    *  declares the avatar style) is open in this client after a reconcile, since no page that would say one is
-   *  loading: its windows are minimized, pulled out or closed here. Nothing ends while that is unknown: before the
-   *  window has landed (a deep link may yet show one of its windows) and this client's layout of the desktop has
-   *  arrived, and where no pinned app declares the avatar style. */
+   *  loading. Nothing ends while that is unknown: until the window has landed (a deep link may yet show one of its
+   *  windows), until this client's layout of the desktop has arrived, and while no pinned app declares the avatar
+   *  style. */
   function endAvatarFirstWordWaitWithNoPageOfItsApp(current: DesktopStore): void {
     if (!isAvatarAwaitingFirstWord || pages === null) return;
     const state = current.getState();
