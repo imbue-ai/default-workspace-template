@@ -41,6 +41,7 @@ import m from "mithril";
 import { peopleGlyph } from "../glyphs";
 
 import { Button, buttonClass, buttonPartAttrs } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, spinnerIcon, warningIcon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
 import { MODAL_OVERLAY_CLASS } from "@imbue/workspace-ui/src/components/Modal";
@@ -49,9 +50,16 @@ import { Dropdown } from "@imbue/workspace-ui/src/components/dropdown";
 import { renderMarkdown } from "../markdown";
 import { providerMark } from "./providerMarks";
 import { removeAccountDialog } from "./removeAccountDialog";
+import { toastChatFailure } from "../chatToasts";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { FailureRemedies, FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { getShellConnection } from "../shellConnection";
+import { plainFailureLines, plainFailureSentence } from "./failure-lines";
 import * as css from "./providerSignInStyles";
 import { laneTile } from "./laneTile";
-import type { Lane, LaneMethod, UnpickableReason } from "../models/Providers";
+import type { Lane, LaneMethod, ProviderAccount, UnpickableReason } from "../models/Providers";
 import {
   abortFlow,
   areLanesLoaded,
@@ -196,7 +204,10 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   let codeInput = "";
   let keyInput = "";
   let keyProvider: string | null = null;
-  let error: string | null = null;
+  let error: ChooserFailure | null = null;
+  // Why the providers and accounts couldn't be loaded, kept apart from a failed action's ``error`` because only this
+  // one is answered by loading again.
+  let loadError: ChooserFailure | null = null;
   let busy = false;
   let reauthAccountId: string | null = null;
   let confirmingDelete: string | null = null;
@@ -392,7 +403,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
       }
     } catch (e) {
       if (attempt !== generation) return;
-      error = errorText(e);
+      error = signInFailure(e);
     } finally {
       if (ownTab !== null) {
         if (pageUrl !== null && attempt === generation) {
@@ -416,7 +427,11 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   /** Run a credential handover. `holdUntilVerdict` keeps the waiting screen up after the
    *  request returns, for the flows whose answer arrives on a later poll rather than in the
    *  response body. */
-  async function send(action: () => Promise<void>, holdUntilVerdict = false): Promise<void> {
+  async function send(
+    action: () => Promise<void>,
+    holdUntilVerdict = false,
+    describe: (e: unknown) => ChooserFailure = signInFailure,
+  ): Promise<void> {
     busy = true;
     error = null;
     if (holdUntilVerdict) awaitingVerdict = true;
@@ -424,8 +439,28 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     try {
       await action();
     } catch (e) {
-      error = errorText(e);
+      error = describe(e);
       awaitingVerdict = false;
+    } finally {
+      busy = false;
+      m.redraw();
+    }
+  }
+
+  /** Remove ``account``. A failure is a toast naming it; the account's remove button, still in the dialog, is how it
+   *  is tried again. */
+  async function removeAccount(account: ProviderAccount): Promise<void> {
+    busy = true;
+    m.redraw();
+    try {
+      await deleteAccount(account.id);
+    } catch (e) {
+      toastChatFailure(
+        plainFailureLines(e, `Couldn't remove "${account.label}"`, {
+          notAnswered: `The workspace didn't answer, so "${account.label}" may not have been removed.`,
+          retry: "button",
+        }),
+      );
     } finally {
       busy = false;
       m.redraw();
@@ -543,33 +578,37 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   /** Fetch the lanes and the accounts. Also the retry after either fails. */
   async function load(): Promise<void> {
     busy = true;
-    error = null;
+    loadError = null;
     try {
       await loadLanesAndAccountsWithRetry();
     } catch (e) {
-      error = (e as Error).message || "Could not reach the workspace.";
+      const lines = plainFailureLines(e, "Couldn't load the list of providers", {
+        requestKind: "read",
+        retry: "button",
+      });
+      loadError = { message: plainFailureSentence(lines), details: lines.details, isHelpOwed: lines.isHelpOwed };
     } finally {
       busy = false;
       m.redraw();
     }
   }
 
+  /** The providers, or the accounts, that could not be read: the shared in-page failure state, page-sized when no
+   *  provider was listed (nothing is left to choose from), else inline above the providers. An agent needs an
+   *  account to run on, so none is offered while nothing is signed in. */
+  function renderLoadFailure(failure: ChooserFailure, isInline: boolean): m.Children {
+    return m(FailureState, {
+      connection: getShellConnection(),
+      failure,
+      action: { label: busy ? "Loading…" : "Try again", onclick: () => void (busy ? undefined : load()) },
+      inline: isInline,
+      isAgentWithheld: getAccounts().length === 0,
+      extra: isInline ? "provider-load-failed mb-4" : "provider-load-failed py-10",
+    });
+  }
+
   function renderChooser(isAddingAnother: boolean): m.Children {
-    // A failed load leaves no lanes and no way to ask again, so the spinner is forever.
-    if (error !== null && !areLanesLoaded()) {
-      return [
-        statusScreen("error", "Could not load providers", error),
-        m(
-          "div",
-          { class: css.FOOTER_ROW },
-          m(
-            Button,
-            { variant: "primary", disabled: busy, "data-e2e": "retry-providers", onclick: () => void load() },
-            "Try again",
-          ),
-        ),
-      ];
-    }
+    if (loadError !== null && !areLanesLoaded()) return renderLoadFailure(loadError, false);
     if (!areLanesLoaded()) return statusScreen("pending", "Loading providers...", null);
     if (isAddingAnother) {
       return [
@@ -591,9 +630,8 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
     const signedIn = renderAccounts();
     return [
       signedIn,
-      // Removing an account can fail -- a row with no folder, a store that will not write --
-      // and without this the row simply stays put with no explanation.
-      error !== null ? m("p", { class: css.HINT_ERROR }, error) : null,
+      // The providers are listed but the accounts may not be, so the failure sits above them with a way to load again.
+      loadError !== null ? renderLoadFailure(loadError, true) : null,
       signedIn !== null ? m("div", { class: `${css.SECTION_LABEL} mt-6` }, "Add more") : null,
       m("div", { class: css.ROW_STACK }, getLanes().map(laneRow)),
       roomRow(),
@@ -679,7 +717,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             confirming,
             () => {
               confirmingDelete = null;
-              void send(() => deleteAccount(confirming.id));
+              void removeAccount(confirming);
             },
             () => {
               confirmingDelete = null;
@@ -698,7 +736,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           variant: "ghost",
           sm: true,
           extra: css.ACCOUNT_ACTION,
-          title: "Sign in again, keeping this account and every chat on it",
+          ...hoverTooltipAttrs("Sign in again, keeping this account and every chat on it"),
           onclick: () => void reauthenticate(account.id, account.lane, account.reauth_method, { isFromClick: true }),
         },
         "Sign in again",
@@ -711,6 +749,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           icon: true,
           extra: css.ACCOUNT_ACTION,
           "aria-label": `Remove ${account.label}`,
+          ...hoverTooltipAttrs(`Remove ${account.label}`),
           onclick: () => {
             confirmingDelete = account.id;
           },
@@ -1133,6 +1172,9 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
             : `Sign in to ${current.provider_name}`;
 
       let body: m.Children;
+      // The screen's buttons, pinned under the body so a body that scrolls (an opened See details) cannot carry them
+      // out of sight.
+      let footer: m.Children = null;
       if (current === null) {
         body = renderChooser(isAddingAnother);
       } else if (isSuccess) {
@@ -1148,36 +1190,45 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
           m("div", { class: css.STATUS_MARK }, [m.trust(providerMark(current.id, 18)), current.provider_name]),
         );
       } else if (isFailed || error !== null) {
-        body = [
-          statusScreen("error", "That didn't work", (isFailed ? flow.status.detail : null) ?? error),
-          m("div", { class: css.FOOTER_ROW }, [
-            hasOtherWays(current)
-              ? m(
-                  Button,
-                  {
-                    variant: "secondary",
-                    disabled: busy,
-                    "data-e2e": "sign-in-another-way",
-                    onclick: () => signInAnotherWay(current, { isFromClick: true }),
-                  },
-                  "Try another way",
-                )
-              : null,
-            m(
-              Button,
-              {
-                variant: "primary",
-                disabled: busy,
-                onclick: () =>
-                  void begin(current, method ?? current.methods[0], {
-                    fromChooser: cameFromChooser,
-                    accountId: reauthAccountId ?? undefined,
-                    isFromClick: true,
-                  }),
-              },
-              "Try again",
-            ),
-          ]),
+        const failure: ChooserFailure | null =
+          isFailed && flow.status.detail !== null
+            ? { message: flow.status.detail, details: flow.status.details ?? null, isHelpOwed: false }
+            : error;
+        body = statusScreen(
+          "error",
+          "That didn't work",
+          failure?.message ?? null,
+          m(SeeDetails, { details: failure?.details ?? null }),
+        );
+        // Try again first and primary, then the other ways out, secondary.
+        footer = [
+          m(
+            Button,
+            {
+              variant: "primary",
+              disabled: busy,
+              onclick: () =>
+                void begin(current, method ?? current.methods[0], {
+                  fromChooser: cameFromChooser,
+                  accountId: reauthAccountId ?? undefined,
+                  isFromClick: true,
+                }),
+            },
+            "Try again",
+          ),
+          hasOtherWays(current)
+            ? m(
+                Button,
+                {
+                  variant: "secondary",
+                  disabled: busy,
+                  "data-e2e": "sign-in-another-way",
+                  onclick: () => signInAnotherWay(current, { isFromClick: true }),
+                },
+                "Try another way",
+              )
+            : null,
+          failureRemedies(failure),
         ];
       } else if (isPending) {
         body = statusScreen(
@@ -1213,7 +1264,7 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
         current === null ? (isAddingAnother ? "laneTiles" : "chooser") : mode === "menu" ? "menu" : "form";
       const screen: css.PanelScreen = isPending
         ? settledScreen
-        : isSuccess || error !== null
+        : isSuccess || error !== null || (current === null && loadError !== null && !areLanesLoaded())
           ? "status"
           : settledScreen;
       // The lane rows keep a floor: the flow always returns there, and a panel that shrinks
@@ -1301,7 +1352,9 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
                       m(Button, { variant: "primary", "data-e2e": "done", onclick: onClose }, "Done"),
                     ),
                   )
-                : null,
+                : footer !== null
+                  ? m("div", { class: css.FOOTER }, m("div", { class: css.FOOTER_ROW }, footer))
+                  : null,
             ]),
           ),
         ],
@@ -1310,8 +1363,35 @@ export function ProviderChooserModal(): m.Component<ProviderChooserModalAttrs> {
   };
 }
 
-function errorText(e: unknown): string {
-  const response = (e as { response?: { detail?: string } })?.response;
-  if (response?.detail) return response.detail;
-  return (e as Error)?.message ?? "Something went wrong.";
+/** A failure on one of the chooser's screens: the sentence, what goes behind "See details", and whether it owes the
+ *  person help. */
+interface ChooserFailure {
+  readonly message: string;
+  readonly details: string | null;
+  readonly isHelpOwed: boolean;
+}
+
+const SIGN_IN_FAILED_WITH_NO_REASON = "The sign-in didn't complete.";
+
+/** A refused or unanswered sign-in request: the server's own sentence where it wrote one, else ours. */
+function signInFailure(e: unknown): ChooserFailure {
+  const failure = describeRequestFailure(e);
+  const told = failureSentence(failure, "The sign-in didn't complete", { retry: "button" });
+  if (failure.cause !== "user_facing" && told.isHelpOwed) {
+    return { message: SIGN_IN_FAILED_WITH_NO_REASON, details: told.details, isHelpOwed: true };
+  }
+  return told;
+}
+
+/** What a sign-in that failed offers when it owes help: "Ask an agent to fix this", or "Report a bug" while nothing
+ *  is signed in, since an agent needs an account to run on. */
+function failureRemedies(failure: ChooserFailure | null): m.Children {
+  return failure === null
+    ? null
+    : m(FailureRemedies, {
+        connection: getShellConnection(),
+        failure,
+        variant: "secondary",
+        isAgentWithheld: getAccounts().length === 0,
+      });
 }

@@ -3,15 +3,16 @@
  * Used by both ChatPanel and SubagentView.
  */
 
-import { LINK_CLASS, LINK_IN_TEXT_CLASS } from "@imbue/workspace-ui/src/components/page";
+import { LINK_CLASS } from "@imbue/workspace-ui/src/components/page";
 import { bannerClass } from "@imbue/workspace-ui/src/components/notice";
-import { buttonClass } from "@imbue/workspace-ui/src/components/Button";
+import { Button, buttonClass } from "@imbue/workspace-ui/src/components/Button";
 import m from "mithril";
 import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
 import {
+  CONTEXT_TOO_LONG_KIND,
   USAGE_LIMIT_KIND,
   getEventDetailState,
   getEventDetailVersion,
@@ -21,7 +22,13 @@ import {
 import { getChatById } from "../models/Chats";
 import { isLimitRetryRequestInFlight, limitRetryRequestError } from "../models/LimitRetry";
 import { openSubagentView } from "../shell";
-import { accountOfChat, hasLimitLifted, isRetryArmed, renderProviderErrorCard } from "./provider-error-card";
+import {
+  accountOfChat,
+  canChatCompact,
+  hasLimitLifted,
+  isRetryArmed,
+  renderProviderErrorCard,
+} from "./provider-error-card";
 import {
   type FailureFamily,
   hasRepliedSince,
@@ -180,10 +187,11 @@ function resolvedResultSignature(
 
 /** The input outside the event that a failed turn renders from: whether the chat is known yet, which
  *  account it is bound to and that account's lane and name, whether the agent has replied since, for a
- *  usage limit whether a retry is armed and how the page's request about it went, and, once the failure
- *  is over (the account signed in again, or a usage limit reset), the message offered again and how its
- *  send went. The memo below has to carry it -- the chat list and the account list
- *  can land after the transcript, an account can be renamed, and a limit's reset can pass. */
+ *  usage limit whether a retry is armed and how the page's request about it went, for a conversation too
+ *  long whether the chat's agent can compact, and, once the failure is over (the account signed in again,
+ *  or a usage limit reset), the message offered again and how its send went. The memo below has to carry
+ *  it -- the chat list, the account list and the harness catalogs can land after the transcript, an
+ *  account can be renamed, and a limit's reset can pass. */
 function errorCardSignature(event: AssistantMessageEvent, chatId: string): string {
   if (!event.is_auth_error && !event.is_api_error) return "";
   const chat = getChatById(chatId);
@@ -195,6 +203,7 @@ function errorCardSignature(event: AssistantMessageEvent, chatId: string): strin
     if (event.is_auth_error) return bound;
     const events = getEventsForChat(chatId);
     const replied = hasRepliedSince(events, event) ? "replied" : "-";
+    if (event.api_error_kind === CONTEXT_TOO_LONG_KIND) return `${bound}|${replied}|${canChatCompact(chatId)}`;
     if (event.api_error_kind !== USAGE_LIMIT_KIND) return `${bound}|${replied}`;
     const offered = messagesToSendAgain(events, event, isUsageLimitFailure);
     return [
@@ -532,26 +541,32 @@ function renderRecovered(event: AssistantMessageEvent, chatId: string, text: str
       : state === "failed"
         ? { lead: " That didn't send. ", label: "Try again" }
         : { lead: " ", label: "Send your message again" };
-  const action =
-    prompts === null || state === "sent"
-      ? null
-      : recovery.isResendingBySystem(event, chatId)
-        ? " Sending your message again\u2026"
-        : [
-            offer.lead,
-            m(
-              "button",
-              {
-                type: "button",
-                class: `${recovery.marker}-action ${LINK_IN_TEXT_CLASS} cursor-pointer rounded-sm disabled:cursor-not-allowed disabled:opacity-disabled`,
-                disabled: state === "sending",
-                onclick: () => void sendAgain(chatId, event.event_id, prompts),
-              },
-              offer.label,
-            ),
-          ];
+  // The messages a press sends again, while there are any to send.
+  const resend = state === "sent" ? null : prompts;
+  const isResending = resend !== null && recovery.isResendingBySystem(event, chatId);
   return m("div", { class: bannerClass(recovery.marker, "neutral", { block: true }) }, [
-    m("p", { class: `${recovery.marker}-lead` }, [recovery.lead, action]),
+    m("p", { class: `${recovery.marker}-lead` }, [
+      recovery.lead,
+      isResending ? " Sending your message again\u2026" : resend !== null ? offer.lead.trimEnd() : null,
+    ]),
+    // The line's one way forward, so a primary button rather than a link in its sentence.
+    resend !== null && !isResending
+      ? m(
+          "div",
+          { class: `${recovery.marker}-actions mt-2 flex flex-wrap gap-2` },
+          m(
+            Button,
+            {
+              variant: "primary",
+              sm: true,
+              extra: `${recovery.marker}-action`,
+              disabled: state === "sending",
+              onclick: () => void sendAgain(chatId, event.event_id, resend),
+            },
+            offer.label,
+          ),
+        )
+      : null,
     m("details", { class: `${recovery.marker}-details mt-1.5 type-caption text-content-subtle` }, [
       m("summary", { class: "cursor-pointer" }, "See details"),
       m(MarkdownContent, { content: text, requestedAt: event.timestamp, expansionKeyPrefix: event.event_id }),
@@ -808,7 +823,7 @@ function appendEventParts(
       const details = parseSecretRequest(toolCall, result);
       const note = details ? (secretNotesByRequestId.get(details.requestId) ?? null) : null;
       flushChips();
-      children.push(onLineAsBox(m(SecretCard, { toolCall, toolResult: result, resolution, note }), placement));
+      children.push(onLineAsBox(m(SecretCard, { toolCall, toolResult: result, resolution, note, chatId }), placement));
       continue;
     }
     pendingChips.push({ kind: "tool", call: toolCall, eventId: event.event_id });

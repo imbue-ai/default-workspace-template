@@ -13,6 +13,7 @@ from app_manifest.testing import write_app_manifest
 from app_manifest.testing import write_app_record
 from app_manifest.testing import write_repo_file
 from app_manifest.user_apps import has_user_built_app
+from app_manifest.user_apps import user_built_app_names
 
 _ROOT_PYPROJECT = """
 [project]
@@ -76,6 +77,16 @@ def test_a_workspace_holding_only_the_templates_own_apps_has_no_user_built_app(r
 def test_a_registered_user_package_is_a_user_built_app(repo_root: Path) -> None:
     assert has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("todo-list")))
     assert has_user_built_app(repo_root, _registry(repo_root, _row("todo-list")))
+
+
+def test_the_user_built_apps_the_registry_holds_are_named_in_order_and_no_other_app_is(repo_root: Path) -> None:
+    _package(repo_root, "system/apps/notes", "notes")
+    _app(repo_root, "notes", "notes")
+    rows = _TEMPLATE_ROWS + _row("todo-list") + _row("notes") + _row("todo-list-sketch")
+
+    assert user_built_app_names(repo_root, _registry(repo_root, rows)) == (AppName("notes"), AppName("todo-list"))
+    assert user_built_app_names(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notes"))) == (AppName("notes"),)
+    assert user_built_app_names(repo_root, _registry(repo_root, _TEMPLATE_ROWS)) == ()
 
 
 def test_an_app_still_framed_as_a_mock_does_not_count(repo_root: Path) -> None:
@@ -143,6 +154,40 @@ def test_an_app_installed_from_someone_elses_repository_is_not_one_the_user_buil
     write_app_record(repo_root, "todo-list", "todo_list", {})
 
     assert has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notes") + _row("todo-list")))
+
+
+def test_an_app_with_a_manifest_and_no_package_counts_once_its_record_says_the_workspace_built_it(
+    repo_root: Path,
+) -> None:
+    # A wrapped server: a manifest and an icon, registered through its record, with no package of its own.
+    _app(repo_root, "notebook", "notebook")
+    rows = _TEMPLATE_ROWS + _row("notebook")
+    # With no record it stands as the template's own datalib app does, which no record names either.
+    assert not has_user_built_app(repo_root, _registry(repo_root, rows))
+
+    write_app_record(repo_root, "notebook", "notebook", {})
+
+    assert has_user_built_app(repo_root, _registry(repo_root, rows))
+    assert not has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS))
+    assert not has_user_built_app(
+        repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notebook", "internal = true\n"))
+    )
+
+
+def test_an_app_with_no_package_installed_from_someone_elses_repository_does_not_count(repo_root: Path) -> None:
+    _app(repo_root, "notebook", "notebook")
+    write_record(
+        repo_root,
+        AppRecord(
+            name=AppName("notebook"),
+            package="notebook",
+            port=8091,
+            origin=AppOrigin.INSTALLED,
+            upstream_url="https://github.com/someone/notebook",
+        ),
+    )
+
+    assert not has_user_built_app(repo_root, _registry(repo_root, _TEMPLATE_ROWS + _row("notebook")))
 
 
 def test_an_app_record_that_cannot_be_read_raises(repo_root: Path) -> None:

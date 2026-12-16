@@ -93,11 +93,24 @@ def test_terminal_tool_step_emits_matched_call_and_result() -> None:
     assert call["tool_name"] == "run_command"
     assert call["header_label"] == "Tool: Bash"
     assert call["caption_label"] == "Running python3 showcase.py"
+    assert call["action_verb"] == "ran"
+    assert call["action_target"] == "python3 showcase.py"
+    assert call["action_note"] == "Script execution"
     # call and result share the tool_call_id so the frontend pairs them
     assert events[1]["tool_call_id"] == call["tool_call_id"] == "c1:16:toolcall"
     assert events[1]["output_chars"] == len("hello output")
     assert "output" not in events[1]
     assert events[1]["is_error"] is False
+
+
+def test_read_file_tool_step_emits_normalized_header_and_past_tense_action() -> None:
+    step = _named_tool_step(name="read_file", args='{"Path":"/home/user/workspace/main.py"}', result="print(1)")
+    call = parse_step(step)[0]["tool_calls"][0]
+    assert call["header_label"] == "Tool: Read"
+    assert call["caption_label"] == "Reading main.py"
+    assert call["action_verb"] == "read"
+    assert call["action_target"] == "main.py"
+    assert "action_note" not in call
 
 
 def test_running_tool_step_emits_only_the_call() -> None:

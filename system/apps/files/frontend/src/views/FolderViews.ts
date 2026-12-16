@@ -5,7 +5,9 @@
 
 import m from "mithril";
 
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { alertDotIcon, icon } from "@imbue/workspace-ui/src/components/icons";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 
 import { shareBadgeOf, shareRootAt, syncNoticeOf } from "../models/connections";
 import type { Entry } from "../models/server";
@@ -67,7 +69,8 @@ export const IconView: m.Component<ViewAttrs> = {
           {
             key: entry.path,
             class: `relative flex flex-col items-center gap-1.5 px-1.5 pt-2 pb-1.5 ${ENTRY_CLASS} ${stateClass(app, entry)}`,
-            title: entry.name,
+            // An attribute and nothing more: one listener on the document serves every tile, however many.
+            ...hoverTooltipAttrs(entry.name),
             ...entryAttrs(app, entry, entries, "icons"),
           },
           [
@@ -225,8 +228,14 @@ function columnBody(
   if (state === undefined || (state.status === "loading" && entries.length === 0)) {
     return m("div", { class: "flex justify-center py-6" }, m("div.spinner"));
   }
-  if (state.status === "error" && entries.length === 0) {
-    return m("div", { class: "px-3 py-4 type-caption text-content-danger" }, state.error);
+  if (state.status === "error" && state.error !== null && entries.length === 0) {
+    return m(FailureState, {
+      connection: app.failureHost,
+      failure: state.error,
+      action: { label: "Try again", onclick: () => void app.model.load(folder) },
+      inline: true,
+      extra: "files-column-failure px-3 py-4",
+    });
   }
   if (entries.length === 0) {
     const notice = syncNoticeOf(app.model.connections, folder);

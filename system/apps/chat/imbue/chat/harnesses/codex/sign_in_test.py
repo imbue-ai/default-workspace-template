@@ -144,7 +144,7 @@ def test_a_device_login_that_cannot_start_offers_another_way(tmp_path: Path) -> 
 
     assert (
         str(raised.value)
-        == "ChatGPT couldn't start a sign-in with a code. Try again, or use an OpenAI API key instead."
+        == "ChatGPT couldn't start a sign-in with a code. If it fails again, use an OpenAI API key instead."
     )
     assert read_index(tmp_path).accounts == ()
 

@@ -157,7 +157,8 @@ function pageKitSection(preview: ColorPreview): CatalogSection {
       ", from its own origin. It reads the same tokens and fonts, and draws plain controls as the system's " +
         "components: ",
       code('<button data-variant="...">'),
-      " (primary, secondary, ghost, accent, destructive, ghost-inverse), text inputs, selects, checkboxes; elements " +
+      " (primary, secondary, ghost, accent, destructive, and on a dark surface primary-inverse, secondary-inverse and " +
+        "ghost-inverse), text inputs, selects, checkboxes; elements " +
         "marked ",
       code('data-part="tile"'),
       ", ",

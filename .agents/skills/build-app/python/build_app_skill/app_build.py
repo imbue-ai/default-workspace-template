@@ -851,7 +851,10 @@ def wait(app_name: str, repo_root: Path, *, runner: Runner) -> int:
                 f"Fix what it names, then run `relaunch --app {app_name}`.\n"
             )
             return code
-        launched_id = parse(repo_root / task_file)["worker_agent_id"]
+        stamped = parse(repo_root / task_file)
+        # CLEANUP: the ``worker_agent_id`` fallback reads a task file an older launch stamped; drop it once no
+        # workspace has a build launched before ``worker_chat_id`` in flight.
+        launched_id = stamped.get("worker_chat_id") or stamped["worker_agent_id"]
         launched = update_record(
             app_name,
             repo_root,

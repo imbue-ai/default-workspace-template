@@ -11,6 +11,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from collections.abc import Mapping
 from collections.abc import Sequence
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -88,6 +89,7 @@ from imbue.chat.agent_manager import launch_fast_identity
 from imbue.chat.agent_manager import launch_role_templates
 from imbue.chat.agent_manager import resolve_is_busy
 from imbue.chat.agent_manager import restart_busy_reason
+from imbue.chat.agent_manager import switch_account_label
 from imbue.chat.agent_manager import user_turns_refused
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import new_author_annotation
@@ -108,6 +110,7 @@ from imbue.chat.chat_handoffs import SuccessorCreateSpec
 from imbue.chat.chat_handoffs import UNDELIVERED_HELD_SEND_DETAIL
 from imbue.chat.chat_handoffs import create_command_env
 from imbue.chat.chat_rebinds import RebindCancelledError
+from imbue.chat.chat_rebinds import note_message_id
 from imbue.chat.chat_records import ChatAgentEntry
 from imbue.chat.chat_records import ChatHandoffRecord
 from imbue.chat.chat_records import ChatRecord
@@ -150,6 +153,7 @@ from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
 from imbue.chat.first_run_tree import START_FEATURES_LABEL
 from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
@@ -1345,6 +1349,40 @@ def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_messag
             FirstRunTreeStep.IDEAS,
             FirstRunTreeStep.DONE,
         ]
+    finally:
+        manager.stop()
+
+
+def test_advancing_a_first_run_chats_tree_answers_the_suggestion_each_message_picked_until_the_tree_is_done(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A pick reaches the chat as its words, matched against the set offered under the last reply: the welcome's
+    start suggestions, then each scripted reply's fixed set. A typed answer, and anything once the tree is done,
+    picked nothing."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+
+        def offer(step: FirstRunTreeStep, reply_text: str) -> None:
+            suggestions = fixed_suggestions(step, reply_text)
+            assert suggestions is not None
+            manager.suggestion_store.write(
+                chat_id,
+                ChatSuggestions(after_event_id="evt-1", source=SuggestionSource.FIXED, suggestions=suggestions),
+            )
+
+        picked = [manager.advance_first_run_tree(chat_id, START_IDEAS_LABEL)]
+        offer(FirstRunTreeStep.CATEGORIES, "")
+        picked.append(manager.advance_first_run_tree(chat_id, "Sales, Money"))
+        offer(FirstRunTreeStep.CONNECTORS, "")
+        picked.append(manager.advance_first_run_tree(chat_id, "Show me some ideas"))
+        offer(FirstRunTreeStep.IDEAS, "- **Sales CRM**: follow-ups\n- **Subscription tracker**: renewals")
+        picked.append(manager.advance_first_run_tree(chat_id, "More ideas"))
+        picked.append(manager.advance_first_run_tree(chat_id, "Subscription tracker"))
+        picked.append(manager.advance_first_run_tree(chat_id, "Sales CRM"))
+
+        assert picked == ["start-ideas", None, "show-ideas", "more-ideas", "idea-2", None]
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
     finally:
         manager.stop()
 
@@ -3239,6 +3277,7 @@ def test_discard_provisional_chat_drops_a_failed_chat(
         "chat_id": "failed-1",
         "success": False,
         "error": None,
+        "held_sends": [],
     }
 
 
@@ -3254,7 +3293,33 @@ def test_discard_provisional_chat_drops_a_create_in_flight_at_once_and_leaves_an
 
     assert agent_manager.get_provisional_chats() == []
     completed = json.loads(q.get_nowait() or "")
-    assert completed == {"type": "provisional_chat_completed", "chat_id": "proto-1", "success": False, "error": None}
+    assert completed == {
+        "type": "provisional_chat_completed",
+        "chat_id": "proto-1",
+        "success": False,
+        "error": None,
+        "held_sends": [],
+    }
+
+
+def test_discarding_a_chat_being_created_tells_the_pages_the_messages_it_held(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster
+) -> None:
+    """The held messages go with the chat, so the pages that sent them put them back in the box: the discard carries
+    them, in the order they were held."""
+    _seed_creating_chat(agent_manager, ChatId("proto-1"), "Chat 9")
+    agent_manager.hold_send_for_chat_being_created(ChatId("proto-1"), "m-1", "first", HeldSendOrigin.CLIENT)
+    agent_manager.hold_send_for_chat_being_created(ChatId("proto-1"), "m-2", "second", HeldSendOrigin.CLIENT)
+    q = broadcaster.register()
+
+    assert agent_manager.discard_provisional_chat("proto-1") is True
+
+    completed = json.loads(q.get_nowait() or "")
+    assert completed["type"] == "provisional_chat_completed"
+    assert [(held["message_id"], held["text"]) for held in completed["held_sends"]] == [
+        ("m-1", "first"),
+        ("m-2", "second"),
+    ]
 
 
 def test_a_chat_deleted_while_it_is_created_has_its_agent_destroyed_as_the_create_lands(
@@ -5552,7 +5617,16 @@ def test_stop_activity_tracking_clears_caches(agent_manager: AgentManager, tmp_p
 def _plain_queued_wire(snapshot: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The wire shape of queued entries whose content gets no render decision."""
     return [
-        {**entry, "display": None, "display_label": None, "display_body": None, "author": None, "author_name": None}
+        {
+            **entry,
+            "display": None,
+            "display_label": None,
+            "display_body": None,
+            "resolution": None,
+            "display_details": None,
+            "author": None,
+            "author_name": None,
+        }
         for entry in snapshot
     ]
 
@@ -5618,6 +5692,34 @@ def test_a_queued_background_task_report_carries_its_notice_decision(
         assert queued["display"] == DisplayKind.NOTICE.value
         assert queued["display_label"] == "Background task"
         assert queued["display_body"] == "Wait for the worker (finished)"
+    finally:
+        agent_manager.stop()
+
+
+def test_a_queued_report_of_a_failed_task_carries_its_failed_mark_and_its_outcome_on_the_line(
+    agent_manager: AgentManager, broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    (tmp_path / "agents" / "agent-1").mkdir(parents=True)
+    _seed_agent(agent_manager, "agent-1")
+    agent_manager._ensure_activity_tracking("agent-1")
+    report = (
+        f"<{BACKGROUND_TASK_REPORT_TAG}>\n<summary>Run the tests (exit code 1)</summary>\n"
+        f"Exit code: 1\n</{BACKGROUND_TASK_REPORT_TAG}>"
+    )
+
+    listener = broadcaster.register()
+    try:
+        agent_manager.update_queued_messages(
+            "agent-1", [{"queued_id": "q1", "content": report, "timestamp": "2026-08-07T00:00:01.000Z"}]
+        )
+
+        latest = _last_chats_updated(_drain(listener))
+        assert latest is not None
+        [queued] = latest["chats"][0]["active_agent"]["queued_messages"]
+        assert queued["display_label"] == "Background task failed"
+        assert queued["display_body"] == "Run the tests (exit code 1)"
+        assert queued["resolution"] == "failed"
+        assert queued.get("display_details") is None
     finally:
         agent_manager.stop()
 
@@ -8980,6 +9082,11 @@ def _handoff_manager(
     return manager, store, argv_log
 
 
+def _held_sends(sent: Sequence[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+    """The sends a switch delivered for its senders, without the note a rebind tells its agent it moved with."""
+    return [send for send in sent if not send[2].startswith(note_message_id(""))]
+
+
 def _wait_until_settled(store: ChatRecordStore, chat_id: ChatId) -> ChatRecord:
     wait_for(lambda: (record := store.read(chat_id)) is not None and record.handoff is None, timeout=15.0)
     record = store.read(chat_id)
@@ -9390,7 +9497,7 @@ def test_a_rebind_carries_a_model_pick_to_the_restarted_agent_and_a_refused_pick
         wait_for(lambda: manager.get_handoff_state(chat_id) is None, timeout=15.0)
         assert [message for _agent, message in messenger.sent] == ["/model haiku", "/effort low", "/fast off"]
         assert {agent for agent, _message in messenger.sent} == {agent_id}
-        assert sent == [(agent_id, "Carry on here", "m-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on here", "m-1")]
         assert store.read(chat_id) is None
 
         manager.begin_switch(
@@ -9412,7 +9519,7 @@ def test_a_rebind_carries_a_model_pick_to_the_restarted_agent_and_a_refused_pick
         assert failed.failed_step is HandoffFailedStep.MODEL and failed.error == "Unknown model 'gpt-6-astra'"
         # The restart landed before the pick was tried, and the confirming message waits for the pick.
         assert [line.split(" ")[0] for line in argv_log.read_text().splitlines()] == ["stop", "label", "start"] * 2
-        assert sent == [(agent_id, "Carry on here", "m-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on here", "m-1")]
 
         assert manager.retry_handoff(chat_id, first_account) is HandoffPhase.RESTARTING
         wait_for(is_failed, timeout=15.0)
@@ -9662,7 +9769,7 @@ def test_a_failed_handoff_lists_as_an_error_and_a_retry_creates_the_successor(
         assert snapshot.handoff is not None and snapshot.handoff.error == "mngr create exited with code 3"
         # The stand-in already carries its archival name; the snapshot still says what the chat is called.
         assert (snapshot.title, snapshot.name) == ("Chat 1", "Chat-1")
-        with pytest.raises(ChatConvergingError, match="switch to Codex can no longer be called off"):
+        with pytest.raises(ChatConvergingError, match="It's already too far along, so this chat is moving to Codex"):
             manager.cancel_handoff(chat_id)
         # The trigger already rides the stored prompt: a retried send with its id is not held again.
         assert (
@@ -9874,7 +9981,9 @@ def test_a_switch_to_an_account_on_the_chats_own_lane_rebinds_the_agent_in_place
         assert (account_dir(second_account) / "projects" / "-home-user-workspace" / "session-one.jsonl").exists()
         # The confirming message went through the ordinary send path once the agent was back; the
         # one-agent record is gone again, and the target became the most recently used account.
-        assert sent == [(agent_id, "Carry on here", "m-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on here", "m-1")]
+        # The agent hears it moved before the message the switch carried.
+        assert [message_id for _agent, _text, message_id in sent][0].startswith(note_message_id(""))
         assert store.read(chat_id) is None
         assert read_index().mru == second_account
     finally:
@@ -9884,8 +9993,8 @@ def test_a_switch_to_an_account_on_the_chats_own_lane_rebinds_the_agent_in_place
 def test_a_rebind_made_with_nothing_to_say_sends_nothing_once_the_agent_is_back(
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A switch picked from the provider menu carries no message: the restarted agent is sent nothing, rather than
-    an empty message whose delivery could never be confirmed."""
+    """A switch picked from the provider menu carries no message: the restarted agent is told it moved and sent nothing
+    else, rather than an empty message whose delivery could never be confirmed."""
     sent: list[tuple[str, str, str]] = []
     manager, _store, _argv_log, agent_id, _first_account, second_account = _rebind_manager(
         broadcaster, tmp_path, monkeypatch, sent
@@ -9900,7 +10009,7 @@ def test_a_rebind_made_with_nothing_to_say_sends_nothing_once_the_agent_is_back(
 
         snapshot = manager.get_chat_snapshot(agent_id)
         assert snapshot is not None and snapshot.active_agent.account_id == second_account
-        assert sent == []
+        assert _held_sends(sent) == [] and len(sent) == 1
     finally:
         manager.stop()
 
@@ -10010,10 +10119,10 @@ def test_a_rebind_cannot_be_cancelled_holds_sends_and_retries_only_on_its_own_la
         snapshot = manager.get_chat_snapshot(agent_id)
         assert snapshot is not None and snapshot.status.value == "error"
 
-        with pytest.raises(ChatConvergingError, match="cannot be called off"):
+        with pytest.raises(ChatConvergingError, match="couldn't be called off"):
             manager.cancel_handoff(chat_id)
         assert manager.hold_send(chat_id, "m-2", "and this", HeldSendOrigin.CLIENT) is HandoffPhase.FAILED
-        with pytest.raises(ChatConvergingError, match="switch to Anthropic 2 \\(Claude Code\\) failed; retry"):
+        with pytest.raises(ChatConvergingError, match="did not finish moving to Anthropic 2 \\(Claude Code\\)"):
             manager.stop_chat(chat_id)
         with pytest.raises(HandoffError, match="same harness and lane"):
             manager.retry_handoff(chat_id, _openai_account())
@@ -10023,7 +10132,10 @@ def test_a_rebind_cannot_be_cancelled_holds_sends_and_retries_only_on_its_own_la
         # The agent is seeded running, so the retry stops it before relabelling and starting; both
         # held sends follow once it is back.
         assert [line.split(" ")[0] for line in argv_log.read_text().splitlines()] == ["stop", "label", "start"]
-        assert sent == [(agent_id, "Carry on on the other account", "trigger-1"), (agent_id, "and this", "m-2")]
+        assert _held_sends(sent) == [
+            (agent_id, "Carry on on the other account", "trigger-1"),
+            (agent_id, "and this", "m-2"),
+        ]
         assert store.read(chat_id) is None
     finally:
         manager.stop()
@@ -10065,7 +10177,7 @@ def test_a_failed_rebind_retries_on_its_lane_even_after_the_failed_target_was_si
         assert f"label {agent_id} --label account={third_account}" in argv_log.read_text().splitlines()
         snapshot = manager.get_chat_snapshot(agent_id)
         assert snapshot is not None and snapshot.active_agent.account_id == third_account
-        assert sent == [(agent_id, "Carry on on the other account", "trigger-1")]
+        assert _held_sends(sent) == [(agent_id, "Carry on on the other account", "trigger-1")]
         # The retry launched on the account it named, which made that the most recently used one.
         assert read_index().mru == third_account
     finally:
@@ -16226,11 +16338,15 @@ def test_a_background_tasks_report_held_during_a_recurrence_that_fails_reaches_t
     assert deliveries == [f"deliver {chat.chat_id} r-held", f"deliver {chat.chat_id} m-held"]
 
 
-def _seed_worker(manager: AgentManager, lead_id: str) -> tuple[str, str]:
-    """A running worker the agent ``lead_id`` launched, as the launch-task skill labels it; its id and its name."""
+def _seed_worker(manager: AgentManager, lead_id: str, launching_agent_id: str | None = None) -> tuple[str, str]:
+    """A running worker the agent ``lead_id`` launched, as the launch-task skill labels it; its id and its name. With
+    ``launching_agent_id``, ``lead_id`` is the lead's chat and the worker also names the agent that launched it."""
     worker_id = f"agent-{uuid4().hex}"
     name = f"worker-{worker_id[-12:]}"
-    seed_agent_state(manager, worker_id, name=name, labels={"lead_agent": lead_id, "agent_created": "true"})
+    labels = {"lead_agent": lead_id, "agent_created": "true"}
+    if launching_agent_id is not None:
+        labels["lead_agent_id"] = launching_agent_id
+    seed_agent_state(manager, worker_id, name=name, labels=labels)
     return worker_id, name
 
 
@@ -18760,3 +18876,131 @@ def test_a_restart_that_undoes_a_call_whose_commit_closed_the_previous_agents_en
     assert record.active_entry is not None and record.active_entry.agent_id == left.chat_id
     assert archivals == []
     assert (answer.chat_id, answer.answer.recurrence) == (left.chat_id, 2)
+
+
+def _seed_worker_in(
+    manager: AgentManager, worker_id: str, name: str, labels: Mapping[str, str], work_dir: str
+) -> None:
+    """A tracked worker with its own worktree, as the launch-task skill creates one."""
+    seed_agent_state(manager, worker_id, name=name, labels={"agent_created": "true", **labels})
+    with manager._lock:
+        state = manager._agents[worker_id]
+        manager._agents[worker_id] = state.model_copy_update(to_update(state.field_ref().work_dir, work_dir))
+
+
+def test_a_handoff_of_a_worker_creates_its_successor_in_the_workers_worktree_as_the_same_leads_worker(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A worker moved to another lane keeps being a worker: its successor is built from the worker template, runs in
+    place in the retiring worker's worktree, and carries its lead and runtime dir, without the user-created mark."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    worker_id = f"agent-{uuid4().hex}"
+    lead_chat_id = f"agent-{uuid4().hex}"
+    worktree = tmp_path / "worktrees" / "update-self"
+    _seed_worker_in(
+        manager,
+        worker_id,
+        "update-self",
+        {
+            "account": "acct-anthropic",
+            "lead_agent": lead_chat_id,
+            "lead_agent_id": lead_chat_id,
+            "runtime_dir": "data/.tasks/update-self",
+        },
+        str(worktree),
+    )
+    try:
+        manager.begin_handoff(ChatId(worker_id), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        record = _wait_until_settled(store, ChatId(worker_id))
+    finally:
+        manager.stop()
+
+    (create,) = [line for line in argv_log.read_text().splitlines() if line.startswith("create ")]
+    assert "--template worker" in create and "--template chat" not in create
+    assert f"--source :{worktree}" in create
+    assert f"--label lead_agent={lead_chat_id}" in create and f"--label lead_agent_id={lead_chat_id}" in create
+    assert "--label agent_created=true" in create and "--label runtime_dir=data/.tasks/update-self" in create
+    assert "user_created" not in create
+    successor = manager.get_agent_by_id(record.agents[-1].agent_id)
+    assert successor is not None and successor.work_dir == str(worktree)
+    assert "user_created" not in successor.labels and successor.labels["lead_agent"] == lead_chat_id
+
+
+def test_worker_successor_create_argv_accepted_by_live_cli(tmp_path: Path) -> None:
+    assert_mngr_argv_valid(
+        _chat_create_argv(
+            create_template=CreateTemplate.WORKER,
+            work_dir=tmp_path,
+            extra_labels=("agent_created=true", "lead_agent=agent-123", "runtime_dir=data/.tasks/demo"),
+        )
+    )
+
+
+def test_the_workers_left_behind_are_the_chats_own_live_workers_on_the_account_it_left(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A worker counts when its ``lead_agent`` names the chat by its id or by any of its agents (labels from before
+    launches stamped the chat name the launching agent), it runs on the account, and nothing archived it."""
+    sent: list[tuple[str, str, str]] = []
+    manager, store, _argv_log = _handoff_manager(broadcaster, tmp_path, sent)
+    first = f"agent-{uuid4().hex}"
+    seed_agent_state(manager, first, name="Chat-1", labels={"display_name": "Chat 1", "account": "acct-anthropic"})
+    try:
+        manager.begin_handoff(ChatId(first), _openai_account(), "Carry on in Codex", "m-1", HeldSendOrigin.CLIENT)
+        successor = _wait_until_settled(store, ChatId(first)).agents[-1].agent_id
+        on_old = {"account": "acct-anthropic"}
+        _seed_worker_in(manager, f"agent-{uuid4().hex}", "by-chat-id", {**on_old, "lead_agent": first}, "/w/1")
+        _seed_worker_in(manager, f"agent-{uuid4().hex}", "by-successor", {**on_old, "lead_agent": successor}, "/w/2")
+        other_lead = f"agent-{uuid4().hex}"
+        _seed_worker_in(manager, f"agent-{uuid4().hex}", "another-chats", {**on_old, "lead_agent": other_lead}, "/w/3")
+        _seed_worker_in(
+            manager,
+            f"agent-{uuid4().hex}",
+            "already-moved",
+            {"account": "acct-anthropic-2", "lead_agent": first},
+            "/w/4",
+        )
+        _seed_worker_in(
+            manager,
+            f"agent-{uuid4().hex}",
+            "stopped-on-purpose",
+            {**on_old, "lead_agent": first, "archived_at": "2026-12-10T03:00:00+00:00"},
+            "/w/5",
+        )
+
+        left_behind = manager.workers_left_behind(ChatId(first), "acct-anthropic")
+    finally:
+        manager.stop()
+
+    assert left_behind == ("by-chat-id", "by-successor")
+
+
+def test_after_a_recurrence_a_worker_naming_the_chat_is_stopped_only_when_an_ended_agent_launched_it(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Workers name their lead's chat in ``lead_agent``, so an ended recurrence's workers and the new one's carry the
+    same chat; ``lead_agent_id``, the agent that launched each, tells them apart. The new agent's id is minted by the
+    call, so a worker launched by an agent that is none of the ended ones stands in for the new agent's."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0)
+    _old_worker_id, old_worker = _seed_worker(chat.manager, chat.chat_id, launching_agent_id=chat.chat_id)
+    _new_worker_id, new_worker = _seed_worker(chat.manager, chat.chat_id, launching_agent_id=f"agent-{uuid4().hex}")
+    try:
+        chat.manager.new_recurrence(_DIGEST_KEY, _digest_call())
+        _wait_until_logged(mngr, "destroy ")
+    finally:
+        chat.manager.stop()
+
+    lines = mngr.lines()
+    assert f"stop {old_worker}" in lines
+    assert f"stop {new_worker}" not in lines
+
+
+def test_the_account_a_switch_left_is_none_for_a_room_and_signed_out_for_one_no_longer_listed() -> None:
+    """A room runs on no account, so a switch off one must not read as a move off an account that was signed out."""
+    signed_in = _openai_account()
+
+    assert switch_account_label("") == "no account"
+    assert switch_account_label(f"acct-{uuid4().hex}") == "an account no longer signed in"
+    assert switch_account_label(signed_in) == "OpenAI (Codex)"

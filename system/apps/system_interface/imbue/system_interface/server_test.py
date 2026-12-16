@@ -1275,7 +1275,8 @@ def test_not_built_page_coordinate_regex_matches_the_canonical_one() -> None:
 def test_the_tours_pictures_are_hosted_at_the_origin_the_page_policy_admits() -> None:
     """The shell page admits images from ``ONBOARDING_MEDIA_ORIGIN`` alone beyond its own origin, and the tour's
     cards hold their pictures' origin as a constant of their own, since the bundle cannot read ``tour.py``; a
-    change to one and not the other would block the pictures with nothing but a blank card to show for it."""
+    change to one and not the other would block the pictures with nothing but a blank card to show for it. Every
+    picture a card carries is hosted there; the cards as they ship carry none."""
     tour_cards_ts = Path(__file__).parents[2] / "frontend" / "src" / "model" / "tourCards.ts"
     source = tour_cards_ts.read_text()
     declared = re.search(r'const ONBOARDING_MEDIA_BASE_URL = "([^"]+)";', source)
@@ -1285,7 +1286,6 @@ def test_the_tours_pictures_are_hosted_at_the_origin_the_page_policy_admits() ->
         f"{declared.group(1)!r} against {ONBOARDING_MEDIA_ORIGIN!r}"
     )
     picture_urls = re.findall(r"url: `([^`]+)`", source)
-    assert picture_urls, f"no picture URLs found in {tour_cards_ts}"
     assert all(url.startswith("${ONBOARDING_MEDIA_BASE_URL}/") for url in picture_urls), picture_urls
 
 
