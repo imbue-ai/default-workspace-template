@@ -29,11 +29,11 @@ This is the dialog registry. `classify` reads a `capture-pane` snapshot and retu
 
 Three kinds, told apart by what answering one costs:
 
-| kind | example | what mngr does |
-| --- | --- | --- |
-| benign, recognised | the theme / model / effort pickers, the settings window | Escape it; the conversation is untouched |
+| kind                   | example                                                                | what mngr does                                                                    |
+| ---------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| benign, recognised     | the theme / model / effort pickers, the settings window                | Escape it; the conversation is untouched                                          |
 | non-benign, recognised | model-switch and effort-switch confirmations, usage limit, LSP install | answer it, but only on the option named for it, and only if the operator opted in |
-| unrecognised | anything else holding the input | refuse the send, with an actionable error |
+| unrecognised           | anything else holding the input                                        | refuse the send, with an actionable error                                         |
 
 Shell mode rides the same loop: an empty `!` strand self-clears with Backspace, a human's unsubmitted `!<command>` refuses.
 
@@ -84,16 +84,16 @@ Below all four sits the tmux pipeline the send-keys harnesses drive (claude, ant
 
 **That layer also settles who names the buttons.** A pane that no longer exists cannot be recovered from the chat -- Try again is guaranteed to fail, and only a restart helps. But mngr must not be the one saying "offer Restart": it is the terminal interface, and Restart, Try again and "returned to the composer" are workspace concepts that mean nothing to `mngr message`. So mngr names the KIND of failure and the workspace maps kinds to buttons:
 
-| kind | means | workspace offers |
-| --- | --- | --- |
-| `agent_unreachable` | the agent was down and the send could not start it; nothing was typed | the chat app tries once more itself; only when that fails too: Restart -- Try again withheld, since Restart is the stronger way to bring it up |
-| `input_blocked` | a dialog or shell mode holds the input | Try again, Restart |
-| `not_ready` | the harness is still coming up; nothing was typed | the chat app tries again itself, after 1, 2 and 4 seconds; only when the last try fails too: Try again |
-| `state_unknown` | mngr could not read the agent's state, usually on a host too loaded to answer in time; nothing was typed | the chat app tries again the same way; only when the last try fails too: Try again, Restart, with the chat's own sentence |
-| `submission_unconfirmed` | the text was typed and Enter sent, but nothing confirmed the agent took it | the chat app sends it once more itself; only when that send is unconfirmed too: Send again -- Restart withheld, and the notice says to check the agent's terminal first |
-| `agent_not_found` | the agent was not where the chat looked; nothing was typed | Try again, Restart, with the chat's own sentence |
-| `not_submitted` | the agent never took the message, and mngr cleared it from its input box; nothing was delivered | Try again, Restart, with the chat's own sentence |
-| `unknown` | unclassified; the text may have been typed | the chat app sends it once more itself, as for `submission_unconfirmed`; only when that send fails too: Try again, Restart |
+| kind                     | means                                                                                                    | workspace offers                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent_unreachable`      | the agent was down and the send could not start it; nothing was typed                                    | the chat app tries once more itself; only when that fails too: Restart -- Try again withheld, since Restart is the stronger way to bring it up                          |
+| `input_blocked`          | a dialog or shell mode holds the input                                                                   | Try again, Restart                                                                                                                                                      |
+| `not_ready`              | the harness is still coming up; nothing was typed                                                        | the chat app tries again itself, after 1, 2 and 4 seconds; only when the last try fails too: Try again                                                                  |
+| `state_unknown`          | mngr could not read the agent's state, usually on a host too loaded to answer in time; nothing was typed | the chat app tries again the same way; only when the last try fails too: Try again, Restart, with the chat's own sentence                                               |
+| `submission_unconfirmed` | the text was typed and Enter sent, but nothing confirmed the agent took it                               | the chat app sends it once more itself; only when that send is unconfirmed too: Send again -- Restart withheld, and the notice says to check the agent's terminal first |
+| `agent_not_found`        | the agent was not where the chat looked; nothing was typed                                               | Try again, Restart, with the chat's own sentence                                                                                                                        |
+| `not_submitted`          | the agent never took the message, and mngr cleared it from its input box; nothing was delivered          | Try again, Restart, with the chat's own sentence                                                                                                                        |
+| `unknown`                | unclassified; the text may have been typed                                                               | the chat app sends it once more itself, as for `submission_unconfirmed`; only when that send fails too: Try again, Restart                                              |
 
 **Built.** `MessageResult.failures` carries one `AgentSendFailure` per agent (name, reason, kind), with `failed_agents` kept as a derived view so `mngr message`'s exit code and output are unchanged. The reason carries no "failed to send to X" framing: every consumer has the name already and adds its own. The kind travels through `SendFailure`, the send endpoint returns it beside the detail, and the chat maps it: `agent_unreachable`, which reaches the notice only after the chat app's own second try failed too, withholds Try again and offers Restart, the stronger way to bring the agent up. Anything unclassified reads as `unknown`.
 
@@ -132,12 +132,12 @@ This is the exact thing layer 2 exists to prevent, happening one layer down, and
 
 ## Where each piece lives
 
-| piece | file |
-| --- | --- |
-| declared popups, `notice_body` | `imbue/system_interface/harnesses/registry.py` |
-| composer guard, notices | `frontend/src/views/MessageInput.ts` |
-| the notice over the composer | `frontend/src/views/ComposerNotice.ts` |
-| dialog catalogue, `classify` | `mngr_claude/imbue/mngr_claude/dialogs.py` |
-| preflight, consent tokens | `mngr_claude/imbue/mngr_claude/plugin.py` |
-| the reason's route to the UI | `imbue/system_interface/agent_discovery.py`, `server.py` |
-| Enter retry and its gate | `mngr/imbue/mngr/agents/tui_utils.py` |
+| piece                          | file                                                     |
+| ------------------------------ | -------------------------------------------------------- |
+| declared popups, `notice_body` | `imbue/system_interface/harnesses/registry.py`           |
+| composer guard, notices        | `frontend/src/views/MessageInput.ts`                     |
+| the notice over the composer   | `frontend/src/views/ComposerNotice.ts`                   |
+| dialog catalogue, `classify`   | `mngr_claude/imbue/mngr_claude/dialogs.py`               |
+| preflight, consent tokens      | `mngr_claude/imbue/mngr_claude/plugin.py`                |
+| the reason's route to the UI   | `imbue/system_interface/agent_discovery.py`, `server.py` |
+| Enter retry and its gate       | `mngr/imbue/mngr/agents/tui_utils.py`                    |

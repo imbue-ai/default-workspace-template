@@ -49,7 +49,7 @@ dependencies = [
     "workspace-initial-data",
     "workspace-update-control",
 ]
-license = {text = "FCL-1.0-MIT"}
+license = { text = "FCL-1.0-MIT" }
 
 [dependency-groups]
 dev = [
@@ -109,34 +109,35 @@ markers = [
 junit_family = "xunit1"
 testpaths = ["."]
 addopts = [
-  "--cov=imbue.system_interface",
-  "--cov-report=term-missing",
-  "--cov-report=xml",
-  "--durations=20",
-  "--timeout=10",
-  "--timeout-method=signal",
-  # The `browser` and `real_claude` tests are skipped by default. A later `-m` on the
-  # command line replaces this one: `-m ''` runs everything (as CI does), and `-m browser`
-  # runs only the browser tests. A run of only some of the tests needs `--no-cov`, or it
-  # fails the coverage floor below.
-  "-m", "not browser and not real_claude",
+    "--cov=imbue.system_interface",
+    "--cov-report=term-missing",
+    "--cov-report=xml",
+    "--durations=20",
+    "--timeout=10",
+    "--timeout-method=signal",
+    # The `browser` and `real_claude` tests are skipped by default. A later `-m` on the
+    # command line replaces this one: `-m ''` runs everything (as CI does), and `-m browser`
+    # runs only the browser tests. A run of only some of the tests needs `--no-cov`, or it
+    # fails the coverage floor below.
+    "-m",
+    "not browser and not real_claude",
 ]
 
 [tool.coverage.run]
 parallel = true
 concurrency = ["multiprocessing", "thread"]
 omit = [
-  "*_test.py",
-  "test_*.py",
-  "*/tests/*",
-  "*/conftest.py",
+    "*_test.py",
+    "test_*.py",
+    "*/tests/*",
+    "*/conftest.py",
 ]
 
 [tool.inline-snapshot]
-default-flags=["report"]
-default-flags-tui=["report"]
-default-flags-ide=["report"]
-format-command="uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
+default-flags = ["report"]
+default-flags-tui = ["report"]
+default-flags-ide = ["report"]
+format-command = "uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
 
 # Makes this directory ty's project (test_no_type_errors runs ty from here). ty
 # skips a pyproject.toml with no [tool.ty] table and keeps searching upward, so

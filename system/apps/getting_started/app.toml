@@ -32,5 +32,5 @@ mode = "tokens"
 # nothing under data/.apps/, so there is nothing to copy.
 [preview]
 command = ["getting-started", "--no-register", "--state-dir", "{scratch}/state"]
-env = {GETTING_STARTED_PORT = "{port:main}", GETTING_STARTED_HOST = "{host}"}
+env = { GETTING_STARTED_PORT = "{port:main}", GETTING_STARTED_HOST = "{host}" }
 health_path = "/api/health"

@@ -13,7 +13,14 @@ program = "terminal-pty"
 # state directory; the terminal's preview frames it through the registry copy. ttyd's own page
 # is what answers, so the probe asks for it.
 [preview]
-command = ["terminal-pty", "--no-register", "--app-url", "http://127.0.0.1:{port:main}", "--state-dir", "{scratch}/state"]
+command = [
+    "terminal-pty",
+    "--no-register",
+    "--app-url",
+    "http://127.0.0.1:{port:main}",
+    "--state-dir",
+    "{scratch}/state",
+]
 health_path = "/"
 
 # The pty origin's page is the terminal's xterm; the terminal app hands it the theme's palette.

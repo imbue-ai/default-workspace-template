@@ -21,20 +21,20 @@ Two more are specific to this design:
 
 The full definitions are in [concepts.md](concepts.md); this table is the vocabulary code and documentation use.
 
-| Term | Meaning |
-|---|---|
-| Desktop | A named, shared collection of windows and shortcuts, with a wallpaper |
-| Window | One app page on one desktop: app, path, title; shared |
-| Placement | One client's frame, state, and minimized flag for one window |
-| Layout | One client's ordered placements for one desktop; the order is the stack |
-| Backdrop | The wallpaper and shortcut grid behind a desktop's windows |
-| Shortcut | A grid cell on the backdrop that runs a launch path |
-| Launch path | A path under an app's origin that the manifest declares as a way to start something |
-| Taskbar | The bottom bar: launcher field, window entries, system tray |
-| Launcher | The taskbar's text field and the menu it opens |
-| Tray widget | One component of the system tray; V1: Desktops |
-| Live page | The one iframe a client keeps for one window |
-| Phone layout, touch mode | Render policies from the viewport's size and the pointer type |
+| Term                     | Meaning                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------- |
+| Desktop                  | A named, shared collection of windows and shortcuts, with a wallpaper               |
+| Window                   | One app page on one desktop: app, path, title; shared                               |
+| Placement                | One client's frame, state, and minimized flag for one window                        |
+| Layout                   | One client's ordered placements for one desktop; the order is the stack             |
+| Backdrop                 | The wallpaper and shortcut grid behind a desktop's windows                          |
+| Shortcut                 | A grid cell on the backdrop that runs a launch path                                 |
+| Launch path              | A path under an app's origin that the manifest declares as a way to start something |
+| Taskbar                  | The bottom bar: launcher field, window entries, system tray                         |
+| Launcher                 | The taskbar's text field and the menu it opens                                      |
+| Tray widget              | One component of the system tray; V1: Desktops                                      |
+| Live page                | The one iframe a client keeps for one window                                        |
+| Phone layout, touch mode | Render policies from the viewport's size and the pointer type                       |
 
 Retired: project, view, Everything, tab, panel, pane, instance (in the shell), address, dock (both senses), rail, New Tab page, seed layout, device kind.
 
@@ -130,18 +130,18 @@ The backdrop draws the wallpaper with `cover` fit, centred, over the theme's bac
 
 ### 3.8 Ownership
 
-| Fact or verb | Owner |
-|---|---|
-| Which apps exist, their display name, icon, launch paths, criticality, priority | Manifest, mirrored into the registry |
-| Whether an app is running; Stop, Start, and Quit | Shell, via supervisord |
-| What is inside an app, and its own verbs on those things | The app, in its pages |
-| Desktops: name, colour, glyph, wallpaper, shortcuts and cells | Shell, shared |
-| Which desktop was made for which user | Shell, in `users.json` |
-| Which default shortcuts have been offered | Shell, in `default_shortcuts_offered.json` |
-| Which windows a desktop holds; each window's path and title | Shell, shared; the page reports path and title |
-| Each client's placements and stacking order; the active desktop | Shell, per client |
-| Taskbar entries, tray widgets, the launcher's contents | Derived in the browser |
-| Workspace-level facts minds needs | Minds, through its own contract, untouched |
+| Fact or verb                                                                    | Owner                                          |
+| ------------------------------------------------------------------------------- | ---------------------------------------------- |
+| Which apps exist, their display name, icon, launch paths, criticality, priority | Manifest, mirrored into the registry           |
+| Whether an app is running; Stop, Start, and Quit                                | Shell, via supervisord                         |
+| What is inside an app, and its own verbs on those things                        | The app, in its pages                          |
+| Desktops: name, colour, glyph, wallpaper, shortcuts and cells                   | Shell, shared                                  |
+| Which desktop was made for which user                                           | Shell, in `users.json`                         |
+| Which default shortcuts have been offered                                       | Shell, in `default_shortcuts_offered.json`     |
+| Which windows a desktop holds; each window's path and title                     | Shell, shared; the page reports path and title |
+| Each client's placements and stacking order; the active desktop                 | Shell, per client                              |
+| Taskbar entries, tray widgets, the launcher's contents                          | Derived in the browser                         |
+| Workspace-level facts minds needs                                               | Minds, through its own contract, untouched     |
 
 ### 3.9 Invariants
 

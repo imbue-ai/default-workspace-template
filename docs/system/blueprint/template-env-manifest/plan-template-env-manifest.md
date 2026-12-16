@@ -3,16 +3,19 @@
 > **Give every template a pydantic-validated `template.toml` that declares what its code needs from the environment -- apt / npm / uv / cargo packages and the exotic-install units that have no package database -- validated against the mirrored apt universe at publish time, and installed by the adopting agent at the ADOPTER's pinned snapshot timestamp, so an adopting mind stops discovering a template's system dependencies by running into failures.**
 >
 > ### The gap
+>
 > * A template declares its runtime needs only as prose plus `requires_permission:` / `requires_secret:` / `requires_llm:` lines in `inspiration-<slug>.md` (the v1 format). Those cover *permissions and secrets*. They say nothing about **system packages**: a template whose code shells out to `pdftotext`, or imports a python package installed as a `uv tool`, ships no record of it. The adopter finds out when the app crashes.
 > * Everything machine-readable in the manifest today lives inside markdown -- the Recipe is a fenced **YAML** block (the style guide says never YAML), the prerequisites are hand-written lines matched by grep. Nothing validates either; `build_template.sh` generates placeholders and the only enforcement is a `grep` for un-replaced FILL-IN comments.
 >
 > ### Recommended mechanism
+>
 > * **A sibling `template.toml`** carrying the machine-readable manifest: identity, the recipe, a structured mirror of the requirements, the lineage of what it overrode, and a new `[environment]` section shaped to mirror the env-converge record (`apt` names + the publisher's snapshot timestamp as provenance; `npm_global` / `uv_tools` / `cargo` as name -> version maps; carried `env.d` units by path). Prose and the two append-only history logs stay in the `.md`.
 > * **The schema is one pydantic module owned by `env_converge`**, used by both sides: the publish-time gate validates against it, and the adopting agent reads the declaration through it.
 > * **Adoption is the adopting agent installing what the manifest lists**, with ordinary `apt-get` / `npm -g` / `uv tool` / `cargo install` commands -- no new engine. Two existing facts make that sufficient: the workspace's apt sources are already pinned, so bare names resolve at the ADOPTER's timestamp; and env-converge already captures whatever gets installed, so it lands in the record without any bookkeeping.
 > * **Publish-time validation resolves every declared apt package** against the pinned mirror at the publisher's timestamp, so an unmirrorable third-party package is rejected at the earliest possible moment rather than at some adopter's first boot.
 >
 > ### Scope note
+>
 > * Strictly additive to the publish flow. Both hard gates (§1 scope, §6 confirmation), the CWD / no-merge-back invariant, the bootable-or-nothing rule, and the hard-failing secret scan are preserved verbatim; the new TOML is covered by the existing scan and the new validation is an additional hard gate, never a relaxation of an existing one.
 
 ## Overview
@@ -62,16 +65,16 @@ Lineage accrues at both moments a manifest is written:
 
 ### What moves, what stays, and why
 
-| Content | Home in v2 | Reason |
-|---|---|---|
+| Content                                                                | Home in v2                                                                   | Reason                                                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Recipe (`include` / `data_include` / `exclude` / `modification_rules`) | **`.toml` only**; the `.md`'s `## Recipe` section becomes a one-line pointer | Its only reader is `update-published-template`, which runs in the *publisher's own* mind -- the same mind that just published v2, hence on a v2-aware template. Nothing older reads it, so a strict move is safe. Also retires a YAML block the style guide forbids. |
-| Requirements -- activation half (`requires_*` lines) | **`.md` (unchanged) + structured mirror in `.toml`** | `use-template` reads these, and an adopter may be on an *older* template that knows nothing about the `.toml`. The human-facing lines must keep working verbatim. Validation asserts the two agree one-for-one. |
-| Requirements -- adaptation half | **`.md` prose + `[[requirements.adaptation]]` mirror** | Prose on both sides; nothing to cross-check, so validation leaves it alone. |
-| Front-matter (`title` / `description` / `thumbnail` / `version`) | **`.md` (unchanged) + mirror in `.toml`**, `format: v2` | Same reason: older adopters and the generated README/welcome read the front-matter. Both are written in one pass by the generator, and validation asserts agreement, so drift is not possible in practice and is caught if it happens. |
-| `[environment]` declarations | **`.toml` only** | New; nothing older reads it, and an older adopter simply does not converge it (see compatibility). |
-| Lineage (repo URL + commit per ancestor) | **`.toml`**, mirrored as a "Built on" link list in the `.md` | Machine-readable provenance; the `.md` mirror is what a human follows from the GitHub page. |
-| Prose (`What it is`, `How it works`, `How to adapt it`) | **`.md` only** | Not machine-readable. |
-| `Publication history`, `Adaptation history` | **`.md` only** | The two append-only logs; see the note on enforcement. |
+| Requirements -- activation half (`requires_*` lines)                   | **`.md` (unchanged) + structured mirror in `.toml`**                         | `use-template` reads these, and an adopter may be on an *older* template that knows nothing about the `.toml`. The human-facing lines must keep working verbatim. Validation asserts the two agree one-for-one.                                                      |
+| Requirements -- adaptation half                                        | **`.md` prose + `[[requirements.adaptation]]` mirror**                       | Prose on both sides; nothing to cross-check, so validation leaves it alone.                                                                                                                                                                                          |
+| Front-matter (`title` / `description` / `thumbnail` / `version`)       | **`.md` (unchanged) + mirror in `.toml`**, `format: v2`                      | Same reason: older adopters and the generated README/welcome read the front-matter. Both are written in one pass by the generator, and validation asserts agreement, so drift is not possible in practice and is caught if it happens.                               |
+| `[environment]` declarations                                           | **`.toml` only**                                                             | New; nothing older reads it, and an older adopter simply does not converge it (see compatibility).                                                                                                                                                                   |
+| Lineage (repo URL + commit per ancestor)                               | **`.toml`**, mirrored as a "Built on" link list in the `.md`                 | Machine-readable provenance; the `.md` mirror is what a human follows from the GitHub page.                                                                                                                                                                          |
+| Prose (`What it is`, `How it works`, `How to adapt it`)                | **`.md` only**                                                               | Not machine-readable.                                                                                                                                                                                                                                                |
+| `Publication history`, `Adaptation history`                            | **`.md` only**                                                               | The two append-only logs; see the note on enforcement.                                                                                                                                                                                                               |
 
 ### One "Requirements" list, replacing Holes AND Prerequisites
 

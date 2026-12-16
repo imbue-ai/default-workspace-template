@@ -55,31 +55,31 @@ markers = [
 junit_family = "xunit1"
 testpaths = ["."]
 addopts = [
-  "--cov=getting_started",
-  "--cov-report=term-missing",
-  "--cov-report=xml",
-  "--durations=20",
-  "--timeout=10",
-  "--timeout-method=signal",
+    "--cov=getting_started",
+    "--cov-report=term-missing",
+    "--cov-report=xml",
+    "--durations=20",
+    "--timeout=10",
+    "--timeout-method=signal",
 ]
 
 [tool.coverage.run]
 parallel = true
 concurrency = ["multiprocessing", "thread"]
 omit = [
-  "*_test.py",
-  "test_*.py",
-  "*/conftest.py",
+    "*_test.py",
+    "test_*.py",
+    "*/conftest.py",
 ]
 
 [tool.coverage.report]
 fail_under = 80
 
 [tool.inline-snapshot]
-default-flags=["report"]
-default-flags-tui=["report"]
-default-flags-ide=["report"]
-format-command="uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
+default-flags = ["report"]
+default-flags-tui = ["report"]
+default-flags-ide = ["report"]
+format-command = "uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
 
 [tool.ruff]
 line-length = 119

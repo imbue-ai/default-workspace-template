@@ -79,26 +79,26 @@ The program lines that end in `&& <entry>` without `exec` (`system_interface`, a
 
 `app.toml` gains one field (contracts section 2):
 
-| Field | Type | Required | Default | Rule |
-|---|---|---|---|---|
-| `stop_when_no_windows` | bool | no | `false` | Whether the shell may stop the app's program once no window on any desktop shows it (Part D). `critical = true` forces it `false`; a manifest declaring both fails to load. |
+| Field                  | Type | Required | Default | Rule                                                                                                                                                                        |
+| ---------------------- | ---- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stop_when_no_windows` | bool | no       | `false` | Whether the shell may stop the app's program once no window on any desktop shows it (Part D). `critical = true` forces it `false`; a manifest declaring both fails to load. |
 
 `AppManifest` carries it; its cross-field validator refuses `critical = true` with `stop_when_no_windows = true`.
 `forward_port.py --manifest` copies it onto the row like every other boolean the manifest owns (absent in the manifest means absent on the row, which reads as `false`), and `RegistryRow` reads it with the default.
 
 ### 4.2 Built-in manifests
 
-| App | `critical` | `stop_when_no_windows` |
-|---|---|---|
-| `system_interface` | true | false |
-| `chat` | true | false |
-| `terminal` | true | false |
-| `terminal-pty` | true | false |
-| `files` | false | true |
-| `browser` | false | false |
-| `getting-started` | false | true |
-| `system-monitor` | false | true |
-| `routines` | false | true |
+| App                | `critical` | `stop_when_no_windows` |
+| ------------------ | ---------- | ---------------------- |
+| `system_interface` | true       | false                  |
+| `chat`             | true       | false                  |
+| `terminal`         | true       | false                  |
+| `terminal-pty`     | true       | false                  |
+| `files`            | false      | true                   |
+| `browser`          | false      | false                  |
+| `getting-started`  | false      | true                   |
+| `system-monitor`   | false      | true                   |
+| `routines`         | false      | true                   |
 
 `system/test_app_manifests.py` pins the table.
 The browser's manifest keeps its `window_closed_path`, so Chromium still stops on the close hint, and declares `false`: the coordinator serves browsers that agents drive with no window (decision 3), so Part D must not stop it.

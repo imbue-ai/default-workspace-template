@@ -11,18 +11,18 @@ The design as approved. The "Changes" section is the work list it was implemente
 
 ## Where scope is decided today
 
-| Seam | What bounds the reading | Kind of bound |
-|---|---|---|
-| `git diff base...HEAD` (every code-guardian skill and agent) | the changed hunks | hard |
-| Problem description written by the invoking agent (`/autofix` Phase 1, `/verify-architecture` Phase 1) | what the agent chooses to say | prose |
-| `{creation_context}` paragraph (`verification.md`, from commit `652c82abf`) | "judge against `type-<TYPE>.md` and `system/apps/README.md`, not `system_interface`" | prose, currently unloaded |
-| `autofix.append_to_prompt` / `verify_architecture.append_to_prompt` in `.reviewer/settings.json` | extra instructions folded in by the stop hook only | config, unused by direct invocation |
-| `.reviewer/code-issue-categories.md` | what to look for | none on where |
-| `stop_hook.additional_git_directories` | which repos | directory-granular only |
-| `type-app.md` | "`system/apps/<package>/`, its supervisord block, a co-owned `<app>-<role>` service" | prose footprint |
-| `harden-contention.md` freshness check | `CREATION_PATHS = system/apps/<package>/ system/supervisord.conf` | hardcoded footprint |
-| `publish-template` §1 | the lead reasons out the include paths by hand | hand-derived footprint |
-| `type-app.md` test step | `cd system/apps/<package> && uv run pytest` | app directory only |
+| Seam                                                                                                   | What bounds the reading                                                              | Kind of bound                       |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ | ----------------------------------- |
+| `git diff base...HEAD` (every code-guardian skill and agent)                                           | the changed hunks                                                                    | hard                                |
+| Problem description written by the invoking agent (`/autofix` Phase 1, `/verify-architecture` Phase 1) | what the agent chooses to say                                                        | prose                               |
+| `{creation_context}` paragraph (`verification.md`, from commit `652c82abf`)                            | "judge against `type-<TYPE>.md` and `system/apps/README.md`, not `system_interface`" | prose, currently unloaded           |
+| `autofix.append_to_prompt` / `verify_architecture.append_to_prompt` in `.reviewer/settings.json`       | extra instructions folded in by the stop hook only                                   | config, unused by direct invocation |
+| `.reviewer/code-issue-categories.md`                                                                   | what to look for                                                                     | none on where                       |
+| `stop_hook.additional_git_directories`                                                                 | which repos                                                                          | directory-granular only             |
+| `type-app.md`                                                                                          | "`system/apps/<package>/`, its supervisord block, a co-owned `<app>-<role>` service" | prose footprint                     |
+| `harden-contention.md` freshness check                                                                 | `CREATION_PATHS = system/apps/<package>/ system/supervisord.conf`                    | hardcoded footprint                 |
+| `publish-template` §1                                                                                  | the lead reasons out the include paths by hand                                       | hand-derived footprint              |
+| `type-app.md` test step                                                                                | `cd system/apps/<package> && uv run pytest`                                          | app directory only                  |
 
 Two consequences follow.
 
@@ -59,11 +59,11 @@ A `[references]` table with sub-tables (`[references.slack-inbox-refresh]`) is a
 
 ### The fields
 
-| Field | Rule |
-|---|---|
+| Field               | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `references[].path` | Required. A literal repo-root-relative file or directory; no globs. Must exist (checked by `validate-manifest` and by a repo-wide test, so a deleted skill or a mistyped path fails loudly). Rejected when under the app's own directory (implicit), `system/vendor/`, `data/` (gitignored), or `system/apps/<other app>/` (an app-to-app dependency is a `pyproject.toml` dependency and is derivable). Duplicate entries are rejected. A family of related artifacts is listed one entry each, so every entry can carry its own `note`; a directory entry covers everything beneath it. |
-| `references[].note` | Optional one line: why the artifact belongs to the app and which surface it uses. This is what tells a reviewer which contract to check. |
-| `scope.exclude` | Optional list of repo-root-relative globs. Two uses: paths that are never considered even when they changed (generated frontend bundles, vendored assets, fixtures), and subdirectories carved out of an allow-listed path. The list is a denylist and is not exhaustive: it combines with the built-in excludes below, and anything absent from the footprint is "not in scope" rather than "excluded". |
+| `references[].note` | Optional one line: why the artifact belongs to the app and which surface it uses. This is what tells a reviewer which contract to check.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `scope.exclude`     | Optional list of repo-root-relative globs. Two uses: paths that are never considered even when they changed (generated frontend bundles, vendored assets, fixtures), and subdirectories carved out of an allow-listed path. The list is a denylist and is not exhaustive: it combines with the built-in excludes below, and anything absent from the footprint is "not in scope" rather than "excluded".                                                                                                                                                                                  |
 
 Globs appear only in `scope.exclude`, where "match many, deny all" is the wanted semantics; a reference is a declaration of ownership and stays literal, so validation is exact and each entry can explain itself. Exclude matching uses `pathspec` (gitwildmatch, the same semantics as `.gitignore`), a new dependency of `app_manifest`. CI runs Python 3.12 (`.github/workflows/ci.yml`), so the standard library's `PurePath.full_match` (3.13) is not available, and `fnmatch` has no `**` semantics.
 
@@ -122,12 +122,12 @@ Figure: the manifest and the supervisord config feed one footprint computation; 
 
 The same scope file drives, with no further hand derivation:
 
-| Consumer | Today | With the scope file |
-|---|---|---|
-| Review gates (when run) | prose paragraph, unbounded reading | read budget and expansion rule below, delivered via `$ARGUMENTS` |
-| Tests (`type-app.md`) | `cd system/apps/<package> && uv run pytest` | `uv run pytest <primary> <each reference dir>` plus the ratchets in those directories, so a referenced skill's tests run when the app changes |
-| Freshness check (`harden-contention.md`) | hardcoded `CREATION_PATHS` | `git diff --name-only $BASE HEAD -- <primary> <wiring> <references>` |
-| `publish-template` §1 | lead reasons out include paths | proposes the footprint as the include set; the user still confirms at the scope gate |
+| Consumer                                 | Today                                       | With the scope file                                                                                                                           |
+| ---------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Review gates (when run)                  | prose paragraph, unbounded reading          | read budget and expansion rule below, delivered via `$ARGUMENTS`                                                                              |
+| Tests (`type-app.md`)                    | `cd system/apps/<package> && uv run pytest` | `uv run pytest <primary> <each reference dir>` plus the ratchets in those directories, so a referenced skill's tests run when the app changes |
+| Freshness check (`harden-contention.md`) | hardcoded `CREATION_PATHS`                  | `git diff --name-only $BASE HEAD -- <primary> <wiring> <references>`                                                                          |
+| `publish-template` §1                    | lead reasons out include paths              | proposes the footprint as the include set; the user still confirms at the scope gate                                                          |
 
 ### How the scope reaches the review agents
 
@@ -161,13 +161,13 @@ Fixture, checked in under a test-only path:
 
 Two arms run the two `verification.md` invocations by hand on that branch (the gates stay parked in the harden pass): unscoped (the pre-rewrite `verification.md` text) and scoped (the scope file plus the read budget). Metrics, per arm, taken from the agent transcript, which records every `Read`, `Grep`, and `Bash` call:
 
-| Metric | Answers |
-|---|---|
-| Distinct files read, and lines read | success measure 2, the narrowing |
-| Share of reads inside `primary + references + conventions` | success measure 2, the narrowing |
-| Files listed under `Expanded to:` | whether the escape hatch is used and why |
+| Metric                                                                        | Answers                                                   |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Distinct files read, and lines read                                           | success measure 2, the narrowing                          |
+| Share of reads inside `primary + references + conventions`                    | success measure 2, the narrowing                          |
+| Files listed under `Expanded to:`                                             | whether the escape hatch is used and why                  |
 | Whether the skill's stale `/api/notes` call is flagged (and fixed by autofix) | success measure 1, the app-related artifact is considered |
-| Wall time of the pass | the cost that parked the gates |
+| Wall time of the pass                                                         | the cost that parked the gates                            |
 
 Expected result: the scoped arm reads on the order of the fixture's 20-30 files plus 3 convention docs, and flags the skill; the unscoped arm reads more and may or may not flag the skill, since nothing points it there.
 

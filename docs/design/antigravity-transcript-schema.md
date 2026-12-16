@@ -62,13 +62,13 @@ is real information, and the shape varies enough that stripping it is a parsing 
 
 Measured distribution across both stores: `{132: 41, 15: 51, 14: 10, 23: 2}`.
 
-| value | meaning | note |
-|---|---|---|
-| 14 | `USER_INPUT` | text at `[19]`; only `source=4` (USER_EXPLICIT) is a real user message |
-| 15 | `PLANNER_RESPONSE` | assistant text + thinking at `[20]` |
-| 23 | `SESSION_IDENTITY` | one per conversation, SYSTEM source, no user-visible content |
-| 132 | `TOOL_CALL` | **every** tool call, whatever the tool |
-| 5, 7, 8, 9, 21, 91 | older per-tool types | never observed; agy consolidated on 132 |
+| value              | meaning              | note                                                                   |
+| ------------------ | -------------------- | ---------------------------------------------------------------------- |
+| 14                 | `USER_INPUT`         | text at `[19]`; only `source=4` (USER_EXPLICIT) is a real user message |
+| 15                 | `PLANNER_RESPONSE`   | assistant text + thinking at `[20]`                                    |
+| 23                 | `SESSION_IDENTITY`   | one per conversation, SYSTEM source, no user-visible content           |
+| 132                | `TOOL_CALL`          | **every** tool call, whatever the tool                                 |
+| 5, 7, 8, 9, 21, 91 | older per-tool types | never observed; agy consolidated on 132                                |
 
 Dispatch keys off the decoded tool call rather than the type name, so an unrecognised type still
 parses; the names are for diagnostics.
@@ -77,10 +77,10 @@ parses; the names are for diagnostics.
 
 In agy 1.1.20, every tool call carried two model-authored strings in the body's argument pairs:
 
-| key | shape | examples |
-|---|---|---|
-| `toolSummary` | 2-5 word noun phrase | `Task tracking`, `Test execution` |
-| `toolAction` | 2-5 word verb phrase | `Creating step`, `Running test call 1 of 20` |
+| key           | shape                | examples                                     |
+| ------------- | -------------------- | -------------------------------------------- |
+| `toolSummary` | 2-5 word noun phrase | `Task tracking`, `Test execution`            |
+| `toolAction`  | 2-5 word verb phrase | `Creating step`, `Running test call 1 of 20` |
 
 In agy 1.5.x, `toolAction` was dropped and only `run_command` carries `toolSummary` (in its
 `ChatToolCall.args` JSON as well as the step body). `tool_labels.py` synthesizes `header_label`,
@@ -97,26 +97,26 @@ survive in either store.
 Current agy 1.5.x renamed the file tools and added workflow/MCP/step tools (legacy agy 1.1.x names
 remain aliased in `tool_labels.py` so historical transcripts still render):
 
-| tool (1.5.x) | key arguments | legacy 1.1.x name |
-|---|---|---|
-| `run_command` | `CommandLine`, `WaitMsBeforeAsync`, `toolSummary`, `BypassSandbox?`, `IsDaemon?` | `run_command` |
-| `read_file` | `Path`, `StartLine?`, `EndLine?`, `ByteOffset?` | `view_file` (`AbsolutePath`) |
-| `write_file` | `Path`, `Content`, `Overwrite?`, `Append?`, `ArtifactMetadata?` | `write_to_file` (`TargetFile`) |
-| `edit_file` | `Path`, `Target?`, `Replacement?`, `Edits?`, `ArtifactMetadata?` | `replace_file_content` / `multi_replace_file_content` (`TargetFile`) |
-| `search_web` | `query`, `domain?` | `search_web` |
-| `manage_task` | `Action` (list/kill/status/send_input), `TaskId?`, `Input?` | `manage_task` |
-| `schedule` | `Prompt`, `DurationSeconds?`, `CronExpression?`, `TimerCondition?`, `MaxIterations?` | `schedule` |
-| `invoke_subagent` | `TypeName`, `Role`, `Prompt`, `Model?`, `Workspace?` | `invoke_subagent` |
-| `define_subagent` | `Name`, `Description`, `SystemPrompt`, `Enable*Tools?` | `define_subagent` |
-| `manage_subagents` | `Action` (list/kill/kill_all), `ConversationIds?` | `manage_subagents` |
-| `send_message` | `Recipient`, `Message` | `send_message` |
-| `ask_question` | `questions[]` of `question`, `options`, `is_multi_select?` | `ask_question` |
-| `update_steps` | `steps[]` of `title`, `status` | — |
-| `run_workflow` | `Description`, `Script?`, `ScriptPath?`, `Args?`, `Cwd?` | — |
-| `swarm` | `action`, `name?`, `brief?`, `model?`, `workspace?`, `title?` | — |
-| `call_mcp_tool` | `ServerName`, `ToolName`, `Arguments` | — |
-| `list_resources` | `ServerName` | — |
-| `read_resource` | `ServerName`, `Uri` | — |
+| tool (1.5.x)       | key arguments                                                                        | legacy 1.1.x name                                                    |
+| ------------------ | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `run_command`      | `CommandLine`, `WaitMsBeforeAsync`, `toolSummary`, `BypassSandbox?`, `IsDaemon?`     | `run_command`                                                        |
+| `read_file`        | `Path`, `StartLine?`, `EndLine?`, `ByteOffset?`                                      | `view_file` (`AbsolutePath`)                                         |
+| `write_file`       | `Path`, `Content`, `Overwrite?`, `Append?`, `ArtifactMetadata?`                      | `write_to_file` (`TargetFile`)                                       |
+| `edit_file`        | `Path`, `Target?`, `Replacement?`, `Edits?`, `ArtifactMetadata?`                     | `replace_file_content` / `multi_replace_file_content` (`TargetFile`) |
+| `search_web`       | `query`, `domain?`                                                                   | `search_web`                                                         |
+| `manage_task`      | `Action` (list/kill/status/send_input), `TaskId?`, `Input?`                          | `manage_task`                                                        |
+| `schedule`         | `Prompt`, `DurationSeconds?`, `CronExpression?`, `TimerCondition?`, `MaxIterations?` | `schedule`                                                           |
+| `invoke_subagent`  | `TypeName`, `Role`, `Prompt`, `Model?`, `Workspace?`                                 | `invoke_subagent`                                                    |
+| `define_subagent`  | `Name`, `Description`, `SystemPrompt`, `Enable*Tools?`                               | `define_subagent`                                                    |
+| `manage_subagents` | `Action` (list/kill/kill_all), `ConversationIds?`                                    | `manage_subagents`                                                   |
+| `send_message`     | `Recipient`, `Message`                                                               | `send_message`                                                       |
+| `ask_question`     | `questions[]` of `question`, `options`, `is_multi_select?`                           | `ask_question`                                                       |
+| `update_steps`     | `steps[]` of `title`, `status`                                                       | —                                                                    |
+| `run_workflow`     | `Description`, `Script?`, `ScriptPath?`, `Args?`, `Cwd?`                             | —                                                                    |
+| `swarm`            | `action`, `name?`, `brief?`, `model?`, `workspace?`, `title?`                        | —                                                                    |
+| `call_mcp_tool`    | `ServerName`, `ToolName`, `Arguments`                                                | —                                                                    |
+| `list_resources`   | `ServerName`                                                                         | —                                                                    |
+| `read_resource`    | `ServerName`, `Uri`                                                                  | —                                                                    |
 
 Legacy-only tools still mapped in `tool_labels.py` for historical transcripts: `list_dir`
 (`DirectoryPath`), `find_by_name` (`Pattern`), `grep_search` (`Query`, `SearchPath`),

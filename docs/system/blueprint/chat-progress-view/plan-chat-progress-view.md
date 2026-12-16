@@ -2,6 +2,7 @@
 
 > **This is the single canonical spec for the chat progress view.** It supersedes
 > and replaces four prior planning docs, which have been removed:
+>
 > - `chat-progress-view` (original: tickets-as-progress-markers, timestamp-window grouping)
 > - `tk-step-ticket-model` (added `step: true`, multi-agent scoping, ticket/step nesting)
 > - `transcript-driven-progress-view` (rewrite: transcript = structure, tk = enrichment side-table)

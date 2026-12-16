@@ -75,16 +75,16 @@ markers = [
 junit_family = "xunit1"
 testpaths = ["."]
 addopts = [
-  "--durations=20",
-  "--timeout=60",
-  "--timeout-method=signal",
+    "--durations=20",
+    "--timeout=60",
+    "--timeout-method=signal",
 ]
 
 [tool.inline-snapshot]
-default-flags=["report"]
-default-flags-tui=["report"]
-default-flags-ide=["report"]
-format-command="uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
+default-flags = ["report"]
+default-flags-tui = ["report"]
+default-flags-ide = ["report"]
+format-command = "uv run --no-sync ruff format --force-exclude --config pyproject.toml --stdin-filename {filename}"
 
 [tool.ruff]
 line-length = 119

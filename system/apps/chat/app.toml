@@ -65,8 +65,8 @@ id = "main"
 label = "Send to main chat"
 path = "/api/chats/intake"
 method = "POST"
-params = [{name = "message", label = "Message to send", required = false}]
-presets = {target = "main_chat"}
+params = [{ name = "message", label = "Message to send", required = false }]
+presets = { target = "main_chat" }
 text_param = "message"
 
 # The launcher's Ctrl+Enter (its secondary free-text row): what is typed into the desktop's field becomes a new
@@ -77,10 +77,10 @@ label = "New Chat"
 path = "/api/chats/intake"
 method = "POST"
 params = [
-    {name = "account_id", label = "Provider account", required = false},
-    {name = "message", label = "First message", required = false},
+    { name = "account_id", label = "Provider account", required = false },
+    { name = "message", label = "First message", required = false },
 ]
-presets = {target = "new_chat"}
+presets = { target = "new_chat" }
 text_param = "message"
 
 # A free-text row bound to no key: the text goes to the one chat there is, or to the chat picked from a picker
@@ -90,8 +90,8 @@ id = "send"
 label = "Send to chat..."
 path = "/api/chats/intake"
 method = "POST"
-params = [{name = "message", label = "Message to send", required = false}]
-presets = {target = "chat_selector"}
+params = [{ name = "message", label = "Message to send", required = false }]
+presets = { target = "chat_selector" }
 text_param = "message"
 
 # A draft lands in the composer of the chat on screen (else the main chat, else the most recent, else a new one),
@@ -102,8 +102,8 @@ id = "draft"
 label = "Draft into chat"
 path = "/api/chats/intake"
 method = "POST"
-params = [{name = "message", label = "Draft message", required = false}]
-presets = {target = "current_chat", is_draft = "true"}
+params = [{ name = "message", label = "Draft message", required = false }]
+presets = { target = "current_chat", is_draft = "true" }
 draft_param = "message"
 
 # A click on a person in the desktop's tray (the multiplayer spec, section 7.5): a mention of them is drafted,
@@ -113,8 +113,8 @@ id = "lounge"
 label = "Mention in the Lounge"
 path = "/api/chats/intake"
 method = "POST"
-params = [{name = "message", label = "Mention", required = false}]
-presets = {target = "lounge", is_draft = "true"}
+params = [{ name = "message", label = "Mention", required = false }]
+presets = { target = "lounge", is_draft = "true" }
 mention_param = "message"
 
 # A window's "Chat about this app" (the multiplayer spec, section 9.2): the chat labelled app_chat with the app's
@@ -129,12 +129,12 @@ label = "Chat about this app"
 path = "/api/chats/intake"
 method = "POST"
 params = [
-    {name = "app", label = "App", required = true},
-    {name = "app_display_name", label = "App name", required = true},
-    {name = "message", label = "Message to send", required = false},
+    { name = "app", label = "App", required = true },
+    { name = "app_display_name", label = "App name", required = true },
+    { name = "message", label = "Message to send", required = false },
 ]
-presets = {target = "app_chat"}
-app_params = {name = "app", display_name = "app_display_name"}
+presets = { target = "app_chat" }
+app_params = { name = "app", display_name = "app_display_name" }
 text_param = "message"
 
 # The keystrokes a person may re-bind in the Keyboard shortcuts dialog (the user-profile-state spec in the mngr
@@ -151,9 +151,9 @@ default_chords = ["enter", "ctrl+enter", "meta+enter"]
 [theming]
 mode = "parts"
 parts = [
-    {name = "user-message", description = "A message the user sent, in its bubble"},
-    {name = "composer", description = "The box a message is typed in, with its buttons"},
-    {name = "tool-call", description = "A block showing a tool the agent called and what came back"},
+    { name = "user-message", description = "A message the user sent, in its bubble" },
+    { name = "composer", description = "The box a message is typed in, with its buttons" },
+    { name = "tool-call", description = "A block showing a tool the agent called and what came back" },
 ]
 
 # A chat's launch stacks on the ``chat`` create template the committed mngr settings hold, and the
@@ -188,8 +188,8 @@ path = "/api/show-new-chat-pointer"
 # with the conversation the user is in selected ({key} is a chat id).
 [preview]
 command = ["chat-app", "--secondary"]
-env = {CHAT_PORT = "{port:main}", CHAT_HOST = "{host}", CHAT_DATA_DIR = "{copy:data}"}
-copies = {data = "data/.apps/chat"}
+env = { CHAT_PORT = "{port:main}", CHAT_HOST = "{host}", CHAT_DATA_DIR = "{copy:data}" }
+copies = { data = "data/.apps/chat" }
 health_path = "/api/health"
 open_path = "/?chat={key}"
 open_path_takes_key = true

@@ -3,6 +3,7 @@
 ## Refined prompt
 
 > you should review build-web-service and raise any objections you have with it. and let's spec out the full final appearance
+>
 > * Umbrella skill named `build-web-service` (singular); scope is creation-focused — covers scaffold-new (canonical) and a wrap-existing escape hatch, plus diagnostic references for when things misbehave; modify/remove flows fall to `edit-services` (not duplicated).
 > * Description phrasing is generic and user-facing — "use when you want to create a new web view for the user" — not framework- or mechanism-specific.
 > * One canonical scaffolder: FastAPI (Python lib in `libs/<package>/`); the wrap-existing case (third-party tools, non-Python servers) writes a services.toml entry directly with no scaffolded lib, avoiding a double-proxy hop.
