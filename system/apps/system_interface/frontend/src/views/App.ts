@@ -275,7 +275,8 @@ export function App(): m.Component<AppAttrs> {
   let isAvatarHeldByPages = false;
   /** Whether the avatar waits out of sight for a page's first word on holding it: from the shell's load on a page that
    *  says a page may hold it from its first draw, so such a page never finds the avatar already shown, until a page
-   *  has said anything of holding it or ``AVATAR_FIRST_WORD_WAIT_MS`` has passed. */
+   *  has said anything of holding it, no page of the app the avatar stands for is open here, or
+   *  ``AVATAR_FIRST_WORD_WAIT_MS`` has passed. */
   let isAvatarAwaitingFirstWord = isAvatarHoldPossibleAtLoad();
   let avatarFirstWordTimer: ReturnType<typeof setTimeout> | null = isAvatarAwaitingFirstWord
     ? setTimeout(() => endAvatarFirstWordWait(), AVATAR_FIRST_WORD_WAIT_MS)
@@ -531,6 +532,20 @@ export function App(): m.Component<AppAttrs> {
     pages.setMountPolicy(mountPolicyOf(current));
     pages.start();
     pages.reconcile();
+    endAvatarFirstWordWaitWithNoPageOfItsApp(current);
+  }
+
+  /** End the wait for a page's first word once no page of the app the avatar stands for (the pinned entry that
+   *  declares the avatar style) is open in this client after a reconcile, since no page that would say one is
+   *  loading: its windows are minimized, pulled out or closed here. Nothing ends while that is unknown: before the
+   *  window has landed (a deep link may yet show one of its windows) and this client's layout of the desktop has
+   *  arrived, and where no pinned app declares the avatar style. */
+  function endAvatarFirstWordWaitWithNoPageOfItsApp(current: DesktopStore): void {
+    if (!isAvatarAwaitingFirstWord || pages === null) return;
+    const state = current.getState();
+    if (!current.isLanded() || !state.isLayoutLoaded) return;
+    const entry = avatarPinnedEntryOf(state);
+    if (entry !== null && !pages.hasPageOfApp(entry.window.app)) endAvatarFirstWordWait();
   }
 
   function endAvatarFirstWordWait(): void {
@@ -1743,6 +1758,7 @@ export function App(): m.Component<AppAttrs> {
         pages?.setOverview(overviewPresentationOf(tiling.tiles, tiling.grid, confirmingDeleteId));
       }
       pages?.reconcile();
+      if (store !== null) endAvatarFirstWordWaitWithNoPageOfItsApp(store);
     },
     onremove() {
       document.removeEventListener("keydown", onDocumentKeyDown);

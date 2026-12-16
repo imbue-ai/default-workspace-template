@@ -493,6 +493,11 @@ export class LivePagesLayer implements PageDriver {
     return this.pages.has(windowId);
   }
 
+  /** Whether any window of ``app`` has its page in this client. */
+  hasPageOfApp(app: string): boolean {
+    return [...this.pages.values()].some((page) => page.app === app);
+  }
+
   /** Ask the page of window ``windowId`` where its control ``target`` is (``shell:locate-tour-target``); its answer
    *  goes to ``noteTourTarget``. Nothing is asked of a window with no page in this client. */
   locateTourTarget(windowId: string, target: ShellTourTarget): void {

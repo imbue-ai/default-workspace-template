@@ -755,9 +755,12 @@ place unseen. When the shell's page says a page may hold the avatar from its
 first draw (`system-interface-avatar-hold-possible-at-load`, from the answer at
 `first_run_provider_step_path`: in the chat's case, while a first-run welcome
 nobody has answered is among its chats), the avatar also starts unseen at the
-shell's load, until any page first says whether it holds it, or for 10 seconds
-when none does, so a page about to hold it never finds it already shown
-(`frontend/src/model/avatarHoldAtLoad.ts`). A page's `shell:avatar-flight {box}` (the chat's
+shell's load, until any page first says whether it holds it, so a page about to
+hold it never finds it already shown. Once the shell has landed and has this
+client's layout, it stops waiting at once when no page of the app the avatar
+stands for is open in this client (its windows minimized, pulled out or closed
+here), since none is loading to say anything; it stops after 10 seconds in any
+case (`frontend/src/model/avatarHoldAtLoad.ts`). A page's `shell:avatar-flight {box}` (the chat's
 first-run welcome ending) has the shell draw the character over the desktop
 where the page drew it and fly it into the floating avatar, which lands with a
 small squash (`frontend/src/views/AvatarFlight.ts`, `geometry/avatarFlight.ts`). The

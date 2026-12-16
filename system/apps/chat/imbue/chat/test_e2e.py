@@ -1663,6 +1663,28 @@ def test_a_desktop_loaded_while_the_welcome_is_unanswered_shows_the_avatar_once_
         )
 
 
+@pytest.mark.timeout(120, func_only=False)
+def test_a_desktop_loaded_while_the_welcome_is_unanswered_with_the_chat_window_minimized_shows_the_avatar_at_once(
+    tmp_path: Path, page: Page
+) -> None:
+    """A desktop that loads while a first-run chat's welcome is unanswered, with the chat window the avatar stands for
+    minimized, frames no chat page that could say whether it holds the avatar, so it shows the avatar within a moment
+    of first drawing it rather than once the desktop stops waiting by itself."""
+    page.add_init_script(_RECORD_WHEN_THE_AVATAR_SHOWS_SCRIPT)
+    with running_workspace(tmp_path, is_chat_pinned=True, is_first_run_provider_step_declared=True) as server:
+        manager = server.chat_state.agent_manager
+        manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        finish_provider_step(manager.chat_files_root)
+        _land(page, server)
+
+        assert page.evaluate(_AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS) == "true"
+        page.wait_for_function("() => window.__avatarShownAt !== null", timeout=15000)
+        expect(page.locator("iframe[data-live-page]")).to_have_count(0)
+        assert page.evaluate("() => window.__avatarShownAt") < _AVATAR_FIRST_WORD_WAIT_MS / 2, (
+            "the avatar stayed out of sight until the desktop stopped waiting, with no chat page to say anything"
+        )
+
+
 # Installed before the chat page's scripts run: once the welcome's character first shows, records whether a message
 # of the welcome, the agent's name, its face or a line of suggestions under a message was shown at any moment before
 # that, into ``window.__welcomeShownBeforeItsCharacter``.
