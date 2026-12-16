@@ -117,7 +117,7 @@ export interface VisitConditions {
   readonly isTourShowing: boolean;
   /** A press is moving or resizing something on the desktop. */
   readonly isGestureUnderWay: boolean;
-  /** The avatar's place at the window, and its bubble beside it, lie inside the backdrop. */
+  /** The avatar's place at the window lies inside the backdrop, with room for its bubble's width beside it. */
   readonly doesVisitFit: boolean;
 }
 

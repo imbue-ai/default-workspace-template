@@ -26,7 +26,8 @@ export function avatarVisitRect(window: PixelRect, avatarSize: number): PixelRec
   };
 }
 
-/** Whether the avatar at ``avatar``, with its bubble at its right, lies inside ``backdrop``. */
+/** Whether the avatar's box at ``avatar`` lies inside ``backdrop``, with room for its bubble's width at its right.
+ *  The bubble's height is not known here: centred on the avatar, a bubble taller than it can reach past the box. */
 export function doesAvatarVisitFit(avatar: PixelRect, backdrop: PixelSize): boolean {
   const bubbleRight = avatar.x + avatar.width + AVATAR_SPEECH_GAP_PX + AVATAR_SPEECH_WIDTH_PX;
   return avatar.y >= 0 && avatar.y + avatar.height <= backdrop.height && bubbleRight <= backdrop.width;
