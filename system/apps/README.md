@@ -24,7 +24,7 @@ Built-in apps:
   each starting a chat with a seeded text through the shell's
   `shell:start-with-text`. It opens no window of its own: it opens as an
   ordinary window, where any app opens, from its shortcut or the launcher, or
-  when the first conversation's "See what Studio can do" opens it. Served on
+  when the first conversation's "See what others have made" opens it. Served on
   port 8030 by the `getting-started` package.
 - `onboarding_checklist/` - The Onboarding checklist: the five things worth
   trying in a new workspace on one small page, the done ones checked and

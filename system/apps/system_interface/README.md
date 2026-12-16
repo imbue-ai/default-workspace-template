@@ -193,7 +193,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   query parameter makes it wait for a task that is taking a while instead).
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
-  the tour has never run. A tour on screen stays there whatever the agent
+  the tour has never run; only an older build's welcome offered that pick, so
+  today the tour runs from the checklist or the launcher. A tour on screen stays there whatever the agent
   does: the person taking it ends it, with Done or Exit.
   An agent is at work while the avatar's status says so or a page the shell
   frames does (`frontend/src/model/agentWorking.ts`): the status follows
