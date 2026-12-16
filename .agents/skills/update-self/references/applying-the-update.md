@@ -150,32 +150,24 @@ chats stay paused through that round, which covers only those commits.
 
 ## 4. Take the critical-app leases
 
-Only when the update touches any of these:
+Ask the target which critical apps the update reaches. The worker's checkout
+holds the merged tree and the environment it synced, so its `app-manifest`
+answers with the target's critical apps and the libraries they run, one the
+release adds included, even on a workspace whose own `app-manifest` predates
+the command:
 
-- a critical app's tree: `system/apps/system_interface/`, `system/apps/chat/`,
-  `system/apps/terminal/`, `system/apps/terminal_pty/`;
-- the frontend of the Getting Started, Files, Routines, Screen, Style Guide,
-  Onboarding checklist or System Monitor app: `system/apps/getting_started/frontend/`,
-  `system/apps/files/frontend/`, `system/apps/routines/frontend/`,
-  `system/apps/screen/frontend/`, `system/apps/style_guide/frontend/`,
-  `system/apps/onboarding_checklist/frontend/`, `system/apps/system_monitor/frontend/`;
-- `system/libs/workspace_ui/`, `system/libs/workspace_voice/`,
-  `system/libs/workspace_layout/` or `system/libs/workspace_themes/`: the
-  libraries compiled into the frontends, and the layout wire contract and
-  theme library the critical apps run;
-- `system/libs/ai_integration/`: the model-call runners the chat imports at
-  start;
-- `system/package.json` or `system/package-lock.json`, whose change rebuilds
-  every frontend bundle.
+```bash
+WORK_DIR=$(mngr ls --include 'name == "update-self"' --format json \
+    | python3 -c 'import sys, json; print(json.load(sys.stdin)["agents"][0]["work_dir"])')
+uv run --no-sync --directory "$WORK_DIR" app-manifest critical-reach --diff-base "$(git rev-parse HEAD)" \
+    > /tmp/update-self-critical-reach.txt || exit 1
+cut -d' ' -f1 /tmp/update-self-critical-reach.txt | sort -u
+```
 
-Then take the `editing critical app <name>` lease for each critical app the
-update touches, as the `update-app` skill's careful flow does, and hold
-them through the apply. `<name>` is the app's `app.toml` name, so
-`system/apps/terminal_pty/` is `terminal-pty`. The frontends above,
-`workspace_ui`, `workspace_voice` and the npm files count as both
-`system_interface` and `chat`.
-`workspace_layout` and `workspace_themes` each count as `system_interface`,
-`chat` and `terminal`. `ai_integration` counts as `chat`.
+Each line of the file is an app, what of it the update touched and how; the
+last command prints the apps alone. When it prints none, skip to step 5.
+Otherwise take the `editing critical app <name>` lease for each one, as the
+`update-app` skill's careful flow does, and hold them through the apply.
 
 Take them all or none:
 
