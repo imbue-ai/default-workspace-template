@@ -33,7 +33,7 @@ All git commands run with cwd = the repo root (`/home/user/workspace`).
 
 ## Contents
 
-- An app is not a template
+- Check that the link is a template (a URL given)
 - Two entry points
 - 0. Trust gate — confirm before merging in (merge path B only)
 - 1. Bring in the template, verified in a worktree (merge path only)
@@ -44,16 +44,35 @@ All git commands run with cwd = the repo root (`/home/user/workspace`).
 - 6. Override and lineage
 - 7. Commit
 
-## An app is not a template
+## Check that the link is a template (a URL given)
 
 Most of what people share is a single app, not a whole workspace. A published
-app is a repository with an `app.toml` at its root and no `template.md`. When
-the URL the user gave is one of those, do not adapt it here: follow the
-`install-app` skill with the same URL, which adds that one app and leaves the
-rest of this workspace as it is. When you cannot tell which the URL is from
-the link or the user's words, start with `install-app`: its installer
-refuses a repository with no app at its root (`not_an_app`), changing
-nothing, and that skill then sends a template back here.
+app is a repository with an `app.toml` at its root and no `template.md`; that
+one goes to the `install-app` skill, which adds that one app and leaves the
+rest of this workspace as it is.
+
+When you were given a GitHub link `https://github.com/<owner>/<repo>`, ask
+GitHub which files are at the repository's root before anything else. This
+downloads no code, so it comes before the trust gate (§0):
+
+```bash
+for f in app.toml template.md .mngr/settings.toml; do
+  echo "$f $(curl -s -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
+done
+```
+
+- `template.md` or `.mngr/settings.toml` answers 200: it is a template. Go on
+  here.
+- `app.toml` answers 200, and neither of the others does: it is an app. Follow
+  the `install-app` skill with the same URL from its start, stop following this
+  one, and say nothing about the switch: the user asked to add something, and
+  which skill adds it is plumbing.
+- Nothing answers 200 (the repository is private, gone, or neither), or the
+  link is not on GitHub: this check cannot tell. Go on here when the user or
+  the message called it a template (`/use-template <url>` does). Otherwise
+  start with `install-app`, the same silent way: its installer refuses a
+  repository with no app at its root (`not_an_app`), changing nothing, and
+  that skill then sends a template back here.
 
 ## Two entry points
 
@@ -88,6 +107,9 @@ Adopting one runs its code in this agent -- its services, skills, and scripts --
 and it could contain mistakes or malicious code (data exfiltration, destructive
 commands, hidden network calls). You cannot detect that by reading it, so the
 only safeguard is the user's informed consent.
+
+When the user already agreed to trust this same source earlier in the
+conversation, do not ask again: go on to §1.
 
 On the **merge path (B)**, BEFORE any fetch, merge, or execution in §1, tell the
 user in plain language that you are about to pull third-party code that **Imbue
