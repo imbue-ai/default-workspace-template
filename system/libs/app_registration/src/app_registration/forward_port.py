@@ -1220,6 +1220,7 @@ def register(
 class ManifestOverrides(TypedDict, total=False):
     """The manifest-owned keys a registration may replace on an app's row."""
 
+    internal: bool
     stop_when_no_windows: bool
 
 

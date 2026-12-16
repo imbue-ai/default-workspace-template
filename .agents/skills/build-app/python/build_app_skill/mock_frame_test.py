@@ -195,6 +195,31 @@ def test_a_new_app_is_hidden_from_its_first_registration_through_every_restart_w
     assert _row(registry)["internal"] is True
 
 
+def test_a_sketch_scaffolded_before_its_manifest_declared_it_internal_is_hidden_while_framed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A workspace updated mid-build holds a sketch whose manifest never said ``internal``: the frame hides it,
+    and taking the frame down registers it from that manifest again."""
+    registry, lib_dir = _scaffolded_app(tmp_path, monkeypatch)
+    manifest = lib_dir / "app.toml"
+    manifest.write_text(
+        "".join(
+            line
+            for line in manifest.read_text().splitlines(keepends=True)
+            if not line.startswith("internal =")
+        )
+    )
+    forward_port.register_manifest(registry, manifest, _URL)
+    assert "internal" not in _row(registry)
+    frames = _RecordingFrames()
+
+    assert mock_frame.up(_APP, tmp_path, frames=frames, layout=_RecordingLayout()) == 0
+    assert _row(registry)["internal"] is True
+
+    assert mock_frame.down(_APP, tmp_path, frames=frames) == 0
+    assert "internal" not in _row(registry)
+
+
 def test_up_with_refresh_reloads_the_mock_window_rather_than_opening_another(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -305,7 +330,7 @@ def test_refresh_after_a_restart_reframes_with_the_recorded_page(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A worker that never framed the app, or the agent after a ``verify_app --restart``
-    (whose registration un-hid the app), reloads the mock with the app's name alone."""
+    (whose registration dropped the frame's overrides), reloads the mock with the app's name alone."""
     registry = _registered_app(tmp_path, monkeypatch)
     frames = _RecordingFrames(registry=registry)
     assert (
