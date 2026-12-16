@@ -681,6 +681,20 @@ def test_an_unknown_api_path_is_a_json_404_not_the_app_shell(client: FlaskClient
     assert client.get("/some/client/route").status_code == 200
 
 
+def test_every_answer_asks_the_browser_to_isolate_the_shells_origin(client: FlaskClient) -> None:
+    """A browser settles how it keeps an origin from the first document a tab loads on it, and that document
+    can be the desktop, a client-side route, or a refusal: each has to carry the header."""
+    answers = [
+        client.get("/"),
+        client.get("/some/client/route"),
+        client.get("/api/definitely-not-a-route"),
+        client.post("/api/definitely-not-a-route"),
+        client.get("/api/health"),
+    ]
+    assert [answer.status_code for answer in answers] == [200, 200, 404, 405, 200]
+    assert [answer.headers.get_all("Origin-Agent-Cluster") for answer in answers] == [["?1"]] * 5
+
+
 @pytest.mark.flaky
 @pytest.mark.timeout(15)
 def test_websocket_endpoint_sends_initial_snapshot(app: Flask) -> None:

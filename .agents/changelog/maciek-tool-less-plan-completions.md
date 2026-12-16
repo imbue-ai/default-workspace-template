@@ -1,0 +1,1 @@
+`use-ai-integration` describes `complete()` on a ChatGPT plan as tool-less and no longer sends untrusted text away from a ChatGPT or Google sign-in. For a Google sign-in it names what agy refuses (commands, file reads and edits) and the one tool it keeps (its own web search).

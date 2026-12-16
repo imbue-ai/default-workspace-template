@@ -1374,7 +1374,9 @@ an empty draft, else the draft's text, a newline, and the label, with the draft'
 it queues behind a running turn, launches a chat awaiting its first message, and carries out an
 armed switch, as a typed message does. With no provider signed in, or the chat's account signed
 out, the click opens the provider chooser and sends nothing, and the suggestions stay for a
-second click; while a switch is being prepared or dictation owns the box it does nothing.
+second click; while a switch is being prepared it does nothing. A click while dictating ends the
+dictation as a press of Send does, and the label goes out after the words heard so far, on a line
+of its own.
 
 The suggestions belong to the reply they were made for. When a message is sent, by a suggestion
 or by typing, or a turn starts from anywhere else, the set leaves the composer at once and is
@@ -1682,10 +1684,11 @@ call to the new model instead of breaking it:
 
 - Claude: `claude -p` with no tools and thinking off, on the `haiku` alias; the
   account's default model when it refuses that.
-- Codex: `codex exec`, read-only and ignoring the account's config, on the newest
-  "luna" model in the account's own model list (the sidecar a model probe keeps
-  in the account folder, probed once when there is none) at its lowest reasoning
-  effort; the account's default model when it offers no luna, or refuses it.
+- Codex: `codex exec` with every tool that acts off, the system prompt as its
+  instructions and the account's config ignored, on the newest "luna" model in
+  the account's own model list (the sidecar a model probe keeps in the account
+  folder, probed once when there is none) at its lowest reasoning effort; the
+  account's default model when it offers no luna, or refuses it.
 - Grok: `grok -p` with no tools, for one turn, on the account's default model
   (the one its chats start on), from a grok home that holds a copy of the
   account's `config.toml` and is removed with the call.
