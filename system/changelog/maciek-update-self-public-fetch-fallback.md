@@ -1,1 +1,0 @@
-`system/scripts/fetch_mngr_assets.sh` fetches a public mngr pin past a latchkey gateway that refuses it: a fetch whose failure names the gateway runs once more without the global git config, and when that fails too, the error says to reconnect GitHub in the workspace's Permissions tab.

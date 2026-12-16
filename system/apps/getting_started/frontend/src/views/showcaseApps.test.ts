@@ -13,7 +13,7 @@ import {
 } from "./showcaseApps";
 
 describe("the Showcase apps", () => {
-  it("are the fourteen apps of Nick's package, each slug once, credited, described and tagged", () => {
+  it("are the fourteen apps of Nick's package then Margin, Reel Maker and Dither, each slug once, credited, described and tagged", () => {
     expect(SHOWCASE_APPS.map((app) => app.slug)).toEqual([
       "laurens-todos",
       "studio-town",
@@ -29,6 +29,9 @@ describe("the Showcase apps", () => {
       "relay",
       "magic-deckbuilder",
       "orchard",
+      "margin",
+      "reel-maker",
+      "dither",
     ]);
     for (const app of SHOWCASE_APPS) {
       expect(app.author).not.toBe("");

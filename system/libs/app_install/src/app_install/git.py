@@ -225,6 +225,20 @@ def require_git_subtree(cwd: Path) -> None:
         raise GitCommandError(str(e)) from e
 
 
+def run_git_subtree(checkout: Path, arguments: Sequence[str], timeout_seconds: float = GIT_TIMEOUT_SECONDS) -> str:
+    """Run ``git subtree <arguments>`` in a checkout made for it (a scratch clone or worktree); its stdout, stripped.
+
+    ``git subtree add``, ``merge`` and ``split --rejoin`` refuse a working tree that differs from HEAD, and tell
+    with ``git diff-index``, which trusts the stat data the index holds without refreshing it. A checkout git has
+    just written can hold stat data its filesystem no longer reports (gVisor's does, in a workspace), so every
+    file reads as modified until the index is refreshed, which is done first. A refresh rewrites only stat data:
+    a file whose content differs still reads as modified, and git subtree still refuses it.
+    Raises GitCommandError when either command fails or git subtree runs longer than ``timeout_seconds``.
+    """
+    run_git(checkout, ["update-index", "-q", "--refresh"])
+    return run_git(checkout, ["subtree", *arguments], timeout_seconds=timeout_seconds)
+
+
 def is_primary_checkout(repo_root: Path) -> bool:
     """Whether ``repo_root`` is the root of the repository's primary checkout, not a linked worktree."""
     try:

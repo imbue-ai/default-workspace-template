@@ -13,7 +13,8 @@ folder. SKILL.md has the summary table.
 
 - **Claude plan, long-lived token, Console sign-in**: `claude -p` with
   `CLAUDE_CONFIG_DIR` set to the account folder. `complete()` disables every
-  tool, replaces the system prompt with `system` and runs from an empty
+  tool, loads no MCP server (the claude.ai connectors of a plan sign-in
+  included), replaces the system prompt with `system` and runs from an empty
   directory; `run_task()` bypasses permission prompts in `cwd`. Default model:
   `DEFAULT_ANTHROPIC_MODEL`.
 - **API key**: `complete()` calls litellm with the key (and its proxy base
