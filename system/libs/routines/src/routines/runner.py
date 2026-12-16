@@ -88,6 +88,8 @@ RUN_LOCK_RETRY_PAUSES: Final[tuple[float, ...]] = (0.1,) * 5
 TERMINATE_GRACE_SECONDS: Final[float] = 5.0
 _GROUP_DRAIN_POLL_SECONDS: Final[float] = 0.05
 RUN_DIR_RETENTION: Final[timedelta] = timedelta(days=90)
+# The furthest ahead a tick names its next work, so a change tick_gate.py cannot see waits no longer than this.
+NEXT_DUE_CEILING: Final[timedelta] = timedelta(minutes=15)
 INTERRUPTED_SUMMARY: Final[str] = "The run was cut off before it finished, most likely by a restart."
 PAUSED_SUMMARY: Final[str] = "Paused while the workspace's update applied; it runs again once the update is done."
 PAUSED_MESSAGE: Final[str] = "Routines are paused while the workspace's update applies; try again once it is done."
@@ -576,6 +578,7 @@ class Runner(MutableModel):
             is_paused = self.is_paused_for_update()
             started = [] if is_paused else self._start_due_runs(routines)
             self._housekeep()
+            self._record_next_due(routines)
             return TickReport(started=tuple(started), reaped=tuple(reaped), is_skipped=False, is_paused=is_paused)
 
     def is_paused_for_update(self) -> bool:
@@ -775,6 +778,31 @@ class Runner(MutableModel):
             self._spawn_run(loaded.routine_id)
             started.append(loaded.routine_id)
         return started
+
+    def _record_next_due(self, routines: list[LoadedRoutine]) -> None:
+        """Write when the tick next has work, which ``tick_gate.py`` reads to skip the minutes before it: the soonest
+        due moment of a switched-on routine, now while a run is in flight or a state cannot be read, and never later
+        than ``NEXT_DUE_CEILING``. Written last, so its time is after every file the tick read."""
+        now = self.clock.now()
+        zone = self.clock.local_zone()
+        soonest = now + NEXT_DUE_CEILING
+        for loaded in routines:
+            state = self._state_or_none(loaded.routine_id)
+            if state is None or state.current_run is not None:
+                soonest = now
+                break
+            if loaded.definition is None or not is_switched_on(loaded, state):
+                continue
+            definition = effective_routine(loaded, state).definition
+            assert definition is not None
+            due = next_due(definition, state, now, zone)
+            if due is not None:
+                soonest = min(soonest, due)
+        path = self.paths.next_due_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps({"next_due": soonest.isoformat()}) + "\n")
+        temporary.replace(path)
 
     def _spawn_run(self, routine_id: RoutineId) -> None:
         logger.info("Starting a scheduled run of {}", routine_id)

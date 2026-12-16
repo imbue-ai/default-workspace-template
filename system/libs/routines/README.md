@@ -89,14 +89,16 @@ would leave an installed app modified against where it came from:
 
 One cron entry, written by the bootstrap at every boot, runs `routines tick`
 every minute through `with_agent_env.sh`; it states the boot's `MNGR_HOST_DIR`,
-where the wrapper finds the agent environment. Ahead of it, `tick_gate.py` (the
-system `python3`, standard library only) skips the tick's Python start when
-every routine is off, no defined routine has a run in flight, no update pause
-is on file and the day's housekeeping is done; any other answer, a failure
-included, runs the tick. The tick closes off runs whose process is gone, spawns
-`routines run <id> --trigger scheduled` for every routine that is due, and once
-a day archives the ledger past 16 MB and prunes run directories older than 90
-days.
+where the wrapper finds the agent environment. The tick closes off runs whose
+process is gone, spawns `routines run <id> --trigger scheduled` for every
+routine that is due, once a day archives the ledger past 16 MB and prunes run
+directories older than 90 days, and last writes `next-due.json`: when it next
+has work (the soonest due moment of a switched-on routine, now while a run is
+in flight), never more than 15 minutes ahead. Ahead of it, `tick_gate.py` (the
+system `python3`, standard library only) skips the tick's Python start until
+that moment, unless a definition, a routine's state or the zone files changed
+since, an update pause is on file or the day's housekeeping is not done; any
+other answer, a failure included, runs the tick.
 
 A run holds the routine's lock for its whole length (a second run, scheduled
 or manual, is refused once a few tries over half a second have found it held),

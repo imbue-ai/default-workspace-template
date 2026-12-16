@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -1794,11 +1794,16 @@ def test_routines_tick_cron_entry_runs_through_the_env_wrapper_and_logs_to_the_s
 def test_routines_tick_gate_answers_nothing_to_do_with_the_code_the_cron_entry_tests_for(
     tmp_path: Path,
 ) -> None:
-    # A workspace with no routines whose house was kept today is the gate's "nothing to do".
-    stamp = tmp_path / "data" / ".state" / "routines" / "housekeeping.json"
-    stamp.parent.mkdir(parents=True)
-    stamp.write_text(
-        json.dumps({"date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}) + "\n"
+    # A workspace whose house was kept today, and whose last tick named its next work ten minutes ahead, is the
+    # gate's "nothing to do".
+    now = datetime.now(timezone.utc)
+    state_dir = tmp_path / "data" / ".state" / "routines"
+    state_dir.mkdir(parents=True)
+    (state_dir / "housekeeping.json").write_text(
+        json.dumps({"date": now.strftime("%Y-%m-%d")}) + "\n"
+    )
+    (state_dir / "next-due.json").write_text(
+        json.dumps({"next_due": (now + timedelta(minutes=10)).isoformat()}) + "\n"
     )
     gate = Path(__file__).resolve().parents[5] / ROUTINES_TICK_GATE
 

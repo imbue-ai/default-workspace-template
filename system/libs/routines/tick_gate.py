@@ -1,21 +1,20 @@
 """Whether this minute's routines tick has anything to do, decided without starting the routines library.
 
 Cron runs this ahead of ``routines tick`` every minute, with the system ``python3`` and the repo root as its
-argument. The tick's Python start costs most of a second of CPU under gVisor; on a workspace whose routines are
-all off, with no run in flight and the day's housekeeping done, it would do nothing. This script exits
-``NOTHING_TO_DO_EXIT_CODE`` only when it is sure of that; any other exit, a crash included, runs the tick.
+argument. The tick's Python start costs most of a second of CPU under gVisor, and on most minutes it would do
+nothing. This script exits ``NOTHING_TO_DO_EXIT_CODE`` only when it is sure of that; any other exit, a crash
+included, runs the tick.
 
 It imports only the standard library, so it starts in a few tens of milliseconds and keeps working while the
-workspace's venv is being rebuilt. It mirrors what the tick reads (``routines.paths``, and ``Runner.tick`` in
-``routines.runner``):
+workspace's venv is being rebuilt. It does not read the schedules itself: each tick writes ``next-due.json``, the
+moment it next has work by the library's own schedule code (``Runner._record_next_due``), and this script skips the
+minutes before that moment. It runs the tick anyway when:
 
-- a definition under ``system/routines/`` or ``system/apps/*/routines/`` is on when its state's ``is_enabled``
-  says so, or, with no such switch, when its ``enabled`` is not false;
-- a defined routine whose state names a ``current_run`` may need closing off (the tick never reaps the run of a
-  routine with no definition file);
-- the housekeeping stamp names the UTC day the house was last kept;
-- a pause for the workspace's update (``update-pause.json``) is on file, which the tick lifts once its update run is
-  no longer under way.
+- something the tick reads is newer than that file: a definition under ``system/routines/`` or
+  ``system/apps/*/routines/``, a directory that lists them, a routine's state, or the zone files the schedules'
+  local time comes from;
+- the housekeeping stamp does not name today's UTC date;
+- a pause for the workspace's update is on file, which the tick lifts once its update run is no longer under way.
 """
 
 import datetime
@@ -24,13 +23,24 @@ import json
 import logging
 import os
 import sys
-import tomllib
+from collections.abc import Sequence
 
 NOTHING_TO_DO_EXIT_CODE = 3
+ZONE_PATHS = ("/etc/timezone", "/etc/localtime")
 
-_DEFINITION_PATTERNS = ("system/routines/*.toml", "system/apps/*/routines/*.toml")
 _STATE_DIR = "data/.state/routines"
+_NEXT_DUE_FILENAME = "next-due.json"
 _UPDATE_PAUSE_FILENAME = "update-pause.json"
+_HOUSEKEEPING_FILENAME = "housekeeping.json"
+_WATCHED_PATTERNS = (
+    "system",
+    "system/routines",
+    "system/routines/*.toml",
+    "system/apps",
+    "system/apps/*/routines",
+    "system/apps/*/routines/*.toml",
+    _STATE_DIR + "/*/state.json",
+)
 
 
 def _read_json(path: str) -> object:
@@ -38,61 +48,56 @@ def _read_json(path: str) -> object:
         return json.load(handle)
 
 
-def _routine_id_of(definition_path: str) -> str:
-    return os.path.splitext(os.path.basename(definition_path))[0]
+def _modified_ns(path: str) -> int:
+    """The later of the path's own modification time and its target's, so a moved symlink counts; 0 when absent."""
+    times = [0]
+    for is_followed in (False, True):
+        try:
+            times.append(os.stat(path, follow_symlinks=is_followed).st_mtime_ns)
+        except FileNotFoundError:
+            pass
+    return max(times)
 
 
-def is_tick_needed(repo_root: str) -> bool:
-    """True unless every routine is off, none has a run in flight, no update pause is on file, and today's
-    housekeeping is done."""
+def _watched_paths(repo_root: str, zone_paths: Sequence[str]) -> list[str]:
+    root = glob.escape(repo_root)
+    found = [
+        path for pattern in _WATCHED_PATTERNS for path in glob.glob(os.path.join(root, pattern), include_hidden=True)
+    ]
+    return found + list(zone_paths)
+
+
+def is_tick_needed(repo_root: str, now: datetime.datetime, zone_paths: Sequence[str] = ZONE_PATHS) -> bool:
+    """True unless the last tick's next due moment is still ahead, nothing it read has changed since, today's
+    housekeeping is done and no update pause is on file."""
     state_dir = os.path.join(repo_root, _STATE_DIR)
     if os.path.lexists(os.path.join(state_dir, _UPDATE_PAUSE_FILENAME)):
         return True
-    stamp_path = os.path.join(state_dir, "housekeeping.json")
+    stamp_path = os.path.join(state_dir, _HOUSEKEEPING_FILENAME)
     if not os.path.isfile(stamp_path):
         return True
     stamp = _read_json(stamp_path)
-    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    if not isinstance(stamp, dict) or stamp.get("date") != today:
+    if not isinstance(stamp, dict) or stamp.get("date") != now.astimezone(datetime.timezone.utc).strftime("%Y-%m-%d"):
         return True
 
-    definition_paths = [
-        definition_path
-        for pattern in _DEFINITION_PATTERNS
-        for definition_path in glob.glob(os.path.join(glob.escape(repo_root), pattern), include_hidden=True)
-    ]
-    defined_ids = {_routine_id_of(definition_path) for definition_path in definition_paths}
-
-    states: dict[str, dict[str, object]] = {}
-    for state_path in glob.glob(os.path.join(glob.escape(state_dir), "*", "state.json")):
-        routine_id = os.path.basename(os.path.dirname(state_path))
-        if routine_id not in defined_ids:
-            continue
-        state = _read_json(state_path)
-        if not isinstance(state, dict):
-            return True
-        if state.get("current_run") is not None:
-            return True
-        states[routine_id] = state
-
-    for definition_path in definition_paths:
-        switch = states.get(_routine_id_of(definition_path), {}).get("is_enabled")
-        if switch is not None and switch is not False:
-            return True
-        if switch is None:
-            with open(definition_path, "rb") as handle:
-                definition = tomllib.load(handle)
-            if definition.get("enabled", True) is not False:
-                return True
-    return False
+    next_due_path = os.path.join(state_dir, _NEXT_DUE_FILENAME)
+    if not os.path.isfile(next_due_path):
+        return True
+    # Taken before the read: a tick that rewrites the file in between makes the comparison below only stricter.
+    written_ns = os.stat(next_due_path).st_mtime_ns
+    record = _read_json(next_due_path)
+    next_due = record.get("next_due") if isinstance(record, dict) else None
+    if not isinstance(next_due, str) or now >= datetime.datetime.fromisoformat(next_due):
+        return True
+    return any(_modified_ns(path) > written_ns for path in _watched_paths(repo_root, zone_paths))
 
 
 def main() -> int:
     # A broken file stays broken until someone fixes it, so it gets one line in the minute's log, not a traceback;
     # the tick reports the file in its own terms.
     try:
-        is_needed = is_tick_needed(sys.argv[1])
-    except (OSError, ValueError) as e:
+        is_needed = is_tick_needed(sys.argv[1], datetime.datetime.now(datetime.timezone.utc))
+    except (OSError, ValueError, TypeError) as e:
         logging.warning("tick_gate.py: running the tick, a file could not be read (%s)", e)
         return 0
     return 0 if is_needed else NOTHING_TO_DO_EXIT_CODE
