@@ -69,6 +69,8 @@ from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.auto_open import chat_root_path
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
@@ -165,6 +167,9 @@ _FIXTURE_ROOT_PATH = chat_root_path(ChatId(FIXTURE_AGENT_ID))
 _SECOND_AGENT_ID = "agent-5e2e5e2e5e2e5e2e5e2e5e2e5e2e5e2e"
 # The request for help connecting data the chat sends its agent (``CONNECT_DATA_REQUEST_TEXT`` in onboarding_pointers).
 _CONNECT_DATA_REQUEST_TEXT = "Can you help me connect my data?"
+# What the agent is handed for "Build an app", the checklist's or the chat's own: the block that asks for the
+# scripted reply, then the request's words.
+_BUILD_APP_DELIVERY = f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
 
 
 def _chat_root(page: Page) -> FrameLocator:
@@ -732,6 +737,28 @@ def test_the_connect_your_data_suggestion_asks_the_chats_agent_for_help_connecti
         assert len(messenger.sent) == 1
         expect(chat.locator('.suggestion-strip[data-placement="new_chat"]')).to_have_count(0)
         expect(chat.locator(".message-input-textbox")).to_have_value("")
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_build_an_app_suggestion_asks_the_chats_agent_for_help_building_one(tmp_path: Path, page: Page) -> None:
+    """ "Build an app" among the Things to try sends the chat's agent "Can you help me build an app?" as the chat's
+    first message, behind the block that asks for its scripted reply, which takes the strip away and draws no coach
+    mark."""
+    with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        pills = chat.locator('.suggestion-layer [data-placement="new_chat"] .suggestion-strip-pills .suggestion-pill')
+        build_app = pills.filter(has_text="Build an app")
+        expect(build_app).to_have_count(1, timeout=15000)
+
+        build_app.click()
+
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=10.0)
+        expect(chat.locator('.suggestion-strip[data-placement="new_chat"]')).to_have_count(0)
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
+        expect(chat.locator(".coach-mark")).to_have_count(0)
 
 
 # Whether the pills in the layer over the transcript have finished rising in, so their boxes are where they stay.
@@ -4855,6 +4882,17 @@ def test_a_folder_link_raises_the_files_window_that_reached_the_folder_through_i
 
 
 _PHONE_VIEWPORT: ViewportSize = {"width": 393, "height": 852}
+# A phone-shaped browser context, which the shell lays out as a phone: it reads the layout off the viewport's size
+# and touch off the coarse pointer (as ``system_interface``'s own browser tests emulate one).
+_MOBILE_CONTEXT_ARGS: dict[str, Any] = {
+    "user_agent": (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    ),
+    "viewport": _PHONE_VIEWPORT,
+    "device_scale_factor": 2.625,
+    "is_mobile": True,
+    "has_touch": True,
+}
 
 
 def _open_narrow_chat_root(page: Page, server: RunningWorkspace, path: str = _FIXTURE_ROOT_PATH) -> None:
@@ -5454,9 +5492,6 @@ _TOUR_LAST_CARD_PARAGRAPHS = [
     "Try something from your checklist, or just ask me anything.",
     "Replay this anytime: \u201cShow me around\u201d, in the launcher.",
 ]
-_BUILD_APP_COACH_TEXT = (
-    "Provide some context on a problem you're facing and tell the agent to build an app to help with it."
-)
 _NEW_CHAT_COACH_TEXT = (
     "Start a new chat here any time. Each chat has its own agent, so several can work for you at once."
 )
@@ -5928,15 +5963,18 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_and_new_chat_points_once_the_tour_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """Once the tour's last card is done, a click on "Build an app" has the avatar say a card, with the avatar's
-    window in front; Got it removes it, and a second click shows it again. A click on "Work in parallel" then has
+    """Once the tour's last card is done, a click on "Build an app" sends the main chat's agent the request for help
+    building one, behind the block that asks for its scripted reply, with the chat's window in front and no card at
+    the avatar; a second click sends it again. A click on "Work in parallel" then has
     the chat list point at its New chat button, with the chat's window in front again although the click raised the
     checklist's, and does so again once that mark is dismissed. The last card stands over the checklist, so its
     entries take a click once Done has put it away."""
     with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
         _land_on_the_desktop(page, server)
         chat_id = _pinned_chat_window_id(server)
         card = _start_the_tour(page)
@@ -5949,27 +5987,19 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
         )
         checklist = _page_of_window(page, checklist_id)
         build_app = checklist.locator('button[data-checklist-item="build_app"]')
-        coach = page.locator('[data-tour-coach="avatar"]')
         card.locator("[data-tour-next]").click()
         expect(card).to_have_count(0)
 
         build_app.click()
 
-        expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
-        expect(coach.get_by_role("button")).to_have_text(["Got it"])
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
         _wait_for_window_in_front(page, chat_id)
-        expect(coach).to_be_visible()
-        _wait_for_the_tour_box_in_place(page)
-        assert _gap_between(coach, _avatar_entry(page)) < 24
-        page.screenshot(path=str(tmp_path / "build-app-card.png"))
-
-        coach.get_by_role("button", name="Got it").click()
-        expect(coach).to_have_count(0)
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
 
         # The chat's window may stand over the checklist's: its bar entry brings the checklist back in front.
         _bring_window_in_front(page, checklist_id)
         build_app.click()
-        expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)] * 2, timeout=15.0)
         _wait_for_window_in_front(page, chat_id)
 
         _bring_window_in_front(page, checklist_id)
@@ -6028,11 +6058,111 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows_only_the_request(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on "Build an app" sends the main chat's agent "Can you help me build an app?" behind the block that asks
+    for its scripted reply, and the chat's window comes to the front showing the main chat, with no card at the
+    avatar and nothing said in a notice. Once the transcript records the message as delivered, the user's bubble
+    shows the request's words alone."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        assert server.chat_state.agent_manager.get_main_chat_id() == ChatId(FIXTURE_AGENT_ID)
+        _land_on_the_desktop(page, server)
+        chat_window_id = _pinned_chat_window_id(server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        build_app = _page_of_window(page, checklist_id).locator('button[data-checklist-item="build_app"]')
+        expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+        _wait_for_window_in_front(page, checklist_id)
+
+        build_app.click()
+
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
+        _wait_for_window_in_front(page, chat_window_id)
+        chat = _page_of_window(page, chat_window_id).frame_locator(
+            f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]'
+        )
+        _append_user_turn(server.session_file, "build-app-request", _BUILD_APP_DELIVERY)
+        expect(chat.locator(".message-user-bubble .message-content").last).to_have_text(
+            BUILD_APP_REQUEST_TEXT, timeout=15000
+        )
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
+        expect(page.locator("[data-toast]")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "build-app-request-sent.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_from_a_phone(tmp_path: Path, page: Page) -> None:
+    """In the phone layout, where the shell draws no coach card, a click on "Build an app" in the checklist the phone
+    shows sends the main chat's agent the request, and the phone switches to the chat's window."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        assert page.context.browser is not None
+        context = page.context.browser.new_context(**_MOBILE_CONTEXT_ARGS)
+        try:
+            phone = context.new_page()
+            phone.goto(f"{server.shell_url}/?" + urllib.parse.urlencode({"open": f"{_CHECKLIST_APP_NAME}:/"}))
+            expect(phone.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
+            checklist_id = _checklist_window_id(server)
+            expect(phone.locator("[data-phone-pill]")).to_have_attribute(
+                "data-phone-pill", checklist_id, timeout=15000
+            )
+            build_app = phone.frame_locator(f'iframe[data-live-page="{checklist_id}"]').locator(
+                'button[data-checklist-item="build_app"]'
+            )
+            expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+
+            build_app.click()
+
+            wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
+            expect(phone.locator("[data-phone-pill]")).to_have_attribute(
+                "data-phone-pill", _pinned_chat_window_id(server), timeout=15000
+            )
+            expect(phone.locator("[data-toast]")).to_have_count(0)
+            phone.screenshot(path=str(tmp_path / "build-app-request-from-a-phone.png"))
+        finally:
+            context.close()
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_from_a_pulled_out_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """In a pulled-out checklist window, whose own shell draws no coach card, a click on "Build an app" sends the main
+    chat's agent the request."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        _land_on_the_desktop(page, server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        solo = page.context.new_page()
+        try:
+            solo.goto(f"{server.shell_url}/?" + urllib.parse.urlencode({"solo": checklist_id}))
+            build_app = solo.frame_locator(f'iframe[data-live-page="{checklist_id}"]').locator(
+                'button[data-checklist-item="build_app"]'
+            )
+            expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+
+            build_app.click()
+
+            wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
+            expect(solo.locator("[data-toast]")).to_have_count(0)
+        finally:
+            solo.close()
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
 def test_leaving_the_tour_on_its_first_card_puts_it_away_and_opens_nothing(tmp_path: Path, page: Page) -> None:
     """Exit on the tour's first card puts the tour away and nothing comes up in its place: no card, no ring, no
     checklist and no notice. In the checklist, opened from the launcher, the new-chat entry then brings up the chat
     list, which nothing had shown yet, pointing at its New chat button; the checklist's taskbar entry brings it back,
-    and its build-an-app entry has the avatar say a card."""
+    and its build-an-app entry sends the main chat's agent the request for help building one, with no card at the
+    avatar."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         card = _start_the_tour(page)
@@ -6065,10 +6195,13 @@ def test_leaving_the_tour_on_its_first_card_puts_it_away_and_opens_nothing(tmp_p
 
         # The chat's window came up over the checklist: its bar entry brings the checklist back.
         _bring_window_in_front(page, checklist_id)
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
         checklist.locator('button[data-checklist-item="build_app"]').click()
 
-        expect(page.locator('[data-tour-coach="avatar"] p')).to_have_text([_BUILD_APP_COACH_TEXT])
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
         _wait_for_window_in_front(page, chat_id)
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
         expect(page.locator("[data-toast]")).to_have_count(0)
 
 

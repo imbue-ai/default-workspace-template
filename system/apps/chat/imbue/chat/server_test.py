@@ -91,6 +91,8 @@ from imbue.chat.authors import AuthorStore
 from imbue.chat.authors import author_prefix
 from imbue.chat.authors import text_sha256
 from imbue.chat.background_tasks import BackgroundTaskReader
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_naming import chat_naming_prompt
@@ -5153,7 +5155,7 @@ def test_a_settings_change_through_either_route_is_pushed_to_every_page(app: Fla
 
 
 _ALL_NEW_CHAT_SUGGESTIONS = [
-    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
+    {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_request", "is_recommended": False},
     {
         "suggestion_id": "connect_data",
         "label": "Connect your data",
@@ -8876,6 +8878,80 @@ def test_the_owners_messages_are_never_prefixed_and_only_a_pages_are_annotated(
         ("owner", text_sha256("three")),
     ]
 
+
+
+def test_the_build_app_request_reaches_the_agent_behind_the_block_that_asks_for_its_reply(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """The checklist's request, typed or sent from outside a chat page, goes behind the block; any other words go as
+    they are. A page's send is annotated with the text as delivered, which is what the transcript records."""
+    agent_id = "agent-00000000000000000000000000000036"
+    seed_agent_state(state_of(app).agent_manager, agent_id, name="Chat-36")
+    client = app.test_client()
+
+    client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"},
+        headers=_identity_header(_OWNER_ACCOUNT),
+    )
+    client.post(f"/api/chats/{agent_id}/message", json={"message": "Can you help me build an app? A todo list."})
+    client.post(
+        "/api/chats/intake",
+        json={"message": BUILD_APP_REQUEST_TEXT, "target": "chat", "chat_id": agent_id, "is_delivery_awaited": True},
+    )
+
+    delivered = f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    assert messenger.sent == [
+        (agent_id, delivered),
+        (agent_id, "Can you help me build an app? A todo list."),
+        (agent_id, delivered),
+    ]
+    (annotation,) = state_of(app).authors.annotations(ChatId(agent_id))
+    assert (annotation.message_id, annotation.text_sha256) == ("m-1", text_sha256(delivered))
+
+
+def test_a_visitors_build_app_request_reaches_the_agent_prefixed_ahead_of_the_block(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """The page reads the words behind the prefix, so the block follows it, and the annotation that names the visitor
+    hashes the whole of what was delivered."""
+    agent_id = "agent-00000000000000000000000000000037"
+    seed_agent_state(state_of(app).agent_manager, agent_id, name="Chat-37")
+    client = app.test_client()
+
+    client.post(
+        f"/api/chats/{agent_id}/message",
+        json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"},
+        headers=_identity_header(_VISITOR),
+    )
+
+    delivered = f"[from: bob] {BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
+    assert messenger.sent == [(agent_id, delivered)]
+    (annotation,) = state_of(app).authors.annotations(ChatId(agent_id))
+    assert (str(annotation.author), annotation.text_sha256) == (_VISITOR_KEY, text_sha256(delivered))
+
+
+def test_a_build_app_request_held_for_a_chat_being_created_is_listed_as_its_words() -> None:
+    """The agent the chat gets is handed the block; every page is shown the request's words alone."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+
+    client.post(f"/api/chats/{chat_id}/message", json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-1"})
+
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None
+    assert [held.text for held in proto.held_sends] == [f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"]
+    (shown,) = manager.get_provisional_chats_as_shown()
+    replayed = provisional_chat_created_message(shown)
+    assert [
+        {key: held[key] for key in ("text", "display", "display_body")} for held in replayed["held_sends"]
+    ] == [
+        {
+            "text": f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}",
+            "display": DisplayKind.PROMPT_WITH_CONTEXT.value,
+            "display_body": BUILD_APP_REQUEST_TEXT,
+        }
+    ]
 
 def test_a_visitors_send_to_a_chat_the_app_does_not_know_is_refused_with_nothing_written(app: Flask) -> None:
     """The annotation is a file under the chat's folder, so it is written only once the chat is known to exist

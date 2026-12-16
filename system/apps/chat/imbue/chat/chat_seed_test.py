@@ -1,10 +1,12 @@
 import json
+import re
 from datetime import datetime
 from datetime import timezone
 from pathlib import Path
 
 from loguru import logger
 
+from imbue.chat.build_app_request import BUILD_APP_REPLY
 from imbue.chat.chat_seed import FIRST_RUN_MARK_FILENAME
 from imbue.chat.chat_seed import FIRST_RUN_SKILL_PATH
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
@@ -283,23 +285,15 @@ def test_the_onboarding_skill_answers_every_start_suggestion_by_its_exact_words(
     assert FIRST_RUN_WELCOME[-1].text in skill
 
 
-def test_the_onboarding_skill_answers_describe_what_you_want_to_make_with_an_example() -> None:
+def test_the_onboarding_skill_answers_describe_what_you_want_to_make_with_the_build_app_reply() -> None:
+    """The agent is asked for the same reply to the request for help building an app, with the text the chat app
+    carries, so path A's reply and that text are one contract kept in two files."""
     skill = (_REPO_ROOT / FIRST_RUN_SKILL_PATH).read_text()
     path_a = skill.split(f'## Path A: "{START_DESCRIBE_LABEL}"', 1)[1].split("## Path B", 1)[0]
 
-    assert (
-        "```\n"
-        "## Describe the problem you want to solve. Provide lots of context!\n"
-        "\n"
-        "What’s annoying, overwhelming, or tedious in your digital life? Go ahead and complain--I’ll help you build "
-        "something that makes it better.\n"
-        "\n"
-        "*Example: I feel scattered. My todos are in a million different places, and I can never find things when I "
-        "need them. I want a command center that pulls everything into one place and tells me what to do next.*\n"
-        "\n"
-        "**Prefer to talk? Tap the mic and think out loud.**\n"
-        "```\n"
-    ) in path_a
+    (reply,) = re.findall(r"^```\n(.*?)\n```$", path_a, flags=re.MULTILINE | re.DOTALL)
+    assert reply == BUILD_APP_REPLY
+    assert BUILD_APP_REPLY.startswith("## Describe the problem you want to solve. Provide lots of context!\n")
 
 
 def test_the_onboarding_skill_and_the_tree_agree_on_the_replies_offered_under_the_ideas() -> None:

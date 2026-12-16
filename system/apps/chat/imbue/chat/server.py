@@ -114,6 +114,7 @@ from imbue.chat.authors import is_unprefixable_input
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.authors import prefix_safe_name
 from imbue.chat.background_tasks import unreported_runner_ends_notice
+from imbue.chat.build_app_request import with_build_app_request_block
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_handoffs import converging_detail
@@ -1443,17 +1444,20 @@ def _attributed_send(
     author from the annotation alone); every sender a proxy vouched for gets an annotation (the owner's never
     prefixed, and a request with no header -- a script's, the terminal's -- never annotated, so the annotations say
     who actually wrote here). The identity is read from the request by the caller, since an intake's send may run
-    off the request thread."""
+    off the request thread.
+
+    For an agent (not a room), the request for help building an app goes behind the block that asks for its
+    scripted reply (``build_app_request.py``), after any prefix, since the page reads the words behind the prefix;
+    the annotation hashes the text as delivered, which is what the transcript records."""
     sender = participant_key_of(identity)
     display_name = prefix_safe_name(state.roster.display_name_of(sender, identity), sender)
+    words = with_build_app_request_block(message) if is_prefixed else message
     if is_owner_participant(identity):
         annotation = (
-            new_author_annotation(message_id, sender, display_name, message) if identity.is_header_present else None
+            new_author_annotation(message_id, sender, display_name, words) if identity.is_header_present else None
         )
-        return _AttributedSend(delivered_text=message, annotation=annotation)
-    delivered = (
-        author_prefix(display_name) + message if is_prefixed and not is_unprefixable_input(message) else message
-    )
+        return _AttributedSend(delivered_text=words, annotation=annotation)
+    delivered = author_prefix(display_name) + words if is_prefixed and not is_unprefixable_input(message) else words
     return _AttributedSend(
         delivered_text=delivered, annotation=new_author_annotation(message_id, sender, display_name, delivered)
     )

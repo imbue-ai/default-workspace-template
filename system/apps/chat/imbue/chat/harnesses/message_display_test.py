@@ -14,6 +14,11 @@ from update_self_skill import update_resume_note
 from workspace_bare_scripts import message_chat
 from workspace_bare_scripts import run_in_background
 
+from imbue.chat.authors import author_prefix
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TAG
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
+from imbue.chat.build_app_request import with_build_app_request_block
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import BROWSER_FLEET_TAG
@@ -102,6 +107,58 @@ def test_a_chip_that_carried_a_seeds_context_shows_only_what_followed_the_contex
     assert (decision.display, decision.display_label) == (DisplayKind.CHIP, "Stop hook feedback")
     assert decision.display_body == "Stop hook feedback:\nlint failed, fix it"
 
+
+
+def test_the_build_app_request_shows_its_words_and_hides_the_block_that_asks_for_its_reply() -> None:
+    decision = classify_user_message(with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
+    assert decision is not None
+    assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+    assert decision.display_body == BUILD_APP_REQUEST_TEXT
+    assert is_spoken_turn(with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
+
+
+def test_the_build_app_request_carrying_a_seeds_context_shows_only_its_words() -> None:
+    """The first send to a first-run chat's agent carries the seed ahead of the delivered text."""
+    decision = classify_user_message(f"{_SEED_BLOCK}\n{with_build_app_request_block(BUILD_APP_REQUEST_TEXT)}")
+    assert decision is not None
+    assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+    assert decision.display_body == BUILD_APP_REQUEST_TEXT
+
+
+def test_the_build_app_request_keeps_an_attachment_block_its_bubble_renders() -> None:
+    attachment = "\n\nSee attachment here: ![a](/uploads/1/a.png)"
+    decision = classify_user_message(f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}{attachment}")
+    assert decision is not None
+    assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+    assert decision.display_body == f"{BUILD_APP_REQUEST_TEXT}{attachment}"
+
+
+def test_a_visitors_build_app_request_shows_its_words_under_the_visitor() -> None:
+    event: dict[str, Any] = {"type": "user_message"}
+    stamp_user_message_display(event, author_prefix("Bob") + with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
+    assert (event["display"], event["display_body"], event["author_name"]) == (
+        DisplayKind.PROMPT_WITH_CONTEXT.value,
+        BUILD_APP_REQUEST_TEXT,
+        "Bob",
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        f"<{BUILD_APP_REQUEST_TAG}>\nReply with anything you like.\n</{BUILD_APP_REQUEST_TAG}>\nhello",
+        BUILD_APP_REQUEST_BLOCK.replace("word for word", "loosely") + BUILD_APP_REQUEST_TEXT,
+        f"Look at this: {BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}",
+    ],
+)
+def test_text_that_only_resembles_the_build_app_block_is_shown_whole(message: str) -> None:
+    """Only the one block the chat app writes is taken off, so no page or pasted message can hide other text from the
+    user while the agent reads it."""
+    assert classify_user_message(message) is None
+
+
+def test_the_build_app_block_with_no_words_after_it_is_shown_whole() -> None:
+    assert classify_user_message(BUILD_APP_REQUEST_BLOCK) is None
 
 @pytest.mark.parametrize(
     ("message", "is_spoken"),
