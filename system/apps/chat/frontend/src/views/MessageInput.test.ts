@@ -2601,17 +2601,43 @@ describe("MessageInput switching harness", () => {
     (button!.attrs!.onclick as () => void)();
   }
 
-  it("keeps the focus in the composer through a press on either send button", () => {
-    /** Whether a mousedown on the button labelled `label` cancels its default, which moves the focus to it. */
-    function cancelsPress(rendered: unknown, label: string): boolean {
-      const preventDefault = vi.fn();
-      (findByAttr(rendered, "aria-label", label)!.attrs!.onmousedown as (event: unknown) => void)({ preventDefault });
-      return preventDefault.mock.calls.length === 1;
+  /** Send "hello" from a composer whose box is `box`, on a touch device or a desktop, and run the frames the send
+   *  asked for. */
+  async function sendFromBox(isTouch: boolean) {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouch && query === TOUCH_MEDIA_QUERY }));
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 0;
+    });
+    const box = { value: "", style: {}, scrollHeight: 28, clientHeight: 28, focus: vi.fn(), blur: vi.fn() };
+    const component = MessageInput();
+    const tree = component.view!({ attrs: { chatId: "agent-1" } } as never);
+    (findByTag(tree, "textarea")?.attrs?.oncreate as (vnode: unknown) => void)({ dom: box });
+    box.focus.mockClear();
+    await typeAndSend(component, "agent-1", "hello");
+    return box;
+  }
+
+  it("lets go of the focus on a touch device, which closes its on-screen keyboard, and does not take it back", async () => {
+    try {
+      const box = await sendFromBox(true);
+      expect(mocks.sendMessage).toHaveBeenCalled();
+      expect(box.blur).toHaveBeenCalledTimes(1);
+      expect(box.focus).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
-    expect(cancelsPress(typeDraft(MessageInput(), "agent-1", "Carry on"), "Send message")).toBe(true);
-    mocks.switching.target = TARGET;
-    mocks.switching.pick = PICK;
-    expect(cancelsPress(typeDraft(MessageInput(), "agent-1", "Carry on in Codex"), "Switch and send")).toBe(true);
+  });
+
+  it("keeps the focus in the composer on a desktop", async () => {
+    try {
+      const box = await sendFromBox(false);
+      expect(mocks.sendMessage).toHaveBeenCalled();
+      expect(box.blur).not.toHaveBeenCalled();
+      expect(box.focus).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("reads Switch and send while a switch is armed, and says what the next message does", () => {

@@ -5239,26 +5239,30 @@ def test_an_empty_phone_composer_stays_one_line_under_a_placeholder_too_wide_for
     expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
 
 
-def test_a_phone_send_leaves_the_focus_in_the_composer(e2e_server: RunningWorkspace, page: Page) -> None:
-    """On a phone, a tap on the send button sends without taking the focus from the composer: moving it to the button
-    would close the on-screen keyboard, only for the composer to raise it again once the message is away."""
+@pytest.mark.timeout(60, func_only=False)
+def test_a_phone_send_closes_the_keyboard_and_leaves_it_closed(e2e_server: RunningWorkspace, page: Page) -> None:
+    """On a phone, a tap on the send button sends and lets go of the composer's focus, which closes the on-screen
+    keyboard and gives the screen to the reply. Nothing focuses the composer again, which would open the keyboard
+    again."""
     messenger = e2e_server.chat_state.agent_manager._messenger
     assert isinstance(messenger, RecordingMngrMessenger)
     _open_phone_chat_root(page, e2e_server)
     chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
     textarea = chat.locator(".message-input-textbox")
     textarea.fill("Hello from the phone")
-    textarea.focus()
     textarea.evaluate(
-        "(box) => { window.__focusLosses = 0; box.addEventListener('blur', () => { window.__focusLosses += 1; }); }"
+        "(box) => { window.__focusGains = 0; box.addEventListener('focus', () => { window.__focusGains += 1; }); }"
     )
 
     chat.get_by_role("button", name="Send message").click()
 
     wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, "Hello from the phone")], timeout=10.0)
     expect(textarea).to_have_value("")
-    expect(textarea).to_be_focused()
-    assert textarea.evaluate("() => window.__focusLosses") == 0
+    expect(textarea).not_to_be_focused()
+    # Long enough for the frame a refocus would wait for.
+    page.wait_for_timeout(500)
+    expect(textarea).not_to_be_focused()
+    assert textarea.evaluate("() => window.__focusGains") == 0
 
 
 def _hold_chat_verb(page: Page, verb: str) -> list[Route]:

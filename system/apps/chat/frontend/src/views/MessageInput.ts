@@ -1694,8 +1694,11 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         const attachments = getComposerAttachments(chatId);
 
         messageText = "";
-        // A send button keeps the focus in the box, so no blur closes a mention being typed: the send does.
+        // A mention being typed went out with the text.
         mentionDraft = null;
+        // A touch device's composer lets go of the focus as its message leaves, which closes the on-screen keyboard
+        // and gives the screen to the reply; a tap on the box brings the keyboard back for the next message.
+        if (pageDeviceClass() === "touch") messageTextareaElement?.blur();
         clearComposerAttachments(chatId);
         localStorage.removeItem(messageTextKey(chatId));
         forgetDictatedSpeech(chatId);
@@ -1977,14 +1980,10 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
       }
 
-      /** A press on a send button leaves the focus in the box. Moving it to the button would close a phone's
-       *  on-screen keyboard, and the refocus after the send would open it again. */
-      function keepFocusOnPress(event: MouseEvent): void {
-        event.preventDefault();
-      }
-
+      /** On a desktop, put the focus back in the box for the next message. A touch device's is left alone: the
+       *  send closed its on-screen keyboard (``prepareSend``), and focusing the box would open it again. */
       function refocusAfterSend(): void {
-        requestAnimationFrame(focusMessageTextarea);
+        if (pageDeviceClass() === "desktop") requestAnimationFrame(focusMessageTextarea);
       }
 
       async function handleStopToComposer(): Promise<void> {
@@ -3022,7 +3021,6 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                             extra: "message-input-send-button message-input-send-button--switch shrink-0",
                             ...hoverTooltipAttrs(`Switch this chat to ${switchTarget.label} and send`, "above"),
                             "aria-label": "Switch and send",
-                            onmousedown: keepFocusOnPress,
                             onclick: handleSubmit,
                           },
                           [
@@ -3055,7 +3053,6 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                               "above",
                             ),
                             "aria-label": "Send message",
-                            onmousedown: keepFocusOnPress,
                             onclick: handleSubmit,
                           },
                           isSendPendingAfterDictation
