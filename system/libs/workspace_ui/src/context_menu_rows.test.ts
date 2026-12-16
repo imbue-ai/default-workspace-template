@@ -393,6 +393,7 @@ describe("isNativeMenuTarget", () => {
   describe("text the user has not selected", () => {
     const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140";
     const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140";
+    const FIREFOX_MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:140.0) Gecko/20100101 Firefox/140.0";
     /** Where a layout (which jsdom lacks) draws each character: one 10px box, the click at its middle. */
     const CHARACTER_BOX = { left: 0, right: 10, top: 0, bottom: 10 };
     const ON_CHARACTER = { ...CLICK, clientX: 5, clientY: 5 };
@@ -422,6 +423,8 @@ describe("isNativeMenuTarget", () => {
 
     it("leaves text to the page where a right-click selects no word, where it has rows, or where it cannot be selected", () => {
       caretInside(byId("para"), WINDOWS);
+      expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: ON_CHARACTER }, false)).toBe(false);
+      caretInside(byId("para"), FIREFOX_MAC);
       expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: ON_CHARACTER }, false)).toBe(false);
       caretInside(byId("para"), MAC);
       expect(isNativeMenuTarget({ ...targetOf(byId("para")), click: ON_CHARACTER }, true)).toBe(false);

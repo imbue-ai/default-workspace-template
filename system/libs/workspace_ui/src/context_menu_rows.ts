@@ -365,9 +365,10 @@ function isClickOnSelection(target: ContextMenuTarget): boolean {
 
 /** Whether a right-click selects the word under it before the native menu opens, as Chromium does on macOS and
  *  ChromeOS (and WebKit on macOS). Elsewhere a right-click on text selects nothing, so the native menu would have
- *  nothing to offer for it. */
+ *  nothing to offer for it; that includes Firefox on macOS (Mozilla bug 695984). */
 function selectsWordOnRightClick(view: Window): boolean {
-  return /Macintosh|CrOS/.test(view.navigator.userAgent);
+  const userAgent = view.navigator.userAgent;
+  return /Macintosh|CrOS/.test(userAgent) && !/Firefox\//.test(userAgent);
 }
 
 /** The text position under the point, from whichever of the two caret lookups the browser has; null where it has

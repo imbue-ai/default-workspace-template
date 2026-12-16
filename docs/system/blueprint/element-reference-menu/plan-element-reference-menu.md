@@ -330,12 +330,12 @@ Where there is one, the installer leaves it the right-clicks a native menu answe
 - text being edited, where the native menu corrects a spelling and pastes without asking for the clipboard;
 - a click on the document's selection, where it offers Look Up and Share;
 - a link the page has no rows of its own for, unless the click is on an image;
-- where a right-click selects the word under it (macOS and ChromeOS), a click on a character of text the page has no rows of its own for: the native menu then offers Look Up, Copy and Share for that word.
+- where a right-click selects the word under it (macOS and ChromeOS, outside Firefox), a click on a character of text the page has no rows of its own for: the native menu then offers Look Up, Copy and Share for that word.
   The character's own box must hold the pointer (a caret lookup answers the nearest position even beside a line), and text under `user-select: none` keeps the element menu, since nothing would be selected.
   Elsewhere a right-click selects nothing, so the desktop app's menu would be empty there;
 - any right-click with Shift held.
 
-Every other right-click opens the element menu as section 4.1 says: an image, an element with rows of its own, the space around text, and text on Windows and Linux.
+Every other right-click opens the element menu as section 4.1 says: an image, an element with rows of its own, the space around text, and text on Windows and Linux and in Firefox.
 So each menu has one owner: the native one carries none of the page's rows, the reference rows included, and the page's none of the system's.
 On macOS the reference rows are therefore reached for text only from the space beside it, a loss accepted for the system's items on text.
 A desktop app from before the capability pops a native menu only for its own page's frame, and says nothing, so there the element menu takes every right-click.
