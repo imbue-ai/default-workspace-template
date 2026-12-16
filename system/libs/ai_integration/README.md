@@ -16,7 +16,7 @@ Importing `ai_integration.ai` loads pydantic, imbue-common's model base and the 
 ## Who depends on it
 
 - **An app or a service** links it by editable path, from its own directory: `uv add --editable ../../libs/ai_integration`.
-  The app's own lock picks litellm, openai and pydantic within the major versions the template's lock tests (the bounds in `pyproject.toml`), and imbue-common at the commit the workspace pins mngr to, whatever its bound says, because the library's workspace sources apply; the link adds about 240 MB to its venv, most of it litellm.
+  The app's own lock picks litellm, openai and pydantic within the major versions the template's lock tests (the bounds in `pyproject.toml`), and imbue-common and imbue-mngr-grok at the commit the workspace pins mngr to, whatever their bounds say, because the library's workspace sources apply; the link adds about 240 MB to its venv, most of it litellm. imbue-mngr-grok, which only the grok runner imports, brings mngr itself and about 40 packages with it.
   A published app that keeps the link runs only inside a workspace made from the template, and installing it relocks it against that workspace's copy when its lock no longer holds.
 - **A skill** adds `"ai-integration"` to the dependencies in its `python/pyproject.toml`.
 - **Code in the root environment** (a skill's script, a routine) imports it directly.
