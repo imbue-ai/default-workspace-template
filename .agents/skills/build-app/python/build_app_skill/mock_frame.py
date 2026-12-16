@@ -26,21 +26,21 @@ is not still up and answering), hides it and keeps it running without a window a
 and reloads the mock window, which is what puts everything back after the app restarts
 (run it after every ``verify_app.py --restart``, in the same call) or the workspace
 reboots; with no frame up it reloads the app's own windows. ``up`` without ``--path``
-keeps the current page too. ``rebuilding`` keeps the mock window up but puts a loading animation and
-"Rebuilding based on your feedback" in place of the sketch and its buttons, so the user
-never sees a sketch half-way through a change; ``refresh`` leaves that showing, and
-``up --open`` ends it, the window loading the next round in place (or opening, if the
-user closed it). ``finalizing`` puts the animation and "Finalizing your app" there instead,
-for the time between the user accepting the sketch and the real app opening; it lasts
-while the chat that ran it, or the worker building the app behind the sketch, is busy,
-and says it stopped once neither is. ``ready-to-switch`` keeps the sketch on screen with
-"Ready when you are" and a "Use the real app" button, which sends that message to the
-sketch's chat, in place of its buttons: for a real app that is ready but must not
-replace the sketch without the user's word. ``up`` ends either, as it ends a rebuild.
-``down`` closes the mock window, removes the frame and the sketch's copy of the
-user's own data (a fetched sample), and registers the
-app from its manifest again, which keeps an app that never went real internal; for an
-app that has since been removed it takes the frame down and leaves the registry alone.
+keeps the current page too. ``rebuilding`` keeps the mock window up but puts a loading
+animation and "Rebuilding based on your feedback" in place of the sketch and its
+buttons, so the user never sees a sketch half-way through a change; ``refresh`` leaves
+that showing, and ``up --open`` ends it, the window loading the next round in place (or
+opening, if the user closed it). ``finalizing`` puts the animation and "Finalizing your
+app" there instead, for the time between the user accepting the sketch and the real app
+opening; it lasts while the chat that ran it, or the worker building the app behind the
+sketch, is busy, and says it stopped once neither is. ``ready-to-switch`` keeps the
+sketch on screen with "Ready when you are" and a "Use the real app" button, which sends
+that message to the sketch's chat, in place of its buttons: for a real app that is ready
+but must not replace the sketch without the user's word. ``up`` ends either, as it ends
+a rebuild. ``down`` closes the mock window, removes the frame and the sketch's copy of
+the user's own data (a fetched sample), and registers the app from its manifest again,
+which keeps an app that never went real internal; for an app that has since been removed
+it takes the frame down and leaves the registry alone.
 
 Run from the repo root via ``uv run --no-sync``:
 
