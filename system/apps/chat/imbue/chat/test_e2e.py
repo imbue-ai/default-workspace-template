@@ -489,6 +489,22 @@ def test_conversation_and_composer_render(e2e_server: RunningWorkspace, page: Pa
     expect(send_button).to_be_enabled()
 
 
+@pytest.mark.timeout(60, func_only=False)
+def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """A heading is set off from the text above it by 20px; one that opens a reply has none above it, and keeps 4px."""
+    reply = [{"type": "text", "text": "## Describe the problem\n\nGo ahead.\n\n## Then what\n\nWe build it."}]
+    with open(e2e_server.session_file, "a") as handle:
+        handle.write(json.dumps(assistant_record("heading-a-1", "2026-01-01T00:02:00Z", reply, "end_turn")) + "\n")
+    _open_fixture_chat(page, e2e_server)
+
+    headings = _chat(page).locator(".message-assistant").last.locator(".markdown-content h2")
+    expect(headings).to_have_text(["Describe the problem", "Then what"], timeout=15000)
+    expect(headings.first).to_have_css("margin-top", "4px")
+    expect(headings.last).to_have_css("margin-top", "20px")
+
+
 def _set_fixture_agent(server: RunningWorkspace, agent_state: str, activity_state: ActivityState) -> None:
     """Put the fixture chat's agent in a state, and tell the pages."""
     manager = server.chat_state.agent_manager

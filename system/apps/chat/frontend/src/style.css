@@ -143,6 +143,12 @@
   @apply type-heading;
 }
 
+/* A heading that opens the text has nothing above it to be set off from: it keeps only a little air over the
+   container's own padding (a bubble's, say). */
+.markdown-content > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: --spacing(1);
+}
+
 .markdown-content ul,
 .markdown-content ol {
   margin-top: --spacing(2);
