@@ -252,8 +252,7 @@ _UNPAINTED_NARRATION_TABLE_CELLS_JS: Final[str] = """
   .map((cell) => cell.textContent.trim().slice(0, 40))
 """
 
-# The reply's numbered-list items whose number is drawn in tabular figures, the browser's default for a list marker:
-# in Diatype those are as wide as its mono face, so the number hangs out past the list's indent.
+# The reply's numbered-list items whose number is drawn in tabular figures, the browser's default for a list marker.
 _TABULAR_LIST_NUMBERS_JS: Final[str] = """
 () => Array.from(document.querySelectorAll("[data-machine-bubble] ol > li"))
   .filter((item) => getComputedStyle(item, "::marker").fontVariantNumeric !== "normal")
