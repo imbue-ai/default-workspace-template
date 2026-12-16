@@ -1,0 +1,1 @@
+A workspace that has no memory index gets one at boot, `data/memories/MEMORY.md` with the line Claude Code writes for the folder's README, so the read every chat starts with finds a file on every harness instead of failing on Codex, pi, opencode, Antigravity and Grok. An index that exists is left as it is.
