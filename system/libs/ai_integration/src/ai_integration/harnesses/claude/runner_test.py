@@ -1,4 +1,4 @@
-"""Unit tests for the copyable ``claude_p`` helper.
+"""Unit tests for the claude harness's ``claude -p`` runner.
 
 These guard the parts that are easy to get wrong and that the module docstring
 promises: flag emission per scenario, the success-vs-error JSON arm handling, the
