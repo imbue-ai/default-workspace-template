@@ -16,7 +16,7 @@ from typing import Any, Final
 from app_manifest.errors import AppRecordNotFoundError, RecordLoadError
 from app_manifest.records import load_record
 
-from system_monitor import disk
+from system_monitor import disk, programs
 
 APPS_DIR: Final[Path] = Path("system/apps")
 USER_PRIORITY: Final[str] = "user"
@@ -43,13 +43,11 @@ def user_app_rows(
         and row.get("name")
         and package_of(repo_root, str(row["name"])) is not None
     ]
-    return sorted(
-        rows, key=lambda row: str(row.get("display_name") or row["name"]).lower()
-    )
+    return sorted(rows, key=lambda row: programs.display_name(row).lower())
 
 
 def memory_by_display_name(usage: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    """App display name -> the memory the overview's Apps row credits it with (the row's items are named so)."""
+    """App display name (``programs.display_name``) -> the memory the overview's Apps row credits it with."""
     return {
         str(item["name"]): int(item["bytes"])
         for row in usage
@@ -94,7 +92,7 @@ def list_apps(
     for row in user_app_rows(repo_root, registry_rows):
         name = str(row["name"])
         program = str(row.get("program") or "")
-        display_name = str(row.get("display_name") or name)
+        display_name = programs.display_name(row)
         is_running = program in running_programs
         listed.append(
             {

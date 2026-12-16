@@ -101,7 +101,8 @@ def registry_rows(registry: Path = APPS_REGISTRY) -> list[dict[str, Any]]:
     )
 
 
-def _display_name(row: dict[str, Any]) -> str:
+def display_name(row: Mapping[str, Any]) -> str:
+    """The name the page shows an app's registry row under."""
     return str(row.get("display_name") or row.get("name") or row["program"])
 
 
@@ -115,7 +116,7 @@ def program_names(
     priority), and the rest show under their program name.
     """
     registered = {
-        str(row["program"]): _display_name(row)
+        str(row["program"]): display_name(row)
         for row in registry_rows(registry)
         if row.get("program")
     }
@@ -128,7 +129,7 @@ def program_names(
 def user_apps(registry: Path = APPS_REGISTRY) -> dict[str, str]:
     """supervisord program -> display name, for the apps the user built."""
     return {
-        str(row["program"]): _display_name(row)
+        str(row["program"]): display_name(row)
         for row in registry_rows(registry)
         if row.get("priority") == "user" and row.get("program")
     }
