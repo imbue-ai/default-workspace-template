@@ -1,5 +1,6 @@
 """Tests for agent_discovery module."""
 
+import gc
 from collections.abc import Callable
 from collections.abc import Sequence
 from datetime import datetime
@@ -649,7 +650,7 @@ def test_unknown_config_field_degrades_to_a_warning_not_a_failure(
 
     During an update the on-disk `.mngr/settings.toml` can briefly be newer than
     the mngr this long-lived process imported. Under strict parsing every read
-    path through `_get_mngr_context` -- listing agents, sending a message --
+    path through `_open_mngr_context` -- listing agents, sending a message --
     became a 500, which took down the very chat channel needed to finish the
     update. The live read is therefore non-strict: the unknown field is dropped
     with a logged warning and agents still list.
@@ -668,6 +669,29 @@ def test_unknown_config_field_degrades_to_a_warning_not_a_failure(
     # the unknown field was reported rather than swallowed silently.
     assert agents == []
     assert any("field_from_a_newer_mngr" in record for record in loguru_records)
+
+
+def _count_live_mngr_contexts() -> int:
+    gc.collect()
+    return sum(1 for candidate in gc.get_objects() if isinstance(candidate, MngrContext))
+
+
+def test_listing_agents_keeps_no_mngr_context_alive(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Every listing loads a fresh mngr context, and none of them may outlive its listing.
+
+    mngr caches provider instances per context for the life of the process, and a cached
+    instance holds its context. An app that polled `GET /api/agents` every ten seconds grew
+    the chat app by a context per request, 1.5 GiB in four days, until the workspace had no
+    room left to start a browser.
+    """
+    use_mngr_settings("", tmp_path, monkeypatch)
+    discover_agents(provider_names=("local",))
+    context_count_after_one_listing = _count_live_mngr_contexts()
+
+    for _ in range(5):
+        discover_agents(provider_names=("local",))
+
+    assert _count_live_mngr_contexts() == context_count_after_one_listing
 
 
 def test_compacting_agents_that_no_longer_exist_compacts_nothing_and_raises_nothing(
