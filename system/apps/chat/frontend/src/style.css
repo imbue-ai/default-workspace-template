@@ -900,7 +900,7 @@
   margin-right: -3px;
   margin-left: -2px;
   font-family: var(--font-control);
-  font-size: 12px;
+  font-size: calc(var(--text-caption-tight) - 1px);
   line-height: 0;
   text-align: right;
   opacity: 0.8;
@@ -984,8 +984,8 @@
   background: transparent;
   color: var(--color-content-subtle);
   font-family: var(--font-control);
-  font-size: 11px;
-  line-height: 14px;
+  font-size: var(--text-micro);
+  line-height: var(--text-micro--line-height);
   white-space: nowrap;
 }
 
