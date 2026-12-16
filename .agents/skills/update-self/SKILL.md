@@ -238,7 +238,7 @@ python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scrip
     stage-shared-prose --ref "$REF" || exit 1
 ```
 
-If either command exits non-zero: `run-status verdict STUCK --detail "<the
+If any of these commands exits non-zero: `run-status verdict STUCK --detail "<the
 error line, in plain terms>"`, surface it, and stop. From the bridge on, a
 pass that ends for any reason runs Step 6 first.
 

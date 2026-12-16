@@ -1,12 +1,17 @@
-"""Git fetch helpers that fall back past a broken latchkey gateway rewrite for public upstreams.
+"""Running a GitHub fetch again without the latchkey gateway, when the gateway refused it.
 
-When GitHub sync is enabled, global git config rewrites every ``https://github.com/`` URL
-through the workspace's latchkey gateway (``url.<gateway>/gateway/https://github.com/.insteadOf``
-plus ``X-Latchkey-Gateway-*`` headers). If the user's GitHub credential in latchkey is invalid or
-expired, that rewrite breaks fetches from public repositories (the template upstream, the public
-``mngr`` pin). Removing only the gateway sections in a temporary copy of the global config lets
-public fetches succeed while preserving ``safe.directory``, ``user.*``, ``core.hooksPath``, and
-non-gateway URL rewrites.
+With GitHub sync on, the global git config sends every ``https://github.com/`` URL through
+this workspace's latchkey gateway: an ``insteadOf`` rewrite to
+``<gateway>/gateway/https://github.com/`` plus ``X-Latchkey-Gateway-*`` headers
+(``github_sync.wiring`` writes them). When the GitHub connection behind the gateway has
+expired or been revoked, the gateway refuses every GitHub fetch, public repositories
+included: the template upstream, and the public mngr pin that uv, ``fetch_mngr_assets.sh``
+and a user package's relock fetch. A public repository needs no credential, so a command
+whose failure names the gateway runs once more with ``GIT_CONFIG_GLOBAL`` pointed at a copy
+of the global config that leaves out only the gateway's entries. A private repository fails
+that second run too, and the error then says to reconnect GitHub.
+
+Standard library only: the bare tier runs this.
 """
 
 from __future__ import annotations
@@ -19,249 +24,203 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
-from typing import Iterator, Mapping, Sequence
+from typing import Generator, Mapping, Sequence
 
 _GITHUB_URL_PREFIX = "https://github.com/"
+_GATEWAY_PATH = "/gateway/"
 _GATEWAY_HEADER_PREFIXES = (
     "X-Latchkey-Gateway-Password",
     "X-Latchkey-Gateway-Permissions-Override",
 )
-_PARENT_TOML_REL = Path("system/config/parent.toml")
+
+RECONNECT_GITHUB = (
+    "A GitHub connection that has expired or been revoked makes this workspace's latchkey "
+    "gateway refuse every GitHub fetch: reconnect GitHub in the Permissions tab of this "
+    "workspace's options in Imbue Studio."
+)
 
 
 class UpstreamFetchError(Exception):
-    """Raised when fetching from the template upstream remote fails."""
+    """Fetching from the template upstream failed; the message says why."""
 
 
-def _merged_env(base_env: Mapping[str, str] | None) -> dict[str, str]:
-    env = dict(os.environ if base_env is None else base_env)
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    return env
-
-
-def _gateway_config_origin(env: Mapping[str, str]) -> Path | None:
-    """Path of the global git config file that rewrites ``https://github.com/`` through a
-    latchkey gateway, or ``None`` when no such rewrite is active."""
-    result = subprocess.run(
-        [
-            "git",
-            "config",
-            "--global",
-            "--show-origin",
-            "--get-regexp",
-            r"^url\..*\.insteadof$",
-        ],
-        cwd=tempfile.gettempdir(),
+def _git_config(
+    args: Sequence[str], env: Mapping[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "config", *args],
         env=dict(env),
         capture_output=True,
         text=True,
         check=False,
     )
-    if result.returncode != 0:
-        return None
-    for line in result.stdout.splitlines():
-        origin, sep, rest = line.partition("\t")
-        if not sep or not origin.startswith("file:"):
-            continue
-        key, _, value = rest.partition(" ")
-        if value == _GITHUB_URL_PREFIX and "/gateway/" in key.lower():
-            return Path(origin.removeprefix("file:"))
+
+
+def _gateway_rewrite(env: Mapping[str, str]) -> tuple[Path, str] | None:
+    """The global config file that rewrites ``https://github.com/`` through a latchkey
+    gateway, and that gateway's URL; None when no such rewrite is configured."""
+    listed = _git_config(
+        ["--global", "--show-origin", "--get-regexp", r"^url\..*\.insteadof$"], env
+    )
+    for line in listed.stdout.splitlines():
+        origin, _, entry = line.partition("\t")
+        key, _, value = entry.partition(" ")
+        rewritten_to = key.removeprefix("url.").removesuffix(".insteadof")
+        gateway, is_gateway, target = rewritten_to.partition(_GATEWAY_PATH)
+        if (
+            origin.startswith("file:")
+            and value == _GITHUB_URL_PREFIX
+            and is_gateway
+            and target == _GITHUB_URL_PREFIX
+        ):
+            return Path(origin.removeprefix("file:")), gateway
     return None
 
 
-def _strip_gateway_entries(config_path: Path, env: Mapping[str, str]) -> None:
-    """Unset latchkey gateway ``insteadOf`` and ``extraHeader`` entries in ``config_path``."""
-    insteadof = subprocess.run(
-        ["git", "config", "--file", str(config_path), "--get-regexp", r"^url\..*\.insteadof$"],
-        cwd=tempfile.gettempdir(),
-        env=dict(env),
-        capture_output=True,
-        text=True,
-        check=False,
+def _remove_gateway_entries(config: Path, env: Mapping[str, str]) -> None:
+    """Unset, in ``config``, the gateway's rewrite and header entries, as
+    ``github_sync.wiring`` recognizes them; every other entry stays."""
+    listed = _git_config(
+        [
+            "--file",
+            str(config),
+            "--get-regexp",
+            r"^(url\..*\.insteadof|http\..*\.extraheader)$",
+        ],
+        env,
     )
-    if insteadof.returncode == 0:
-        for line in insteadof.stdout.splitlines():
-            key, _, value = line.partition(" ")
-            if value == _GITHUB_URL_PREFIX and "/gateway/" in key.lower():
-                subprocess.run(
-                    ["git", "config", "--file", str(config_path), "--unset-all", key],
-                    cwd=tempfile.gettempdir(),
-                    env=dict(env),
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-
-    headers = subprocess.run(
-        ["git", "config", "--file", str(config_path), "--get-regexp", r"^http\..*\.extraheader$"],
-        cwd=tempfile.gettempdir(),
-        env=dict(env),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if headers.returncode == 0:
-        seen_keys: set[str] = set()
-        for line in headers.stdout.splitlines():
-            key, _, value = line.partition(" ")
-            if key and key not in seen_keys and value.startswith(_GATEWAY_HEADER_PREFIXES):
-                seen_keys.add(key)
-                subprocess.run(
-                    ["git", "config", "--file", str(config_path), "--unset-all", key],
-                    cwd=tempfile.gettempdir(),
-                    env=dict(env),
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
+    gateway_keys: set[str] = set()
+    for line in listed.stdout.splitlines():
+        key, _, value = line.partition(" ")
+        is_rewrite = (
+            key.startswith("url.")
+            and _GATEWAY_PATH in key
+            and value == _GITHUB_URL_PREFIX
+        )
+        is_header = key.startswith("http.") and value.startswith(
+            _GATEWAY_HEADER_PREFIXES
+        )
+        if is_rewrite or is_header:
+            gateway_keys.add(key)
+    for key in sorted(gateway_keys):
+        _git_config(["--file", str(config), "--unset-all", key], env)
 
 
 @contextlib.contextmanager
-def without_gateway_git_config(
-    base_env: Mapping[str, str] | None = None,
-) -> Iterator[dict[str, str] | None]:
-    """Yield an environment whose ``GIT_CONFIG_GLOBAL`` is a temporary copy of the global git
-    config with latchkey gateway sections removed, or ``None`` when no gateway rewrite is active.
+def env_without_gateway(
+    failure: str, env: Mapping[str, str] | None = None
+) -> Generator[dict[str, str] | None, None, None]:
+    """``env`` (this process's when None) with ``GIT_CONFIG_GLOBAL`` naming a copy of the
+    global git config without the latchkey gateway's entries, for the length of the block.
 
-    Non-gateway settings (``safe.directory``, ``user.*``, ``core.hooksPath``, SSH-to-HTTPS
-    rewrites) are preserved.
+    None when the global config routes GitHub through no gateway, or when ``failure`` -- the
+    output of the command that failed -- does not name the gateway's URL: that failure was
+    not the gateway's, and a second run without it would only hide the first error.
     """
-    env = _merged_env(base_env)
-    origin = _gateway_config_origin(env)
-    if origin is None or not origin.is_file():
+    base = dict(os.environ if env is None else env)
+    rewrite = _gateway_rewrite(base)
+    if rewrite is None or rewrite[1] not in failure:
         yield None
         return
-    with tempfile.NamedTemporaryFile(
-        prefix="update-self-gitconfig-", delete=False
-    ) as tmp:
-        sanitized_path = Path(tmp.name)
+    config, _ = rewrite
+    handle, name = tempfile.mkstemp(prefix="gitconfig-without-gateway-")
+    os.close(handle)
+    copy = Path(name)
     try:
-        shutil.copyfile(origin, sanitized_path)
-        _strip_gateway_entries(sanitized_path, env)
-        sanitized_env = dict(env)
-        sanitized_env["GIT_CONFIG_GLOBAL"] = str(sanitized_path)
-        yield sanitized_env
+        shutil.copyfile(config, copy)
+        _remove_gateway_entries(copy, base)
+        yield {**base, "GIT_CONFIG_GLOBAL": str(copy), "GIT_TERMINAL_PROMPT": "0"}
     finally:
-        sanitized_path.unlink(missing_ok=True)
+        copy.unlink(missing_ok=True)
 
 
-def run_git_with_public_fallback(
-    args: Sequence[str],
-    repo_root: Path,
-    *,
-    env: Mapping[str, str] | None = None,
-) -> str:
-    """Run ``git <args>`` in ``repo_root``; on failure while a latchkey gateway rewrite is active,
-    retry once without the gateway sections so public repositories still fetch.
+def bypassed_gateway_note(what: str) -> str:
+    """The stderr note for a command that succeeded only without the gateway."""
+    return (
+        f"note: the latchkey gateway refused {what}; it succeeded without the gateway. "
+        f"{RECONNECT_GITHUB}\n"
+    )
 
-    Returns stdout (stripped). Raises :class:`UpstreamFetchError` when the command fails.
-    """
-    effective_env = _merged_env(env)
-    first = subprocess.run(
+
+def refused_twice_message(what: str, retry_failure: str) -> str:
+    """The error for a command that failed through the gateway and again without it."""
+    return (
+        f"{what} failed at the latchkey gateway, and again without it. {RECONNECT_GITHUB} "
+        f"Without the gateway: {retry_failure.strip()}"
+    )
+
+
+def _output(result: subprocess.CompletedProcess[str]) -> str:
+    return (result.stderr or result.stdout).strip() or f"exit {result.returncode}"
+
+
+def _run_git(
+    args: Sequence[str], repo_root: Path, env: Mapping[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         ["git", *args],
         cwd=repo_root,
-        env=effective_env,
+        env={**env, "GIT_TERMINAL_PROMPT": "0"},
         capture_output=True,
         text=True,
         check=False,
     )
+
+
+def _fetch(args: Sequence[str], repo_root: Path) -> None:
+    what = f"`git {' '.join(args)}`"
+    first = _run_git(args, repo_root, os.environ)
     if first.returncode == 0:
-        return first.stdout.strip()
-    first_detail = (first.stderr or first.stdout).strip() or f"exit {first.returncode}"
-
-    with without_gateway_git_config(effective_env) as direct_env:
-        if direct_env is None:
-            raise UpstreamFetchError(
-                f"`git {' '.join(args)}` failed: {first_detail}"
-            )
-        second = subprocess.run(
-            ["git", *args],
-            cwd=repo_root,
-            env=direct_env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if second.returncode == 0:
-            sys.stderr.write(
-                f"note: `git {' '.join(args)}` failed through the latchkey gateway "
-                f"({first_detail.splitlines()[0]}); succeeded directly.\n"
-            )
-            return second.stdout.strip()
-        second_detail = (
-            (second.stderr or second.stdout).strip() or f"exit {second.returncode}"
-        )
-        raise UpstreamFetchError(
-            f"`git {' '.join(args)}` failed through the latchkey gateway ({first_detail}) "
-            f"and directly ({second_detail})"
-        )
-
-
-def _ensure_upstream_remote(
-    repo_root: Path, remote: str, env: Mapping[str, str]
-) -> None:
-    """Ensure ``remote`` is configured in ``repo_root``, adding it from ``parent.toml`` if absent."""
-    existing = subprocess.run(
-        ["git", "config", "--get", f"remote.{remote}.url"],
-        cwd=repo_root,
-        env=dict(env),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if existing.returncode == 0 and existing.stdout.strip():
         return
-    parent_toml = repo_root / _PARENT_TOML_REL
+    failure = _output(first)
+    with env_without_gateway(failure) as direct_env:
+        if direct_env is None:
+            raise UpstreamFetchError(f"{what} failed: {failure}")
+        retried = _run_git(args, repo_root, direct_env)
+    if retried.returncode != 0:
+        raise UpstreamFetchError(refused_twice_message(what, _output(retried)))
+    sys.stderr.write(bypassed_gateway_note(what))
+
+
+def fetch_upstream(repo_root: Path) -> None:
+    """Add the ``upstream`` remote from ``system/config/parent.toml`` when it is missing,
+    complete a shallow clone's history, and fetch upstream's tags, forced.
+
+    A clone from a pool host baked before the full-history bake fix is shallow
+    (``references/older-workspaces.md``). The shallow marker is repo-wide state in the
+    common dir, which a worktree shares, so a worktree's call heals the whole workspace.
+    CLEANUP: drop the ``--unshallow`` fetch with that reference's shallow-clone section.
+    """
+    has_upstream = _run_git(["remote", "get-url", "upstream"], repo_root, os.environ)
+    if has_upstream.returncode != 0:
+        _add_upstream(repo_root)
+    common_dir = _run_git(
+        ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        repo_root,
+        os.environ,
+    )
+    if (
+        common_dir.returncode == 0
+        and (Path(common_dir.stdout.strip()) / "shallow").is_file()
+    ):
+        _fetch(["fetch", "--unshallow", "upstream"], repo_root)
+    _fetch(["fetch", "upstream", "--tags", "--force"], repo_root)
+
+
+def _add_upstream(repo_root: Path) -> None:
+    parent = repo_root / "system/config/parent.toml"
     try:
-        url = tomllib.loads(parent_toml.read_text(encoding="utf-8")).get("url")
+        url = tomllib.loads(parent.read_text(encoding="utf-8")).get("url")
     except (OSError, tomllib.TOMLDecodeError) as exc:
         raise UpstreamFetchError(
-            f"remote {remote!r} is not configured and {_PARENT_TOML_REL} could not be read: {exc}"
+            f"this workspace has no `upstream` remote, and {parent} could not be read: {exc}"
         ) from exc
-    if not isinstance(url, str) or not url.strip():
+    if not isinstance(url, str) or not url:
         raise UpstreamFetchError(
-            f"remote {remote!r} is not configured and {_PARENT_TOML_REL} names no url"
+            f"this workspace has no `upstream` remote, and {parent} names no `url`"
         )
-    add = subprocess.run(
-        ["git", "remote", "add", remote, url.strip()],
-        cwd=repo_root,
-        env=dict(env),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if add.returncode != 0:
-        detail = (add.stderr or add.stdout).strip() or f"exit {add.returncode}"
-        raise UpstreamFetchError(f"could not add remote {remote!r}: {detail}")
-
-
-def fetch_upstream(
-    repo_root: Path,
-    *,
-    remote: str = "upstream",
-    unshallow: bool = True,
-    env: Mapping[str, str] | None = None,
-) -> None:
-    """Ensure ``remote`` exists, unshallow a shallow clone if requested, and fetch tags forced."""
-    effective_env = _merged_env(env)
-    _ensure_upstream_remote(repo_root, remote, effective_env)
-    if unshallow:
-        common_dir_result = subprocess.run(
-            ["git", "rev-parse", "--git-common-dir"],
-            cwd=repo_root,
-            env=effective_env,
-            capture_output=True,
-            text=True,
-            check=False,
+    added = _run_git(["remote", "add", "upstream", url], repo_root, os.environ)
+    if added.returncode != 0:
+        raise UpstreamFetchError(
+            f"could not add the `upstream` remote: {_output(added)}"
         )
-        if common_dir_result.returncode == 0:
-            common_dir = Path(common_dir_result.stdout.strip())
-            if not common_dir.is_absolute():
-                common_dir = repo_root / common_dir
-            if (common_dir / "shallow").is_file():
-                run_git_with_public_fallback(
-                    ["fetch", "--unshallow", remote], repo_root, env=effective_env
-                )
-    run_git_with_public_fallback(
-        ["fetch", remote, "--tags", "--force"], repo_root, env=effective_env
-    )

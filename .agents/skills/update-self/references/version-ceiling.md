@@ -63,9 +63,10 @@ not take its update").
   what to do next is your call with the user, never a version the script
   picks. Record `run-status verdict STUCK --detail "<the error line, in plain
   terms>"` and say so plainly.
-  - `fetch-upstream` could not fetch from the template upstream (network,
-    remote configuration, or authentication failure): relay the fetch error
-    rather than reporting the release itself as broken.
+  - `fetch-upstream` could not fetch from the template upstream, so nothing
+    is known about the release yet: relay its error, not a fault in the
+    release. One that names the latchkey gateway means the workspace's GitHub
+    connection needs reconnecting (the error says where).
   - The workspace has read no version for its channel: it holds no update
     settings yet (Imbue Studio writes them when it opens the workspace), its
     settings name no release feed (so it never reads one, and only a named

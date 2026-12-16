@@ -62,7 +62,7 @@ shells after the merge has moved it:
 
 ```bash
 python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
-    fetch-upstream || exit 1
+    fetch-upstream
 BASE=$(git merge-base HEAD "$TARGET_REF")
 echo "$BASE" > data/.tasks/update-self/base.txt
 ```
