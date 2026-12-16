@@ -1090,6 +1090,25 @@ describe("MessageInput send button", () => {
     oninput({ target: { value: "hello", style: {}, scrollHeight: 10 } });
     expect(findByAttr(render(), "aria-label", "Send message")?.attrs?.disabled).toBe(false);
   });
+
+  it("closes the mention popover of a mention being typed when it sends", async () => {
+    mocks.isRoom = true;
+    setMentionsForTesting([{ handle: "alice", display_name: "Alice", kind: "invited", key: "alice", chat_id: null }]);
+    try {
+      const component = MessageInput();
+      const render = () => component.view!({ attrs: { chatId: "agent-1" } } as never);
+      const oninput = findByTag(render(), "textarea")?.attrs?.oninput as (event: unknown) => void;
+      oninput({ target: { value: "hi @al", style: {}, scrollHeight: 10 } });
+      expect(findByAttr(render(), "data-mention-popover", "")).toBeTruthy();
+
+      const after = await typeAndSend(component, "agent-1", "hi @al");
+
+      expect(findByAttr(after, "data-mention-popover", "")).toBeUndefined();
+    } finally {
+      mocks.isRoom = false;
+      setMentionsForTesting([]);
+    }
+  });
 });
 
 /** The composer's row as fitComposer touches it, holding its attributes in `attributes`. */

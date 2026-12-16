@@ -1694,6 +1694,8 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         const attachments = getComposerAttachments(chatId);
 
         messageText = "";
+        // A send button keeps the focus in the box, so no blur closes a mention being typed: the send does.
+        mentionDraft = null;
         clearComposerAttachments(chatId);
         localStorage.removeItem(messageTextKey(chatId));
         forgetDictatedSpeech(chatId);
