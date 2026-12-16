@@ -72,10 +72,13 @@ time", describes. Three differences:
 - **One lease per critical app the pass touches:** `editing critical app
   <name>` for every app `critical-reach` names over the paths the pass
   changes, and for every critical app whose preview it boots, a `--with`
-  sibling included. Each line it prints starts with the app's name:
+  sibling included. Each line it prints starts with the app's name, and the
+  last command prints the apps alone:
 
   ```bash
-  uv run --no-sync app-manifest critical-reach <each path the change edits> | cut -d' ' -f1 | sort -u
+  uv run --no-sync app-manifest critical-reach <each path the change edits> \
+      > /tmp/update-$SLUG-reach.txt || exit 1
+  cut -d' ' -f1 /tmp/update-$SLUG-reach.txt | sort -u
   ```
 
   Take them all or none, before editing any of them: check each one in `tk ready`
