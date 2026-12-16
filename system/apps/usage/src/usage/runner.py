@@ -1,27 +1,15 @@
-"""Where the workspace's AI use goes: plan limits over time, tokens per day, and which chats, helpers, routines and apps used them.
+"""The Usage app: where the workspace's AI use goes -- plan limits over time, tokens per day, and which chats,
+helpers, routines and apps used them.
 
-Services run from /home/user/workspace (the repo root). Conventions:
+Services run from /home/user/workspace (the repo root). A background thread samples the plan-limit files and reads
+new transcript and call-log lines every few seconds into one SQLite store under ``DATA_DIR``; the page's requests
+only read it.
 
-- Persistent state (anything written and read across runs -- cursors,
-  caches, snapshots, user records): read and write it under ``DATA_DIR``
-  (defined below), never a hardcoded ``data/.apps/usage/`` at the
-  call site. ``DATA_DIR`` defaults to ``data/.apps/usage/`` but
-  honors the ``USAGE_DATA_DIR`` env var, so an editing agent can point a
-  throwaway instance at a *copy* of the data instead of the live store
-  (see the update-app skill). Do NOT use ``Path(__file__)``-based
-  paths for state -- the bug to avoid is one process writing to
-  ``/home/user/workspace/data/.apps/...`` while another reads from
-  ``/home/user/workspace/system/apps/<pkg>/data/...``.
-- Static assets shipped alongside this file (templates, default
-  configs, bundled JSON): ``Path(__file__).parent / "assets/..."`` is
-  fine and is the right pattern.
-- Listen address: bind ``HOST`` and ``PORT`` (defined below), which are
-  read from the ``USAGE_HOST`` and ``USAGE_PORT`` env vars. The
-  workspace allocates this app's port and sets ``USAGE_PORT`` in its
-  program's environment, and an editing agent sets it to a *spare* port
-  to boot a throwaway instance alongside the live one (see the
-  update-app skill). No file of the app holds the port, so never
-  hardcode one at the ``run_simple`` call or anywhere else.
+- Persistent state lives under ``DATA_DIR`` (defined below), which defaults to ``data/.apps/usage/`` but honors the
+  ``USAGE_DATA_DIR`` env var, so a preview can run against a *copy* of the store (see the update-app skill).
+- Listen address: bind ``HOST`` and ``PORT`` (defined below), which default to the loopback address and this app's
+  assigned port but honor the ``USAGE_HOST`` and ``USAGE_PORT`` env vars, so a preview can boot on a *spare* port
+  alongside the live one. Never hardcode them at the ``run_simple`` call.
 
 This is a synchronous Flask app served by the threaded Werkzeug server.
 The app owns its own browser origin (the forwarder routes
@@ -70,13 +58,6 @@ from usage.queries import entity_detail, summary
 from usage.interfaces import WorkspaceInterface
 from usage.workspace import LiveWorkspace
 
-# Persistent state for this app lives under DATA_DIR. It defaults to
-# ``data/.apps/usage/`` but is overridable via the ``USAGE_DATA_DIR`` env var
-# so a throwaway instance can run against a *copy* of the data while editing --
-# see the update-app skill. Always read/write state through DATA_DIR;
-# never hardcode ``data/.apps/usage/`` at a call site, or the override is
-# bypassed. A writing call site should ``DATA_DIR.mkdir(parents=True,
-# exist_ok=True)`` before writing.
 DATA_DIR = Path(os.environ.get("USAGE_DATA_DIR", "data/.apps/usage"))
 
 # The store: one SQLite file in WAL mode, which only the ingest thread writes; requests open it read-only.
@@ -88,16 +69,8 @@ def db_path() -> Path:
     return DATA_DIR / DB_FILENAME
 
 
-# Listen address, read from the environment. The workspace sets ``USAGE_PORT``
-# to the port it allocated for this app, and an editing agent sets it to a spare
-# port to boot a throwaway instance next to the live one (see the update-app
-# skill). With it unset (the app run on its own, outside a workspace) the
-# operating system picks a free port. Never hardcode the port at the
-# ``run_simple`` call, or the workspace's port is bypassed. The host is
-# loopback unless ``USAGE_HOST`` says otherwise: the forwarder reaches the
-# app from inside the same container.
 HOST = os.environ.get("USAGE_HOST", "127.0.0.1")
-PORT = int(os.environ.get("USAGE_PORT", "0"))
+PORT = int(os.environ.get("USAGE_PORT", "8020"))
 
 # What the app is called and what it is for: its manifest's display_name and description.
 DISPLAY_NAME = 'Usage'

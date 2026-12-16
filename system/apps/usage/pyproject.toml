@@ -1,7 +1,7 @@
 [project]
 name = "usage"
 version = "0.1.0"
-description = "Where the workspace's AI use goes: plan limits over time, tokens per day, and which chats, helpers, routines and apps used them"
+description = "The Usage app: where the workspace's AI use goes, from plan limits over time and tokens per day to which chats, helpers, routines and apps used them"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -25,46 +25,11 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    # The app's tests run from its own venv, which its sync gives the dev group: pytest
-    # and what the ratchets check with.
-    "imbue-common[testing]",
     # What runner_test.py asserts the API document with.
     "app-schema[testing]",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
-    # The harden pass's browser tests: the repo-root venv and conftest do not reach this suite,
-    # so its own venv carries Playwright (which drives Fortress by path) and the plugin behind
-    # each browser test's pytest.mark.timeout marker.
-    "playwright>=1.40",
-    "pytest-timeout>=2.3.0",
+    "ty==1.0.0",
 ]
-
-# Makes this directory the tests' own pytest root, so they run against this app's venv
-# rather than the workspace's root configuration.
-[tool.pytest.ini_options]
-testpaths = ["."]
-# The test gate selects by these marks (.agents/shared/references/web-frontend-testing.md).
-markers = [
-    "browser: drives a browser",
-    "frontend: reads the app's frontend source",
-]
-
-# Supply-chain cooldown, the workspace root's two-week window: a registry release is
-# adopted once it has been public this long, so a compromised release can be noticed
-# and yanked before a relock pulls it in.
-[tool.uv]
-exclude-newer = "14 days"
-
-# An app built in a workspace runs on the workspace's own app SDK (imbue.app_sdk), which
-# reaches it through app-schema: that package depends on the SDK, and its workspace
-# sources apply in this lock, so the SDK and imbue-common come from the commit the
-# workspace pins mngr to and move with every update of the workspace. A source for
-# either here as well would be a second URL for one package, which uv refuses to lock.
-# Publishing the app replaces this with a dependency on the released imbue-app-sdk,
-# since a path into a workspace resolves nowhere else (the publish-app skill).
-[tool.uv.sources]
-app-schema = { path = "../../libs/app_schema", editable = true }
-workspace-themes = { path = "../../libs/workspace_themes", editable = true }
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]

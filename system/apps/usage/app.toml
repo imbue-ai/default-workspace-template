@@ -1,29 +1,27 @@
+# The Usage app: where the workspace's AI use goes. Its one page charts the plan limits over time and the tokens
+# per day, and breaks them down by the chats, helpers, routines and apps that used them, each with its own detail
+# view. A background thread reads the chats' usage and transcript files and the ai_integration call log into one
+# SQLite store under data/.apps/usage/; the page only reads it. It declares no launch path and no shortcut, so the
+# launcher lists it with the synthesized ``open`` at its root and no desktop is seeded with it.
 name = "usage"
 display_name = "Usage"
-# What the app is for, in the person's terms: what an agent reads to decide whether this app
-# does what it needs. The app's API document (served at api_schema_path) carries it too.
+icon = "icon.svg"
 description = "Where the workspace's AI use goes: plan limits over time, tokens per day, and which chats, helpers, routines and apps used them"
 api_schema_path = "/api/schema"
-icon = "icon.svg"
-priority = "user"
-program = "usage"
-# The shell stops the app once no window shows it (a minute after the last one
-# closes) and starts it again on the next request; false keeps it running for
-# the life of the workspace. Set false if the app does work between requests
-# (a background thread, a poller, a subscription to an outside service, a job
-# that outlives the window): a stop loses that work. Periodic work (a refresh
-# every N minutes, a nightly sync) is a routine, not a loop in the service:
-# see the manage-routines skill.
-# Usage keeps running: every 10 s it samples the plan-limit files, whose readings are lost
-# between samples if nobody looks, and reads new transcript and call-log lines.
+critical = false
+# It keeps running with no window: every 10 s it samples the plan-limit files, whose readings are lost between
+# samples if nobody looks, and reads new transcript and call-log lines.
 stop_when_no_windows = false
+priority = "usage"
+program = "usage"
+# It reports on the workspace itself, so the Share tab lists it under its System group.
+system = true
 
 # The page wears the workspace theme: it loads the page kit, and its look is written on theme tokens.
 [theming]
 mode = "outside"
 
-# How update-app boots a throwaway preview of this app: on a free port, over a
-# scratch copy of its data (see .agents/skills/update-app/python/update_app_skill/preview_app.py).
+# A preview serves the page on a free port over a scratch copy of the store.
 [preview]
 env = {USAGE_PORT = "{port:main}", USAGE_HOST = "{host}", USAGE_DATA_DIR = "{copy:data}"}
 copies = {data = "data/.apps/usage"}

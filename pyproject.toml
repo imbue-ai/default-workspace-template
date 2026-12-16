@@ -24,6 +24,7 @@ dependencies = [
     "system-interface",
     "system-monitor",
     "terminal-app",
+    "usage",
     "tk-command-parsing",
     # The scripts that read the chat's background task markers reach this library through
     # sys.path; the tests of those scripts, run from the root venv, import it directly.
@@ -184,6 +185,7 @@ members = [
     "system/apps/system_interface",
     "system/apps/system_monitor",
     "system/apps/terminal",
+    "system/apps/usage",
     "system/scripts",
     ".agents/shared/scripts",
     ".agents/skills/*/python",
@@ -238,6 +240,7 @@ style-guide-app = { workspace = true }
 system-interface = { workspace = true }
 system-monitor = { workspace = true }
 terminal-app = { workspace = true }
+usage = { workspace = true }
 # The workspace's own scripts, and the skill packages other projects import.
 workspace-scripts = { workspace = true }
 agents-shared = { workspace = true }

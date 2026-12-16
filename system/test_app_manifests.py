@@ -862,7 +862,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
     }
     # The stop-when-no-windows spec, section 4.2: Files, Getting Started, the Onboarding checklist, Routines,
     # System Monitor, and the Style Guide stop once no window shows them; the Screen never stops for emptiness
-    # (the Screen spec, D3);
+    # (the Screen spec, D3), nor Usage, whose ingest thread samples the plan limits with no window open;
     # and the critical ones (which the manifest refuses the field on) never stop.
     assert {
         name: manifest.stop_when_no_windows for name, manifest in by_name.items()
@@ -878,6 +878,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "routines": True,
         "system-monitor": True,
         "style-guide": True,
+        "usage": False,
     }
     # The composer's dictation (the workspace-voice-input spec in the mngr repository) is the one built-in that
     # listens, so the chat's frames alone are handed the microphone.
@@ -914,6 +915,7 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         "routines": "system",
         "system-monitor": "system",
         "style-guide": "system",
+        "usage": "system",
     }
     # Getting Started (launcher-and-getting-started plan section 3.6): one window is what it is for, so its shortcut
     # focuses it like the Screen's; it declares no launch path, so the desktop synthesizes ``open`` at its root.
@@ -973,6 +975,15 @@ def test_built_in_manifests_agree_with_the_contract_table() -> None:
         (handler.type, handler.show) for handler in by_name["routines"].message_handlers
     ] == [("minds:show-routine", "/{routine_id}")]
     assert by_name["routines"].preview.env["ROUTINES_APP_PREVIEW"] == "1"
+    # Usage: one page over the store its ingest thread keeps, in the launcher after every ranked app and on no
+    # desktop until the user adds it; its preview runs over a copy of that store.
+    assert by_name["usage"].critical is False
+    assert by_name["usage"].program == "usage"
+    assert by_name["usage"].priority == "usage"
+    assert by_name["usage"].launch_paths == ()
+    assert by_name["usage"].default_shortcuts == ()
+    assert by_name["usage"].launcher_rank is None
+    assert by_name["usage"].preview.copies == {"data": "data/.apps/usage"}
     # One order for the built-ins: the desktop seeds its shortcuts in it and the launcher lists its apps in it.
     assert sorted(
         (manifest.launcher_rank, manifest.name)

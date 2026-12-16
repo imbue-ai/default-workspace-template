@@ -70,6 +70,12 @@ Built-in apps:
   Served on port 8040 by the `system-monitor` package; it keeps nothing on
   disk (its graphs come from the `resource_sampler` program beside the memory
   guard, `system/services/oom_priority/`).
+- `usage/` - Usage: where the workspace's AI use goes, from the plan limits
+  over time and the tokens per day to which chats, helpers, routines and apps
+  used them. Served on port 8020 by the `usage` package; its ingest thread
+  keeps one SQLite store under `data/.apps/usage/` from the chats' usage and
+  transcript files and the `ai_integration` call log, so it runs with no
+  window open.
 - `datalib/` - The Datalib app: datalib's web UI (`datalib-http`) over the store
   the `datalib` skill writes. Not announced to users yet: its program is not in
   `system/supervisord.conf.d/` until that skill's install script copies it there,

@@ -59,6 +59,7 @@ _BUILTIN_SERVICE_ORDER = (
     "screen",
     "files",
     "routines",
+    "usage",
     "getting-started",
     "onboarding-checklist",
     "style-guide",
