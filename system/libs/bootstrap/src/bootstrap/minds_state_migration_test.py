@@ -169,6 +169,14 @@ def test_nothing_moves_when_the_home_is_the_legacy_one(tmp_path: Path, monkeypat
     assert not (legacy_home / ".minds").is_symlink()
 
 
+def test_a_blank_accounts_root_override_still_migrates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(ACCOUNTS_ROOT_ENV_VAR, "  ")
+    legacy_home, current_home = _homes(tmp_path)
+    _make_legacy_store(legacy_home)
+
+    assert migrate_legacy_minds_state(legacy_home, current_home) is True
+
+
 def test_nothing_moves_when_the_store_is_not_home_resolved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(ACCOUNTS_ROOT_ENV_VAR, str(tmp_path / "elsewhere"))
     legacy_home, current_home = _homes(tmp_path)

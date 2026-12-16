@@ -37,7 +37,8 @@ from loguru import logger
 MINDS_STATE_DIRNAME: Final[str] = ".minds"
 ACCOUNTS_DIRNAME: Final[str] = "accounts"
 
-# Set when the chat keeps its accounts somewhere other than under the home.
+# Set when the chat keeps its accounts somewhere other than under the home; the
+# chat ignores a blank value, and so does the migration.
 ACCOUNTS_ROOT_ENV_VAR: Final[str] = "MINDS_ACCOUNTS_ROOT"
 
 # The copy in progress. It becomes the store by one rename, so a boot that
@@ -82,7 +83,7 @@ def migrate_legacy_minds_state(legacy_home: Path, current_home: Path) -> bool:
     when ``MINDS_ACCOUNTS_ROOT`` is set (the store is then not home-resolved,
     so a home switch cannot have stranded it).
     """
-    if os.environ.get(ACCOUNTS_ROOT_ENV_VAR):
+    if os.environ.get(ACCOUNTS_ROOT_ENV_VAR, "").strip():
         return False
     if legacy_home == current_home:
         return False
