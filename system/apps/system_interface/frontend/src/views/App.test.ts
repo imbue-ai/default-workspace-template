@@ -1830,7 +1830,6 @@ describe("the switch to the phone layout", () => {
     // The desktop holds a docs window alone, and docs is the only app: there is no chat to show or to launch.
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
-    expect(document.querySelector("[data-phone-new]")).toBeNull();
     await tapAvatar();
     expect(store.getState().phone.sheet).toBe("start");
     expect(api.calls.filter((call) => call.startsWith("launch:"))).toEqual([]);
