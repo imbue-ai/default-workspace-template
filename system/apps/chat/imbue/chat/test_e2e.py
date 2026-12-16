@@ -6440,6 +6440,204 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
         page.screenshot(path=str(tmp_path / "checklist-on-the-agents-first-work.png"))
 
 
+# What the avatar says as it visits the checklist the agent's work puts up (``CHECKLIST_VISIT_LINES``).
+_CHECKLIST_VISIT_LINES = ["Here are a few tips on how to use Studio, while you wait!", "Enjoy!"]
+
+# Watches the shell's desktop from before the agent works, for every window that was not drawn then: how its chrome
+# and its page's box were first drawn, how it came on screen, and what the avatar did meanwhile. Every frame of the
+# window's slide, a task posted from the frame samples where its content box and its page's box are and how opaque
+# each is, after the frame's own work has run.
+_WATCH_THE_VISIT_JS = """
+(knownWindowIds) => {
+  const known = new Set(knownWindowIds);
+  const watch = {
+    chromeFirst: null, pageFirst: null, arrivals: [], pageArrivals: [], isAvatarAwaySeen: false, lines: [], slide: [],
+  };
+  window.__visitWatch = watch;
+  const newChrome = () =>
+    [...document.querySelectorAll('[data-window-id][data-window-state]')].find(
+      (chrome) => !known.has(chrome.getAttribute('data-window-id')));
+  const pageBoxOf = (windowId) =>
+    document.querySelector(`iframe[data-live-page="${windowId}"]`)?.parentElement ?? null;
+  const note = (list, value) => { if (value !== null && !list.includes(value)) list.push(value); };
+  const look = () => {
+    const chrome = newChrome();
+    if (chrome !== undefined) {
+      const windowId = chrome.getAttribute('data-window-id');
+      if (watch.chromeFirst === null) {
+        watch.chromeFirst = {
+          windowId, arrival: chrome.getAttribute('data-window-arrival'), opacity: getComputedStyle(chrome).opacity,
+        };
+      }
+      note(watch.arrivals, chrome.getAttribute('data-window-arrival'));
+      const pageBox = pageBoxOf(windowId);
+      if (pageBox !== null) {
+        note(watch.pageArrivals, pageBox.getAttribute('data-page-arrival'));
+        if (watch.pageFirst === null && getComputedStyle(pageBox).visibility !== 'hidden') {
+          watch.pageFirst = { arrival: pageBox.getAttribute('data-page-arrival'), opacity: getComputedStyle(pageBox).opacity };
+        }
+      }
+    }
+    if (document.querySelector('[data-avatar-away]') !== null) watch.isAvatarAwaySeen = true;
+    const said = document.querySelector('[data-avatar-speech]')?.getAttribute('data-avatar-speech') ?? '';
+    if (said !== '') note(watch.lines, said);
+  };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+  let framesSinceSlide = null;
+  const sampleSlide = () => {
+    const chrome = newChrome();
+    if (chrome === undefined) return;
+    const isSliding = chrome.getAttribute('data-window-arrival') === 'sliding';
+    if (isSliding) framesSinceSlide = 0;
+    else if (framesSinceSlide !== null) framesSinceSlide += 1;
+    if (framesSinceSlide === null || framesSinceSlide > 5) return;
+    const content = chrome.querySelector('[data-window-content]').getBoundingClientRect();
+    const pageBox = pageBoxOf(chrome.getAttribute('data-window-id'));
+    const page = pageBox?.getBoundingClientRect() ?? null;
+    watch.slide.push({
+      isSliding,
+      contentLeft: content.left, contentTop: content.top,
+      pageLeft: page?.left ?? null, pageTop: page?.top ?? null,
+      chromeOpacity: Number(getComputedStyle(chrome).opacity),
+      pageOpacity: pageBox === null ? null : Number(getComputedStyle(pageBox).opacity),
+    });
+  };
+  const channel = new MessageChannel();
+  channel.port1.onmessage = sampleSlide;
+  const everyFrame = () => { channel.port2.postMessage(null); requestAnimationFrame(everyFrame); };
+  requestAnimationFrame(everyFrame);
+}
+"""
+
+
+def _watch_the_visit(page: Page) -> None:
+    """Watch from now for the checklist's window coming on screen and the avatar's visit (``_WATCH_THE_VISIT_JS``)."""
+    known = page.evaluate("() => [...document.querySelectorAll('[data-window-id][data-window-state]')].map((w) => w.getAttribute('data-window-id'))")
+    page.evaluate(_WATCH_THE_VISIT_JS, known)
+
+
+def _visit_watched(page: Page) -> dict[str, Any]:
+    return page.evaluate("() => window.__visitWatch")
+
+
+def _wait_for_the_avatar_home(page: Page, home: dict[str, float]) -> None:
+    """Wait until the avatar is back at ``home``, still, saying nothing."""
+    expect(page.locator("[data-avatar-away]")).to_have_count(0, timeout=10000)
+    expect(page.locator("[data-avatar-speech]")).to_have_count(0)
+    page.wait_for_function(
+        "() => document.querySelector('[data-floating-entries] [data-entry-style=\"avatar\"]').getAnimations().length === 0",
+        timeout=5000,
+    )
+    back = _box(_avatar_entry(page))
+    assert abs(back["left"] - home["left"]) <= 1 and abs(back["top"] - home["top"]) <= 1, (back, home)
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_lines_and_goes_home(
+    tmp_path: Path, page: Page
+) -> None:
+    """As the agent's first work puts the checklist up, its window is first drawn unseen; once its page has said its
+    height it slides down into place, its page with it, as the avatar spins in over its top-left corner and says
+    its two lines in turn beside it, then spins back home. The bubble is a polite live region holding nothing to
+    focus."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        avatar = _avatar_entry(page)
+        expect(avatar).to_be_visible(timeout=15000)
+        home = _box(avatar)
+        _watch_the_visit(page)
+
+        _put_an_agent_to_work(server)
+
+        checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
+        speech = page.locator("[data-avatar-speech]")
+        expect(speech).to_have_attribute("data-avatar-speech", _CHECKLIST_VISIT_LINES[0], timeout=15000)
+        expect(speech).to_have_attribute("role", "status")
+        expect(speech).to_have_attribute("aria-live", "polite")
+        assert speech.locator("a, button, input, select, textarea, [tabindex]").count() == 0
+        page.screenshot(path=str(tmp_path / "avatar-visit-first-line.png"))
+        # Over the window's top-left corner as the prototype puts it, hanging off its left edge, the bubble at its right.
+        window_box = _box(page.locator(f'[data-window-id="{checklist_id}"]'))
+        visiting = _box(page.locator("[data-avatar-away]"))
+        assert abs(visiting["left"] - (window_box["left"] - 16)) <= 1, (visiting, window_box)
+        assert abs(visiting["top"] - (window_box["top"] - 61)) <= 1, (visiting, window_box)
+        bubble = _box(speech.locator("[data-avatar-speech-bubble]"))
+        assert abs(bubble["left"] - (visiting["right"] + 9)) <= 1, (bubble, visiting)
+        expect(speech).to_have_attribute("data-avatar-speech", _CHECKLIST_VISIT_LINES[1], timeout=5000)
+        page.screenshot(path=str(tmp_path / "avatar-visit-second-line.png"))
+        _wait_for_the_avatar_home(page, home)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+
+        watched = _visit_watched(page)
+        # The window's very first drawing is held unseen, its page's box with it, and then it slides.
+        assert watched["chromeFirst"] == {"windowId": checklist_id, "arrival": "held", "opacity": "0"}, watched
+        assert watched["pageFirst"] is not None and watched["pageFirst"]["opacity"] == "0", watched
+        assert watched["arrivals"] == ["held", "sliding"], watched
+        assert watched["pageArrivals"] == ["held", "sliding"], watched
+        assert watched["lines"] == _CHECKLIST_VISIT_LINES, watched
+        # The page's box keeps to the window's content box through the slide, frame by frame, as both fade in.
+        sliding = [sample for sample in watched["slide"] if sample["isSliding"] and sample["pageTop"] is not None]
+        assert len(sliding) >= 5, watched["slide"]
+        deviation = max(
+            max(abs(sample["pageTop"] - sample["contentTop"]), abs(sample["pageLeft"] - sample["contentLeft"]))
+            for sample in sliding
+        )
+        assert deviation <= 1, watched["slide"]
+        assert all(abs(sample["pageOpacity"] - sample["chromeOpacity"]) <= 0.05 for sample in sliding), watched["slide"]
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_where_less_motion_is_asked_for_the_checklist_comes_up_as_it_did_with_no_visit(
+    tmp_path: Path, page: Page
+) -> None:
+    """With reduced motion asked for, the checklist the agent's first work puts up is drawn straight away at the
+    desktop's bottom-left, and the avatar stays home saying nothing."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        page.emulate_media(reduced_motion="reduce")
+        _land_on_the_desktop(page, server)
+        expect(_avatar_entry(page)).to_be_visible(timeout=15000)
+        home = _box(_avatar_entry(page))
+        _watch_the_visit(page)
+
+        _put_an_agent_to_work(server)
+
+        checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        page.wait_for_timeout(1500)
+        watched = _visit_watched(page)
+        assert watched["chromeFirst"]["arrival"] is None, watched
+        assert watched["arrivals"] == [] and watched["pageArrivals"] == [], watched
+        assert watched["isAvatarAwaySeen"] is False and watched["lines"] == [], watched
+        assert _box(_avatar_entry(page)) == home
+        page.screenshot(path=str(tmp_path / "checklist-with-reduced-motion.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_click_on_the_desktop_during_the_avatars_visit_sends_it_home_at_once(tmp_path: Path, page: Page) -> None:
+    """A press anywhere on the desktop while the avatar visits the checklist ends the visit there and then: the
+    avatar back home, the bubble gone, and the checklist drawn as usual at the bottom-left."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        expect(_avatar_entry(page)).to_be_visible(timeout=15000)
+        home = _box(_avatar_entry(page))
+
+        _put_an_agent_to_work(server)
+
+        checklist_id = _checklist_window_id(server, timeout_seconds=30.0)
+        speech = page.locator("[data-avatar-speech]")
+        expect(speech).to_have_attribute("data-avatar-speech", _CHECKLIST_VISIT_LINES[0], timeout=15000)
+        page.locator(f'[data-window-id="{checklist_id}"] [data-drag-handle]').click()
+
+        expect(page.locator("[data-avatar-away]")).to_have_count(0, timeout=1000)
+        expect(speech).to_have_count(0)
+        assert _box(_avatar_entry(page)) == home
+        expect(page.locator("[data-window-arrival]")).to_have_count(0)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+
+
 # The window whose page frame holds the shell document's focus, or null when no page's frame does.
 _WINDOW_OF_THE_ACTIVE_FRAME_JS = "() => document.activeElement?.getAttribute('data-live-page') ?? null"
 
@@ -6450,8 +6648,8 @@ def test_the_checklist_coming_up_by_itself_leaves_the_keyboard_in_the_chat_compo
     tmp_path: Path, page: Page
 ) -> None:
     """Someone typing a follow-up in the chat as the checklist comes up by itself keeps typing into the composer:
-    every key pressed before, while and after the checklist's window appears lands there, with no click, and the
-    checklist stands in front of the chat window it overlaps."""
+    every key pressed before, while and after the checklist's window appears, and through the avatar's visit to it,
+    lands there, with no click, and the checklist stands in front of the chat window it overlaps."""
     with _new_onboarding_workspace(tmp_path) as server:
         _size_the_page_for_the_tour(page)
         query = urllib.parse.urlencode(
@@ -6463,8 +6661,10 @@ def test_the_checklist_coming_up_by_itself_leaves_the_keyboard_in_the_chat_compo
         textbox.fill("Build me a tracker")
         textbox.press("Enter")
         expect(textbox).to_have_value("")
+        home = _box(_avatar_entry(page))
         _put_an_agent_to_work(server)
         textbox.click()
+        _watch_the_visit(page)
         chat_frame = _chat_frame(page)
 
         def has_keyboard_in_composer() -> bool:
@@ -6504,6 +6704,14 @@ def test_the_checklist_coming_up_by_itself_leaves_the_keyboard_in_the_chat_compo
         page.wait_for_timeout(_HOLD_WATCH_MS)
         assert page.evaluate(_WINDOW_IS_IN_FRONT_JS, checklist_id) is True
         page.screenshot(path=str(tmp_path / "checklist-up-while-typing-in-the-chat.png"))
+        # The avatar visited the checklist and said its lines meanwhile, and is home again with the keyboard untouched.
+        _wait_for_the_avatar_home(page, home)
+        page.keyboard.type(" once it was home")
+        typed += " once it was home"
+        expect(textbox).to_have_value(typed)
+        assert has_keyboard_in_composer()
+        watched = _visit_watched(page)
+        assert watched["isAvatarAwaySeen"] is True and watched["lines"] == _CHECKLIST_VISIT_LINES, watched
 
 
 @_needs_the_checklist_frontend
