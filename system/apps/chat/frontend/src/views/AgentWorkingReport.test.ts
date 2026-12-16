@@ -35,7 +35,7 @@ vi.mock("../shell", () => ({
   showCoachCard: () => undefined,
   reportAgentWorking: mocks.reportAgentWorking,
 }));
-vi.mock("./MessageInput", () => ({ submitSuggestion: () => undefined, focusComposer: () => true }));
+vi.mock("./MessageInput", () => ({ submitSuggestion: () => undefined }));
 
 import type { ChatSettings } from "../models/ChatSettings";
 import { DEFAULT_CHAT_SETTINGS, resetChatSettingsForTests } from "../models/ChatSettings";

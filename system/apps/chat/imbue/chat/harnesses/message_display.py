@@ -18,8 +18,9 @@ Order of decision (:func:`classify_user_message`):
    the block were not there: the seed rides the first message delivered after it was left pending, which can be a
    verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
-   workspace-update note, account-switch note, skill, /welcome, a seeded chat's context block, model-bar traffic,
-   a latchkey resolution, a secret-card resolution, reports merged into a turn with the user's words)
+   workspace-update note, account-switch note, skill, /welcome, a seeded chat's context block, the build-app
+   request's block, model-bar traffic, a latchkey resolution, a secret-card resolution, reports merged into a turn
+   with the user's words)
    -> that decision. Explicit detectors WIN over ``is_meta`` -- Stop-hook feedback is
    ``is_meta`` yet deliberately surfaces as a chip.
 2. else ``is_meta`` (a framework-injected, model-only message) -> hidden. One rule hides the
@@ -40,6 +41,7 @@ from imbue.chat.authors import AUTHOR_NAME_FIELD
 from imbue.chat.authors import AUTHOR_PREFIX_PATTERN
 from imbue.chat.authors import is_unprefixable_input
 from imbue.chat.authors import split_author_prefix
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -329,6 +331,17 @@ def _match_seed_context(content: str) -> MessageDisplay | None:
     return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=content[match.end() :].strip())
 
 
+def _match_build_app_request(content: str) -> MessageDisplay | None:
+    """The request for help building an app behind the block that asks for its scripted reply
+    (``build_app_request.py``). Only that exact block is taken off: it is constant text, so no other text between
+    the same tags is ever hidden from the page."""
+    if not content.startswith(BUILD_APP_REQUEST_BLOCK):
+        return None
+    return MessageDisplay(
+        display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=content[len(BUILD_APP_REQUEST_BLOCK) :].strip()
+    )
+
+
 def _match_first_run_kickoff(content: str) -> MessageDisplay | None:
     """The note first-run chats' first agents used to be started with, still in older chats' transcripts."""
     if _FIRST_RUN_KICKOFF_RE.match(content) is None:
@@ -565,6 +578,7 @@ def _match_secret_resolution(content: str) -> MessageDisplay | None:
 _DETECTORS = (
     _match_first_run_kickoff,
     _match_seed_context,
+    _match_build_app_request,
     _match_welcome,
     _match_skill_expansion,
     _match_stop_hook,

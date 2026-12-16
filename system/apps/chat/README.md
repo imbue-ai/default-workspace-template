@@ -1449,7 +1449,7 @@ until its item is done:
 
 | Id | Label | Action | Done when |
 |---|---|---|---|
-| `build_app` | Build an app | `build_app_coach` | the registry holds an app the user built |
+| `build_app` | Build an app | `build_app_request` | the registry holds an app the user built |
 | `connect_data` | Connect your data | `connect_data_request` | `permission_request_filed` is set |
 | `phone_access` | Access Studio on mobile | `phone_access` | `phone_layout_used` is set |
 | `new_chat` | Work in parallel | `new_chat_coach` | `second_chat_started` is set |
@@ -1527,17 +1527,17 @@ never drawn together: a chat nobody has spoken in has no reply to suggest answer
 first-run chat is offered no new-chat suggestions. Should both ever be there, the next-step
 strip is the one drawn.
 
-A click on a new-chat suggestion records nothing, and only `connect_data_request` sends
-anything. The others point the user at a control, every time they are clicked, and the layer
-that owns the control draws the bubble (`views/suggestion-actions.ts`); every bubble has one
-button, "Got it". The words of the `build_app_coach` bubble and of the `connect_data_request`
-message are the shared library's (`system/libs/workspace_ui/src/onboarding_pointers.ts`),
-which the onboarding checklist uses too:
+A click on a new-chat suggestion records nothing. `build_app_request` and
+`connect_data_request` send the chat's agent a request for help, as a picked suggestion is sent.
+The others point the user at a control, every time they are clicked, and the layer that owns the
+control draws the bubble (`views/suggestion-actions.ts`); every bubble has one button, "Got it".
+The words of both requests are the shared library's
+(`system/libs/workspace_ui/src/onboarding_pointers.ts`), which the onboarding checklist uses too:
 
 | Action | Who draws | What the page does |
 |---|---|---|
 | `new_chat_coach` | the chat list | calls `showNewChatCoachMark()` on the chat root that frames it (`window.parent.chatRootEmbed`); the root points a coach mark at its New chat button, which pulses, and in the phone layout opens the list's drawer first (`root/newChatCoachMark.ts`) |
-| `build_app_coach` | the chat page | points a coach mark at the composer's text area, and focuses it |
+| `build_app_request` | the chat page | sends the chat's agent "Can you help me build an app?", which it answers with a scripted reply (below) |
 | `connect_data_request` | the chat page | sends the chat's agent "Can you help me connect my data?", as the composer's "+" menu does |
 | `phone_access` | the Imbue Studio app | posts `minds:open-share-settings {coachMark: "mobile-access"}`, naming no app; the Imbue Studio app opens its share panel on the workspace with a bubble at its phone-access control |
 
@@ -1546,6 +1546,20 @@ cannot reach: `new_chat` in a chat page no chat list frames, and `phone_access` 
 shell's handshake says `showsCoachMarks`, which is what an Imbue Studio app that draws coach
 marks announces (the chat root keeps the handshake it hands its
 pages up to date when the app speaks after the shell did).
+
+The chat app answers "Can you help me build an app?" with the reply a new workspace's first
+conversation gives "Describe what you want to make" (path A of the `first-run-onboarding`
+skill), whether this suggestion sent it, the onboarding checklist's "Build an app" entry did
+(through the shell's `shell:start-with-text`, to the main chat), or the user typed it. When it
+hands an agent those exact words, surrounding spaces aside, it puts a constant
+`<build-app-request>` block in front of them (`build_app_request.py`, after a visitor's
+`[from: <name>]` prefix) that asks for that reply word for word and nothing else; a room's
+messages never get one. The page takes off exactly that block and shows the words alone
+(`prompt_with_context` in `harnesses/message_display.py`), so other text between the same tags
+shows as written. Text handed back to a composer (what Stop takes back, the queue a switch
+drains, a cancelled switch's confirming message, a shoulder tap's failed resend) has the block
+taken off too. A message with anything more in it, an attached file included, is an ordinary
+message.
 
 Every create a person presses a button for names the browser it came from (`client_id`, the
 per-browser id a send carries too): the New chat button's, the one "Start a new chat" makes in
@@ -2332,6 +2346,18 @@ the caret, fitted to the sentence around them; the unfinished tail is rewritten
 in place, and only final words reach the saved draft. The box is read-only while
 listening; Enter or Send finishes the words first and then sends; Escape drops
 the words that are not yet final.
+
+Imbue Studio in a browser frames a workspace without the microphone until the
+user allows it for that workspace, since the browser would let one Allow given
+to Studio reach every workspace it shows, and says so with its capabilities
+(`grantsMicrophoneOnRequest` in `minds:embedder-capabilities`, which reaches a
+page in the shell's handshake). Under such a chrome the page's shell connection
+asks the chrome for a microphone the frame refuses (`minds:request-microphone`,
+`connectToShell` in the library's `app_contract.ts`), and the dictation says
+Imbue Studio asks first (`frontend/src/models/microphoneRequest.ts`), instead of
+saying the page cannot listen here. Studio asks in its own prompt: on Allow it
+loads the workspace again with the microphone, and after a refusal a later press
+asks again, unless the user had Studio remember the refusal.
 
 The speech model's load and dictation are two things. The model is the page's:
 one managed load, kept in step across the workspace's pages by the worker that
