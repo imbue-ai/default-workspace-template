@@ -502,7 +502,7 @@ describe("the apps view", () => {
     expect(text(root, "h1")).toBe("Apps");
     expect(text(root, "[data-app='book-tracker'] [data-memory]")).toBe("300 MB");
     expect(text(root, "[data-app='book-tracker'] [data-disk]")).toBe("2.0 GB");
-    expect(text(root, "[data-app='sensor-watch'] [data-memory]")).toBe("Not running");
+    expect(text(root, "[data-app='sensor-watch'] [data-memory]")).toBe("Stopped");
     expect(text(root, "[data-app='sensor-watch'] [data-disk]")).toBe("--");
     expect(root.querySelector("[data-app='book-tracker'] img")?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
 

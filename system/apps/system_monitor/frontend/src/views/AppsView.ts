@@ -20,10 +20,18 @@ export interface AppsViewAttrs {
   onUninstall: (app: AppEntry) => void;
 }
 
-const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
+// Fixed, so a long description is cut short in its cell rather than widening the table past the window.
+const TABLE_CLASS = "w-full table-fixed border-collapse type-body tabular-nums";
 const CELL_CLASS = "border-b border-border-subtle py-2 text-left align-middle";
 const HEAD_CLASS = "border-b border-border pb-1.5 text-left type-caption font-normal text-content-subtlest";
-const NUM_CLASS = "w-[88px] text-right whitespace-nowrap max-phone:w-16";
+const NUM_CLASS = "w-[96px] pl-3 text-right whitespace-nowrap max-phone:w-[72px]";
+const ACTION_CLASS = "w-[104px] pl-3 text-right";
+const MB = 2 ** 20;
+
+/** A size as the other views say it, except that something under half a megabyte is not called nothing. */
+function appSize(bytes: number): string {
+  return bytes > 0 && bytes < MB / 2 ? "<1 MB" : size(bytes);
+}
 
 function appIcon(app: AppEntry): m.Children {
   if (app.icon === "") return m("span", { class: "inline-block size-7 shrink-0 rounded-md bg-surface-sunken" });
@@ -42,7 +50,7 @@ function appRow(app: AppEntry, onUninstall: (app: AppEntry) => void): m.Vnode {
       { class: CELL_CLASS },
       m("div", { class: "flex items-center gap-2.5" }, [
         appIcon(app),
-        m("div", { class: "min-w-0" }, [
+        m("div", { class: "min-w-0 flex-1" }, [
           m("div", { class: "font-medium text-content" }, app.display_name),
           app.description === ""
             ? null
@@ -53,16 +61,16 @@ function appRow(app: AppEntry, onUninstall: (app: AppEntry) => void): m.Vnode {
     m(
       "td",
       { class: `${CELL_CLASS} ${NUM_CLASS} text-content-subtle`, "data-memory": "" },
-      app.memory_bytes === null ? "Not running" : size(app.memory_bytes),
+      app.memory_bytes === null ? "Stopped" : appSize(app.memory_bytes),
     ),
     m(
       "td",
       { class: `${CELL_CLASS} ${NUM_CLASS} text-content-subtle`, "data-disk": "" },
-      app.disk_bytes === null ? "--" : size(app.disk_bytes),
+      app.disk_bytes === null ? "--" : appSize(app.disk_bytes),
     ),
     m(
       "td",
-      { class: `${CELL_CLASS} w-px pl-3 text-right` },
+      { class: `${CELL_CLASS} ${ACTION_CLASS}` },
       m(
         Button,
         {
@@ -102,7 +110,7 @@ export const AppsView: m.Component<AppsViewAttrs> = {
                     m("th", { class: HEAD_CLASS }, "App"),
                     m("th", { class: `${HEAD_CLASS} ${NUM_CLASS}` }, "Memory"),
                     m("th", { class: `${HEAD_CLASS} ${NUM_CLASS}` }, "Disk"),
-                    m("th", { class: HEAD_CLASS }, m("span", { class: "sr-only" }, "Actions")),
+                    m("th", { class: `${HEAD_CLASS} ${ACTION_CLASS}` }, m("span", { class: "sr-only" }, "Actions")),
                   ]),
                 ),
                 m(
