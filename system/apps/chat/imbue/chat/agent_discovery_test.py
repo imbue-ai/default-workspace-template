@@ -1,5 +1,6 @@
 """Tests for agent_discovery module."""
 
+import gc
 from collections.abc import Callable
 from collections.abc import Sequence
 from datetime import datetime
@@ -11,6 +12,7 @@ import pytest
 from imbue.chat.agent_discovery import COMPACT_UNAVAILABLE_SEND_FAILURE_KIND
 from imbue.chat.agent_discovery import COMPACT_WHILE_BUSY_DETAIL
 from imbue.chat.agent_discovery import MngrMessenger
+from imbue.chat.agent_discovery import NO_REASON_SEND_FAILURE
 from imbue.chat.agent_discovery import SendDelivery
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.agent_discovery import SendFailure
@@ -568,9 +570,9 @@ def test_returns_a_reason_when_nothing_reachable() -> None:
     messenger = MngrMessenger(discover=_discover, send=_send)
     failure = messenger.send_to_agent(_AGENT_ID, "hi", ())
     assert isinstance(failure, SendFailure)
-    assert failure.reason == "The agent could not be reached."
-    # Nothing matched the id, and trying again will not change that.
-    assert failure.kind == "agent_unreachable"
+    assert failure.reason == NO_REASON_SEND_FAILURE
+    # mngr gave no reason, so nothing says the agent is gone: unclassified, not unreachable.
+    assert failure.kind == "unknown"
 
 
 @pytest.mark.usefixtures("isolated_mngr_env")
@@ -635,10 +637,10 @@ def test_a_real_failure_still_outranks_a_blocked_one() -> None:
     assert not failure.is_delivered
 
 
-def test_nothing_matched_is_still_the_unreachable_catch_all() -> None:
+def test_a_failure_with_no_reason_is_unclassified() -> None:
     failure = _first_failure(MessageResult())
-    assert failure.kind == "agent_unreachable"
-    assert failure.reason == "The agent could not be reached."
+    assert failure.kind == "unknown"
+    assert failure.reason == NO_REASON_SEND_FAILURE
 
 
 def test_unknown_config_field_degrades_to_a_warning_not_a_failure(
@@ -648,7 +650,7 @@ def test_unknown_config_field_degrades_to_a_warning_not_a_failure(
 
     During an update the on-disk `.mngr/settings.toml` can briefly be newer than
     the mngr this long-lived process imported. Under strict parsing every read
-    path through `_get_mngr_context` -- listing agents, sending a message --
+    path through `_open_mngr_context` -- listing agents, sending a message --
     became a 500, which took down the very chat channel needed to finish the
     update. The live read is therefore non-strict: the unknown field is dropped
     with a logged warning and agents still list.
@@ -667,6 +669,29 @@ def test_unknown_config_field_degrades_to_a_warning_not_a_failure(
     # the unknown field was reported rather than swallowed silently.
     assert agents == []
     assert any("field_from_a_newer_mngr" in record for record in loguru_records)
+
+
+def _count_live_mngr_contexts() -> int:
+    gc.collect()
+    return sum(1 for candidate in gc.get_objects() if isinstance(candidate, MngrContext))
+
+
+def test_listing_agents_keeps_no_mngr_context_alive(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Every listing loads a fresh mngr context, and none of them may outlive its listing.
+
+    mngr caches provider instances per context for the life of the process, and a cached
+    instance holds its context. An app that polled `GET /api/agents` every ten seconds grew
+    the chat app by a context per request, 1.5 GiB in four days, until the workspace had no
+    room left to start a browser.
+    """
+    use_mngr_settings("", tmp_path, monkeypatch)
+    discover_agents(provider_names=("local",))
+    context_count_after_one_listing = _count_live_mngr_contexts()
+
+    for _ in range(5):
+        discover_agents(provider_names=("local",))
+
+    assert _count_live_mngr_contexts() == context_count_after_one_listing
 
 
 def test_compacting_agents_that_no_longer_exist_compacts_nothing_and_raises_nothing(

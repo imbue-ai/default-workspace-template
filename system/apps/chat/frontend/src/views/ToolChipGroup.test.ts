@@ -28,6 +28,7 @@ vi.mock("../models/Chats", async (importOriginal) => ({
 }));
 
 import m from "mithril";
+import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
 import { setBlockExpanded } from "./expansion-state";
 import { ToolChipGroup, formatToolInput, type ChipCall, type ChipEntry, type StatusChip } from "./ToolChipGroup";
@@ -141,7 +142,7 @@ describe("the tool chip row", () => {
     expect(labels()).toEqual(["Grep"]);
   });
 
-  it("carries the whole phrase and the tool it came from in the hover title", () => {
+  it("carries the whole phrase in the tooltip, and the tool's name only for an outside tool", () => {
     const edit: ToolCall = {
       tool_call_id: "c-title",
       tool_name: "Edit",
@@ -149,10 +150,22 @@ describe("the tool chip row", () => {
       action_verb: "edited",
       action_target: "timeline-node.ts",
     };
-    mount([chip(edit)]);
-    // The row truncates a long target, and the chip does not name its tool
-    // anywhere -- the title is where both are recoverable.
-    expect(chipButtons()[0].title).toBe("edited timeline-node.ts\nEdit");
+    const outside: ToolCall = {
+      tool_call_id: "c-mcp",
+      tool_name: "mcp__linear__create_issue",
+      input_chars: 20,
+      action_verb: "called create issue",
+      action_target: "",
+    };
+    mount([chip(edit), chip(outside, "a-2")]);
+    const [builtIn, connected] = chipButtons();
+    // The row truncates a long target, so the tooltip carries the whole phrase. A built-in tool's verb already
+    // says which tool ran ("edited" is Edit); an outside tool's does not say which service it came from.
+    expect(builtIn.getAttribute("data-hover-tooltip")).toBe("edited timeline-node.ts");
+    expect(builtIn.hasAttribute("data-hover-tooltip-detail")).toBe(false);
+    expect(builtIn.hasAttribute("title")).toBe(false);
+    expect(connected.getAttribute("data-hover-tooltip")).toBe("called create issue");
+    expect(connected.getAttribute("data-hover-tooltip-detail")).toBe("mcp__linear__create_issue");
   });
 
   it("shows no detail until a chip is picked", () => {
@@ -291,6 +304,7 @@ describe("the call the agent is running", () => {
         is_api_error: false,
         api_error_kind: null,
         is_provider_fault: false,
+        api_error_message: null,
       },
       result({ tool_call_id: "c1", timestamp: new Date(NOW - 69_000).toISOString() }),
     ];
@@ -520,7 +534,7 @@ describe("a status chip in the row", () => {
     const button = chipButtons()[1];
     expect(button.className).toContain("tool-chip");
     expect(button.className).toContain("status-marker");
-    expect(button.title).toBe("Status sc-1");
+    expect(button.getAttribute("data-hover-tooltip")).toBe("Status sc-1");
     expect(labels()[1]).toBe("Status sc-1");
     // lucide `package`: the polyline that draws its lid.
     expect(button.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");
@@ -696,5 +710,59 @@ describe("the input a panel shows", () => {
 
   it("renders nothing when the chip already said everything the input held", () => {
     expect(formatToolInput(JSON.stringify({ description: "Only a note" }), "Only a note")).toBe("");
+  });
+});
+
+describe("tool chip icons", () => {
+  function renderedIconHtml(call: ToolCall): string {
+    mount([chip(call)]);
+    return root.querySelector(".tool-chip-icon")?.innerHTML ?? "";
+  }
+
+  function expectedIconHtml(name: IconName): string {
+    const tmp = document.createElement("div");
+    tmp.innerHTML = icon(name);
+    return tmp.querySelector("svg")?.innerHTML ?? "";
+  }
+
+  it.each<[string, ToolCall, IconName]>([
+    [
+      "codex exec_command uses terminal via header_label",
+      { tool_call_id: "i1", tool_name: "exec", input_chars: 10, header_label: "Tool: Bash" },
+      "terminal",
+    ],
+    [
+      "codex apply_patch update uses edit via header_label",
+      { tool_call_id: "i2", tool_name: "exec", input_chars: 10, header_label: "Tool: Edit" },
+      "edit",
+    ],
+    [
+      "codex apply_patch delete uses trash via header_label",
+      { tool_call_id: "i3", tool_name: "exec", input_chars: 10, header_label: "Tool: Delete" },
+      "trash",
+    ],
+    [
+      "codex web search uses globe via header_label",
+      { tool_call_id: "i4", tool_name: "exec", input_chars: 10, header_label: "Tool: WebSearch" },
+      "globe",
+    ],
+    [
+      "codex view_image uses file via header_label",
+      { tool_call_id: "i5", tool_name: "exec", input_chars: 10, header_label: "Tool: ViewImage" },
+      "file",
+    ],
+    [
+      "snake_case tool_name uses normalized header_label",
+      { tool_call_id: "i6", tool_name: "read_file", input_chars: 10, header_label: "Tool: Read" },
+      "file",
+    ],
+    ["unlabelled call falls back to tool_name", { tool_call_id: "i7", tool_name: "Grep", input_chars: 10 }, "search"],
+    [
+      "unrecognised tool falls back to wrench",
+      { tool_call_id: "i8", tool_name: "wait", input_chars: 0, header_label: "Tool: Wait" },
+      "wrench",
+    ],
+  ])("%s", (_label, call, expectedIcon) => {
+    expect(renderedIconHtml(call)).toBe(expectedIconHtml(expectedIcon));
   });
 });

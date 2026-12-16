@@ -21,9 +21,10 @@ def _run_lines(runs: tuple[RunRecord, ...]) -> list[str]:
     lines = ["## Recent runs", "", "Newest first."]
     for run in runs[:RUNS_IN_BRIEF]:
         verdict = run.outcome_text if run.outcome is not None else "still going"
+        started_by = f"from chat {run.requesting_chat_id}" if run.requesting_chat_id else run.trigger.lower()
         lines.append(
             f"- {run.when_text} ({run.started_at.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC) · "
-            f"{run.trigger.lower()} · {verdict}"
+            f"{started_by} · {verdict}"
         )
         if run.summary:
             lines.append(f"  {run.summary}")
@@ -82,7 +83,8 @@ def build_fix_brief(detail: RoutineDetail, routine_page_path: str, last_run_log:
         *_log_lines(last_run_log),
         "## What I would like",
         "",
-        "Reproduce the failure yourself (`routines run <id> --wait` runs it now), find the real cause, and fix it.",
+        "Reproduce the failure yourself with `routines run <id> --wait`, which runs it now as a run recorded as yours,",
+        "never by running its command directly. Then find the real cause and fix it.",
         "If the cause is an expired or missing connection rather than a bug, say so plainly: that needs me to",
         "reconnect it, not a code change. When you are done, tell me in plain terms what was wrong and whether it is fixed.",
     ]

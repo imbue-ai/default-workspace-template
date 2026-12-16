@@ -11,6 +11,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import type { CustomRow, SubmenuRow } from "@imbue/workspace-ui/src/components/menu";
 import {
   BOTTOM_HALF_FRAME,
@@ -83,7 +84,7 @@ function zoneGrid(actions: WindowSizeActions, onPlaced: () => void): m.Vnode {
           sm: true,
           "data-window-zone": zone.key,
           "aria-label": zone.label,
-          title: zone.label,
+          ...hoverTooltipAttrs(zone.label),
           onclick: (event: MouseEvent) => {
             event.stopPropagation();
             placeIn(zone, actions);

@@ -115,8 +115,8 @@
   /* The gap of the bar's colour between a ringed tray picture and its ring. */
   --desk-viewing-ring-gap: 2px;
 
-  /* The phone layout (plan-phone-interface.md): a bar of home, the pill, and plus above the
-     safe-area inset, sheets rising over the page, and the home grid on the wallpaper. */
+  /* The phone layout (plan-phone-interface.md): a bar of home, the pill, and the chat's control
+     above the safe-area inset, sheets rising over the page, and the home grid on the wallpaper. */
   --desk-phone-bar-padding: 12px;
   --desk-phone-control-width: 64px;
   --desk-phone-control-height: 42px;

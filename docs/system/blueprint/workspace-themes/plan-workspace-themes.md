@@ -152,7 +152,7 @@ Every part carries `data-part`. State is said with standard attributes, which a 
 | `shortcut` | a desktop icon | |
 | `shortcut-label` | a desktop icon's name | |
 | `app-icon` | an app's icon wherever the shell draws one | `data-icon-source="standard"\|"theme"\|"derived"\|"fallback"` |
-| `button` | a push button | `data-variant="primary"\|"secondary"\|"ghost"\|"destructive"\|"ghost-destructive"\|"inverse"\|"ghost-inverse"\|"stop"`, `data-shape="text"\|"icon"` |
+| `button` | a push button | `data-variant="primary"\|"secondary"\|"ghost"\|"destructive"\|"ghost-destructive"\|"inverse"\|"primary-inverse"\|"secondary-inverse"\|"ghost-inverse"\|"stop"`, `data-shape="text"\|"icon"` |
 | `field` | a text input or text area | |
 | `select` | a value picker's trigger | |
 | `menu` | a floating menu | |

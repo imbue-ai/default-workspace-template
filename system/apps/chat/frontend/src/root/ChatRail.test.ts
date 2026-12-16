@@ -3,9 +3,9 @@
  * The rail's status marks: a chat waiting on a background task wears the dashed ring, a working one the breathing
  * dot (pending tasks or not, since the backend reports it working), and an idle one the hollow ring. And the
  * main chat: it leads in its own group, set off from the rest, and its row is marked. And the delete: a confirmed
- * chat leaves the list before the chat app answers, and comes back with the reason in a notice on a refusal. And a
+ * chat leaves the list before the chat app answers, and comes back with the reason in a toast on a refusal. And a
  * refused rename: a name another chat has keeps the field open with a line saying so, and any other refusal says why
- * in a notice, which waits while another chat's name is being typed.
+ * in a toast naming the chat.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -21,31 +21,46 @@ vi.mock("./verbs", async (importActual) => ({ ...(await importActual<typeof impo
 
 import m from "mithril";
 import { HttpError } from "@imbue/workspace-ui/src/models/http";
+import { readFailure } from "@imbue/workspace-ui/src/models/failure";
 import { setParticipantsForTesting } from "../models/Participants";
 import { ChatRail, endRenameOfUnlisted, rowMenuRows } from "./ChatRail";
 import type { ChatRailAttrs, RowMenuContext } from "./ChatRail";
 import { chatRailAttrsFixture } from "./chatRailAttrsFixture";
 import { chatRowFixture } from "./chatRowFixture";
 import { hasPendingDelete, settlePendingDeletes, withoutPendingDeletes } from "./pendingDeletes";
-import { RootNoticeView, isRootNoticeUp } from "./rootNotice";
+import { RootConfirmView } from "./rootConfirm";
+import { ChatToasts, chatToasts } from "../chatToasts";
 import { NameTakenError } from "./verbs";
 import type { ChatRow } from "./rows";
+
+/** The error a chat route throws when it refuses with ``detail``. */
+function refusal(Kind: typeof HttpError, status: number, detail: string): HttpError {
+  return new Kind(readFailure({ status, body: { detail }, rawText: null, requestKind: "change" }));
+}
 
 let root: HTMLElement | null = null;
 
 afterEach(() => {
   settlePendingDeletes(new Set());
   vi.restoreAllMocks();
-  // A rename left open holds the notices, which the loop below could not then see.
   endRenameOfUnlisted(new Set());
-  while (isRootNoticeUp()) dismissNotice();
+  for (const toast of chatToasts.current()) chatToasts.dismiss(toast.id);
   if (root === null) return;
   m.mount(root, null);
   root.remove();
   root = null;
 });
 
-/** Mount the list over ``rows``, or over what ``rows`` answers at each draw for a test whose list changes. */
+/** A shell connection that can ask an agent and open a bug report, recording each. */
+const shell = {
+  hasShell: () => true,
+  askAgent: vi.fn(async (_text: string) => ({ isOpened: true as const })),
+  canReportBug: () => true,
+  reportBug: vi.fn(),
+};
+
+/** Mount the list over ``rows``, or over what ``rows`` answers at each draw for a test whose list changes, with the
+ *  root's toasts beside it. */
 function mount(
   rows: readonly ChatRow[] | (() => readonly ChatRow[]),
   overrides: Partial<ChatRailAttrs> = {},
@@ -55,42 +70,61 @@ function mount(
   document.body.appendChild(mounted);
   root = mounted;
   m.mount(mounted, {
-    view: () => [m(ChatRail, chatRailAttrsFixture({ ...overrides, rows: rowsNow() })), m(RootNoticeView)],
+    view: () => [
+      m(ChatRail, chatRailAttrsFixture({ ...overrides, rows: rowsNow() })),
+      m(RootConfirmView),
+      m(ChatToasts, { connection: shell }),
+    ],
   });
   return mounted;
 }
 
+/** The newest toast, drawn. */
+function latestToast(): HTMLElement | null {
+  m.redraw.sync();
+  const toasts = document.querySelectorAll<HTMLElement>("[data-toast]");
+  return toasts.length === 0 ? null : toasts[toasts.length - 1]!;
+}
+
 function noticeText(): string | null {
-  return document.querySelector(".modal-card")?.textContent ?? null;
+  return latestToast()?.textContent ?? null;
+}
+
+function isToastUp(): boolean {
+  return chatToasts.current().length > 0;
 }
 
 function noticeButton(label: string): HTMLButtonElement {
-  const button = [...document.querySelectorAll<HTMLButtonElement>(".modal-card button")].find(
+  const button = [...(latestToast()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
     (candidate) => candidate.textContent === label,
   );
-  if (button === undefined) throw new Error(`no "${label}" button on the notice`);
+  if (button === undefined) throw new Error(`no "${label}" button on the toast`);
   return button;
 }
 
-function dismissNotice(): void {
+/** Answer the question that is up, mounting a bare view to draw it when nothing does. */
+function answerConfirm(answer: "confirm" | "cancel"): void {
+  const selector = answer === "confirm" ? ".destroy-dialog-btn-destroy" : ".destroy-dialog-btn-cancel";
   if (root === null) {
-    // Nothing draws the notice: mount a bare view to press its OK.
     const mounted = document.createElement("div");
     document.body.appendChild(mounted);
-    m.mount(mounted, RootNoticeView);
-    document.querySelector<HTMLButtonElement>(".notice-dismiss")!.click();
+    m.mount(mounted, RootConfirmView);
+    document.querySelector<HTMLButtonElement>(selector)!.click();
     m.mount(mounted, null);
     mounted.remove();
     return;
   }
-  document.querySelector<HTMLButtonElement>(".notice-dismiss")!.click();
+  m.redraw.sync();
+  document.querySelector<HTMLButtonElement>(selector)!.click();
   m.redraw.sync();
 }
 
-function deleteFromMenu(context: RowMenuContext, row: ChatRow): void {
+/** Choose Delete from ``row``'s menu, and answer its question with ``answer``. */
+function deleteFromMenu(context: RowMenuContext, row: ChatRow, answer: "delete" | "cancel" = "delete"): void {
   const deleteRow = rowMenuRows(context, row).find((menuRow) => menuRow.kind === "action" && menuRow.key === "delete");
   if (deleteRow?.kind !== "action") throw new Error("no Delete chat row");
   deleteRow.onSelect();
+  answerConfirm(answer === "delete" ? "confirm" : "cancel");
 }
 
 /** Hold the next ``count`` renames unanswered; the refusers returned refuse them, in order. */
@@ -309,15 +343,18 @@ describe("ChatRail main chat", () => {
     expect(verbs.restartChat).toHaveBeenCalledWith("agent-main");
 
     // A chat in the middle of something is restarted only once the user says so.
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mount([main, working, stopped]);
     restartOf(working)();
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(String(confirmSpy.mock.calls[0]?.[0])).toContain('"Busy" is in the middle of something');
+    m.redraw.sync();
+    const question = document.querySelector(".destroy-dialog-btn-destroy")?.closest(".modal-card");
+    expect(question?.textContent).toContain("Busy is in the middle of something");
+    answerConfirm("cancel");
     expect(verbs.restartChat).not.toHaveBeenCalledWith("agent-working");
-    confirmSpy.mockReturnValue(true);
     restartOf(working)();
+    m.redraw.sync();
+    expect(document.querySelector(".destroy-dialog-btn-destroy")?.textContent).toBe("Restart");
+    answerConfirm("confirm");
     expect(verbs.restartChat).toHaveBeenCalledWith("agent-working");
-    confirmSpy.mockRestore();
   });
 
   it("offers no stop on the main chat, which is kept running", () => {
@@ -403,7 +440,6 @@ describe("ChatRail delete", () => {
   const second = chatRowFixture("agent-second");
 
   it("takes a confirmed chat off the list before the chat app answers, and moves off it when it is on screen", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     verbs.destroyChat.mockReturnValueOnce(new Promise<undefined>(() => undefined));
     const onPick = vi.fn<(chatId: string | null) => void>();
 
@@ -415,7 +451,6 @@ describe("ChatRail delete", () => {
   });
 
   it("stays on the chat on screen when another one is deleted", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     verbs.destroyChat.mockReturnValueOnce(new Promise<undefined>(() => undefined));
     const onPick = vi.fn<(chatId: string | null) => void>();
 
@@ -426,46 +461,45 @@ describe("ChatRail delete", () => {
   });
 
   it("does nothing when the question is declined", () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     verbs.destroyChat.mockClear();
 
-    deleteFromMenu(chatRailAttrsFixture({ rows: [first], selectedChatId: first.chatId }), first);
+    deleteFromMenu(chatRailAttrsFixture({ rows: [first], selectedChatId: first.chatId }), first, "cancel");
 
     expect(hasPendingDelete()).toBe(false);
     expect(verbs.destroyChat).not.toHaveBeenCalled();
   });
 
-  it("brings the chat back and says why in a notice when the chat app refuses, and tries again from it", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("brings the chat back and says why in a lasting toast naming the chat, with its details, an agent and Try again", async () => {
     mount([first, second]);
     verbs.destroyChat.mockClear();
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
     const onDeleteRefused = vi.fn<() => void>();
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second], onDeleteRefused }), first);
     expect(hasPendingDelete()).toBe(true);
 
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    m.redraw.sync();
     expect(withoutPendingDeletes([first, second])).toEqual([first, second]);
     expect(onDeleteRefused).toHaveBeenCalledTimes(1);
-    expect(noticeText()).toContain("Couldn't delete the chat");
-    expect(noticeText()).toContain(`"${first.title}" was not deleted.`);
-    expect(noticeText()).toContain("mngr failed");
+    expect(chatToasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      [`Couldn't delete "${first.title}". It's still here.`, true],
+    ]);
+    expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain("mngr failed");
+    noticeButton("Ask an agent to fix this").click();
+    expect(shell.askAgent.mock.lastCall![0]).toContain(`Couldn't delete "${first.title}"`);
 
     verbs.destroyChat.mockReturnValueOnce(new Promise<undefined>(() => undefined));
     noticeButton("Try again").click();
-    expect(isRootNoticeUp()).toBe(false);
+    expect(isToastUp()).toBe(false);
     expect(verbs.destroyChat).toHaveBeenCalledTimes(2);
     expect(withoutPendingDeletes([first, second])).toEqual([second]);
   });
 
   it("does not try again to delete a chat that has left the list since", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let rows: readonly ChatRow[] = [first, second];
     mount(() => rows);
     verbs.destroyChat.mockClear();
-    verbs.destroyChat.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
@@ -474,39 +508,93 @@ describe("ChatRail delete", () => {
 
     noticeButton("Try again").click();
     m.redraw.sync();
-    expect(isRootNoticeUp()).toBe(false);
+    expect(isToastUp()).toBe(false);
     expect(verbs.destroyChat).toHaveBeenCalledTimes(1);
   });
 
   it("names the chat as the list shows it now when Try again is refused too", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     let rows: readonly ChatRow[] = [first, second];
     mount(() => rows);
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     rows = [{ ...first, title: "Renamed since" }, second];
     m.redraw.sync();
 
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed again"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed again"));
     noticeButton("Try again").click();
     await vi.waitFor(() => expect(noticeText()).toContain("mngr failed again"));
-    expect(noticeText()).toContain(`"Renamed since" was not deleted.`);
+    expect(noticeText()).toContain(`Couldn't delete "Renamed since".`);
   });
 
-  it("says it is not known whether the chat was deleted when nothing answered", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("names the chat a delete only partly removed, keeping the chat app's reason behind See details", async () => {
+    mount([first, second]);
+    verbs.destroyChat.mockRejectedValueOnce(
+      new HttpError(
+        readFailure({
+          status: 500,
+          body: {
+            detail: "Destroyed the agents of chat 'agent-first', but its folder could not be removed",
+            user_facing_message:
+              "This chat was only partly deleted: its agent is gone, but its conversation could not be removed. " +
+              "If the chat comes back later, delete it again.",
+            kind: "partly_deleted",
+          },
+          rawText: null,
+          requestKind: "change",
+        }),
+      ),
+    );
+
+    deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
+
+    await vi.waitFor(() => expect(noticeText()).not.toBeNull());
+    expect(chatToasts.current().map((toast) => toast.message)).toEqual([
+      `"${first.title}" was only partly deleted: its agent is gone, but its conversation couldn't be removed. ` +
+        "If it comes back later, delete it again.",
+    ]);
+    expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain(
+      "its folder could not be removed",
+    );
+    expect(noticeButton("Ask an agent to fix this")).toBeDefined();
+    expect(() => noticeButton("Try again")).toThrow();
+  });
+
+  it("says the chat may not have been deleted when nothing answered, with nothing to try again", async () => {
     mount([first, second]);
     verbs.destroyChat.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
 
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    expect(noticeText()).toContain(
-      `The workspace didn't answer, so it isn't known whether "${first.title}" was deleted.`,
+    expect(noticeText()).toContain(`The workspace didn't answer. "${first.title}" may not have been deleted.`);
+    expect(chatToasts.current()[0]!.message).not.toContain("Failed to fetch");
+    expect(() => noticeButton("Try again")).toThrow();
+  });
+});
+
+describe("ChatRail refused stop", () => {
+  it("says so in a lasting toast naming the chat, with its details, an agent and Try again", async () => {
+    const row = chatRowFixture("agent-first");
+    mount([row]);
+    verbs.stopChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr exited with code 1"));
+
+    const stop = rowMenuRows(chatRailAttrsFixture({ rows: [row] }), row).find(
+      (menuRow) => menuRow.kind === "action" && menuRow.key === "stop",
     );
-    expect(noticeText()).not.toContain("Failed to fetch");
+    if (stop?.kind !== "action") throw new Error("no Stop chat row");
+    stop.onSelect();
+
+    await vi.waitFor(() => expect(noticeText()).not.toBeNull());
+    expect(chatToasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      [`Couldn't stop "${row.title}". It's still running.`, true],
+    ]);
+    expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain("mngr exited with code 1");
+    expect(noticeButton("Ask an agent to fix this")).toBeDefined();
+    verbs.stopChat.mockClear();
+    noticeButton("Try again").click();
+    expect(verbs.stopChat).toHaveBeenCalledWith(row.chatId);
   });
 });
 
@@ -527,25 +615,39 @@ describe("ChatRail refused rename", () => {
     return field;
   }
 
-  it("says why in a notice, whose Rename again reopens the field on the name typed", async () => {
+  it("says why in a lasting toast naming the chat, whose Try again reopens the field on the name typed", async () => {
     mount([first, second]);
     verbs.renameChat.mockRejectedValueOnce(
-      new HttpError(409, "This chat is switching to Codex and is draining; wait for the switch to finish"),
+      refusal(HttpError, 409, "This chat is switching to Codex and is draining; wait for the switch to finish"),
     );
 
     renameInPlace(first.chatId, "Taken");
     expect(root!.querySelector(".chat-rail-rename-input")).toBeNull();
 
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    expect(noticeText()).toContain("Couldn't rename the chat");
-    expect(noticeText()).toContain(`"${first.title}" was not renamed to "Taken".`);
-    expect(noticeText()).toContain("This chat is switching to Codex and is draining; wait for the switch to finish");
+    expect(chatToasts.current().map((toast) => [toast.message, toast.isLasting])).toEqual([
+      [`Couldn't rename "${first.title}" to "Taken".`, true],
+    ]);
+    expect(latestToast()!.querySelector(".see-details-text")?.textContent).toContain(
+      "This chat is switching to Codex and is draining; wait for the switch to finish",
+    );
 
-    noticeButton("Rename again").click();
+    noticeButton("Try again").click();
     m.redraw.sync();
-    expect(isRootNoticeUp()).toBe(false);
+    expect(isToastUp()).toBe(false);
     const field = root!.querySelector<HTMLInputElement>(`[data-chat-id="${first.chatId}"] .chat-rail-rename-input`);
     expect(field?.value).toBe("Taken");
+  });
+
+  it("offers an agent for a rename the chat app failed on", async () => {
+    mount([first, second]);
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 500, "the index could not be written"));
+
+    renameInPlace(first.chatId, "Taken");
+
+    await vi.waitFor(() => expect(noticeText()).not.toBeNull());
+    expect(noticeText()).toContain(`Couldn't rename "${first.title}" to "Taken".`);
+    expect(noticeButton("Ask an agent to fix this")).toBeDefined();
   });
 
   function renameError(): string | null {
@@ -562,7 +664,7 @@ describe("ChatRail refused rename", () => {
     expect(renameError()).toBe(`A chat named "${second.title.toUpperCase()}" already exists. Pick another name.`);
     expect(field.getAttribute("aria-invalid")).toBe("true");
     expect(verbs.renameChat).not.toHaveBeenCalled();
-    expect(isRootNoticeUp()).toBe(false);
+    expect(isToastUp()).toBe(false);
 
     field.value = "Free name";
     field.dispatchEvent(new Event("input", { bubbles: true }));
@@ -584,13 +686,13 @@ describe("ChatRail refused rename", () => {
     m.redraw.sync();
     expect(root!.querySelector(".chat-rail-rename-input")).toBeNull();
     expect(verbs.renameChat).not.toHaveBeenCalled();
-    expect(isRootNoticeUp()).toBe(false);
+    expect(isToastUp()).toBe(false);
   });
 
   it("reopens the field on the name typed with the line under it when the chat app says the name is taken", async () => {
     mount([first, second]);
     verbs.renameChat.mockRejectedValueOnce(
-      new NameTakenError(409, "A chat named 'Second-chat' already exists; pick another name"),
+      refusal(NameTakenError, 409, "A chat named 'Second-chat' already exists; pick another name"),
     );
 
     renameInPlace(first.chatId, "Second-chat");
@@ -601,139 +703,54 @@ describe("ChatRail refused rename", () => {
     expect(
       root!.querySelector<HTMLInputElement>(`[data-chat-id="${first.chatId}"] .chat-rail-rename-input`)?.value,
     ).toBe("Second-chat");
-    expect(isRootNoticeUp()).toBe(false);
+    expect(isToastUp()).toBe(false);
   });
 
-  it("says a taken name in a notice when another chat's name is being typed by the time the chat app answers", async () => {
+  it("says a taken name in a toast when another chat's name is being typed by the time the chat app answers", async () => {
     mount([first, second]);
     const [refuse] = holdRenames(1);
 
     renameInPlace(first.chatId, "Second-chat");
     const field = renameInPlace(second.chatId, "Half typ", null);
-    refuse(new NameTakenError(409, "A chat named 'Second-chat' already exists; pick another name"));
-    await Promise.resolve();
-    await Promise.resolve();
-    m.redraw.sync();
-    expect(root!.querySelector(".chat-rail-rename-input")).toBe(field);
+    refuse(refusal(NameTakenError, 409, "A chat named 'Second-chat' already exists; pick another name"));
+    await vi.waitFor(() => expect(noticeText()).not.toBeNull());
 
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
+    expect(root!.querySelector(".chat-rail-rename-input")).toBe(field);
     expect(noticeText()).toContain("A chat named 'Second-chat' already exists; pick another name");
   });
 
-  it("holds the notice while another chat's name is being typed, and shows it when that field closes", async () => {
-    mount([first, second]);
-    const [refuse] = holdRenames(1);
-
-    renameInPlace(first.chatId, "Taken");
-    const field = renameInPlace(second.chatId, "Half typ", null);
-    refuse(new HttpError(409, "the chat is moving to another agent"));
-    await Promise.resolve();
-    await Promise.resolve();
-    m.redraw.sync();
-
-    expect(isRootNoticeUp()).toBe(false);
-    expect(root!.querySelector(".chat-rail-rename-input")).toBe(field);
-
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
-    expect(noticeText()).toContain(`"${first.title}" was not renamed to "Taken".`);
-    expect(noticeText()).toContain("the chat is moving to another agent");
-  });
-
-  it("holds a refused delete's notice while a chat's name is being typed, so the half-typed name is not saved", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    mount([first, second]);
-    verbs.renameChat.mockClear();
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
-
-    const field = renameInPlace(second.chatId, "Half typ", null);
-    deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
-    await vi.waitFor(() => expect(withoutPendingDeletes([first, second])).toEqual([first, second]));
-    m.redraw.sync();
-
-    expect(isRootNoticeUp()).toBe(false);
-    expect(root!.querySelector(".chat-rail-rename-input")).toBe(field);
-    expect(verbs.renameChat).not.toHaveBeenCalled();
-
-    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
-    expect(noticeText()).toContain(`"${first.title}" was not deleted.`);
-  });
-
-  it("lets held notices show once the chat being renamed leaves the list", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    mount([first, second]);
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
-
-    renameInPlace(second.chatId, "Half typ", null);
-    deleteFromMenu(chatRailAttrsFixture({ rows: [first, second] }), first);
-    await vi.waitFor(() => expect(withoutPendingDeletes([first, second])).toEqual([first, second]));
-    expect(isRootNoticeUp()).toBe(false);
-
-    endRenameOfUnlisted(new Set([first.chatId]));
-    m.redraw.sync();
-    expect(noticeText()).toContain(`"${first.title}" was not deleted.`);
-  });
-
-  it("keeps the next notice back while Rename again's field is open", async () => {
-    mount([first, second]);
-    const refusals = holdRenames(2);
-
-    renameInPlace(first.chatId, "Taken");
-    renameInPlace(second.chatId, "Also taken");
-    refusals.forEach((refuse) => refuse(new HttpError(409, "the name is taken")));
-    await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    m.redraw.sync();
-    verbs.renameChat.mockClear();
-
-    noticeButton("Rename again").click();
-    m.redraw.sync();
-    const field = root!.querySelector<HTMLInputElement>(`[data-chat-id="${first.chatId}"] .chat-rail-rename-input`);
-    expect(field?.value).toBe("Taken");
-    expect(isRootNoticeUp()).toBe(false);
-    expect(verbs.renameChat).not.toHaveBeenCalled();
-
-    field!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    m.redraw.sync();
-    expect(noticeText()).toContain(`"${second.title}" was not renamed to "Also taken".`);
-  });
-
-  it("closes the notice without holding the next one when Rename again's chat has left the list", async () => {
+  it("leaves the field closed when Try again's chat has left the list", async () => {
     let rows: readonly ChatRow[] = [first, second];
     mount(() => rows);
-    const refusals = holdRenames(2);
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(first.chatId, "Taken");
-    renameInPlace(second.chatId, "Also taken");
-    refusals.forEach((refuse) => refuse(new HttpError(409, "the name is taken")));
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     rows = [second];
     m.redraw.sync();
 
-    noticeButton("Rename again").click();
+    noticeButton("Try again").click();
     m.redraw.sync();
     expect(root!.querySelector(".chat-rail-rename-input")).toBeNull();
-    expect(noticeText()).toContain(`"${second.title}" was not renamed to "Also taken".`);
   });
 
-  it("shows the chat on a phone before Rename again opens its field, since only the header can draw it", async () => {
+  it("shows the chat on a phone before Try again opens its field, since only the header can draw it", async () => {
     const onPick = vi.fn<(chatId: string | null) => void>();
     mount([first, second], { isInDrawer: true, selectedChatId: second.chatId, onPick });
-    verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(first.chatId, "Taken");
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    noticeButton("Rename again").click();
+    noticeButton("Try again").click();
 
     expect(onPick).toHaveBeenCalledWith(first.chatId);
   });
 
-  it("says a taken name in a notice on a phone rather than showing another chat to reopen its field", async () => {
+  it("says a taken name in a toast on a phone rather than showing another chat to reopen its field", async () => {
     const onPick = vi.fn<(chatId: string | null) => void>();
     mount([first, second], { isInDrawer: true, selectedChatId: second.chatId, onPick });
     verbs.renameChat.mockRejectedValueOnce(
-      new NameTakenError(409, "A chat named 'Second-chat' already exists; pick another name"),
+      refusal(NameTakenError, 409, "A chat named 'Second-chat' already exists; pick another name"),
     );
 
     renameInPlace(first.chatId, "Second-chat");
@@ -744,15 +761,15 @@ describe("ChatRail refused rename", () => {
     expect(noticeText()).toContain("A chat named 'Second-chat' already exists; pick another name");
   });
 
-  it("leaves the chat on screen when Rename again's chat is already shown", async () => {
+  it("leaves the chat on screen when Try again's chat is already shown", async () => {
     const onPick = vi.fn<(chatId: string | null) => void>();
     mount([first, second], { isInDrawer: true, selectedChatId: first.chatId, onPick });
-    verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(first.chatId, "Taken");
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     onPick.mockClear();
-    noticeButton("Rename again").click();
+    noticeButton("Try again").click();
     m.redraw.sync();
 
     expect(onPick).not.toHaveBeenCalled();
@@ -767,25 +784,23 @@ describe("ChatRail refused rename", () => {
 
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
     expect(noticeText()).toContain(
-      `The workspace didn't answer, so it isn't known whether "${first.title}" was renamed to "New name".`,
+      `The workspace didn't answer. "${first.title}" may not have been renamed to "New name".`,
     );
   });
 
-  it("names a room as a room when its rename or delete is refused", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+  it("names a room by its title when its rename or delete is refused", async () => {
     const lounge = chatRowFixture("room-0123456789abcdef", { kind: "room", title: "Lounge" });
     mount([lounge, first]);
-    verbs.renameChat.mockRejectedValueOnce(new HttpError(409, "the name is taken"));
+    verbs.renameChat.mockRejectedValueOnce(refusal(HttpError, 409, "the name is taken"));
 
     renameInPlace(lounge.chatId, "Hall");
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    expect(noticeText()).toContain("Couldn't rename the room");
-    dismissNotice();
+    expect(noticeText()).toContain(`Couldn't rename "Lounge" to "Hall".`);
 
-    verbs.destroyChat.mockRejectedValueOnce(new HttpError(500, "mngr failed"));
+    verbs.destroyChat.mockRejectedValueOnce(refusal(HttpError, 500, "mngr failed"));
     deleteFromMenu(chatRailAttrsFixture({ rows: [lounge, first] }), lounge);
     await vi.waitFor(() => expect(noticeText()).not.toBeNull());
-    expect(noticeText()).toContain("Couldn't delete the room");
+    expect(noticeText()).toContain(`Couldn't delete "Lounge".`);
   });
 });
 

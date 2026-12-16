@@ -26,6 +26,7 @@ import {
   closeProviderChooser,
   deleteAccount,
   finishFirstRunProviderStep,
+  noteFirstRunProviderStepShown,
   getAccounts,
   getLanes,
   getSelectedAccount,
@@ -88,6 +89,8 @@ function makeDefault(accountId: string): void {
 
 export interface FirstRunProvidersPageAttrs {
   shell: ShellConnection;
+  /** The client the shell framed the page for, "" when its URL named none. */
+  clientId: string;
 }
 
 /** Tell the chrome the provider ask is on screen, once its tiles are drawn. */
@@ -102,11 +105,11 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
   /** The account whose removal is being confirmed. */
   let removalAccountId: string | null = null;
 
-  function leave(shell: ShellConnection): void {
+  function leave(shell: ShellConnection, clientId: string): void {
     if (isLeaving) return;
     isLeaving = true;
     failure = "";
-    finishFirstRunProviderStep().then(
+    finishFirstRunProviderStep(clientId).then(
       () => {
         shell.firstRunProviderStep(false);
         m.redraw();
@@ -243,14 +246,17 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
   }
 
   return {
-    oninit() {
+    oninit(vnode) {
       void loadLanesAndAccountsWithRetry().then(() => m.redraw());
+      noteFirstRunProviderStepShown(vnode.attrs.clientId).catch((error: unknown) => {
+        console.warn("Could not note the first run's provider page shown", error);
+      });
     },
     // The chrome keeps its cover over a new workspace until a provider ask is on screen: this page is that ask.
     oncreate: reportOnScreen,
     onupdate: reportOnScreen,
     view(vnode) {
-      const { shell } = vnode.attrs;
+      const { shell, clientId } = vnode.attrs;
       // Finished here or in another window: nothing is drawn while the shell takes its cover down.
       if (!isFirstRunProviderStepPending() && isLeaving) return m("div", { class: "first-run-page" });
       const accounts = getAccounts();
@@ -259,8 +265,8 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       const removal = accounts.find((account) => account.id === removalAccountId) ?? null;
       return m("div", { id: "first-run-providers", class: "first-run-page" }, [
         m("div", { class: "my-auto flex w-full max-w-[640px] flex-col" }, [
-          m("h1", { class: "first-run-headline text-center type-display text-balance" }, FIRST_RUN_PROVIDERS_TITLE),
-          m("p", { class: "first-run-lead mt-3 text-center type-heading font-regular" }, FIRST_RUN_PROVIDERS_LINE),
+          m("h1", { class: "first-run-headline text-center text-balance" }, FIRST_RUN_PROVIDERS_TITLE),
+          m("p", { class: "first-run-lead mt-2 text-center font-regular" }, FIRST_RUN_PROVIDERS_LINE),
           m(
             "div",
             {
@@ -292,7 +298,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
               m(
                 "div",
                 {
-                  class: "sticky bottom-0 -mb-4 mt-8 flex items-center justify-between gap-5 bg-surface py-4",
+                  class: "sticky bottom-0 -mb-4 mt-6 flex items-center justify-between gap-5 bg-surface py-4",
                 },
                 [
                   hasAccount
@@ -304,7 +310,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
                           type: "button",
                           class: buttonClass("ghost", { extra: "first-run-skip" }),
                           disabled: isLeaving,
-                          onclick: () => leave(shell),
+                          onclick: () => leave(shell, clientId),
                         },
                         FIRST_RUN_SKIP_LABEL,
                       ),
@@ -321,7 +327,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
                         type: "button",
                         class: buttonClass("primary", { extra: "first-run-next" }),
                         disabled: !hasAccount || isLeaving,
-                        onclick: () => leave(shell),
+                        onclick: () => leave(shell, clientId),
                       },
                       FIRST_RUN_NEXT_LABEL,
                     ),

@@ -3,6 +3,7 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { recordingFailureConnection, refusedWith } from "../testing/failures";
 import { desktopRecord, themeCatalog, themeRecord } from "../testing/records";
 import { MAKE_THEME_IN_CHAT_HINT, THEME_PREVIEW_ELSEWHERE_HINT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import type { ThemeChooserDialogAttrs } from "./ThemeChooserDialog";
@@ -12,12 +13,16 @@ afterEach(unmountViews);
 function render(overrides: Partial<ThemeChooserDialogAttrs> = {}): ThemeChooserDialogAttrs {
   const attrs: ThemeChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
+    onFailure: vi.fn(),
     onSave: vi.fn(async () => undefined),
     onCancel: vi.fn(),
     onPreviewTheme: vi.fn(),
     isDesktopShown: true,
     onClearPreview: vi.fn(),
     onMakeTheme: null,
+    themesLoadError: null,
+    failureConnection: recordingFailureConnection(),
+    onRetryThemes: vi.fn(),
     themes: themeCatalog(
       themeRecord("mac-classic", { name: "Classic Mac" }),
       themeRecord("windows-2000", { name: "Windows 2000" }),
@@ -88,7 +93,8 @@ describe("ThemeChooserDialog", () => {
     const broken = document.querySelectorAll('[data-theme="broken"]');
     const brokenTile = broken[broken.length - 1] as HTMLButtonElement;
     expect(brokenTile.getAttribute("aria-disabled")).toBe("true");
-    expect(brokenTile.title).toBe("Unavailable: no icons");
+    expect(brokenTile.getAttribute("data-hover-tooltip")).toBe("Unavailable: no icons");
+    expect(brokenTile.getAttribute("data-hover-tooltip-tone")).toBe("danger");
     brokenTile.click();
     expect(brokenAttrs.onPreviewTheme).not.toHaveBeenCalled();
   });
@@ -140,13 +146,17 @@ describe("ThemeChooserDialog", () => {
     expect(card().querySelector("[data-theme-as-workspace-default]")).not.toBeNull();
   });
 
-  it("shows the shell's refusal of a save and lets the user try again", async () => {
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(new Error("themes are read-only here"))) });
+  it("hands a failed save to the shell to toast, draws nothing of it, and stays open to save again", async () => {
+    const refusal = refusedWith(500, null, "boom");
+    const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
     await settled();
-    expect(card().textContent).toContain("themes are read-only here");
-    expect((card().querySelector(".theme-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
+    expect(attrs.onFailure).toHaveBeenCalledWith("The theme couldn't be saved", refusal);
+    expect(card().querySelector("[role=alert], .see-details")).toBeNull();
+    expect(card().textContent).not.toContain("couldn't");
+    (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
+    await settled();
+    expect(attrs.onSave).toHaveBeenCalledTimes(2);
   });
 
   it("Escape cancels", () => {

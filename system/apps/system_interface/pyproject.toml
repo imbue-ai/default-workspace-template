@@ -53,6 +53,7 @@ license = {text = "FCL-1.0-MIT"}
 
 [dependency-groups]
 dev = [
+    "app-manifest[testing]",
     "imbue-app-sdk[testing]",
     "playwright>=1.40",
     "pytest-playwright>=0.4",
@@ -81,7 +82,7 @@ dev = [
     # Used by check_no_type_errors in test_ratchets.py. Pinned exactly because each
     # ty release adds checks, so a new version is adopted together with the fixes it
     # asks for.
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 [project.scripts]
@@ -100,6 +101,7 @@ tmp_path_retention_count = 1
 markers = [
     "acceptance: marks tests as requiring network access, Modal credentials, etc. These are required to pass in CI",
     "browser: marks tests that drive a browser",
+    "fake_microphone: gives a browser test Chromium's stand-in microphone, opened without the browser asking",
     "frontend: marks tests that read an app's frontend source",
     "real_claude: marks tests that run the real claude binary",
     "flaky: marks tests as known-flaky (retried by offload with a separate retry count)",

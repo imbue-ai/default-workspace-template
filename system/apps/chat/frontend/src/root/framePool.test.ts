@@ -18,11 +18,14 @@ const HANDSHAKE: ShellHandshake = {
   desktopId: "home",
   app: "chat",
   path: "/",
+  canReportBug: true,
   opensLocalFiles: false,
   opensWorkspaceSettings: false,
   showsCoachMarks: false,
   declinesProviderRelay: false,
+  grantsMicrophoneOnRequest: false,
   isViewing: false,
+  shellId: "shell-1",
 };
 
 let container: HTMLElement;
@@ -54,6 +57,7 @@ function loadPage(chatId: string): { [K in keyof ChatPageEmbedApi | "posted"]: R
     shown: vi.fn(),
     hidden: vi.fn(),
     prependDraft: vi.fn(),
+    tellFailure: vi.fn(),
     hintComposer: vi.fn(),
     attachFiles: vi.fn(),
     setCompact: vi.fn(),
