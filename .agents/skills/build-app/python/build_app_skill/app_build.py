@@ -406,15 +406,10 @@ def _app_paths(app_name: str) -> list[str]:
     ]
 
 
-def _manifest_path(app_name: str) -> Path:
-    """The app's manifest, relative to the repo root."""
-    return Path(f"system/apps/{package_of(app_name)}/app.toml")
-
-
 def _make_manifest_openable(app_name: str, repo_root: Path) -> bool:
     """Take ``internal`` off the app's manifest, which the scaffold declared so that no launcher, desktop or share
     surface shows the app while it is a sketch; True when the manifest declared it."""
-    path = repo_root / _manifest_path(app_name)
+    path = repo_root / scaffold_flask_lib.manifest_path(app_name)
     document = tomlkit.parse(path.read_text())
     if "internal" not in document:
         return False
@@ -1179,7 +1174,7 @@ def go_real(
     removal = None
     # The manifest first: one that cannot be read or written leaves the sketch's scripts in place.
     swapped = (
-        [str(_manifest_path(app_name))]
+        [str(scaffold_flask_lib.manifest_path(app_name))]
         if _make_manifest_openable(app_name, repo_root)
         else []
     )

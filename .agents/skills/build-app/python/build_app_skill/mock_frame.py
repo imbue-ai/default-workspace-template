@@ -218,9 +218,7 @@ def find_app(app_name: str, repo_root: Path) -> FramedApp:
     # Imported here: it loads pydantic, which a refused or --help call need not pay for.
     from app_manifest.manifest import load_manifest
 
-    manifest_path = (
-        repo_root / "system" / "apps" / app_name.replace("-", "_") / "app.toml"
-    )
+    manifest_path = repo_root / scaffold_flask_lib.manifest_path(app_name)
     try:
         manifest = load_manifest(manifest_path, repo_root=repo_root)
     except ManifestLoadError as exc:

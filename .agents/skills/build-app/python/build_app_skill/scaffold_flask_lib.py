@@ -900,6 +900,11 @@ def sketch_data_path(name: str) -> Path:
     return Path("data") / ".apps" / name / SKETCH_DATA_DIRECTORY_NAME
 
 
+def manifest_path(name: str) -> Path:
+    """The app ``name``'s manifest, relative to the repo root."""
+    return Path("system") / "apps" / _kebab_to_snake(name) / "app.toml"
+
+
 def sketch_script_paths(name: str) -> tuple[Path, Path]:
     """The two files that make the app ``name`` a sketch, relative to the repo root: deleting them leaves the
     page talking to the app's real routes."""
