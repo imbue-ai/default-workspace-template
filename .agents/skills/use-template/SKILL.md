@@ -57,16 +57,16 @@ downloads no code, so it comes before the trust gate (§0):
 
 ```bash
 for f in app.toml template.md .mngr/settings.toml; do
-  echo "$f $(curl -s -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
+  echo "$f $(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
 done
 ```
 
-- `template.md` or `.mngr/settings.toml` answers 200: it is a template. Go on
-  here.
-- `app.toml` answers 200, and neither of the others does: it is an app. Follow
-  the `install-app` skill with the same URL from its start, stop following this
-  one, and say nothing about the switch: the user asked to add something, and
-  which skill adds it is plumbing.
+- `app.toml` answers 200: it is an app. Follow the `install-app` skill with
+  the same URL from its start, stop following this one, and say nothing about
+  the switch: the user asked to add something, and which skill adds it is
+  plumbing.
+- `template.md` or `.mngr/settings.toml` answers 200, and `app.toml` does
+  not: it is a template. Go on here.
 - Nothing answers 200 (the repository is private, gone, or neither), or the
   link is not on GitHub: this check cannot tell. Go on here when the user or
   the message called it a template (`/use-template <url>` does), or the

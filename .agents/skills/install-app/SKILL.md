@@ -103,7 +103,7 @@ comes before the trust question:
 
 ```bash
 for f in app.toml template.md .mngr/settings.toml; do
-  echo "$f $(curl -s -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
+  echo "$f $(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
 done
 ```
 
