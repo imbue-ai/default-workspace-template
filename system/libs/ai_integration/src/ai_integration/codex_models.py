@@ -293,18 +293,25 @@ def _version_of(model_id: str) -> tuple[int, ...]:
     return ()
 
 
+def newest_codex_model_in(
+    models: Sequence[CodexAccountModel], families: frozenset[str]
+) -> CodexAccountModel | None:
+    """The newest model of ``models`` whose id names one of ``families`` ("terra" for "gpt-6.1-terra"); None when there is none."""
+    in_families = [
+        model
+        for model in models
+        if families.intersection(model.model.lower().split("-"))
+    ]
+    if not in_families:
+        return None
+    return max(in_families, key=lambda model: _version_of(model.model))
+
+
 def choose_small_codex_model(
     models: Sequence[CodexAccountModel],
 ) -> CodexAccountModel | None:
     """The newest model of ``models`` in one of OpenAI's smallest families; None when there is none."""
-    small = [
-        model
-        for model in models
-        if _SMALL_MODEL_FAMILIES.intersection(model.model.lower().split("-"))
-    ]
-    if not small:
-        return None
-    return max(small, key=lambda model: _version_of(model.model))
+    return newest_codex_model_in(models, _SMALL_MODEL_FAMILIES)
 
 
 def _effort_of(value: str) -> AIEffort | None:

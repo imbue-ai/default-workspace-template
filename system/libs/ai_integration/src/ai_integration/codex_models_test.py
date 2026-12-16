@@ -10,6 +10,7 @@ from ai_integration.codex_models import (
     choose_small_codex_model,
     codex_model_effort_levels,
     codex_model_options_path,
+    newest_codex_model_in,
     parse_codex_account_models,
     probe_codex_model_entries,
     read_codex_account_models,
@@ -286,6 +287,20 @@ def test_the_small_model_is_the_newest_across_the_luna_and_mini_families() -> No
 
     assert chosen is not None and chosen.model == "gpt-5.6-luna"
     assert chosen_of_mini is not None and chosen_of_mini.model == "gpt-5.1-codex-mini"
+
+
+def test_the_newest_model_of_a_family_is_found_by_the_family_in_its_id() -> None:
+    models = _models(
+        codex_model_entry("gpt-6.2-sol", is_default=True),
+        codex_model_entry("gpt-6.1-terra"),
+        codex_model_entry("gpt-5.6-terra"),
+        codex_model_entry("gpt-6-luna"),
+    )
+
+    chosen = newest_codex_model_in(models, frozenset({"terra"}))
+
+    assert chosen is not None and chosen.model == "gpt-6.1-terra"
+    assert newest_codex_model_in(models, frozenset({"astra"})) is None
 
 
 def test_an_account_offering_no_small_model_has_none() -> None:
