@@ -1033,7 +1033,8 @@
    the composer's, so it has no edge. There are three pieces: one behind the pills, from their top edge down to the
    composer; one behind the line's name, only as long as the name; and one behind the whole line, which takes the
    name's place while the words that switch the strip off are showing. The line that says a placement was switched
-   off has one of its own. */
+   off has one of its own. A piece stops 2px short of the composer (the column keeps 8px under the strip): the
+   composer's focus ring stands 1px proud of its box, and would be washed out and blurred under a piece. */
 .suggestion-layer .suggestion-strip-body,
 .suggestion-layer .suggestions-off-notice {
   position: relative;
@@ -1060,14 +1061,8 @@
 
 /* Behind the pills: from their top edge, under the first of them, so only its sides fade. */
 .suggestion-layer .suggestion-strip-body::before {
-  inset: 0 -12px -8px;
+  inset: 0 -12px -6px;
   mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
-}
-
-/* With nothing under it (the pills folded away, the notice), a piece reaches down to the composer. */
-.suggestion-layer .suggestion-strip--collapsed .suggestion-line-label::before,
-.suggestion-layer .suggestions-off-notice::before {
-  bottom: -8px;
 }
 
 .suggestion-layer .suggestion-line::before {

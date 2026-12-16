@@ -550,6 +550,11 @@ _PILL_NUMBERS_AND_LABEL_LEFTS_JS = """
 }))
 """
 
+# Where what is drawn behind a piece of the strip ends: the piece's bottom edge, less the backdrop's own offset.
+_BACKDROP_BOTTOM_JS = """
+(piece) => piece.getBoundingClientRect().bottom - parseFloat(getComputedStyle(piece, '::before').bottom)
+"""
+
 # Where the composer's own text starts: the left edge of its text box, past that box's padding.
 _COMPOSER_TEXT_LEFT_JS = """
 (field) => field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft)
@@ -642,6 +647,8 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
     assert _box(line)["bottom"] <= _box(pills.first)["top"]
     assert _box(pills.last)["bottom"] <= _box(footer)["top"]
     assert _box(footer) == footer_box, "the footer keeps its box"
+    # What is drawn behind the pills stops short of the composer, whose focus ring stands 1px proud of its box.
+    assert _box(composer)["top"] - column.locator(".suggestion-strip-body").evaluate(_BACKDROP_BOTTOM_JS) >= 2
     assert _box(composer) == composer_box, "the composer does not move"
     # The button that hides the suggestions starts the line, and the word that switches them off ends it, where
     # the pills end, 2px short of their edge. That word waits until the pointer is on the strip.
@@ -680,6 +687,7 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
     expect(column.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(composer) == composer_box_before_the_set, "the set's arrival moves nothing"
     assert _box(toggle)["bottom"] <= _box(footer)["top"]
+    assert _box(composer)["top"] - toggle.evaluate(_BACKDROP_BOTTOM_JS) >= 2
     page.screenshot(path=str(tmp_path / "2-generated-set-line.png"))
 
     toggle.click()

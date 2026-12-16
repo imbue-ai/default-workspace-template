@@ -3,3 +3,5 @@ Redraw the chat's suggestions after the onboarding sketch. A set is now a number
 Mark "Describe what you want to make" as the recommended one of a new workspace's three opening choices, so it is the green one.
 
 Give a heading that opens a message 4px of room above it instead of the 20px a heading takes after other text.
+
+Stop the backdrop behind the suggestions 2px short of the composer, so the composer's focus ring is no longer washed out and blurred under it.
