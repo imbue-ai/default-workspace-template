@@ -1761,6 +1761,25 @@ describe("a dialog's failed save", () => {
 describe("the switch to the phone layout", () => {
   recordResizeObservers();
 
+  /** A phone's store over the fake shell in hand, which a test fills before it asks for this. */
+  function phoneStore(): DesktopStore {
+    return new DesktopStore({
+      clientId: CLIENT,
+      api,
+      socket,
+      metrics: themeMetricsRecord(),
+      modes: { isPhone: true, isTouch: true },
+      redraw: () => m.redraw(),
+      reloadInterface: () => undefined,
+      soloWindowId: null,
+      outsideLinks: {
+        openInEmbedder: () => undefined,
+        openInBrowser: () => undefined,
+        launchInSystemApp: () => undefined,
+      },
+    });
+  }
+
   it("re-lays the shown page as its host shrinks under a keyboard and turns with the phone", () => {
     store.setThemeMetrics(themeMetricsRecord(), { isPhone: true, isTouch: true });
     m.redraw.sync();
@@ -1865,21 +1884,7 @@ describe("the switch to the phone layout", () => {
           windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-chat", "chat", "/", { is_pinned: true })],
         }),
       ];
-      store = new DesktopStore({
-        clientId: CLIENT,
-        api,
-        socket,
-        metrics: themeMetricsRecord(),
-        modes: { isPhone: true, isTouch: true },
-        redraw: () => m.redraw(),
-        reloadInterface: () => undefined,
-        soloWindowId: null,
-        outsideLinks: {
-          openInEmbedder: () => undefined,
-          openInBrowser: () => undefined,
-          launchInSystemApp: () => undefined,
-        },
-      });
+      store = phoneStore();
       mountView(() =>
         m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
       );
@@ -1956,21 +1961,7 @@ describe("the switch to the phone layout", () => {
     api.apps = [appRecord("docs")];
     api.desktops = [desktopRecord("home")];
     const answerReads = api.holdReads();
-    store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: themeMetricsRecord(),
-      modes: { isPhone: true, isTouch: true },
-      redraw: () => m.redraw(),
-      reloadInterface: () => undefined,
-      soloWindowId: null,
-      outsideLinks: {
-        openInEmbedder: () => undefined,
-        openInBrowser: () => undefined,
-        launchInSystemApp: () => undefined,
-      },
-    });
+    store = phoneStore();
     const starting = store.start(NO_LINK);
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
@@ -1994,21 +1985,7 @@ describe("the switch to the phone layout", () => {
     api.refusal = new HttpError(
       readFailure({ status: 504, body: null, rawText: "Gateway Timeout", requestKind: "read" }),
     );
-    store = new DesktopStore({
-      clientId: CLIENT,
-      api,
-      socket,
-      metrics: themeMetricsRecord(),
-      modes: { isPhone: true, isTouch: true },
-      redraw: () => m.redraw(),
-      reloadInterface: () => undefined,
-      soloWindowId: null,
-      outsideLinks: {
-        openInEmbedder: () => undefined,
-        openInBrowser: () => undefined,
-        launchInSystemApp: () => undefined,
-      },
-    });
+    store = phoneStore();
     await store.start(NO_LINK);
     mountView(() =>
       m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
