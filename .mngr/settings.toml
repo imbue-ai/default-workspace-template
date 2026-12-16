@@ -862,6 +862,9 @@ setting__extend = ["providers.lima.is_enabled=true"]
 # edit: without this line the tmux server, the services and every chat keep
 # HOME=/root while a later login gets /home/user. Every agent shell and
 # minds_start_services_agent.sh source the host env, so this is what they run with.
+# A workspace created with HOME=/root services can be given this home later: at
+# its next boot the bootstrap moves its account store out of /root/.minds
+# (system/libs/bootstrap/src/bootstrap/minds_state_migration.py).
 host_env__extend = ["HOME=/home/user"]
 # Run the SAME setup as a Dockerfile-built workspace, directly in the VM as root.
 # These run after the project is synced to /home/user/workspace (agent-level provisioning,
