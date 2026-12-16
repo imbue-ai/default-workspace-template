@@ -179,9 +179,9 @@ export const IMMERSIVE_REQUEST: "minds:immersive-request" =
 export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
   "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
 
-// Workspace -> embedder: whether the chrome's title bar is wanted on screen (contract v24), probed the same way.
+// Workspace -> embedder: whether the chrome's title bar is wanted on screen (contract v25), probed the same way.
 // Payload: { isWanted }. The shell's phone layout says ``false`` while a window fills the screen. A chrome from
-// before v24 ignores the type, and keeps its bar.
+// before v25 ignores the type, and keeps its bar.
 const TITLEBAR_WANTED: "minds:titlebar-wanted" =
   "TITLEBAR_WANTED" in embedContract ? embedContract.TITLEBAR_WANTED : "minds:titlebar-wanted";
 
