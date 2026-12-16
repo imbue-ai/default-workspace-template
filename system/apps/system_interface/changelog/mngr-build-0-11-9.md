@@ -1,0 +1,1 @@
+`server_test.py::test_the_shell_describes_its_api_the_way_its_manifest_says` is marked flaky, so CI and the release smoke run retry it: it timed out at 10 seconds once on `main` (run 49734551147, at `acaab9825a`) and passed on the commits before and after.
