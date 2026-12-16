@@ -10,6 +10,7 @@
 import m from "mithril";
 
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { SECTION_HEADING_CLASS } from "@imbue/workspace-ui/src/components/page";
 
 import type { AppEntry, AppsResponse } from "../models/api";
 import { size } from "../models/format";
@@ -23,7 +24,8 @@ export interface AppsViewAttrs {
 // Fixed, so a long description is cut short in its cell rather than widening the table past the window.
 const TABLE_CLASS = "w-full table-fixed border-collapse type-body tabular-nums";
 const CELL_CLASS = "border-b border-border-subtle py-2 text-left align-middle";
-const HEAD_CLASS = "border-b border-border pb-1.5 text-left type-caption font-normal text-content-subtlest";
+// The overview breakdown's column heads.
+const HEAD_CLASS = `border-b border-border pb-1.5 text-left ${SECTION_HEADING_CLASS}`;
 const NUM_CLASS = "w-[96px] pl-3 text-right whitespace-nowrap max-phone:w-[72px]";
 const ACTION_CLASS = "w-[104px] pl-3 text-right";
 const MB = 2 ** 20;
