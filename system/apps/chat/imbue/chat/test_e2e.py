@@ -5216,8 +5216,15 @@ def test_an_empty_phone_composer_stays_one_line_under_a_placeholder_too_wide_for
     chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
     textarea = chat.locator(".message-input-textbox")
     expect(textarea).to_be_visible(timeout=15000)
-    _set_fixture_agent(e2e_server, "RUNNING", ActivityState.THINKING)
-    expect(textarea).to_have_attribute("placeholder", "Type to queue more messages...", timeout=15000)
+
+    def is_shown_working() -> bool:
+        # Announced again until the chat's page shows it: the page may not be listening yet when it is first sent.
+        _set_fixture_agent(e2e_server, "RUNNING", ActivityState.THINKING)
+        return textarea.get_attribute("placeholder") == "Type to queue more messages..."
+
+    wait_for(
+        is_shown_working, timeout=15.0, poll_interval=0.5, error_message="the chat never showed its agent working"
+    )
     expect(chat.locator(".message-input-stop-button")).to_be_visible()
 
     expect(chat.locator(".message-input-row")).not_to_have_attribute("data-stacked", "")
