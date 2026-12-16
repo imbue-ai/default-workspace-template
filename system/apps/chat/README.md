@@ -1530,9 +1530,10 @@ hands an agent those exact words, surrounding spaces aside, it puts a constant
 `[from: <name>]` prefix) that asks for that reply word for word and nothing else; a room's
 messages never get one. The page takes off exactly that block and shows the words alone
 (`prompt_with_context` in `harnesses/message_display.py`), so other text between the same tags
-shows as written. Text handed back to a composer (a Stop's queue, a switch's or a cancelled
-switch's confirming message) has the block taken off too. A message with anything more in it, an
-attached file included, is an ordinary message.
+shows as written. Text handed back to a composer (what Stop takes back, the queue a switch
+drains, a cancelled switch's confirming message, a shoulder tap's failed resend) has the block
+taken off too. A message with anything more in it, an attached file included, is an ordinary
+message.
 
 Every create a person presses a button for names the browser it came from (`client_id`, the
 per-browser id a send carries too): the New chat button's, the one "Start a new chat" makes in
