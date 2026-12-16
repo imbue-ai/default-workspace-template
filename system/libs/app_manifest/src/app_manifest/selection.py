@@ -36,6 +36,7 @@ from pydantic import Field
 from app_manifest.errors import ScopeComputationError
 from app_manifest.errors import SuiteSelectionError
 from app_manifest.manifest import app_package_directory
+from app_manifest.npm_workspace import NPM_ROOT
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
 from app_manifest.registry import SHELL_MODULE_PATHS
@@ -52,7 +53,6 @@ from app_manifest.scope import match_referencing_manifests
 from app_manifest.scope import read_file_at_revision
 from app_manifest.scope import resolve_commit
 from app_manifest.workspace_graph import LockfileChange
-from app_manifest.workspace_graph import NPM_ROOT
 from app_manifest.workspace_graph import NPM_ROOT_CONFIG_FILES
 from app_manifest.workspace_graph import NpmPackage
 from app_manifest.workspace_graph import PythonMember

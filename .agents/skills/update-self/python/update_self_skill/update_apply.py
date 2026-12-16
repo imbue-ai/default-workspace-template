@@ -34,6 +34,11 @@ from pathlib import Path
 from typing import Callable, Collection, NamedTuple, Sequence
 
 from update_self_skill import tool_env, user_packages
+from update_self_skill.npm_workspace import (
+    INSTALLED_LOCKFILE,
+    LOCKFILE_NAME,
+    is_install_current,
+)
 from update_self_skill.update_agent_upgrade import (
     is_agent_upgrade_on,
     upgrade_stopped_agents,
@@ -527,7 +532,7 @@ def _refuse_a_merge_that_leaves_an_update_rolled_back(
     )
 
 
-def expected_frontend_tree_hash(
+def _expected_frontend_tree_hash(
     repo_root: Path, runner: Runner, bundle: FrontendBundle
 ) -> str | None:
     """The stamp the merged tree's own build of one bundle writes: the hashes of the trees its
@@ -711,14 +716,14 @@ class _RestoredFrontend(NamedTuple):
     is_npm_workspace: bool
 
 
-# CLEANUP: drop the non-workspace branch below and the always-True arm of
-# ``_is_recovery_npm_ci_needed`` once every workspace has updated past the release that
-# introduced the ``system/`` npm workspace: a rollback can then only land on a tree
-# that has it.
 def _is_shell_bundle(bundle: FrontendBundle) -> bool:
     return bundle.frontend_dir.startswith(f"{SYSTEM_INTERFACE_DIR}/")
 
 
+# CLEANUP: drop the non-workspace branch below and the always-True arm of
+# ``_is_recovery_npm_ci_needed`` once every workspace has updated past the release that
+# introduced the ``system/`` npm workspace: a rollback can then only land on a tree
+# that has it.
 def _restored_frontend_layout(
     repo_root: Path, forward: FrontendLayout
 ) -> _RestoredFrontend:
@@ -782,50 +787,17 @@ def _remove_outputs_the_restored_tree_does_not_produce(
                 shutil.rmtree(repo_root / assets)
 
 
-def _read_lockfile_packages(path: Path) -> dict[str, object] | None:
-    """The ``packages`` map of an npm lockfile, or ``None`` when there is no readable one."""
-    try:
-        packages = json.loads(path.read_text()).get("packages", {})
-    except (OSError, ValueError, AttributeError):
-        return None
-    return packages if isinstance(packages, dict) else None
-
-
 def _is_npm_install_stale(npm_root: Path) -> bool:
     """Whether ``npm_root`` lacks a finished npm install of its lockfile, so a build there
     may have no tsc or vite, or miss a dependency the lockfile added.
 
     The node_modules directory standing is no sign of one: ``npm ci`` empties it but
-    keeps the directory, so one that died leaves it empty or half-filled. npm records
-    the tree it installed in ``node_modules/.package-lock.json``, written only once an
-    install completes (``npm ci`` deletes it first), and an install from an older
-    lockfile lacks or misversions an entry of ``package-lock.json``. An optional entry
-    may be absent: npm skips the builds of other platforms.
+    keeps the directory, so one that died leaves it empty or half-filled. The answer is
+    ``ensure-frontends``' own (:func:`is_install_current`).
     """
-    installed = _read_lockfile_packages(
-        npm_root / "node_modules" / ".package-lock.json"
+    return not is_install_current(
+        npm_root / INSTALLED_LOCKFILE, npm_root / LOCKFILE_NAME
     )
-    if installed is None:
-        return True
-    wanted = _read_lockfile_packages(npm_root / "package-lock.json")
-    if wanted is None:
-        return False
-    for location, entry in wanted.items():
-        if "node_modules/" not in location or not isinstance(entry, dict):
-            continue
-        found = installed.get(location)
-        if found is None:
-            if entry.get("optional") or entry.get("devOptional"):
-                continue
-            return True
-        if not isinstance(found, dict):
-            return True
-        if (found.get("version"), found.get("resolved")) != (
-            entry.get("version"),
-            entry.get("resolved"),
-        ):
-            return True
-    return False
 
 
 def _reinstall_stale_npm_dependencies(
@@ -1132,6 +1104,7 @@ def _report_emergency(
     reason: str,
     dri_agent: str,
     now: Callable[[], float],
+    snapshots: Sequence[SnapshotRecord],
 ) -> None:
     sys.stderr.write(
         "EMERGENCY: rollback did not restore a healthy workspace. The system interface "
@@ -1144,10 +1117,16 @@ def _report_emergency(
     # a plain file copy that needs neither npm nor a registry, so it is the way
     # out of exactly the failure that gets here. Only pointed at when the apply
     # touched the frontend -- after a backend-only apply the bundle copy is
-    # byte-identical to what is already being served.
+    # byte-identical to what is already being served. Each copy is found by where it came
+    # from, not its name: a marker an older apply wrote names its copies its own way.
+    if not plan.frontend:
+        return
+    copy_by_source = {
+        Path(record.source).resolve(): Path(record.copy) for record in snapshots
+    }
     for bundle in plan.frontend_layout.bundles:
-        bundle_copy = snapshots_root(repo_root) / bundle.snapshot_name
-        if plan.frontend and bundle_copy.exists():
+        bundle_copy = copy_by_source.get((repo_root / bundle.static_dir).resolve())
+        if bundle_copy is not None and bundle_copy.exists():
             sys.stderr.write(
                 f"the pre-apply {bundle.app} bundle was kept at {bundle_copy} -- copying it over "
                 f"{repo_root / bundle.static_dir} restores the UI without needing npm or a "
@@ -1438,7 +1417,7 @@ def apply_update(
     if plan.frontend:
         expected_bundle_hashes = {}
         for bundle in bundles:
-            expected_bundle_hashes[bundle.app] = expected_frontend_tree_hash(
+            expected_bundle_hashes[bundle.app] = _expected_frontend_tree_hash(
                 repo_root, runner, bundle
             )
             if expected_bundle_hashes[bundle.app] is None:
@@ -1449,11 +1428,23 @@ def apply_update(
                 )
         for package_dir in plan.frontend_layout.unlocated:
             sys.stderr.write(
-                f"note: the merged {package_dir}/package.json builds a bundle, but its postbuild "
-                "writes no stamp this apply can read, so the bundle cannot be found, verified "
+                f"note: the bundle the merged {package_dir} builds cannot be located (its "
+                "package.json cannot be read, its postbuild writes no stamp this apply can "
+                "read, or another build of its app writes one too), so it cannot be verified "
                 "or installed from the worker's tree; building live instead.\n"
             )
-        if marker.worker_tree is not None and not plan.frontend_layout.unlocated:
+        is_served_tree = (
+            marker.worker_tree is not None
+            and Path(marker.worker_tree).resolve() == repo_root.resolve()
+        )
+        if is_served_tree:
+            # Its bundles are the ones the install replaces: copying them over themselves
+            # deletes them before the copy reads them.
+            sys.stderr.write(
+                f"note: --worker-tree {marker.worker_tree} is the served checkout itself, "
+                "not a worker's; building live instead.\n"
+            )
+        elif marker.worker_tree is not None and not plan.frontend_layout.unlocated:
             # All or nothing: the bundles are built together from one tree, and a
             # live build emits them all, so one that cannot be installed means a
             # live build for all of them.
@@ -1857,6 +1848,7 @@ def apply_update(
             f"health: {failure.headline()}",
             marker.dri_agent,
             now,
+            marker.snapshots,
         )
         return 3
 
@@ -1995,8 +1987,13 @@ def _touched_critical_apps(
     apps_dir = repo_root / APPS_DIR
     if not apps_dir.is_dir():
         return []
+    # Every package the build emits from, the ones whose bundle cannot be located included
+    # (an unreadable npm root stands for all of them).
     rebuilt_frontend_dirs = (
-        [bundle.frontend_dir for bundle in plan.frontend_layout.bundles]
+        [
+            *(bundle.frontend_dir for bundle in plan.frontend_layout.bundles),
+            *plan.frontend_layout.unlocated,
+        ]
         if plan.frontend
         else []
     )
@@ -2021,6 +2018,7 @@ def _touched_critical_apps(
             any(path.startswith(f"{app_directory}/") for path in paths)
             or any(
                 frontend_dir.startswith(f"{app_directory}/")
+                or app_directory.startswith(f"{frontend_dir}/")
                 for frontend_dir in rebuilt_frontend_dirs
             )
             or plan.resyncs_venv
@@ -2764,5 +2762,6 @@ def recover(
         "confirmed healthy",
         marker.dri_agent,
         now,
+        marker.snapshots,
     )
     return 3

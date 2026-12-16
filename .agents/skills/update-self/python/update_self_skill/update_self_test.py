@@ -24,11 +24,10 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 import pytest
-from app_manifest import frontends as app_manifest_frontends
-from app_manifest import workspace_graph
 from oom_priority.ledger import append_shed_record
 
 from update_self_skill import (
+    npm_workspace,
     tool_env,
     update_agent_upgrade,
     update_apply,
@@ -2561,8 +2560,9 @@ def _make_apply_repo(tmp_path: Path) -> Path:
     """A repo root shaped like the live tree: the npm workspace at ``system/`` over every app's frontend."""
     repo_root = tmp_path / "repo"
     _copy_npm_workspace(repo_root)
-    # A live workspace has its dependencies installed; a tree without them is the
-    # exception, and the tests that want it remove this.
+    # A live workspace has its dependencies installed from its lockfile; a tree without
+    # them is the exception, and the tests that want it remove this.
+    _write_npm_lockfile(repo_root / update_layout.NPM_ROOT_DIR, {})
     _finish_npm_install(repo_root / update_layout.NPM_ROOT_DIR / "node_modules")
     # The workspace's mngr pin, as build_workspace.sh and the refresh both read it, and
     # its built-in apps named as root members, so any other app here is a user package.
@@ -3031,6 +3031,22 @@ def _plant_snapshotted_marker(repo_root: Path, **kwargs) -> list:
     return snapshots
 
 
+def _named_as_an_older_apply(
+    snapshots: Sequence[update_apply_contract.SnapshotRecord],
+) -> list[update_apply_contract.SnapshotRecord]:
+    """``snapshots`` with the shell's copy renamed ``bundle``, as an older apply named it."""
+    renamed = []
+    for record in snapshots:
+        if record.name == _SHELL_BUNDLE.snapshot_name:
+            older_copy = Path(record.copy).with_name("bundle")
+            Path(record.copy).rename(older_copy)
+            record = update_apply_contract.SnapshotRecord(
+                name="bundle", source=record.source, copy=str(older_copy)
+            )
+        renamed.append(record)
+    return renamed
+
+
 def _read_emergency(repo_root: Path) -> dict:
     return json.loads(update_apply_contract.emergency_path(repo_root).read_text())
 
@@ -3203,22 +3219,6 @@ def test_plan_apply_rebuilds_on_a_change_to_any_package_the_build_compiles(
     assert _plan([f"{package}/src/index.ts"]).frontend_src
     manifest_plan = _plan([f"{package}/package.json"])
     assert manifest_plan.frontend_manifest and not manifest_plan.frontend_src
-
-
-def test_the_apply_reads_the_same_frontends_and_libraries_as_app_manifest() -> None:
-    """update-self reads the npm workspace with its own stdlib copy of app_manifest's reader,
-    since its staged copy can import nothing; on the real tree the two must agree."""
-    packages = workspace_graph.read_npm_packages(_WORKSPACE_ROOT)
-    builds = {
-        str(package.directory) for package in packages if "build" in package.scripts
-    }
-    libraries = {
-        directory
-        for directory, consumers in workspace_graph.npm_consumers(packages).items()
-        if builds & set(consumers)
-    }
-    assert {bundle.frontend_dir for bundle in _LAYOUT.bundles} == builds
-    assert set(_LAYOUT.library_dirs) == libraries
 
 
 def test_every_app_the_npm_build_emits_has_a_bundle_the_apply_can_find() -> None:
@@ -4187,29 +4187,18 @@ def _frontend_manifest(bundle: update_frontend_layout.FrontendBundle) -> dict:
     )
 
 
-def _npm_workspace_dirs_by_name() -> dict[str, str]:
-    return {
-        json.loads((_WORKSPACE_ROOT / package / "package.json").read_text())[
-            "name"
-        ]: package
-        for package in _npm_workspace_packages()
-    }
-
-
 @pytest.mark.parametrize("bundle", _LAYOUT.bundles, ids=lambda bundle: bundle.app)
 def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
     bundle: update_frontend_layout.FrontendBundle,
 ) -> None:
     """A library the stamp leaves out can change under a worker's bundle without the apply
-    seeing it, and the apply would install that stale bundle as if it were the merged source."""
-    manifest = _frontend_manifest(bundle)
-    dirs_by_name = _npm_workspace_dirs_by_name()
-    compiled_in = {
-        dirs_by_name[name]
-        for section in ("dependencies", "devDependencies")
-        for name in manifest.get(section, {})
-        if name in dirs_by_name
-    }
+    seeing it, and the apply would install that stale bundle as if it were the merged source.
+    One reached through another library is compiled in all the same."""
+    workspace = npm_workspace.read_npm_workspace(_WORKSPACE_ROOT)
+    assert workspace is not None
+    compiled_in = set(
+        npm_workspace.workspace_dependencies(workspace.packages)[bundle.frontend_dir]
+    )
     stamped_dirs = {
         os.path.normpath(os.path.join(bundle.frontend_dir, path))
         for path in bundle.stamped_paths
@@ -4217,20 +4206,12 @@ def test_a_bundles_stamp_covers_every_workspace_library_it_compiles_in(
     assert compiled_in - stamped_dirs == set()
 
 
-@pytest.mark.parametrize("bundle", _LAYOUT.bundles, ids=lambda bundle: bundle.app)
-def test_the_apply_reads_a_postbuilds_stamp_as_ensure_frontends_does(
-    bundle: update_frontend_layout.FrontendBundle,
-) -> None:
-    """update-self keeps its own copy of the pattern app_manifest reads stamps with, since its
-    staged copy can import nothing; the two must agree on what every build stamps and where."""
-    postbuild = _frontend_manifest(bundle)["scripts"]["postbuild"]
-    match = app_manifest_frontends._STAMPING_POSTBUILD_PATTERN.search(postbuild)
-    assert match is not None
-    assert bundle.stamped_paths == tuple(
-        ref.removeprefix("HEAD:") for ref in match.group("refs").split()
-    )
-    stamp = _WORKSPACE_ROOT / bundle.frontend_dir / match.group("stamp")
-    assert stamp.parent.resolve() == (_WORKSPACE_ROOT / bundle.static_dir).resolve()
+def _unstamp_the_chat_build(repo_root: Path) -> None:
+    """Give the chat frontend a ``postbuild`` that writes no stamp the apply can read."""
+    chat_manifest = repo_root / _CHAT_BUNDLE.frontend_dir / "package.json"
+    manifest = json.loads(chat_manifest.read_text())
+    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
+    chat_manifest.write_text(json.dumps(manifest))
 
 
 def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
@@ -4239,10 +4220,7 @@ def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
     """A merged ``postbuild`` that writes no stamp the apply can read says neither where the
     bundle goes nor what to check the worker's against, so the apply builds live rather than
     install the others and leave that one unserved."""
-    chat_manifest = apply_repo / _CHAT_BUNDLE.frontend_dir / "package.json"
-    manifest = json.loads(chat_manifest.read_text())
-    manifest["scripts"]["postbuild"] = "node scripts/stamp.js"
-    chat_manifest.write_text(json.dumps(manifest))
+    _unstamp_the_chat_build(apply_repo)
     runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
 
     code = _apply(
@@ -4258,6 +4236,46 @@ def test_a_worker_bundle_whose_merged_build_writes_no_stamp_is_not_trusted(
     assert "postbuild writes no stamp" in capsys.readouterr().err
     # The others the build stamped are still verified against the merged source.
     assert _installed_stamp(apply_repo) == _FRONTEND_TREE_HASH
+
+
+def test_a_worker_tree_that_is_the_served_checkout_is_built_live_not_copied_over_itself(
+    apply_repo: Path, capsys
+) -> None:
+    """The served bundles can still match the merged source (a change to the shared tooling
+    leaves every stamped tree as it was), and installing them from where they already are
+    would delete each before copying it."""
+    _write_bundle(apply_repo, _FRONTEND_TREE_HASH)
+    runner = _verifiable_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _apply(
+        runner,
+        _FakeHttp(_all_healthy),
+        _FakeSpawner(),
+        apply_repo,
+        worker_tree=apply_repo,
+    )
+
+    assert code == 0
+    assert runner.ran("npm", "run", "build")
+    assert "is the served checkout itself" in capsys.readouterr().err
+    assert _bundle_exists(apply_repo)
+
+
+def test_a_critical_app_whose_bundle_cannot_be_located_is_still_in_the_rollback(
+    apply_repo: Path,
+) -> None:
+    """The live build rebuilds a bundle the apply cannot locate like any other, so its
+    critical app is restarted and probed on a rollback all the same."""
+    _write_openable_app(apply_repo, "chat")
+    _write_registry(apply_repo, {"chat": _CHAT_ROW_URL})
+    _unstamp_the_chat_build(apply_repo)
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    assert _apply_keeping_the_rollback_point(runner, apply_repo) == 0
+
+    record = _rollback_point(apply_repo)
+    assert record is not None
+    assert record.programs == ["chat", "system_interface"]
 
 
 def _commit_all(repo: Path, message: str) -> None:
@@ -4295,7 +4313,7 @@ def _stamps_the_builds_write(repo: Path) -> dict[str, str]:
 def _expected_stamps(repo: Path) -> dict[str, str | None]:
     expected: dict[str, str | None] = {}
     for bundle in update_frontend_layout.read_frontend_layout(repo).bundles:
-        expected[bundle.app] = update_apply.expected_frontend_tree_hash(
+        expected[bundle.app] = update_apply._expected_frontend_tree_hash(
             repo, update_runtime.Runner(), bundle
         )
     return expected
@@ -4464,7 +4482,7 @@ def _add_frontend_app(
 ) -> update_frontend_layout.FrontendBundle:
     """Add an app to the tree's npm workspace as a release or a pass would: a frontend that
     compiles in the UI library and whose ``postbuild`` stamps the bundle its server serves."""
-    root_manifest = repo_root / update_layout.NPM_ROOT_MANIFEST
+    root_manifest = repo_root / npm_workspace.NPM_ROOT_MANIFEST
     manifest = json.loads(root_manifest.read_text())
     manifest["workspaces"].append(f"apps/{app}/frontend")
     root_manifest.write_text(json.dumps(manifest))
@@ -4877,12 +4895,12 @@ def test_a_live_build_whose_bundle_does_not_match_the_merged_source_rolls_back(
     assert _installed_stamp(apply_repo) is None
 
 
-def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_the_index_alone(
+def test_a_bundle_the_tree_cannot_vouch_for_is_accepted_on_its_page_alone(
     apply_repo: Path, tmp_path: Path, capsys
 ) -> None:
     # When git cannot resolve the merged frontend tree there is nothing to
     # compare a stamp against, and an apply must not be blocked on a read
-    # failure: the pre-stamp acceptance (index.html present) is what is left.
+    # failure: the pre-stamp acceptance (an HTML document present) is what is left.
     worker_tree = _make_worker_tree(tmp_path, stamp=None)
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
     runner.respond(
@@ -7609,6 +7627,28 @@ def test_existing_snapshot_copies_are_reused_not_overwritten(tmp_path: Path) -> 
     assert "wrecked" not in copy_index.read_text()
 
 
+def test_a_copy_an_older_apply_named_its_own_way_is_reused_not_retaken(
+    tmp_path: Path,
+) -> None:
+    """A marker an older apply wrote names the shell's copy ``bundle``. A resume that took the
+    shell's part-destroyed bundle again under its own name would restore that over the good
+    copy."""
+    repo_root = _make_apply_repo(tmp_path)
+    _write_bundle(repo_root)
+    plan = _plan(["system/apps/system_interface/frontend/src/App.ts"])
+    destinations = update_environment.resolve_tool_destinations(
+        plan, _RecordingRunner()
+    )
+    older = _named_as_an_older_apply(
+        update_environment.take_snapshots(plan, repo_root, destinations, [])
+    )
+    (repo_root / _SHELL_PAGE).write_text("wrecked mid-apply")
+
+    resumed = update_environment.take_snapshots(plan, repo_root, destinations, older)
+
+    assert resumed == older
+
+
 def test_a_missing_snapshot_target_degrades_to_a_note(tmp_path: Path, capsys) -> None:
     repo_root = _make_apply_repo(tmp_path)  # no bundle was ever built
     plan = _plan(["system/apps/system_interface/frontend/src/App.ts"])
@@ -7887,9 +7927,7 @@ def test_a_rollback_into_a_tree_from_before_an_apps_frontend_does_not_rebuild_it
     # Counting it as one of the restored tree's bundles sent recovery into a rebuild
     # that cannot write it, and the rollback ended in an emergency over a bundle that
     # tree never had -- where restoring the shell's and chat's copies was the whole job.
-    getting_started = next(
-        bundle for bundle in _LAYOUT.bundles if bundle.app == "getting_started"
-    )
+    getting_started = _layout_bundle("getting_started")
     shutil.rmtree(apply_repo / getting_started.static_dir)
     runner = _apply_runner(
         _FRONTEND_DIFF + f"A\t{getting_started.frontend_dir}/package.json\n", apply_repo
@@ -9381,16 +9419,7 @@ def test_recover_restores_a_copy_an_older_apply_named_its_own_way(
     where it came from, so it rebuilds nothing, rather than reading the shell's bundle as having
     no copy and running npm on the way out of a failed apply."""
     snapshots = _plant_snapshotted_marker(apply_repo)
-    renamed = []
-    for record in snapshots:
-        if record.name == _SHELL_BUNDLE.snapshot_name:
-            older_copy = Path(record.copy).with_name("bundle")
-            Path(record.copy).rename(older_copy)
-            record = update_apply_contract.SnapshotRecord(
-                name="bundle", source=record.source, copy=str(older_copy)
-            )
-        renamed.append(record)
-    _plant_marker(apply_repo, snapshots=renamed)
+    _plant_marker(apply_repo, snapshots=_named_as_an_older_apply(snapshots))
     (apply_repo / _SHELL_PAGE).write_text("<!doctype html>the update's build")
     runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
 
@@ -9467,6 +9496,24 @@ def test_recover_reports_an_emergency_when_it_cannot_restore_health(
     record = _read_emergency(apply_repo)
     assert record["dri_agent"] == "the-lead"
     assert _MERGE_REF in record["reason"]
+
+
+def test_an_emergency_points_at_a_kept_copy_an_older_apply_named_its_own_way(
+    apply_repo: Path, capsys
+) -> None:
+    """The shell's kept copy is the way back when the system interface is down, so the report
+    names it wherever a marker an older apply wrote put it."""
+    snapshots = _plant_snapshotted_marker(apply_repo)
+    _plant_marker(apply_repo, snapshots=_named_as_an_older_apply(snapshots))
+    runner = _apply_runner(_FRONTEND_DIFF, apply_repo)
+
+    code = _recover(runner, _FakeHttp(lambda _url: 500), apply_repo)
+
+    assert code == 3
+    assert (
+        f"the pre-apply system_interface bundle was kept at {_snapshot_copy(apply_repo, 'bundle')}"
+        in capsys.readouterr().err
+    )
 
 
 def test_recover_clears_the_emergency_record_when_it_confirms_health(
@@ -10960,9 +11007,7 @@ def test_rolling_back_removes_what_the_update_generated_that_the_previous_versio
     bundle its build wrote nor the mngr assets its refresh fetched. A previous version
     with neither the app nor the fetch script tracks or ignores neither, so left
     standing they keep the tree dirty and refuse the next apply."""
-    getting_started = next(
-        bundle for bundle in _LAYOUT.bundles if bundle.app == "getting_started"
-    )
+    getting_started = _layout_bundle("getting_started")
     script = apply_repo / update_layout.MNGR_ASSETS_SCRIPT
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text("")

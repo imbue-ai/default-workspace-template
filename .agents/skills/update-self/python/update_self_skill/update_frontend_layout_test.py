@@ -92,6 +92,34 @@ def test_a_build_whose_bundle_cannot_be_found_still_rebuilds_on_its_changes(
     assert _frontend_src(tmp_path, "system/libs/widgets/src/button.ts")
 
 
+def test_two_bundles_of_one_app_are_not_located_but_still_rebuild(tmp_path: Path) -> None:
+    """The apply keys each bundle's stamp and pre-apply copy by its app, so two bundles of one
+    app would overwrite each other's; it builds them live instead."""
+    _npm_workspace(
+        tmp_path,
+        {
+            "system/apps/notes/frontend": _stamping_frontend(
+                "notes-frontend", "../src/notes/static", []
+            ),
+            "system/apps/notes/admin": _stamping_frontend(
+                "notes-admin", "../src/notes/admin_static", []
+            ),
+            "system/apps/todo/frontend": _stamping_frontend(
+                "todo-frontend", "../src/todo/static", []
+            ),
+        },
+    )
+
+    layout = read_frontend_layout(tmp_path)
+
+    assert [bundle.app for bundle in layout.bundles] == ["todo"]
+    assert sorted(layout.unlocated) == [
+        "system/apps/notes/admin",
+        "system/apps/notes/frontend",
+    ]
+    assert _frontend_src(tmp_path, "system/apps/notes/admin/src/main.ts")
+
+
 def test_an_unreadable_npm_root_rebuilds_on_any_change_under_it(tmp_path: Path) -> None:
     """Which packages build is unknown, so a frontend change must not land unbuilt."""
     (tmp_path / "system").mkdir()
@@ -101,3 +129,11 @@ def test_an_unreadable_npm_root_rebuilds_on_any_change_under_it(tmp_path: Path) 
 
     assert layout.is_npm_workspace
     assert _frontend_src(tmp_path, "system/apps/notes/frontend/src/main.ts")
+    # The backend changes under the npm root still get their own work.
+    plan = plan_apply(
+        ["system/config/mngr_plugins.toml", "system/apps/notes/pyproject.toml"],
+        (),
+        (),
+        layout,
+    )
+    assert plan.backend_manifest and plan.app_pyproject

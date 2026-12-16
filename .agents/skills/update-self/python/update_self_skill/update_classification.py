@@ -400,7 +400,9 @@ def plan_apply(
             # all change the emitted bundle; so does each library the bundles
             # compile in, and the tooling every build reads.
             frontend_src = True
-        elif _is_backend_manifest(path):
+        # Not an ``elif`` of the above: a layout that cannot read the npm root counts all
+        # of ``system/`` as frontend source, and a backend change under it still counts.
+        if _is_backend_manifest(path):
             backend_manifest = True
         elif _is_app_pyproject(path, user_package_directories):
             app_pyproject = True

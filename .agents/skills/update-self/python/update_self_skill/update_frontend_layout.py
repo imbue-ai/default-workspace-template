@@ -3,25 +3,23 @@
 Nothing here names an app or a library: each package of ``system/package.json``'s
 workspaces that has a ``build`` script is a frontend, its stamping ``postbuild`` says where
 its bundle goes, and the workspace packages it depends on are the libraries it compiles in.
-An app or a library a release or a pass adds is picked up from the tree it lands in.
-app_manifest's ``workspace_graph.py`` reads the same workspace; update-self cannot import
-it, since it runs from a staged copy with no dependencies.
+An app or a library a release or a pass adds is picked up from the tree it lands in. The
+workspace itself is read by ``npm_workspace.py``, the copy of app_manifest's own reader.
 """
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from typing import NamedTuple
 
-from update_self_skill.update_layout import (
-    APPS_DIR,
-    NPM_LOCKFILE,
-    NPM_ROOT_DIR,
+from update_self_skill.npm_workspace import (
     NPM_ROOT_MANIFEST,
-    STAMPING_POSTBUILD_PATTERN,
+    read_build_stamp,
+    read_npm_workspace,
+    workspace_dependencies,
 )
+from update_self_skill.update_layout import APPS_DIR, NPM_LOCKFILE
 
 
 class FrontendBundle(NamedTuple):
@@ -43,9 +41,10 @@ class FrontendLayout(NamedTuple):
     """What one tree's frontend build reads and writes.
 
     ``unlocated`` holds the packages with a ``build`` whose bundle cannot be found: a
-    ``postbuild`` that writes no stamp this reader can parse, or a manifest it cannot
-    read. Their bundles can be neither verified nor copied, so their presence makes the
-    apply build live.
+    ``postbuild`` that writes no stamp this reader can parse, a manifest it cannot
+    read, or a bundle that shares its app's name with another (the apply keys its
+    stamps and copies by that name). Their bundles can be neither verified nor copied,
+    so their presence makes the apply build live.
     """
 
     is_npm_workspace: bool
@@ -80,22 +79,6 @@ _NO_NPM_WORKSPACE = FrontendLayout(
 )
 
 
-def _read_json_object(path: Path) -> dict[str, object] | None:
-    try:
-        loaded = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return None
-    return loaded if isinstance(loaded, dict) else None
-
-
-def _table(value: object) -> dict[str, object]:
-    return (
-        {str(key): item for key, item in value.items()}
-        if isinstance(value, dict)
-        else {}
-    )
-
-
 def _app_of(package_dir: str) -> str:
     """The ``system/apps/<app>`` directory name that holds a package, else its own name."""
     parts = package_dir.split("/")
@@ -105,83 +88,49 @@ def _app_of(package_dir: str) -> str:
     return parts[-1]
 
 
-def _located_bundle(package_dir: str, postbuild: object) -> FrontendBundle | None:
-    if not isinstance(postbuild, str):
-        return None
-    match = STAMPING_POSTBUILD_PATTERN.search(postbuild)
-    if match is None:
+def _located_bundle(package_dir: str, postbuild: str) -> FrontendBundle | None:
+    stamp = read_build_stamp(postbuild)
+    if stamp is None:
         return None
     static_dir = os.path.normpath(
-        os.path.join(package_dir, os.path.dirname(match.group("stamp")))
+        os.path.join(package_dir, os.path.dirname(stamp.stamp_path))
     )
     return FrontendBundle(
         app=_app_of(package_dir),
         frontend_dir=package_dir,
         static_dir=Path(static_dir).as_posix(),
-        stamped_paths=tuple(
-            ref.removeprefix("HEAD:") for ref in match.group("refs").split()
-        ),
+        stamped_paths=stamp.paths,
     )
 
 
 def read_frontend_layout(repo_root: Path) -> FrontendLayout:
     """The frontend layout of the tree at ``repo_root``. Never raises: an apply and a
     rollback read it from whatever tree they hold, and an unreadable package counts as
-    one whose bundle cannot be found."""
-    if not (repo_root / NPM_ROOT_MANIFEST).is_file():
+    one whose bundle cannot be found (the npm root's, as every package under it)."""
+    workspace = read_npm_workspace(repo_root)
+    if workspace is None:
         return _NO_NPM_WORKSPACE
-    root_manifest = _read_json_object(repo_root / NPM_ROOT_MANIFEST)
-    if root_manifest is None:
-        # Which packages build is unknown, so everything under the npm root counts.
-        return FrontendLayout(
-            is_npm_workspace=True,
-            bundles=(),
-            unlocated=(NPM_ROOT_DIR,),
-            library_dirs=(),
-        )
-    workspaces = root_manifest.get("workspaces")
-    patterns = (
-        [pattern for pattern in workspaces if isinstance(pattern, str)]
-        if isinstance(workspaces, list)
-        else []
-    )
-    package_dir_by_name: dict[str, str] = {}
-    dependencies: dict[str, list[str]] = {}
     bundles: list[FrontendBundle] = []
-    unlocated: list[str] = []
-    for pattern in patterns:
-        for directory in sorted((repo_root / NPM_ROOT_DIR).glob(pattern)):
-            if not (directory / "package.json").is_file():
-                continue
-            package_dir = directory.relative_to(repo_root).as_posix()
-            manifest = _read_json_object(directory / "package.json")
-            if manifest is None:
-                unlocated.append(package_dir)
-                continue
-            name = manifest.get("name")
-            if isinstance(name, str) and name:
-                package_dir_by_name[name] = package_dir
-            dependencies[package_dir] = [
-                *_table(manifest.get("dependencies")),
-                *_table(manifest.get("devDependencies")),
-            ]
-            scripts = _table(manifest.get("scripts"))
-            if "build" not in scripts:
-                continue
-            bundle = _located_bundle(package_dir, scripts.get("postbuild"))
-            if bundle is None:
-                unlocated.append(package_dir)
-            else:
-                bundles.append(bundle)
+    unlocated: list[str] = list(workspace.unreadable)
+    for package in workspace.packages:
+        if "build" not in package.scripts:
+            continue
+        bundle = _located_bundle(
+            package.directory, package.scripts.get("postbuild", "")
+        )
+        if bundle is None:
+            unlocated.append(package.directory)
+        else:
+            bundles.append(bundle)
+    apps = [bundle.app for bundle in bundles]
+    shared = {bundle for bundle in bundles if apps.count(bundle.app) > 1}
+    unlocated.extend(bundle.frontend_dir for bundle in bundles if bundle in shared)
+    bundles = [bundle for bundle in bundles if bundle not in shared]
     builds = {bundle.frontend_dir for bundle in bundles} | set(unlocated)
-    libraries: set[str] = set()
-    frontier = list(builds)
-    while frontier:
-        for name in dependencies.get(frontier.pop(), ()):
-            library = package_dir_by_name.get(name)
-            if library is not None and library not in builds | libraries:
-                libraries.add(library)
-                frontier.append(library)
+    reached = workspace_dependencies(workspace.packages)
+    libraries = {
+        library for build in builds for library in reached.get(build, ())
+    } - builds
     return FrontendLayout(
         is_npm_workspace=True,
         bundles=tuple(bundles),
