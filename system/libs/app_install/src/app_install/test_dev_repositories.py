@@ -28,7 +28,8 @@ from github_sync.app_sync import pushed_state_path
 from github_sync.app_sync import run_app_pass
 from github_sync.testing import always_private
 
-# Each test runs multiple real git subtree-split and push subprocesses, which exceed the 10 s default under gVisor load.
+# Each test here links, splits and pushes an app's history with real git, which takes several times longer in a
+# workspace than on a laptop.
 pytestmark = pytest.mark.timeout(60)
 
 _DEV_REPO_URL = "https://github.com/octo/notes-dev"

@@ -4493,7 +4493,6 @@ _ADD_A_SCROLL_TO_ROW_BUTTON_JS = """() => {
   const button = document.createElement('button');
   button.id = 'scroll-to-row';
   button.textContent = 'Jump';
-  button.style.cssText = 'position:absolute;left:8px;top:64px';
   button.onclick = () => document.getElementById('row-50').scrollIntoView({ block: 'center' });
   document.body.prepend(button);
   document.body.append(list);
@@ -4547,9 +4546,11 @@ def _a_stub_page_shown_in(page: Page, server: E2EServer, layout: str) -> Generat
     if layout == "fullscreen":
         window.locator('[data-window-control="fullscreen"]').click()
         expect(window).to_have_attribute("data-window-state", "FULLSCREEN")
-        # Move the pointer off the top edge where the title-bar fullscreen control sat so the
-        # fullscreen hover strip closes before tests interact with the page.
-        page.mouse.move(100, 200)
+        # The click leaves the pointer where the title bar's fullscreen control was, inside the box the strip's
+        # controls drop into over the top of the page: a brush of the strip's hot zone shows them, and the pointer
+        # resting there holds them up over whatever the page has at its top. The middle of the window is clear of both.
+        filled = _box(window)
+        page.mouse.move(filled["x"] + filled["width"] / 2, filled["y"] + filled["height"] / 2)
         expect(window.locator("[data-fullscreen-strip-controls]")).to_be_hidden(timeout=15000)
     yield page, window_id
 

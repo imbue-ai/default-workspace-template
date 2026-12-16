@@ -29,7 +29,8 @@ from app_install.updating import update_app
 from app_manifest.records import AppOrigin
 from app_manifest.records import load_record
 
-# This end-to-end test runs multiple real git subtree-split and fetch subprocesses, which exceed the 10 s default under gVisor load.
+# The test here publishes, installs and updates an app with real git, which takes several times longer in a workspace
+# than on a laptop.
 pytestmark = pytest.mark.timeout(60)
 
 _PUBLISHED_URL = "https://github.com/octo/notes"
