@@ -9,7 +9,8 @@
 
 import m from "mithril";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
+import type { Failure } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { getChatById } from "./Chats";
 import { findModelLabel } from "./HarnessCatalog";
 import type { AssistantMessageEvent, TranscriptEvent } from "./Response";
@@ -149,7 +150,7 @@ interface Entry {
   fetchedKey: string | null;
   inFlight: boolean;
   // Why the last read failed, or null when it landed.
-  error: string | null;
+  error: Failure | null;
 }
 
 const entries = new Map<string, Entry>();
@@ -175,7 +176,7 @@ async function fetchBreakdown(chatId: string, key: string, entry: Entry): Promis
     entry.error = null;
   } catch (error) {
     // The last breakdown stays as it was, until the read is tried again.
-    entry.error = describeRequestError(error);
+    entry.error = describeRequestFailure(error, "read");
   } finally {
     entry.inFlight = false;
   }
@@ -206,7 +207,7 @@ export function retryUsageBreakdown(chatId: string): void {
 }
 
 /** Why the chat's last breakdown read failed, or null when it landed or has not been tried. */
-export function usageBreakdownError(chatId: string): string | null {
+export function usageBreakdownError(chatId: string): Failure | null {
   return entries.get(chatId)?.error ?? null;
 }
 

@@ -205,9 +205,11 @@ describe("the usage breakdown", () => {
       for (let index = 0; index < 5; index += 1) draw();
       await Promise.resolve();
       expect(request).toHaveBeenCalledTimes(1);
+      // The sentence leaves "Try again" to the button beside it; the status waits behind "See details".
       expect(ROOT().querySelector(".usage-breakdown-error p")?.textContent).toBe(
-        "Could not count this chat's usage: request failed (HTTP 500)",
+        "This chat's usage couldn't be counted.",
       );
+      expect(ROOT().querySelector(".usage-breakdown-error .see-details-text")?.textContent).toBe("HTTP 500");
       expect(ROOT().textContent).not.toContain("Counting...");
       // A reply lands and the totals move: one more read, which lands this time.
       request.mockResolvedValue(breakdown());
@@ -273,7 +275,9 @@ describe("the usage breakdown", () => {
         draw();
         expect(ROOT().querySelector(".usage-records-error")).not.toBeNull();
       });
-      expect(ROOT().querySelector(".usage-records-error")?.textContent).toContain("request failed (HTTP 502)");
+      // A read nothing answered says only that: it changed nothing that may not have gone through.
+      expect(ROOT().querySelector(".usage-records-error p")?.textContent).toBe("The workspace didn't answer.");
+      expect(ROOT().querySelector(".usage-records-error .see-details-text")?.textContent).toBe("HTTP 502");
       request.mockResolvedValue({ records: [] });
       ROOT().querySelector<HTMLButtonElement>(".usage-records-retry")?.click();
       await vi.waitFor(() => {

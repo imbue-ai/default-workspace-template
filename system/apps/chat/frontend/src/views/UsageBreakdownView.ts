@@ -11,7 +11,7 @@
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { describeRequestError } from "@imbue/workspace-ui/src/models/request-error";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
 import type { ChatUsageBreakdown, HelperUsageRow, TokenCounts, UsageRecord } from "../models/UsageBreakdown";
 import {
   countsLine,
@@ -29,15 +29,21 @@ import {
 } from "../models/UsageBreakdown";
 import { formatTokens } from "../models/Usage";
 import { openSubagentView } from "../shell";
+import type { FailureLines } from "./failure-lines";
+import { plainFailureLines, plainFailureLinesOf, plainFailureSentence } from "./failure-lines";
 import * as css from "./usageMeterStyles";
 
 /** How many records show before "Show all". */
 export const RECORDS_SHOWN = 50;
 
-/** A read that failed: why, and the way to ask again. */
-function failedRead(marker: string, text: string, retryMarker: string, onRetry: () => void): m.Vnode {
+const BREAKDOWN_FAILED = "This chat's usage couldn't be counted";
+const RECORDS_FAILED = "The usage records couldn't be loaded";
+
+/** A read that failed: why, what lies under it behind "See details", and the way to ask again. */
+function failedRead(marker: string, lines: FailureLines, retryMarker: string, onRetry: () => void): m.Vnode {
   return m("div", { class: `${marker} ${css.READ_ERROR}` }, [
-    m("p", { class: css.READ_ERROR_TEXT }, text),
+    m("p", { class: css.READ_ERROR_TEXT }, plainFailureSentence(lines)),
+    m(SeeDetails, { details: lines.details }),
     m(Button, { variant: "quiet", extra: retryMarker, onclick: onRetry }, "Try again"),
   ]);
 }
@@ -279,7 +285,7 @@ export function rawRecordsTable(
  *  opened from it, so the card can close behind it. */
 export function UsageBreakdownView(): m.Component<{ chatId: string; onHelperOpened: () => void }> {
   let records: UsageRecord[] | null = null;
-  let recordsError: string | null = null;
+  let recordsError: FailureLines | null = null;
   let isShowingRaw = false;
   let isShowingAll = false;
   const expandedKeys = new Set<string>();
@@ -290,7 +296,7 @@ export function UsageBreakdownView(): m.Component<{ chatId: string; onHelperOpen
     try {
       records = (await fetchUsageRecords(chatId)).records;
     } catch (error) {
-      recordsError = describeRequestError(error);
+      recordsError = plainFailureLines(error, RECORDS_FAILED, { requestKind: "read", retry: "button" });
     }
     m.redraw();
   }
@@ -343,7 +349,7 @@ export function UsageBreakdownView(): m.Component<{ chatId: string; onHelperOpen
         error !== null
           ? failedRead(
               "usage-breakdown-error",
-              `Could not count this chat's usage: ${error}`,
+              plainFailureLinesOf(error, BREAKDOWN_FAILED, { retry: "button" }),
               "usage-breakdown-retry",
               () => retryUsageBreakdown(chatId),
             )
