@@ -15,11 +15,13 @@ holds none -- so a lived-in store is never replaced, and a fresh workspace is
 untouched.
 
 The legacy path stays behind as a symlink to the moved store. Each existing
-chat records its account folder by absolute path in its agent environment
-(``CLAUDE_CONFIG_DIR``), and an account's plugin registry names its install
-paths the same way; the symlink keeps every such path valid without rewriting
-a file. It also keeps a process that still runs with the legacy home on the
-same store as the rest of the workspace.
+chat is bound to its account folder by absolute path -- an agent env line for
+some harnesses (``CLAUDE_CONFIG_DIR``), a credential link for others -- and an
+account's plugin registry names its install paths the same way. Those paths
+live in each workspace's own state, once per chat and per harness, so the
+symlink keeps them all valid where a rewrite would have to find every one. It
+also keeps a process that still runs with the legacy home on the same store
+as the rest of the workspace.
 
 # CLEANUP: remove this module (and its call in manager.main) once every
 # workspace created with HOME=/root services has booted at least once, with
