@@ -109,7 +109,7 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
 // (absent, the workspace offers no such button), whether it held the microphone back from this frame and takes
 // REQUEST_MICROPHONE (contract v24), which a page's shell connection sends when the frame refuses its request for the
 // microphone (``app_contract.ts``), and whether a native menu shows for the right-clicks a page leaves alone (contract
-// v25; the desktop app draws one, and a browser around a web chrome draws its own).
+// v26; the desktop app draws one, and a browser around a web chrome draws its own).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
