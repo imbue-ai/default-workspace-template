@@ -1568,22 +1568,33 @@ _RECORD_WHETHER_THE_AVATAR_SHOWS_BEFORE_THE_FLIGHT_SCRIPT = """
 """
 
 # Installed before the desktop's scripts run, in the desktop's own document: records whether the floating avatar was
-# shown in the first frame it was drawn in, into ``window.__avatarShownWhenFirstDrawn`` (null until it is drawn).
-_RECORD_WHETHER_THE_AVATAR_SHOWS_WHEN_FIRST_DRAWN_SCRIPT = """
+# shown in the first frame it was drawn in, into ``window.__avatarShownWhenFirstDrawn`` (null until it is drawn), and
+# when it was first shown, in milliseconds since the document's navigation, into ``window.__avatarShownAt`` (null
+# until it is).
+_RECORD_WHEN_THE_AVATAR_SHOWS_SCRIPT = """
 (() => {
   if (window.top !== window) return;
   window.__avatarShownWhenFirstDrawn = null;
+  window.__avatarShownAt = null;
   const step = () => {
     const entry = document.querySelector('[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"]');
     if (entry !== null) {
-      window.__avatarShownWhenFirstDrawn = getComputedStyle(entry).visibility !== 'hidden';
-      return;
+      const isShown = getComputedStyle(entry).visibility !== 'hidden';
+      if (window.__avatarShownWhenFirstDrawn === null) window.__avatarShownWhenFirstDrawn = isShown;
+      if (isShown) {
+        window.__avatarShownAt = performance.now();
+        return;
+      }
     }
     requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
 })();
 """
+
+# How long the desktop keeps the avatar out of sight for a page's first word before it shows it anyway
+# (``AVATAR_FIRST_WORD_WAIT_MS`` in the shell's frontend/src/model/avatarHoldAtLoad.ts).
+_AVATAR_FIRST_WORD_WAIT_MS = 10_000
 
 _AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS = (
     f"() => document.querySelector('meta[name=\"{AVATAR_HOLD_POSSIBLE_AT_LOAD_META_TAG}\"]')"
@@ -1613,7 +1624,7 @@ def test_a_desktop_loaded_while_the_welcome_is_unanswered_never_shows_the_avatar
 def test_a_desktop_loaded_once_the_welcome_is_answered_shows_the_avatar_from_its_first_frame(
     tmp_path: Path, page: Page
 ) -> None:
-    page.add_init_script(_RECORD_WHETHER_THE_AVATAR_SHOWS_WHEN_FIRST_DRAWN_SCRIPT)
+    page.add_init_script(_RECORD_WHEN_THE_AVATAR_SHOWS_SCRIPT)
     with running_workspace(tmp_path, is_chat_pinned=True, is_first_run_provider_step_declared=True) as server:
         manager = server.chat_state.agent_manager
         chat_id = ChatId(manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id)
@@ -1625,6 +1636,30 @@ def test_a_desktop_loaded_once_the_welcome_is_answered_shows_the_avatar_from_its
         page.wait_for_function("() => window.__avatarShownWhenFirstDrawn !== null", timeout=15000)
         assert page.evaluate("() => window.__avatarShownWhenFirstDrawn") is True, (
             "the avatar was out of sight when the desktop first drew it, with no welcome left to play"
+        )
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_desktop_loaded_while_the_welcome_is_unanswered_shows_the_avatar_once_a_chat_on_screen_holds_nothing(
+    tmp_path: Path, page: Page
+) -> None:
+    """A desktop that loads while a first-run chat's welcome is unanswered, showing another chat, keeps its avatar
+    out of sight until that chat, which plays no welcome, says it holds nothing, well before the desktop would stop
+    waiting by itself."""
+    page.add_init_script(_RECORD_WHEN_THE_AVATAR_SHOWS_SCRIPT)
+    with running_workspace(tmp_path, is_chat_pinned=True, is_first_run_provider_step_declared=True) as server:
+        manager = server.chat_state.agent_manager
+        manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        finish_provider_step(manager.chat_files_root)
+        _open_fixture_chat(page, server)
+
+        assert page.evaluate(_AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS) == "true"
+        page.wait_for_function("() => window.__avatarShownAt !== null", timeout=15000)
+        assert page.evaluate("() => window.__avatarShownWhenFirstDrawn") is False, (
+            "the avatar showed when the desktop first drew it, before any page had said whether it holds it"
+        )
+        assert page.evaluate("() => window.__avatarShownAt") < _AVATAR_FIRST_WORD_WAIT_MS, (
+            "the avatar stayed out of sight until the desktop stopped waiting, not until the chat said it holds nothing"
         )
 
 
