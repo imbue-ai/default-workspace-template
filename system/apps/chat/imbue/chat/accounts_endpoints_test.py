@@ -304,6 +304,13 @@ def test_a_key_paste_mints_an_account_and_lists_it(tmp_path: Path) -> None:
     assert len(read_index().accounts) == 1
 
 
+def _known_agent_manager(tmp_path: Path) -> AgentManager:
+    """An agent manager over chats under ``tmp_path`` whose agent list is already known."""
+    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
+    agent_manager.note_agent_list_known()
+    return agent_manager
+
+
 def _paste_key(client: FlaskClient, lane_id: str, api_key: str) -> str:
     started = client.post("/api/accounts", json={"lane_id": lane_id, "method_id": "api_key"})
     submitted = client.post(f"/api/accounts/flow/{started.get_json()['flow_id']}", json={"api_key": api_key})
@@ -314,8 +321,7 @@ def _paste_key(client: FlaskClient, lane_id: str, api_key: str) -> str:
 def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_is_listed_as_the_default(
     tmp_path: Path,
 ) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     service = AuthFlowService.create(
         home=None,
         work_dir=tmp_path / "work",
@@ -338,8 +344,7 @@ def test_the_first_account_connected_while_the_first_runs_provider_page_is_owed_
 def test_a_provider_connected_on_the_first_runs_provider_page_leaves_it_up_until_the_owner_leaves_it(
     tmp_path: Path,
 ) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     with _client_for(build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))) as client:
         agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
         assert client.get("/api/first-run/provider-step").get_json() == {"is_pending": True}
@@ -355,8 +360,7 @@ def test_a_provider_connected_before_the_first_runs_provider_page_was_shown_ends
     tmp_path: Path,
 ) -> None:
     """An agent signs a provider in before the owner has seen the provider page: no device is shown the page."""
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))
     agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
     with _client_for(state) as agent:
@@ -452,8 +456,7 @@ def test_the_first_runs_provider_page_is_reported_shown_and_left_with_the_accoun
     tmp_path: Path,
 ) -> None:
     shell = FakeShell()
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
     with _client_for(state) as client:
         # Not owed yet: a page nobody is shown reports nothing.
@@ -477,8 +480,7 @@ def test_the_provider_page_left_with_no_client_named_is_reported_with_none_and_a
     tmp_path: Path,
 ) -> None:
     shell = FakeShell()
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
     bob = RequestIdentity(owner=False, user_id="user-bob-4471", email="bob@example.com")
     visitor = {IDENTITY_HEADER: bob.model_dump_json(exclude_none=True)}
@@ -496,8 +498,7 @@ def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_
     tmp_path: Path,
 ) -> None:
     shell = FakeShell()
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
     with _client_for(state) as client:
         agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
@@ -510,8 +511,7 @@ def test_the_provider_page_shown_is_answered_though_the_account_index_cannot_be_
 
 
 def test_the_provider_step_is_answered_owed_though_the_account_index_cannot_be_read(tmp_path: Path) -> None:
-    agent_manager = AgentManager.build(WebSocketBroadcaster(), chat_files_root=tmp_path / "chats")
-    agent_manager.note_agent_list_known()
+    agent_manager = _known_agent_manager(tmp_path)
     state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path))
     with _client_for(state) as client:
         agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
