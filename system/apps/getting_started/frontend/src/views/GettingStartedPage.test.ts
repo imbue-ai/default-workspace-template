@@ -144,6 +144,24 @@ describe("the Showcase page", () => {
     expect(root.querySelector(".getting-started-coming-soon")).not.toBeNull();
   });
 
+  it("Add to my workspace installs a published app, from its card's pop-over and from its reel", () => {
+    const tracker = showcaseAppRecord("tracker", { kind: "app" });
+    const { root, started, actions } = render([tracker], CATALOG, [showcaseReelRecord("tracker")]);
+    root.querySelector<HTMLElement>(".getting-started-video-cta")!.click();
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="tracker"]')!.click();
+    m.redraw.sync();
+    root.querySelector<HTMLElement>('.modal-card[data-app="tracker"] .new-tab-template-adopt')!.click();
+    expect(started).toEqual([
+      "/install-app https://github.com/someone/tracker",
+      "/install-app https://github.com/someone/tracker",
+    ]);
+    expect(actions).toEqual([
+      ["template_adopted", "tracker"],
+      ["template_opened", "tracker"],
+      ["template_adopted", "tracker"],
+    ]);
+  });
+
   it("shows the apps whether or not the catalog loaded, listing needs only when it did", () => {
     for (const catalog of [{ kind: "loading" }, { kind: "failed" }, { kind: "disabled" }] as TemplateCatalogState[]) {
       const { root } = render(APPS, catalog);

@@ -17,7 +17,7 @@ import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contr
 import type { TemplateCatalogState } from "../models/TemplateCatalog";
 import type { ShowcaseApp, ShowcaseReel } from "./showcaseApps";
 import { SHOWCASE_APPS, SHOWCASE_REELS } from "./showcaseApps";
-import { adoptTemplateUrlMessage, requirementsForRepository } from "./TemplateDetail";
+import { addToWorkspaceMessage, requirementsForRepository } from "./TemplateDetail";
 import { TemplatePopover } from "./TemplatePopover";
 import { ShowcaseSection } from "./TemplateShowcase";
 import { VideoShowcase } from "./VideoShowcase";
@@ -76,7 +76,7 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
           apps,
           onAdd: (app) => {
             attrs.onAction("template_adopted", app.slug);
-            attrs.onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl));
+            attrs.onStartWithText(addToWorkspaceMessage(app));
           },
         }),
       ],

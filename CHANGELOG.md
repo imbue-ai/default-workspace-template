@@ -6,6 +6,10 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+## [minds-v0.11.9] - 2026-12-16
+
+The workspace side of Imbue Studio 0.11.9. A new workspace's welcome offers describing what you want to make, seeing what others have made, or learning about Studio, and the show-around tour is redesigned as nine cards in speech bubbles, run from the onboarding checklist, which now opens once the agent has worked for a while. Chat suggestions are a numbered list above the composer. App pages can ask Imbue Studio in a browser for the microphone, so dictation works there once you allow it. On a phone, the workspace's avatar toggles the chat, and Studio's title bar gets out of the way while an app fills the screen. A failed turn's card moves the chat to another provider as soon as an account is picked. Applying an update builds its frontend bundles ahead of time, so it is no longer rolled back when memory runs low, and an idle workspace uses less CPU. The Datalib app works in a workspace shared under `imbue.space`, and the `datalib` skill installs Datalib 0.63.0.
+
 ### Added
 
 - Added: `create_worker.py switch-account --name <worker>` moves a worker to the lead's account (or `--account <id>`). Workers and leads are addressed by chat id (`lead_agent`, `worker_chat_id`, with the launching agent's own id in `lead_agent_id`), so they still find each other after an account switch, and a handed-off worker stays a worker. An agent moved to another account is told so ("Moved to another account"), along with which of its workers are still on the old account.
@@ -26,6 +30,7 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 - Changed: The `datalib` skill installs Datalib v0.63.0 (was v0.62.0). The search key `node:` is now `under:`, and Google Drive's `captures.native_revision_id` is gone.
 - Changed: Lower idle CPU: the in-container `mngr observe` no longer re-reads every agent every 3 seconds between its 60-second discovery polls.
 - Changed: Type-check ratchets, including the one `build-app` scaffolds, run `ty` 1.0.0 (was 0.0.87).
+- Changed: mngr is pinned to its `minds-v0.11.9` release, the one the 0.11.9 desktop app ships.
 
 ### Fixed
 

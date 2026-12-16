@@ -5,7 +5,9 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable
+from collections.abc import Generator
 from collections.abc import Sequence
+from contextlib import contextmanager
 from datetime import datetime
 from enum import auto
 from pathlib import Path
@@ -89,7 +91,13 @@ class AgentInfo(FrozenModel):
     create_time: datetime | None = Field(default=None, description="When the agent was created, if known")
 
 
-def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
+@contextmanager
+def _open_mngr_context() -> Generator[MngrContext]:
+    """A fresh mngr context for one in-process call, released when the call is over.
+
+    mngr caches provider instances per context for the life of the process, and a cached
+    instance holds its context, so the context's instances are closed before it is dropped.
+    """
     # strict=False: a settings file written for a newer mngr than the one this
     # process imported must degrade to a logged warning, not a parse error. This
     # server re-reads `.mngr/settings.toml` through long-lived in-memory code, so
@@ -102,10 +110,12 @@ def _get_mngr_context() -> tuple[MngrContext, ConcurrencyGroup]:
     try:
         pm = get_or_create_plugin_manager()
         mngr_ctx = load_config(pm, cg, is_interactive=False, strict=False)
-    except BaseException:
+        try:
+            yield mngr_ctx
+        finally:
+            close_provider_instances_for_context(mngr_ctx)
+    finally:
         cg.__exit__(None, None, None)
-        raise
-    return mngr_ctx, cg
 
 
 CompactByNameFn = Callable[[MngrContext, Sequence[AgentName]], Sequence[AgentName]]
@@ -114,20 +124,13 @@ CompactByNameFn = Callable[[MngrContext, Sequence[AgentName]], Sequence[AgentNam
 def compact_stale_agents_if_enabled(names: Sequence[str], compact_by_name: CompactByNameFn) -> list[str]:
     """Compact whichever of the named agents are stale, when the workspace's mngr config has proactive compaction on.
 
-    Returns the names compacted. mngr caches provider instances per context, and this builds a
-    fresh context on every call, so the context's instances are closed before it is dropped.
+    Returns the names compacted.
     """
-    mngr_ctx, cg = _get_mngr_context()
-    try:
+    with _open_mngr_context() as mngr_ctx:
         config = mngr_ctx.get_plugin_config("autocompact", AutoCompactPluginConfig)
         if config.mode != ContextCompactionMode.PROACTIVE_TIMER:
             return []
         compacted = compact_by_name(mngr_ctx, [AgentName(name) for name in names])
-    finally:
-        try:
-            close_provider_instances_for_context(mngr_ctx)
-        finally:
-            cg.__exit__(None, None, None)
     return [str(name) for name in compacted]
 
 
@@ -193,8 +196,7 @@ def discover_agents(
     exclude_filters: tuple[str, ...] = (),
 ) -> list[AgentInfo]:
     """List all mngr-managed agents."""
-    mngr_ctx, cg = _get_mngr_context()
-    try:
+    with _open_mngr_context() as mngr_ctx:
         result = list_agents(
             mngr_ctx=mngr_ctx,
             is_streaming=False,
@@ -203,11 +205,8 @@ def discover_agents(
             provider_names=provider_names,
             error_behavior=ErrorBehavior.CONTINUE,
         )
-    finally:
-        cg.__exit__(None, None, None)
-
-    # Use default host dir from mngr config for local agents
-    default_host_dir = mngr_ctx.config.default_host_dir
+        # Use default host dir from mngr config for local agents
+        default_host_dir = mngr_ctx.config.default_host_dir
 
     agents: list[AgentInfo] = []
     for agent_details in result.agents:
@@ -559,8 +558,7 @@ class MngrMessenger(FrozenModel):
         resolves to exactly the intended agent, never fanning out across same-named agents on other
         hosts. STOPPED agents are auto-started (`is_start_desired=True`).
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
+        with _open_mngr_context() as mngr_ctx:
             if known_locations:
                 attempt = self._send_with_repeats(
                     known_locations, message, mngr_ctx, is_resent_when_unsure, is_taken_back
@@ -574,8 +572,6 @@ class MngrMessenger(FrozenModel):
             if attempt.result.successful_agents:
                 return _delivery_of(attempt)
             return _first_failure(attempt.result)
-        finally:
-            cg.__exit__(None, None, None)
 
     def _send_with_repeats(
         self,
@@ -611,14 +607,11 @@ class MngrMessenger(FrozenModel):
         location miss. It delivers a keystroke rather than text and never auto-starts a
         stopped agent. Returns True when the chord reached the agent.
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
+        with _open_mngr_context() as mngr_ctx:
             if known_locations and self.press(known_locations, key, mngr_ctx).successful_agents:
                 return True
             matches = self.discover(agent_id, mngr_ctx)
             return bool(self.press(matches, key, mngr_ctx).successful_agents)
-        finally:
-            cg.__exit__(None, None, None)
 
     def press_key_reporting_failure(
         self, agent_id: AgentId, key: str, known_locations: Sequence[AgentMatch]
@@ -628,8 +621,7 @@ class MngrMessenger(FrozenModel):
         The agent is looked up again only when it was not at ``known_locations`` (``_is_location_miss``): a key
         the agent refused there is not pressed a second time. Never auto-starts a stopped agent.
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
+        with _open_mngr_context() as mngr_ctx:
             if known_locations:
                 result = self.press(known_locations, key, mngr_ctx)
                 if result.successful_agents:
@@ -638,8 +630,6 @@ class MngrMessenger(FrozenModel):
                     return _first_failure(result)
             result = self.press(self.discover(agent_id, mngr_ctx), key, mngr_ctx)
             return None if result.successful_agents else _first_failure(result)
-        finally:
-            cg.__exit__(None, None, None)
 
     def request_compaction(self, agent_id: AgentId, instructions: str | None) -> None:
         """Have mngr compact the agent with ``agent_id`` now, through the same request the idle sweep makes.
@@ -648,24 +638,18 @@ class MngrMessenger(FrozenModel):
         not idle, else with mngr's own words when the request fails. Raises mngr's
         ``AgentNotFoundError`` when mngr no longer lists the agent.
         """
-        mngr_ctx, cg = _get_mngr_context()
-        try:
-            self.compact(agent_id, instructions, mngr_ctx)
-        except AgentNotFoundError:
-            raise
-        except (MngrError, OSError) as e:
-            raise SendFailedError(str(e)) from e
-        finally:
+        with _open_mngr_context() as mngr_ctx:
             try:
-                close_provider_instances_for_context(mngr_ctx)
-            finally:
-                cg.__exit__(None, None, None)
+                self.compact(agent_id, instructions, mngr_ctx)
+            except AgentNotFoundError:
+                raise
+            except (MngrError, OSError) as e:
+                raise SendFailedError(str(e)) from e
 
 
 def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, OnlineHostInterface], None]) -> None:
     """Find the named agent, bring its host up, and run ``start`` on it, in the mngr context every in-process call here loads."""
-    mngr_ctx, cg = _get_mngr_context()
-    try:
+    with _open_mngr_context() as mngr_ctx:
         host_ref, agent_ref = find_one_agent(AgentAddress(agent=AgentName(agent_name)), mngr_ctx)
         agent, host = resolve_to_started_host_and_agent(
             host_ref=host_ref,
@@ -674,8 +658,6 @@ def _start_agent_by_name(agent_name: str, start: Callable[[AgentInterface, Onlin
             mngr_ctx=mngr_ctx,
         )
         start(agent, host)
-    finally:
-        cg.__exit__(None, None, None)
 
 
 def start_agent(agent_name: str) -> None:
