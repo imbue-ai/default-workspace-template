@@ -1452,7 +1452,7 @@ def test_in_a_tab_of_its_own_a_page_leaves_fields_links_and_text_to_the_browsers
                     "afterbegin",
                     '<p id="words" style="width: 400px">Some words</p>' +
                         '<a id="docs" href="https://example.com/docs">docs</a>' +
-                        '<div style="user-select: none"><span id="label">A label</span></div>',
+                        '<div style="user-select: none"><span id="label">Label</span></div>',
                 );
                 window.__rightClicks = [];
                 window.addEventListener("contextmenu", (event) => {
