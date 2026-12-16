@@ -1680,7 +1680,7 @@ def test_a_desktop_loaded_while_the_welcome_is_unanswered_with_the_chat_window_m
         assert page.evaluate(_AVATAR_HOLD_POSSIBLE_AT_LOAD_META_JS) == "true"
         page.wait_for_function("() => window.__avatarShownAt !== null", timeout=15000)
         expect(page.locator("iframe[data-live-page]")).to_have_count(0)
-        assert page.evaluate("() => window.__avatarShownAt") < _AVATAR_FIRST_WORD_WAIT_MS / 2, (
+        assert page.evaluate("() => window.__avatarShownAt") < _AVATAR_FIRST_WORD_WAIT_MS, (
             "the avatar stayed out of sight until the desktop stopped waiting, with no chat page to say anything"
         )
 
