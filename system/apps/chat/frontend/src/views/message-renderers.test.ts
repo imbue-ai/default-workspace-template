@@ -804,7 +804,7 @@ describe("the failed-turn card's switch button", () => {
     expect(takeChooserAccountId()).toBeNull();
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
   });
 
   it("signs the chat's own account in again in place while the account list has not loaded", () => {
@@ -828,7 +828,7 @@ describe("the failed-turn card's switch button", () => {
 
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
     expect(startChatOnAccount).not.toHaveBeenCalled();
     expect(isProviderChooserOpen()).toBe(false);
   });
@@ -848,7 +848,7 @@ describe("the failed-turn card's switch button", () => {
     expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
   });
 
   it.each([
@@ -871,7 +871,7 @@ describe("the failed-turn card's switch button", () => {
       expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
       pickAccount(ANTHROPIC_ID);
 
-      expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+      expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
     },
   );
 
