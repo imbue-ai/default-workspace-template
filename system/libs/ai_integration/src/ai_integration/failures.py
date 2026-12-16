@@ -104,7 +104,6 @@ _PROVIDER_FAULT_KINDS: Final = frozenset(
     {AIFailureKind.API_ERROR, AIFailureKind.OVERLOADED}
 )
 
-# The 401 a status-only failure carries for a refused credential.
 _UNAUTHORIZED_STATUS: Final = 401
 
 # Anthropic's wording for a conversation too long for the model: the API refuses it as an ordinary
