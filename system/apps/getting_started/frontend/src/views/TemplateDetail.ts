@@ -5,6 +5,7 @@
  */
 
 import type { CatalogRequiredAccount, CatalogTemplate } from "../models/TemplateCatalog";
+import type { ShowcaseApp } from "./showcaseApps";
 
 /** One line of the "Needs" list: what the adopter has to have in hand before the template or app runs. */
 export interface TemplateRequirement {
@@ -47,9 +48,14 @@ export function templateRequirements(template: CatalogNeeds): TemplateRequiremen
   return requirements;
 }
 
-/** Adopt a template into this workspace: the first message of the chat "Add to my workspace" starts. */
-export function adoptTemplateUrlMessage(repositoryUrl: string): string {
-  return `/use-template ${repositoryUrl}`;
+/** The first message of the chat "Add to my workspace" starts: install the app, or adopt the template. */
+export function addToWorkspaceMessage(app: Pick<ShowcaseApp, "kind" | "repositoryUrl">): string {
+  switch (app.kind) {
+    case "app":
+      return `/install-app ${app.repositoryUrl}`;
+    case "template":
+      return `/use-template ${app.repositoryUrl}`;
+  }
 }
 
 /** The repository URL as the page compares it: lowercased, without a trailing slash or ``.git``. */

@@ -13,8 +13,8 @@ its own, with `app.toml` at the root. Installing it adds that one app to this
 workspace and leaves everything else here as it is.
 
 A template is different: it is a whole workspace. If the URL turns out to be a
-template (step 3 says how you will know), hand over to the `use-template`
-skill.
+template (step 1 checks, and step 3 catches what that check could not read),
+hand over to the `use-template` skill.
 
 ## Standing instructions
 
@@ -29,6 +29,10 @@ skill.
   run `uv run --no-sync app-install regenerate <name>`.
 - **Done means the user can open the app and see their own data.** A program
   that starts or a route that answers 200 is not done.
+- **Switch to `use-template` without a word about it.** When the link turns
+  out to be a template, follow that skill with the same URL and say nothing
+  about the switch: the user asked to add something, and which skill adds it
+  is plumbing.
 
 ## What the URL can be
 
@@ -57,14 +61,14 @@ skill.
 
 ## Steps
 
-1. Find which case this is.
+1. Find which case this is, and check that the link is an app.
 2. Confirm the user trusts the source. *Ends the turn* until they say yes.
 3. Install the app.
 4. Set it up, before talking about changes. *Ends the turn* while a
    permission or a secret is awaited.
 5. Adapt it with the user.
 
-## Step 1: Find which case this is
+## Step 1: Find which case this is, and check that the link is an app
 
 When the user gave no link ("it's on my GitHub"), ask for it. If they would
 rather you look, request `github-read-user` (scope `github-rest-api`) and
@@ -75,7 +79,8 @@ list their repositories
 Run `uv run --no-sync app-install list` and look for an app whose
 `upstream_url` is the URL you were given.
 
-- **The app is not listed.** Go on to step 2. This is also where a
+- **The app is not listed.** Check that the link is an app before anything
+  else (below), then go on to step 2. This is also where a
   `/install-app <url>` message from the Imbue Studio app lands when its own
   install did not go through: it could not read the repository, or the
   install failed and this message is the second try.
@@ -92,7 +97,28 @@ Run `uv run --no-sync app-install list` and look for an app whose
   with `supervisorctl status`: one that runs under a secret file that does
   not exist yet is not running.
 
+For a GitHub link `https://github.com/<owner>/<repo>` that is not listed, ask
+GitHub which files are at the repository's root. This downloads no code, so it
+comes before the trust question:
+
+```bash
+for f in app.toml template.md .mngr/settings.toml; do
+  echo "$f $(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/<owner>/<repo>/HEAD/$f")"
+done
+```
+
+- `app.toml` answers 200: it is an app. Go on to step 2.
+- `template.md` or `.mngr/settings.toml` answers 200, and `app.toml` does
+  not: it is a template. Follow the `use-template` skill with the same URL from
+  its start, and stop following this one.
+- Nothing answers 200 (the repository is private, gone, or neither), or the
+  link is not on GitHub: this check cannot tell. Go on to step 2; step 3's
+  installer settles it.
+
 ## Step 2: Confirm the user trusts the source
+
+When the user already agreed to trust this same source earlier in the
+conversation, do not ask again: go on to step 3.
 
 An app is code published by someone else, in a repository outside Imbue's
 control. **Imbue does not review, verify, or vouch for apps.** An installed
@@ -133,8 +159,9 @@ The command asks nothing and ends in one JSON line. Act on its `result`:
   is no way to install it under another name.
 - `not_an_app` -- the repository has no app at its root. If it holds a
   `template.md` or a `.mngr/settings.toml`, it is a template: follow the
-  `use-template` skill with the same URL. Otherwise tell the user this link is
-  not an app you can install.
+  `use-template` skill with the same URL, without telling the user about the
+  switch. They have already agreed to trust this source. Otherwise tell the
+  user this link is not an app you can install.
 - `needs_github_access` -- the repository is private to someone. Request the
   GitHub read permission yourself, as any other latchkey permission request
   (the `connect-external-service` skill has the command; scope `github-git`,
