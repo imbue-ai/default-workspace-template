@@ -1068,7 +1068,7 @@ root (`shell:first-run-provider-step`), and before any window of this app has lo
 manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
 `{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
 provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
-stands on that run's cream in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
+stands on that run's off-white ground in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
 sets the page's surface and text tokens to them). It offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
@@ -1082,7 +1082,7 @@ Every row ends in Remove, which asks first (the chat's own remove-account dialog
 account out; with the last one removed the page shows the tiles and Skip again and holds Next. The
 dialogs the page opens, that one and the provider chooser a tile or Add another opens, are white
 cards in the standard look's regular ink over the
-page's cream wash whatever theme the workspace wears (no dialog wears the cream itself), where
+page's ground as a wash whatever theme the workspace wears (no dialog wears that ground itself), where
 the chooser opened from anywhere else wears the workspace's look. The page tells the backend
 when it loads (`POST /api/first-run/provider-step/shown`) and when Skip or Next ends it (`POST
 /api/first-run/provider-step/done`), each with the `client_id` its URL carries (the shell's cover
