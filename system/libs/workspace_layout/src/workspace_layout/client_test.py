@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -266,6 +267,23 @@ def test_a_shell_that_cannot_be_reached_raises_unreachable(loopback_shell: Loopb
         client.show(_SHOW)
     with pytest.raises(ShellUnreachableError):
         client.connected_clients()
+
+
+def test_an_op_waits_out_the_op_timeout_while_a_read_gives_up_at_the_request_timeout(silent_shell_url: str) -> None:
+    client = ShellLayoutClient(
+        shell_url=silent_shell_url, requester=_REQUESTER, timeout_seconds=0.1, op_timeout_seconds=0.5
+    )
+
+    read_started_at = time.monotonic()
+    with pytest.raises(ShellUnreachableError, match="timed out"):
+        client.desktops()
+    read_elapsed = time.monotonic() - read_started_at
+    op_started_at = time.monotonic()
+    with pytest.raises(ShellUnreachableError, match="timed out"):
+        client.show(_SHOW)
+    op_elapsed = time.monotonic() - op_started_at
+
+    assert read_elapsed < 0.5 <= op_elapsed
 
 
 def test_a_shell_url_without_a_scheme_raises_unreachable() -> None:

@@ -106,8 +106,18 @@ class RecurrenceRecipe(FrozenModel):
     """What the chat app needs to create a recurrence's agent."""
 
     title: str = Field(description="The chat's title")
-    template: CreateTemplate = Field(description="The create template the agent is built from")
+    template: CreateTemplate = Field(
+        description="The create template the agent is built from; a worker's template is a handoff's alone"
+    )
     labels: dict[str, str] = Field(description="The labels the agent carries beside the ones the chat app sets")
+
+    @model_validator(mode="after")
+    def _check_the_template_is_not_a_workers(self) -> Self:
+        if self.template is CreateTemplate.WORKER:
+            raise InvalidRecurringChatsError(
+                f"a recurrence's agent is built from the chat or automation template, not {self.template.value!r}"
+            )
+        return self
 
 
 class FailedRecurrenceAnswer(FrozenModel):

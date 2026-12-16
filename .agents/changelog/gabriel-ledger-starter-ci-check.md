@@ -1,0 +1,1 @@
+A note written into a workspace's own `docs/VERSION_HISTORY.md` no longer fails update-self's built-in tests on every run (the nightly check-up and the update test gate). The check that the ledger starter matches the template's shipped file now runs only in the template's CI.

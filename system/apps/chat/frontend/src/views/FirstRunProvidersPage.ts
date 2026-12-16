@@ -265,7 +265,7 @@ export function FirstRunProvidersPage(): m.Component<FirstRunProvidersPageAttrs>
       const removal = accounts.find((account) => account.id === removalAccountId) ?? null;
       return m("div", { id: "first-run-providers", class: "first-run-page" }, [
         m("div", { class: "my-auto flex w-full max-w-[640px] flex-col" }, [
-          m("h1", { class: "first-run-headline text-center type-display text-balance" }, FIRST_RUN_PROVIDERS_TITLE),
+          m("h1", { class: "first-run-headline text-center text-balance" }, FIRST_RUN_PROVIDERS_TITLE),
           m("p", { class: "first-run-lead mt-2 text-center font-regular" }, FIRST_RUN_PROVIDERS_LINE),
           m(
             "div",

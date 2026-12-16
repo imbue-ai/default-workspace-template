@@ -1640,6 +1640,7 @@ describe("windows", () => {
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual([]);
@@ -1659,6 +1660,7 @@ describe("windows", () => {
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
@@ -1676,6 +1678,7 @@ describe("windows", () => {
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: (id) => id === "win-1",
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
@@ -1723,6 +1726,7 @@ describe("windows", () => {
       requestClose: () => undefined,
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
@@ -1742,6 +1746,7 @@ describe("windows", () => {
       greetAll: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "on" }), appRecord("notes")]);
     resent.length = 0;
@@ -3423,6 +3428,45 @@ describe("a page the shell asks for by a message's type", () => {
     ]);
     expect(store.getState().layout).toEqual(layoutBefore);
     expect(notices()).toEqual([]);
+  });
+
+  it("has the page layer leave the keyboard where it is from before the relay is sent until it settles with the windows shown", async () => {
+    // Docs takes the message at a route of its own, and so shows no window for it.
+    api.apps = [
+      appRecord("docs", { message_handlers: [{ type: SHOW_TYPE, path: "/hook", show: null }] }),
+      SHOWING_APP,
+    ];
+    const store = await startedStore();
+    api.relayDeliveries = [
+      { app: "notes", window_id: "win-2", has_no_desktop_window: false },
+      { app: "docs", window_id: null, has_no_desktop_window: false },
+    ];
+    const relayedWhenAsked: number[] = [];
+    const showingApps: ReadonlySet<string>[] = [];
+    const shows: Promise<readonly string[]>[] = [];
+    store.setPageDriver({
+      reload: () => undefined,
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+      greetAll: () => undefined,
+      leaveKeyboardWhileShowing: (apps, shown) => {
+        relayedWhenAsked.push(api.relayedMessages.length);
+        showingApps.push(apps);
+        shows.push(shown);
+      },
+    });
+
+    await store.showRegisteredPage(SHOW_TYPE);
+
+    expect(relayedWhenAsked).toEqual([0]);
+    expect(showingApps).toEqual([new Set(["notes"])]);
+    expect(await shows[0]).toEqual(["win-2"]);
+    // A message a page or the chrome sent is somebody asking: it takes the keyboard as any raise does.
+    await store.relayEmbedderMessage({ type: SHOW_TYPE }, "docs");
+    expect(shows).toHaveLength(1);
   });
 
   it("has the shell start a stopped app before the page shows, which a message a page or the chrome sent never does", async () => {
@@ -5271,6 +5315,7 @@ describe("the phone layout", () => {
       requestClose: () => undefined,
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onConnected();
     socket.deliver().onConnected();
@@ -5291,6 +5336,7 @@ describe("the phone layout", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onConnected();
     store.onVisibilityChange(false);
