@@ -23,6 +23,8 @@ it shares with the user's own chats.
 | `agy` on a Google sign-in | The Google AI plan's quota (per token at Cloud API prices, on a Cloud project's Pay As You Go) | Yes |
 | Gemini API key (direct or through a proxy; litellm, or `agy` on the key) | Pay-per-token Gemini API account of the key's project; through a proxy, the account the proxy calls Google on | No |
 | Interactive Antigravity chat | The Google AI plan's quota on a sign-in; on a key, the same account as the Gemini API key row | -- |
+| `grok -p` on a Grok Build sign-in | The plan's usage limits | Yes |
+| Interactive Grok chat | The plan's usage limits | -- |
 | `pi` on an Opencode Go key | The Opencode Go subscription (then its pay-as-you-go balance, once Extra Usage is on) | Yes |
 | `pi` on OpenRouter or a per-token key added through the API key option | Pay-per-token account at that provider | No |
 | `pi` on a coding or token plan key (ZAI Coding Plan, Kimi For Coding, Qwen Token Plan, Xiaomi MiMo Token Plan) | That plan's quota | Yes, with pi chats on the same key |
@@ -81,7 +83,8 @@ file the user can, and `codex exec` has no system prompt option, so `system`
 only leads the prompt. Untrusted input therefore goes to an account whose
 completion has no tools. `complete()` on a Google sign-in is likewise an agent
 turn, since it runs agy; on a Gemini API key it calls the Gemini API through
-litellm, with no tools. See [providers.md](providers.md).
+litellm, with no tools. `complete()` on a Grok sign-in runs `grok -p` from an
+empty directory with no tools for one turn. See [providers.md](providers.md).
 
 ## Credential resolution
 
@@ -124,8 +127,9 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   `codex exec` runs with that config ignored, so it is given the endpoint as
   `-c openai_base_url=...`. A `config.toml` that cannot be read, or names
   something that is not an http(s) URL, makes the account unusable. A ChatGPT
-  sign-in is only ever used by `codex exec`, with `CODEX_HOME` set to the
-  account folder; the library never reads its tokens or its endpoint.
+  sign-in is only ever used by `codex exec`, and by `codex app-server` asked
+  for the account's models, with `CODEX_HOME` set to the account folder; the
+  library never reads its tokens or its endpoint.
 - **Google.** The account folder holds a sign-in
   (`.gemini/antigravity-cli/antigravity-oauth-token`) or a Gemini API key
   (`gemini_api_key`); the sign-in outranks the key, and an account with neither
@@ -139,6 +143,13 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   (`GOOGLE_APPLICATION_CREDENTIALS`, `AGY_ADC_AUTH`, `CLOUDSDK_*`), Vertex and
   Cloud project settings (`GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
   ...), and agy's enterprise AI API Gateway (`AGY_LLM_GATEWAY_*`).
+- **Grok.** The account folder holds grok's `auth.json`; without it the
+  account is signed out. `grok -p` runs with `GROK_AUTH_PATH` naming that file,
+  which grok reads and refreshes in place, `GROK_HOME` set to a temporary folder
+  holding a copy of the account's `config.toml`, `GROK_SIGN_IN_CHOOSER=false`
+  so a pasted key saved with the sign-in does not sign in, and without the
+  calling process's `XAI_API_KEY` or any `GROK_*` or `CURSOR_*` variable, any of
+  which would give grok another key, sign-in, endpoint or setting.
 - **Opencode Go, OpenRouter and the API key option.** The account folder is
   pi's config directory, and its `auth.json` holds one key under pi's provider
   id. `pi` runs with `PI_CODING_AGENT_DIR` set to the folder, `--provider` and
@@ -154,8 +165,8 @@ takes the account from the calling process's `CLAUDE_CONFIG_DIR`,
   workspace's default Anthropic account.
 - A call that cannot be made fails with a typed error (`NoUsableAccountError`,
   `UnsupportedProviderError`, `AccountAndProviderBothNamedError`,
-  `EmptySystemPromptError`, `ModelRequiredError`, `ProviderCallError`,
-  `ProviderTimeoutError`) rather than hanging.
+  `EmptySystemPromptError`, `UnknownEffortError`, `ModelRequiredError`,
+  `ProviderCallError`, `ProviderTimeoutError`) rather than hanging.
 
 ## The mngr `claude -p` session-hook bug
 
@@ -164,7 +175,7 @@ stop/readiness hooks are guarded on that variable. A child `claude -p` that
 inherits it looks like the managed session and trips those hooks. The
 `claude_p.py` helper unsets `MAIN_CLAUDE_SESSION_ID` in the child environment,
 which neutralizes them. The library does the same for `claude -p`, and runs
-`codex exec`, `agy` and `pi` without `MNGR_AGENT_STATE_DIR`, so no child is
+`codex exec`, `agy`, `grok` and `pi` without `MNGR_AGENT_STATE_DIR`, so no child is
 taken for the agent that started it -- one reason to call the library rather
 than shelling out to a CLI yourself.
 
@@ -180,8 +191,8 @@ scaling a flow.
 `CODEX_API_KEY` in a `codex exec` process's environment (not `OPENAI_API_KEY`)
 silently switches it to API billing on that key, whatever the account folder
 holds. The library removes `CODEX_API_KEY`, `OPENAI_API_KEY` and
-`CODEX_ACCESS_TOKEN` from the codex child's environment, so only the account
-folder decides how a codex call is billed.
+`CODEX_ACCESS_TOKEN` from the environment of every codex it runs, so only the
+account folder decides how a codex call is billed.
 
 A provider key in a `pi` child's environment (`GROQ_API_KEY`,
 `ANTHROPIC_API_KEY`, ...) can take the call off the account, and

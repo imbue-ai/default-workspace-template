@@ -44,17 +44,12 @@ def test_key_provider_ids_are_unique_within_an_account_type() -> None:
         assert len(ids) == len(set(ids)), account_type.id
 
 
-def test_every_ai_provider_is_an_account_type_and_grok_is_the_only_one_code_cannot_call() -> (
-    None
-):
-    assert {account_type.id for account_type in ACCOUNT_TYPES} - {
+def test_code_can_call_every_account_type() -> None:
+    assert {account_type.id for account_type in ACCOUNT_TYPES} == {
         provider.value for provider in AIProvider
-    } == {"grok"}
+    }
     assert SUPPORTED_PROVIDER_BY_LANE == {
         provider.value: provider for provider in AIProvider
-    }
-    assert set(SUPPORTED_PROVIDER_BY_LANE) <= {
-        account_type.id for account_type in ACCOUNT_TYPES
     }
 
 

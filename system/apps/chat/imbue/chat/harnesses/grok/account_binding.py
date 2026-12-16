@@ -4,32 +4,23 @@ import os
 from pathlib import Path
 from typing import Final
 
+from ai_integration.grok_exec import GROK_AUTH_FILENAME
+from ai_integration.grok_exec import GROK_AUTH_PATH_ENV_VAR
+from ai_integration.grok_exec import is_ambient_grok_variable
+
 from imbue.chat.harnesses.account_binding import AccountBinding
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.account_binding import DefaultCreateBinding
-from imbue.imbue_common.pure import pure
 from imbue.mngr_grok.grok_config import build_pinned_grok_environment
 from imbue.mngr_grok.grok_config import write_pinned_grok_home_config
 
-# The credential file grok reads and refreshes, in place of the one in its home.
-GROK_AUTH_PATH_ENV_VAR: Final = "GROK_AUTH_PATH"
-AUTH_FILENAME: Final = "auth.json"
 # Off, `grok login` shows no menu and prints Cursor's sign-in page.
 _SIGN_IN_CHOOSER_ENV_VAR: Final = "GROK_SIGN_IN_CHOOSER"
 _NO_OPEN_BROWSER_ENV_VAR: Final = "NO_OPEN_BROWSER"
-# grok takes a key from XAI_API_KEY, and credentials, endpoints and config from its GROK_* and CURSOR_* variables.
-_XAI_API_KEY_ENV_VAR: Final = "XAI_API_KEY"
-_AMBIENT_ENV_VAR_PREFIXES: Final = ("GROK_", "CURSOR_")
-
-
-@pure
-def is_ambient_grok_variable(name: str) -> bool:
-    """Whether grok would read the server's own variable ``name`` in place of an account's credential or config."""
-    return name == _XAI_API_KEY_ENV_VAR or name.startswith(_AMBIENT_ENV_VAR_PREFIXES)
 
 
 def _auth_path(account_dir: Path) -> Path:
-    return account_dir / AUTH_FILENAME
+    return account_dir / GROK_AUTH_FILENAME
 
 
 class GrokAccountBinding(AccountBinding):

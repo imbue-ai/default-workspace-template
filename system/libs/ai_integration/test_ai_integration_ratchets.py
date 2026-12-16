@@ -35,7 +35,11 @@ def test_prevent_global_keyword() -> None:
 
 
 def test_prevent_bare_print() -> None:
-    rc.check_bare_print(_DIR, snapshot(16))
+    rc.check_bare_print(
+        _DIR,
+        snapshot(0),
+        excluded_patterns=("ai_test.py", "claude_p_test.py", "testing.py"),
+    )
 
 
 # Exception handling

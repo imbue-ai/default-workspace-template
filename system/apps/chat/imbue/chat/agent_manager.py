@@ -7148,7 +7148,7 @@ class AgentManager:
 
     def resolve_chat_account_binding(self, chat_id: ChatId) -> ChatAccountBinding | None:
         """The harness and account folder a chat runs on, or is being created on; None for a chat this app does
-        not know, or whose account is gone.
+        not know, a room, a chat from before accounts, or one whose account is gone.
 
         Known as soon as a create starts, before mngr lists the agent, so a question about the
         chat can go to its account while the create is still running.
@@ -7162,8 +7162,7 @@ class AgentManager:
             return None
         account_id = account_id_of(agent_info.harness, agent_info.labels)
         if account_id is None:
-            # A chat from before accounts runs on the config dir its env file names.
-            return ChatAccountBinding(harness=agent_info.harness, account_dir=agent_info.claude_config_dir)
+            return None
         return self._account_binding(chat_id, account_id)
 
     def _account_binding(self, chat_id: ChatId, account_id: str) -> ChatAccountBinding | None:

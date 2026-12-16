@@ -5,22 +5,16 @@ account-derived (subscription tier), so -- unlike a static catalog -- there is n
 an account until a codex signed in AS that account has been asked. The switch dialog needs exactly
 that for an account the chat is not on yet: a rebind's destination, or a handoff's.
 
-So the account is asked directly. ``CODEX_HOME`` IS the account folder -- that is the account
-binding's own scope (:class:`~imbue.chat.harnesses.codex.account_binding.CodexAccountBinding`) -- so
-a ``codex app-server`` launched against it is a fully bound codex. It answers ``model/list`` after
-the ``initialize`` handshake alone: that call is account-scoped and binds no thread, so the probe
-needs no agent, no tmux session and no conversation.
+So the account is asked directly, through ai_integration's probe of a ``codex app-server`` whose
+``CODEX_HOME`` is the account folder. The two accounts of one provider genuinely differ (one offered a
+model and a service tier the other did not), which is why an agent of a DIFFERENT account is not an
+acceptable stand-in.
 
-Measured against codex-cli 0.154.0: the whole exchange takes well under a second, and the two
-accounts of one provider genuinely differ (one offered a model and a service tier the other did
-not), which is why an agent of a DIFFERENT account is not an acceptable stand-in.
-
-The daemon is spawned into a ConcurrencyGroup owned by this call and torn down before it returns,
-so no probe outlives the request that asked.
+Other questions for the account's own codex (its connected apps) go through ``ask_codex_account``: a
+daemon spawned into a ConcurrencyGroup owned by the call and torn down before it returns.
 """
 
 import os
-import threading
 import time
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -28,7 +22,10 @@ from pathlib import Path
 from typing import Final
 from typing import TypeVar
 
+from ai_integration.codex_models import CodexModelProbeError
+from ai_integration.codex_models import probe_codex_model_entries
 from loguru import logger as _loguru_logger
+from pydantic import ValidationError
 
 from imbue.chat.harnesses.codex.account_binding import CodexAccountBinding
 from imbue.concurrency_group.concurrency_group import ConcurrencyExceptionGroup
@@ -39,7 +36,6 @@ from imbue.mngr_codex.app_server_client import CodexAppServerClient
 from imbue.mngr_codex.app_server_client import CodexAppServerError
 from imbue.mngr_codex.app_server_client import CodexModel
 from imbue.mngr_codex.app_server_client import connect_app_server_transport
-from imbue.mngr_codex.codex_config import get_codex_app_server_socket_path
 
 logger = _loguru_logger
 
@@ -55,14 +51,6 @@ _PROBE_TIMEOUT_SECONDS: Final[float] = 30.0
 # and a codex that reads one answers for THAT key rather than for the folder we are asking about,
 # which is the one thing this probe must never do. Same reasoning as the signed-in probe's.
 _AMBIENT_AUTH_KEYS: Final[frozenset[str]] = frozenset(("OPENAI_API_KEY",))
-# One probe of a given account at a time. The socket path is a hash of the account folder, so every
-# probe of one account wants the same one: overlapping probes (two switch dialogs opened on the same
-# account, each served by its own thread of the threaded WSGI server) would unlink each other's live
-# socket and launch two daemons on one listen address, leaving both pickers waiting on a path that no
-# longer exists. Keyed by the resolved folder, and never evicted -- an account is probed by the one
-# server process, and there are a handful of them.
-_PROBE_LOCKS_BY_ACCOUNT_DIR: Final[dict[Path, threading.Lock]] = {}
-_PROBE_LOCKS_GUARD: Final[threading.Lock] = threading.Lock()
 
 
 class AccountModelProbeError(RuntimeError):
@@ -70,12 +58,6 @@ class AccountModelProbeError(RuntimeError):
 
 
 _AnswerT = TypeVar("_AnswerT")
-
-
-def _probe_lock(account_dir: Path) -> threading.Lock:
-    """The lock that admits one probe of ``account_dir`` at a time."""
-    with _PROBE_LOCKS_GUARD:
-        return _PROBE_LOCKS_BY_ACCOUNT_DIR.setdefault(account_dir.resolve(), threading.Lock())
 
 
 def codex_account_environment(account_dir: Path) -> dict[str, str]:
@@ -114,13 +96,12 @@ def probe_codex_account_models(account_dir: Path) -> tuple[CodexModel, ...]:
 
     Raw entries, not mapped options: the caller persists exactly what the daemon said, so a later
     change to the mapping needs no second probe.
-
-    One probe of an account at a time; a concurrent caller waits its turn and then runs its own.
     """
-    with _probe_lock(account_dir):
-        return ask_codex_account(
-            account_dir, get_codex_app_server_socket_path(account_dir), lambda client: client.model_list()
-        )
+    try:
+        entries = probe_codex_model_entries(account_dir)
+        return tuple(CodexModel.model_validate(entry) for entry in entries)
+    except (CodexModelProbeError, ValidationError) as e:
+        raise AccountModelProbeError(f"could not ask the codex account at {account_dir} for its models: {e}") from e
 
 
 def _remove_socket(socket_path: Path) -> None:
@@ -148,8 +129,7 @@ def ask_codex_account(
     """Launch a codex bound to ``account_dir`` on ``socket_path``, hand ``ask`` its initialized client, and tear it down.
 
     ``config_overrides`` are ``key=value`` settings for this one daemon, over the account folder's own config.
-    Raises :class:`AccountModelProbeError`. Two daemons cannot share a socket path, so a caller that uses the
-    account's own (``get_codex_app_server_socket_path``) holds its probe lock.
+    Raises :class:`AccountModelProbeError`. Two daemons cannot share a socket path.
     """
     _remove_socket(socket_path)
     override_arguments = [argument for override in config_overrides for argument in ("-c", override)]

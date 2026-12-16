@@ -86,10 +86,10 @@ from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.message_display import ACCOUNT_SWITCH_NOTE_TAG
-from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
+from imbue.chat.mock_completion_test import ScriptedCompletion
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.primitives import CHAT_APP_NAME
 from imbue.chat.primitives import ChatId
@@ -662,8 +662,8 @@ def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_
         f'<suggestion recommended="true">{label}</suggestion>' if index == 0 else f"<suggestion>{label}</suggestion>"
         for index, label in enumerate(generated_labels)
     )
-    completion = ScriptedOneShotCompletion([answer])
-    install_suggestion_generator(state, lambda _harness: completion, InlineExecutor())
+    completion = ScriptedCompletion([answer])
+    install_suggestion_generator(state, completion, InlineExecutor())
     assert state.suggestion_generator is not None
     _open_fixture_chat(page, e2e_server)
     chat = _chat(page)

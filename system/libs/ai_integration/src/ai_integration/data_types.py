@@ -10,9 +10,22 @@ class AIProvider(StrEnum):
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
     GOOGLE = "google"
+    GROK = "grok"
     OPENCODE_GO = "opencode-go"
     OPENROUTER = "openrouter"
     API_KEY = "api-key"
+
+
+class AIEffort(StrEnum):
+    """How hard the model thinks before it answers, cheapest first; a call runs at the level asked, else the next one up its provider takes, else the highest."""
+
+    OFF = "off"
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    XHIGH = "xhigh"
+    MAX = "max"
 
 
 class AIBilling(StrEnum):
@@ -98,6 +111,10 @@ class AIResult(BaseModel):
     )
     raw: dict[str, object] = Field(
         description="What the provider's CLI or API returned, verbatim"
+    )
+    effort: AIEffort | None = Field(
+        default=None,
+        description="The effort level the call sent, the one passed moved to a level the provider takes; the provider's CLI can still change it for its model. None when the call sent none",
     )
 
     @model_validator(mode="after")

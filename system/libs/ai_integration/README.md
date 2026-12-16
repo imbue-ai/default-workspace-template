@@ -1,15 +1,15 @@
 # ai_integration
 
-Calls a model from code on one of the workspace's signed-in AI accounts: Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, or a key added through the API key option.
+Calls a model from code on one of the workspace's signed-in AI accounts: Anthropic, OpenAI, Gemini, Grok, Opencode Go, OpenRouter, or a key added through the API key option.
 The `use-ai-integration` skill is the guide to using it: which account a call runs on, what each account type supports, and how calls are billed.
 
 | Module | What it holds |
 | --- | --- |
 | `ai_integration.ai` | `complete()`, `run_task()`, `list_accounts()`, `list_providers()` and `pin_anthropic_key()` |
-| `ai_integration.data_types` | The result and listing models (`AIResult`, `AIUsage`, `AIAccountListing`, `AIProviderListing`) and the `AIProvider` and `AIBilling` values |
+| `ai_integration.data_types` | The result and listing models (`AIResult`, `AIUsage`, `AIAccountListing`, `AIProviderListing`) and the `AIProvider`, `AIBilling` and `AIEffort` values |
 | `ai_integration.errors` | `AICallError` and its subclasses |
 
-The other modules are the pieces behind them: the account types (`account_types`), the account index (`account_index`), the account and credential reader (`ai_accounts`), a call on one account (`account_calls`), one runner per CLI (`claude_p`, `codex_exec`, `agy_exec`, `pi_exec`), and the litellm call on an Anthropic, OpenAI or Gemini API key (`litellm_call`).
+The other modules are the pieces behind them: the account types (`account_types`), the account index (`account_index`), the account and credential reader (`ai_accounts`), a call on one account (`account_calls`), the effort levels each way of calling a model takes (`effort`), a codex account's model list and the model a ChatGPT completion runs on (`codex_models`), one runner per CLI (`claude_p`, `codex_exec`, `agy_exec`, `grok_exec`, `pi_exec`), and the litellm call on an Anthropic, OpenAI or Gemini API key (`litellm_call`).
 An app imports only those three; the other modules change from one template release to the next.
 Importing `ai_integration.ai` loads pydantic, imbue-common's model base and the standard library; litellm and openai are imported by a call on an API key.
 
@@ -30,7 +30,7 @@ So the public names of `ai_integration.ai`, `ai_integration.data_types` and `ai_
 ## The account index
 
 `ai_integration.account_index` holds the account index the chat app writes, `.minds/accounts/index.json`: its models, its one reader, where the accounts live, each account's label (`Anthropic 2 (Claude Code)`), and the rule for the default account (pinned, else most recently used, else oldest, for a new chat; pinned, else oldest, for a call from code).
-`ai_integration.account_types` holds the kinds of account the chat signs in to, which it calls lanes: each one's provider, the harness it runs on and that harness's label, and the providers a pi key can be for. The chat adds how each signs in; `AIProvider` has one value per account type but Grok, which code cannot call, and a test holds that.
+`ai_integration.account_types` holds the kinds of account the chat signs in to, which it calls lanes: each one's provider, the harness it runs on and that harness's label, and the providers a pi key can be for. The chat adds how each signs in; `AIProvider` has one value per account type, and a test holds that.
 Both are plumbing shared by the library and the chat, not part of the API an app calls (an app lists accounts with `list_accounts()`), so they are not frozen.
 
 The reader refuses an index it cannot read whole, raising a `NoUsableAccountError`: one that is not UTF-8 or not a JSON object, has a newer version, or holds a field it does not know.

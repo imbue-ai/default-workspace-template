@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError
 from ai_integration.pi_exec import (
     parse_pi_json_output,
@@ -95,6 +95,7 @@ def test_completion_argv_disables_tools_session_context_and_resources() -> None:
         provider_id="groq",
         model="openai/gpt-oss-120b",
         system_prompt_path=Path("/scratch/system-prompt.txt"),
+        effort=AIEffort.OFF,
     )
 
     assert argv == [
@@ -142,6 +143,32 @@ def test_task_argv_keeps_tools_and_context_files_and_appends_instructions() -> N
         "--append-system-prompt",
         "/scratch/instructions.txt",
     ]
+
+
+@pytest.mark.parametrize("effort", list(AIEffort))
+def test_completion_argv_thinks_at_the_effort_given(effort: AIEffort) -> None:
+    argv = pi_completion_argv(
+        provider_id="groq",
+        model="openai/gpt-oss-120b",
+        system_prompt_path=Path("/scratch/system-prompt.txt"),
+        effort=effort,
+    )
+
+    assert argv[argv.index("--thinking") + 1] == effort.value
+
+
+def test_task_argv_thinks_at_the_effort_given_and_at_pis_default_without_one() -> None:
+    def argv(effort: AIEffort | None) -> list[str]:
+        return pi_task_argv(
+            provider_id="openrouter",
+            model="moonshotai/kimi-k2.6",
+            instructions_path=None,
+            effort=effort,
+        )
+
+    high = argv(AIEffort.HIGH)
+    assert high[high.index("--thinking") + 1] == "high"
+    assert "--thinking" not in argv(None)
 
 
 def test_task_argv_without_instructions_has_no_append_flag() -> None:
