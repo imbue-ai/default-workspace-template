@@ -124,7 +124,7 @@ def test_truncated_payload_raises() -> None:
 
 def test_created_at_renders_iso() -> None:
     step = decode_step("conv", 0, STEP_TYPE_USER_INPUT, 3, _step(_timestamp_metadata(seconds=1_700_000_000)))
-    assert step.created_at == "2023-11-14T22:13:20Z"
+    assert step.created_at == "2023-11-14T22:13:20.000000Z"
 
 
 def test_step_times_keep_microseconds_and_the_issue_and_finish() -> None:

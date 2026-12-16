@@ -256,7 +256,7 @@ def _first_varint(blob: bytes, field_number: int) -> int | None:
 
 
 def _iso_timestamp(metadata: bytes | None, field_number: int = _METADATA_CREATED_AT) -> str:
-    """Render one of ``metadata``'s protobuf Timestamps as ``YYYY-MM-DDTHH:MM:SS[.ffffff]Z``.
+    """Render one of ``metadata``'s protobuf Timestamps as ``YYYY-MM-DDTHH:MM:SS.ffffffZ``.
 
     agy stamps to the microsecond, and the fraction is kept: the activity fold only moves
     forward in time, so steps that land within one second must keep their order.
@@ -278,8 +278,8 @@ def _iso_timestamp(metadata: bytes | None, field_number: int = _METADATA_CREATED
         whole_seconds = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(seconds))
     except (OverflowError, OSError, ValueError):
         return ""
-    fraction = f".{nanos // 1000:06d}" if nanos else ""
-    return f"{whole_seconds}{fraction}Z"
+    # Always six digits, so the stamps sort as strings too.
+    return f"{whole_seconds}.{nanos // 1000:06d}Z"
 
 
 def _decode_tool_call(metadata: bytes, body_args: dict[str, str]) -> DecodedToolCall | None:
