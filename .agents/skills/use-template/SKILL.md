@@ -69,7 +69,8 @@ done
   which skill adds it is plumbing.
 - Nothing answers 200 (the repository is private, gone, or neither), or the
   link is not on GitHub: this check cannot tell. Go on here when the user or
-  the message called it a template (`/use-template <url>` does). Otherwise
+  the message called it a template (`/use-template <url>` does), or the
+  `install-app` skill sent it here because its installer found no app. Otherwise
   start with `install-app`, the same silent way: its installer refuses a
   repository with no app at its root (`not_an_app`), changing nothing, and
   that skill then sends a template back here.
