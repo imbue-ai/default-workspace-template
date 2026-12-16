@@ -162,9 +162,13 @@ def test_the_python_root_reaches_every_critical_app_whose_code_runs_in_the_root_
 
 
 def test_an_app_is_reached_through_the_code_its_program_runs_from_elsewhere(workspace: Path) -> None:
-    """The pty app has no code of its own: its program runs the term package's console script,
-    wrapped by a script it names, so both, and what term imports, reach it."""
-    assert _reached(workspace, ["system/apps/term/src/term/pty.py", "system/scripts/wrap.py"]) == {
+    """The pty app has no code of its own: its program block runs the term package's console
+    script, wrapped by a script it names, so the block's file, both, and what term imports, reach it."""
+    assert _reached(
+        workspace,
+        ["system/apps/term/src/term/pty.py", "system/scripts/wrap.py", "system/supervisord.conf.d/pty.conf"],
+    ) == {
+        ("pty", "system/supervisord.conf.d/pty.conf", ReachReason.WIRING),
         ("pty", "system/apps/term", ReachReason.PROGRAM),
         ("pty", "system/scripts/wrap.py", ReachReason.PROGRAM),
         ("term", "system/apps/term", ReachReason.OWN_TREE),

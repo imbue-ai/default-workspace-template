@@ -1,6 +1,6 @@
 `update-app`'s careful flow and update-self's critical-app leases no longer name libraries by hand. Each asks `app-manifest critical-reach`, which reads the critical apps and everything they run off the tree. Before, the prose listed five libraries, while the chat and the shell import about fifteen more at runtime (`workspace_profile`, `chat_background_tasks`, `supervisord_client`, `share_grants`, `workspace_update_control`, `disk_headroom`, `latchkey_access` and others), the shell imports `system/scripts` and the backup services, and the terminal imports `app_manifest`. A chat could edit any of them in the served tree and restart, breaking a critical app with no lease and no rollback.
 
-- Routing: a change goes through the careful flow when `critical-reach` names any app for the paths it edits.
+- Routing: a change goes through the careful flow when `critical-reach` names any app for the paths it edits, a critical app's own supervisord program file included.
 
 - Hard rule: a path `critical-reach` names is never edited in the served tree.
 

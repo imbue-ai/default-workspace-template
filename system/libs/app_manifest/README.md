@@ -685,6 +685,9 @@ registered name, which its `editing critical app <name>` lease is named after.
 A path reaches an app through:
 
 - **own tree**: the app's own directory.
+- **wiring**: the supervisord file each block that runs the app is written in
+  (`system/supervisord.conf.d/<program>.conf`), whose command and environment
+  decide what it runs.
 - **program**: code its supervisord programs run from elsewhere: the package
   declaring a console script a program's command runs out of `.venv/bin/`
   (the terminal's pty origin runs the terminal package's), and a repo file a

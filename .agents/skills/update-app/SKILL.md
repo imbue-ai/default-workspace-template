@@ -34,7 +34,8 @@ window keeps showing the old page until it is refreshed. The live change loop
   any line it prints sends the change there. It names each critical app (an
   app whose manifest says `critical = true`: the shell `system_interface`,
   the chat, the terminal, and any user app that declares it) whose own tree
-  the paths touch, or a library, service or script it runs, and how. A path
+  or supervisord program the paths touch, or a library, service or script it
+  runs, and how. A path
   it names is never edited in the served tree. When the change also touches
   an ordinary app or a skill, those go through that flow with it. That flow has you lead
   its harden worker yourself: from its step 3, follow

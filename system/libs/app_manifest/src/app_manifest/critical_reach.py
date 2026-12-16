@@ -1,8 +1,9 @@
 """Which critical apps a change reaches: the apps whose manifest says ``critical = true``, and
 every path whose change alters what one of them runs.
 
-An app reaches its own directory; the code its supervisord programs run from elsewhere (a
-console script another package declares, a file the command names); every Python package
+An app reaches its own directory; the supervisord files its program blocks are written in; the
+code those programs run from elsewhere (a console script another package declares, a file the
+command names); every Python package
 that code depends on when it runs, transitively, through ``[project] dependencies`` alone, since
 a dependency group or an extra is not installed for it to import; when that code is a member of
 the root uv workspace, the root's ``pyproject.toml`` and ``uv.lock``, which resolve the virtual
@@ -34,6 +35,7 @@ from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
 from app_manifest.scope import LOCKFILE
 from app_manifest.scope import LoadedManifest
+from app_manifest.scope import WiringSection
 from app_manifest.scope import find_wiring_sections
 from app_manifest.scope import list_changed_files
 from app_manifest.scope import load_app_manifests
@@ -65,6 +67,7 @@ class ReachReason(LowerCaseStrEnum):
     """How a changed path reaches a critical app, strongest first."""
 
     OWN_TREE = auto()
+    WIRING = auto()
     PROGRAM = auto()
     PYTHON_DEPENDENCY = auto()
     PYTHON_ROOT = auto()
@@ -109,10 +112,10 @@ def _check_unloaded_manifests(repo_root: Path, loaded: Sequence[LoadedManifest])
             raise CriticalReachError(f"{manifest_path} says critical = true but does not load; fix it first")
 
 
-def _program_commands(repo_root: Path, loaded: LoadedManifest) -> list[str]:
-    """The ``command`` of every supervisord block that runs the app."""
+def _program_commands(repo_root: Path, wiring_sections: Sequence[WiringSection]) -> list[str]:
+    """The ``command`` of every supervisord block in ``wiring_sections``."""
     commands: list[str] = []
-    for wiring in find_wiring_sections(repo_root, loaded.manifest, is_user_app=loaded.record is not None):
+    for wiring in wiring_sections:
         parser = configparser.ConfigParser(interpolation=None)
         try:
             parser.read(repo_root / wiring.path)
@@ -177,6 +180,7 @@ def _program_code(
 
 def _sources_for(
     app_directory: str,
+    wiring_files: Sequence[str],
     program_code: Sequence[str],
     python_packages: Sequence[PythonMember],
     root_member_directories: frozenset[str],
@@ -185,6 +189,11 @@ def _sources_for(
     npm_package_consumers: Mapping[str, tuple[str, ...]],
 ) -> tuple[ReachSource, ...]:
     sources = [ReachSource(path=RepoRelativePath(app_directory), reason=ReachReason.OWN_TREE)]
+    sources.extend(
+        ReachSource(path=RepoRelativePath(path), reason=ReachReason.WIRING)
+        for path in wiring_files
+        if not is_path_covered_by(app_directory, path)
+    )
     outside_code = [code for code in program_code if not is_path_covered_by(app_directory, code)]
     sources.extend(ReachSource(path=RepoRelativePath(code), reason=ReachReason.PROGRAM) for code in outside_code)
 
@@ -238,12 +247,14 @@ def read_critical_apps(repo_root: Path) -> tuple[CriticalApp, ...]:
         if not entry.manifest.critical:
             continue
         app_directory = entry.manifest_path.resolve().parent.relative_to(repo_root).as_posix()
-        program_code = _program_code(repo_root, _program_commands(repo_root, entry), python_packages)
+        wiring_sections = find_wiring_sections(repo_root, entry.manifest, is_user_app=entry.record is not None)
+        program_code = _program_code(repo_root, _program_commands(repo_root, wiring_sections), python_packages)
         critical_apps.append(
             CriticalApp(
                 name=AppName(entry.manifest.name),
                 sources=_sources_for(
                     app_directory,
+                    [str(wiring.path) for wiring in wiring_sections],
                     program_code,
                     python_packages,
                     root_member_directories,
