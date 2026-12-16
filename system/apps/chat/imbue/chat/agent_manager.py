@@ -7366,12 +7366,6 @@ class AgentManager:
             self._after_first_run_provider_step_finished()
         return is_noted
 
-    def note_first_run_provider_step_shown(self) -> bool:
-        """The first run's provider page is on the owner's screen, so a provider connected from now on is the
-        owner's pick on it and leaves the page up until Skip or Next. Answers whether the step was still owed."""
-        with self._lock:
-            return note_provider_step_shown(self._chat_files_root)
-
     def _end_unshown_first_run_provider_step_locked(self) -> bool:
         """With ``_lock`` held, finish a provider step that is owed, was never shown and has a provider connected.
         Answers whether it did; an account index that cannot be read keeps the step owed."""

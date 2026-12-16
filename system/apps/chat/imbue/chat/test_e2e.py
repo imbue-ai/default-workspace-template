@@ -77,6 +77,7 @@ from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.first_run import finish_provider_step
+from imbue.chat.first_run import note_provider_step_shown
 from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
@@ -1683,7 +1684,7 @@ def _seed_first_run_with_its_account_connected_on_the_provider_page(server: Runn
     provider page, so the page was on screen before it and stays up until they leave it."""
     manager = server.chat_state.agent_manager
     main_chat_id = manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True).chat_id
-    manager.note_first_run_provider_step_shown()
+    note_provider_step_shown(manager.chat_files_root)
     return main_chat_id
 
 

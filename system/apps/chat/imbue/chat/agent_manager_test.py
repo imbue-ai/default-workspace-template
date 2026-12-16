@@ -149,6 +149,7 @@ from imbue.chat.compaction_status import COMPACTION_REQUEST_FILENAME
 from imbue.chat.compaction_status import read_compaction_request
 from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.create_defaults import create_defaults_path
+from imbue.chat.first_run import note_provider_step_shown
 from imbue.chat.first_run_tree import FIRST_RUN_TREE_FILENAME
 from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTree
@@ -1300,7 +1301,7 @@ def test_a_provider_connected_once_the_first_runs_provider_page_was_shown_leaves
     manager, _ = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
     try:
         seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
-        manager.note_first_run_provider_step_shown()
+        note_provider_step_shown(manager.chat_files_root)
 
         assert manager.settle_first_run_provider_step() is True
         assert manager.is_first_run_provider_step_pending() is True
