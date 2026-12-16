@@ -635,6 +635,34 @@ def _https_get(port: int, host: str, path: str) -> http.client.HTTPResponse:
     return connection.getresponse()
 
 
+@contextmanager
+def _share_running(
+    caddy: str, apps: list[RegisteredApp], gateway_port: int, tmp_path: Path
+) -> Generator[int, None, None]:
+    """Run caddy on the whole file rendered for ``apps``, under a certificate nobody signed, for as long as the
+    block lasts. Gives the loopback port the share is served on."""
+    cert_pem, key_pem = self_signed_dns_certificate_and_key([_DOMAIN, f"*.{_DOMAIN}"], days_valid=1)
+    cert_path, key_path = tmp_path / "cert.pem", tmp_path / "key.pem"
+    cert_path.write_text(cert_pem)
+    key_path.write_text(key_pem)
+    port = _free_port()
+    rendered = render_caddyfile(
+        workspace_domain=_DOMAIN,
+        apps=apps,
+        auth_label=_AUTH_LABEL,
+        tls_cert_path=cert_path,
+        tls_key_path=key_path,
+        https_port=port,
+        gateway_port=gateway_port,
+        chrome_origin=_CHROME_ORIGIN,
+        access_log_path=tmp_path / "access.log",
+    )
+    # The admin port is one fixed number, which another caddy on this machine may hold.
+    assert "admin localhost:2019" in rendered
+    with _caddy_running(caddy, rendered.replace("admin localhost:2019", "admin off"), tmp_path):
+        yield port
+
+
 def test_caddy_sends_the_share_s_framing_policy_beside_an_app_s_own(tmp_path: Path) -> None:
     """A browser enforces every policy it is sent, so an app may leave who can frame it to the gateway only as long
     as the gateway's policy arrives next to the app's, neither replacing the other. The whole rendered file, run by
@@ -643,28 +671,11 @@ def test_caddy_sends_the_share_s_framing_policy_beside_an_app_s_own(tmp_path: Pa
     caddy = _caddy_binary()
     if caddy is None:
         pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
-    cert_pem, key_pem = self_signed_dns_certificate_and_key([_DOMAIN, f"*.{_DOMAIN}"], days_valid=1)
-    cert_path, key_path = tmp_path / "cert.pem", tmp_path / "key.pem"
-    cert_path.write_text(cert_pem)
-    key_path.write_text(key_pem)
     backend = ThreadingHTTPServer(("127.0.0.1", 0), _LooselyFramedAppAndGateway)
     threading.Thread(target=backend.serve_forever, daemon=True).start()
-    port = _free_port()
-    rendered = render_caddyfile(
-        workspace_domain=_DOMAIN,
-        apps=[RegisteredApp("my-app", "my-app-cccc3333", "127.0.0.1", backend.server_port, is_grantable=True)],
-        auth_label=_AUTH_LABEL,
-        tls_cert_path=cert_path,
-        tls_key_path=key_path,
-        https_port=port,
-        gateway_port=backend.server_port,
-        chrome_origin=_CHROME_ORIGIN,
-        access_log_path=tmp_path / "access.log",
-    )
-    # The admin port is one fixed number, which another caddy on this machine may hold.
-    assert "admin localhost:2019" in rendered
+    apps = [RegisteredApp("my-app", "my-app-cccc3333", "127.0.0.1", backend.server_port, is_grantable=True)]
     try:
-        with _caddy_running(caddy, rendered.replace("admin localhost:2019", "admin off"), tmp_path):
+        with _share_running(caddy, apps, backend.server_port, tmp_path) as port:
             answer = _https_get(port, f"my-app-cccc3333.{_DOMAIN}", "/")
             assert (answer.status, answer.read()) == (200, b"<h1>app</h1>")
             assert sorted(answer.headers.get_all("Content-Security-Policy", [])) == sorted(
@@ -672,6 +683,68 @@ def test_caddy_sends_the_share_s_framing_policy_beside_an_app_s_own(tmp_path: Pa
             )
     finally:
         backend.shutdown()
+
+
+class _SelfIsolatingShell(BaseHTTPRequestHandler):
+    """The shell as it answers: every response asks for its origin's isolation itself. Each answer closes its
+    connection (HTTP/1.0), so the port refuses caddy as soon as the server is closed."""
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def do_GET(self) -> None:
+        body = b"<h1>shell</h1>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Origin-Agent-Cluster", "?1")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+# The last answer waits out the three seconds caddy keeps trying a backend that refuses it.
+@pytest.mark.timeout(30)
+def test_caddy_asks_once_for_the_shell_s_origin_alone_to_be_isolated_and_on_its_loading_page_too(
+    tmp_path: Path,
+) -> None:
+    """The whole rendered file, run by caddy in front of a shell that sends the header itself and an app that does
+    not. The shell's answer carries one value, since caddy's beside the shell's would not parse as the header's one
+    boolean; the app's carries none; and once the shell is gone, the loading page answered on its origin, which
+    can be the first document a tab loads there, carries it too. Skipped where no caddy is installed, as the adapt
+    test is."""
+    caddy = _caddy_binary()
+    if caddy is None:
+        pytest.skip("no caddy binary on PATH or in CADDY_BINARY")
+    app_and_gateway = ThreadingHTTPServer(("127.0.0.1", 0), _LooselyFramedAppAndGateway)
+    shell = ThreadingHTTPServer(("127.0.0.1", 0), _SelfIsolatingShell)
+    for server in (app_and_gateway, shell):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    apps = [
+        RegisteredApp(
+            "system_interface", "system_interface-aaaa1111", "127.0.0.1", shell.server_port, is_grantable=False
+        ),
+        RegisteredApp("my-app", "my-app-cccc3333", "127.0.0.1", app_and_gateway.server_port, is_grantable=True),
+    ]
+    shell_host = f"system_interface-aaaa1111.{_DOMAIN}"
+    try:
+        with _share_running(caddy, apps, app_and_gateway.server_port, tmp_path) as port:
+            from_the_shell = _https_get(port, shell_host, "/")
+            assert (from_the_shell.status, from_the_shell.read()) == (200, b"<h1>shell</h1>")
+            assert from_the_shell.headers.get_all("Origin-Agent-Cluster") == ["?1"]
+
+            from_the_app = _https_get(port, f"my-app-cccc3333.{_DOMAIN}", "/")
+            assert (from_the_app.status, from_the_app.read()) == (200, b"<h1>app</h1>")
+            assert from_the_app.headers.get_all("Origin-Agent-Cluster") is None
+
+            shell.shutdown()
+            shell.server_close()
+            loading = _https_get(port, shell_host, "/")
+            # The stand-in gateway answers the loading page's path with the one page it has.
+            assert loading.read() == b"<h1>app</h1>"
+            assert loading.headers.get_all("Origin-Agent-Cluster") == ["?1"]
+    finally:
+        app_and_gateway.shutdown()
+        shell.shutdown()
 
 
 # The apps of ``_APPS_TOML``, with the shell registered as a workspace registers it: internal.
