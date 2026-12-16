@@ -3,7 +3,8 @@
 import contextlib
 import dataclasses
 import tempfile
-from collections.abc import Generator, Mapping, Sequence
+import time
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never
@@ -160,7 +161,7 @@ def _codex_effort(
     models: Sequence[CodexAccountModel],
     model: str | None,
 ) -> AIEffort | None:
-    """The level a codex run on ``model`` asking for ``effort`` runs at: the nearest that model takes, as the account lists it, else codex's."""
+    """The level a codex run on ``model`` asking for ``effort`` runs at, among the levels the account lists for that model, else codex's."""
     if effort is None:
         return None
     levels = (
@@ -177,6 +178,26 @@ def _codex_account_models(
         account.account_dir,
         timeout_seconds=min(CODEX_MODEL_PROBE_TIMEOUT_SECONDS, timeout_seconds),
     )
+
+
+@contextlib.contextmanager
+def _codex_deadline(
+    timeout_seconds: float,
+) -> Generator[Callable[[], float], None, None]:
+    """The seconds left of ``timeout_seconds`` for each codex run of one call; running out raises ``ProviderTimeoutError`` naming ``timeout_seconds``."""
+    deadline = time.monotonic() + timeout_seconds
+    timed_out = f"codex did not finish within {timeout_seconds:g}s"
+
+    def seconds_left() -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise ProviderTimeoutError(timed_out)
+        return left
+
+    try:
+        yield seconds_left
+    except ProviderTimeoutError as e:
+        raise ProviderTimeoutError(timed_out) from e
 
 
 def _complete_on_codex(
@@ -217,40 +238,44 @@ def _complete_on_chatgpt(
     credential: AICredential,
     timeout_seconds: float,
 ) -> AIResult:
-    """A completion on ``model``, else on the account's newest small model, else on its default; a small model refused falls back to the default."""
-    models = (
-        _codex_account_models(account, timeout_seconds=timeout_seconds)
-        if model is None or effort is not None
-        else ()
-    )
-    small = choose_small_codex_model(models) if model is None else None
-    chosen = model if small is None else small.model
-    try:
-        return _complete_on_codex(
-            prompt_text,
-            model=chosen,
-            effort=_codex_effort(effort, models, chosen),
-            account=account,
-            credential=credential,
-            timeout_seconds=timeout_seconds,
+    """A completion on ``model``, else on the account's newest small model, else on its default; a small model refused falls back to the default.
+
+    The model list, the small model and the fallback share ``timeout_seconds``.
+    """
+    with _codex_deadline(timeout_seconds) as seconds_left:
+        models = (
+            _codex_account_models(account, timeout_seconds=seconds_left())
+            if model is None or effort is not None
+            else ()
         )
-    except ProviderCallError as e:
-        if small is None or small.is_default:
-            raise
-        small_failure = e
-    try:
-        return _complete_on_codex(
-            prompt_text,
-            model=None,
-            effort=_codex_effort(effort, models, None),
-            account=account,
-            credential=credential,
-            timeout_seconds=timeout_seconds,
-        )
-    except ProviderCallError as e:
-        raise ProviderCallError(
-            f"{small.model}: {small_failure}; the account's default model: {e}"
-        ) from e
+        small = choose_small_codex_model(models) if model is None else None
+        chosen = model if small is None else small.model
+        try:
+            return _complete_on_codex(
+                prompt_text,
+                model=chosen,
+                effort=_codex_effort(effort, models, chosen),
+                account=account,
+                credential=credential,
+                timeout_seconds=seconds_left(),
+            )
+        except ProviderCallError as e:
+            if small is None or small.is_default:
+                raise
+            small_failure = e
+        try:
+            return _complete_on_codex(
+                prompt_text,
+                model=None,
+                effort=_codex_effort(effort, models, None),
+                account=account,
+                credential=credential,
+                timeout_seconds=seconds_left(),
+            )
+        except ProviderCallError as e:
+            raise ProviderCallError(
+                f"{small.model}: {small_failure}; the account's default model: {e}"
+            ) from e
 
 
 def complete_on_account(
@@ -438,22 +463,23 @@ def run_task_on_account(
                 billing=credential.billing,
             )
         case AICredentialKind.OPENAI_API_KEY | AICredentialKind.OPENAI_SIGN_IN:
-            models = (
-                _codex_account_models(account, timeout_seconds=timeout_seconds)
-                if effort is not None
-                else ()
-            )
-            codex_effort = _codex_effort(effort, models, model)
-            outcome = run_codex_exec(
-                f"{instructions}\n\n{prompt}" if instructions else prompt,
-                account_dir=account.account_dir,
-                model=model,
-                sandbox_mode=CODEX_TASK_SANDBOX,
-                working_dir=working_dir,
-                timeout_seconds=timeout_seconds,
-                effort=codex_effort,
-                base_url=credential.api_base,
-            )
+            with _codex_deadline(timeout_seconds) as seconds_left:
+                models = (
+                    _codex_account_models(account, timeout_seconds=seconds_left())
+                    if effort is not None
+                    else ()
+                )
+                codex_effort = _codex_effort(effort, models, model)
+                outcome = run_codex_exec(
+                    f"{instructions}\n\n{prompt}" if instructions else prompt,
+                    account_dir=account.account_dir,
+                    model=model,
+                    sandbox_mode=CODEX_TASK_SANDBOX,
+                    working_dir=working_dir,
+                    timeout_seconds=seconds_left(),
+                    effort=codex_effort,
+                    base_url=credential.api_base,
+                )
             return ai_result_from_codex(
                 outcome,
                 account=account,

@@ -95,16 +95,20 @@ print(json.dumps({
 """
 
 # Stands in for codex exec --json: reports what it was run with as its agent message, failing for a model
-# STUB_REFUSED_MODEL names and hanging for one STUB_HANGING_MODEL names.
+# STUB_REFUSED_MODEL names (after STUB_REFUSAL_SECONDS) and hanging for one STUB_HANGING_MODEL names, or for the
+# default when STUB_HANGING_DEFAULT is set.
 _STUB_CODEX = (
     STUB_CODEX_APP_SERVER
     + """
-import json, os, signal, sys
+import json, os, signal, sys, threading
 argv = sys.argv[1:]
 model = argv[argv.index("--model") + 1] if "--model" in argv else None
 if model is not None and model == os.environ.get("STUB_HANGING_MODEL"):
     signal.pause()
+if model is None and os.environ.get("STUB_HANGING_DEFAULT"):
+    signal.pause()
 if model is not None and model == os.environ.get("STUB_REFUSED_MODEL"):
+    threading.Event().wait(float(os.environ.get("STUB_REFUSAL_SECONDS", "0")))
     print(json.dumps({"type": "turn.failed", "error": {"message": f"model {model} is not supported"}}))
     sys.exit(1)
 observed = {
@@ -2090,7 +2094,23 @@ def test_a_small_model_that_times_out_is_not_tried_again_on_the_default(
     assert time.monotonic() - started < 4.0
 
 
-def test_a_chatgpt_sign_in_with_no_kept_model_list_has_its_codex_list_one_once(
+def test_a_slow_refusal_and_a_hanging_default_end_within_the_calls_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_REFUSED_MODEL", "gpt-5.6-luna")
+    monkeypatch.setenv("STUB_REFUSAL_SECONDS", "1.5")
+    monkeypatch.setenv("STUB_HANGING_DEFAULT", "1")
+    started = time.monotonic()
+
+    with pytest.raises(ProviderTimeoutError):
+        complete("hello", system="Answer briefly.", timeout_seconds=2.5)
+
+    assert time.monotonic() - started < 3.5
+
+
+def test_a_chatgpt_sign_in_with_no_kept_model_list_has_its_codex_list_it_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
     write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
