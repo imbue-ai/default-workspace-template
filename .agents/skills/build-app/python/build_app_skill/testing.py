@@ -47,6 +47,16 @@ def running_shell_stand_in() -> Generator[ShellStandIn, None, None]:
         server.server_close()
 
 
+def manifest_without_internal(manifest: str) -> str:
+    """A scaffolded manifest with no ``internal`` line: what go-real leaves, and what a scaffold older than
+    ``internal`` wrote."""
+    return "".join(
+        line
+        for line in manifest.splitlines(keepends=True)
+        if not line.startswith("internal =")
+    )
+
+
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _RGBA_COLOR_TYPE = 6
 

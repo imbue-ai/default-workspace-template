@@ -129,9 +129,12 @@ the built-in packages), so the app's dependencies never move the chat's or
 another app's.
 
 - `app.toml` -- the app's manifest: its registered `name`, `display_name`,
-  `description`, `api_schema_path`, `icon`, `priority`, `program` and
-  `stop_when_no_windows`. What each field means and when to change it is in
-  `.agents/shared/references/apps/manifest.md`.
+  `description`, `api_schema_path`, `icon`, `priority`, `program`,
+  `internal` and `stop_when_no_windows`. What each field means and when to
+  change it is in `.agents/shared/references/apps/manifest.md`. `internal =
+  true` keeps the app, a sketch until it goes real, off every launcher,
+  desktop and share surface; leave it to `app_build.py go-real`, which
+  deletes it as the real app takes the sketch's place.
 - `icon.svg` -- the icon passed as `--icon-file`, named by the manifest and
   registered on every start.
 - `pyproject.toml` -- the app is a **standalone uv project**, not a root
