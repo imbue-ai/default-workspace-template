@@ -1624,6 +1624,9 @@ call to the new model instead of breaking it:
   (the one its chats start on), from a grok home that holds a copy of the
   account's `config.toml` and is removed with the call.
 
+A timeout, a usage limit or a refused credential ends the question without
+asking the default model, which would wait as long or fail the same way.
+
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model
 handed a bare "what's 2+2?" answers "4" rather than naming the chat. The title
