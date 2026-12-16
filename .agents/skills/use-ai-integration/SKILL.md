@@ -135,6 +135,7 @@ result = complete(
     system="You are an email triage classifier.",
     model=CLASSIFY_MODEL,
     provider=CLASSIFY_PROVIDER,
+    caller="email-triage",  # names it in the Usage app
 )
 print(result.text, result.billing, result.usage)
 ```
@@ -144,13 +145,6 @@ print(result.text, result.billing, result.usage)
   step that needs a tool, web search included, is scenario 2.
 - **Usage can be missing**: `result.usage` is `None` when the account's CLI
   reports no token counts; check it before reading its fields.
-- **Every call is logged**: each `complete()` and `run_task()`, failed or
-  timed out included, appends one line of metadata (caller, account, model,
-  outcome, tokens, cost; never the prompt or answer) to
-  `data/.state/ai_calls/<UTC day>.jsonl`, which the Usage app reads. Pass
-  `caller="<app or routine name>"` so the user sees who spent it; without it
-  the call is named by `$AI_CALLER`, else the script (one in an app's
-  folder counts as that app), else the supervisord program.
 - **One prompt, no streaming**: put a conversation's earlier turns in the
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant beside the
@@ -196,8 +190,8 @@ fewer, larger calls rather than one call per item.
 ## Scenario 3: full agent
 
 A `launch-task` worker gives the run its own branch and worktree; scenario 2
-runs in the caller's own working directory. Launch the worker synchronously and collect its structured result -- do not wrap
-it; call the script directly:
+runs in the caller's own working directory. Call the script directly, never
+wrapped:
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch-sync \
@@ -274,5 +268,5 @@ estimate.
 
 See [references/billing-and-credentialing.md](references/billing-and-credentialing.md)
 for the billing buckets, whose use a plan sign-in covers, how credentials are
-resolved, and the footguns (a stray provider key in the environment switches a
+resolved, the call log, and the footguns (a stray provider key in the environment switches a
 CLI to that key).
