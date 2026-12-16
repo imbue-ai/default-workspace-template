@@ -56,6 +56,7 @@ import {
 } from "../models/Chats";
 import { isNothingSignedIn, makeRootFirstSendChooser } from "../models/firstSendChooser";
 import { noteProviderRelayDeclined } from "../models/providerRelay";
+import { noteMicrophoneGrantedOnRequest } from "../models/microphoneRequest";
 import type { AppliedIntake, PendingIntake } from "../models/Chats";
 import {
   accountForFirstSend,
@@ -672,6 +673,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     onHandshake: (received) => {
       handshake = received;
       noteProviderRelayDeclined(received.declinesProviderRelay);
+      noteMicrophoneGrantedOnRequest(received.grantsMicrophoneOnRequest);
       adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
       pool?.setHandshake(received);
       // Whatever went up before the shell was listening is told again.
@@ -739,8 +741,10 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       opensWorkspaceSettings: message.opensWorkspaceSettings === true,
       showsCoachMarks: message.showsCoachMarks === true,
       declinesProviderRelay: message.declinesProviderRelay === true,
+      grantsMicrophoneOnRequest: message.grantsMicrophoneOnRequest === true,
     };
     noteProviderRelayDeclined(handshake.declinesProviderRelay);
+    noteMicrophoneGrantedOnRequest(handshake.grantsMicrophoneOnRequest);
     pool?.setHandshake(handshake);
   });
   // Hidden until the shell says shown: the root can load into a background tab.
