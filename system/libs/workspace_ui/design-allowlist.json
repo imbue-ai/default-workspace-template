@@ -117,6 +117,16 @@
       "reason": "Discord's own colour for its buttons on hover, on the tour card's link to Discord."
     },
     {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #4a154b;",
+      "reason": "The tour card's link to Slack wears Slack's own colour, as Slack's own buttons do."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #3a0f3b;",
+      "reason": "A darker shade of Slack's own colour, on the tour card's link to Slack while the pointer is over it."
+    },
+    {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
       "match": "zIndex: String(index + 1)",
       "reason": "Bubbles stack by their order, a local number computed at runtime."
@@ -170,6 +180,26 @@
       "path": "system/apps/chat/frontend/src/style.css",
       "match": "line-height: 1.2;",
       "reason": "The terminal placeholder mimics ttyd's own terminal leading."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "--first-run-",
+      "reason": "The provider page is the last page of Imbue Studio's first run and stands on that run's ground in its ink (Studio's cream and Courage), whatever the workspace's colour or theme: the two brand constants and the ink's muted step, which no token gives."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "font-size: 17px;",
+      "reason": "The line under the first-run provider page's title is 17px by decision, between the scale's body and heading, to match Imbue Studio's own first-run pages."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "font-size: 28px;",
+      "reason": "The first-run provider page's title is Caslon Ionic at 28/34 by decision, the size and leading of the titles on Imbue Studio's own first-run pages; the scale has no display-serif step."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "line-height: 34px;",
+      "reason": "The first-run provider page's title is Caslon Ionic at 28/34 by decision, the size and leading of the titles on Imbue Studio's own first-run pages; the scale has no display-serif step."
     },
     {
       "path": "system/apps/chat/frontend/src/models/participantFixture.ts",

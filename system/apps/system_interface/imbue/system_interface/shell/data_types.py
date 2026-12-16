@@ -365,6 +365,12 @@ class TourCardShownReport(FrozenModel):
     card_count: TourCardCount = Field(description="How many cards the tour has")
 
 
+# CLEANUP: drop ``TourPausedReport``, ``OnboardingActivityKind.TOUR_PAUSED``, ``TourTrigger.RESUME``, the report's
+# case in ``ShellState.record_onboarding_activity``, ``ClientActivityLog.append_tour_paused``, ``TourPausedEvent``
+# and ``TOUR_PAUSED_EVENT_TYPE`` around late February 2027, with the tour record's resume fields (``tour.py``): the
+# page no longer pauses or resumes a tour and reports neither, so they serve only a page of an earlier release that
+# is still loaded. Their rows in desktop contracts.md sections 5.1 and 6, and the event's name in
+# docs/system/analytics-collection.md, go with them.
 class TourPausedReport(FrozenModel):
     """The show-around tour's pause notice was acknowledged."""
 

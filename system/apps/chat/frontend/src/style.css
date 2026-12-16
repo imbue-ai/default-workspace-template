@@ -988,9 +988,19 @@
 
 /*
  * The first run's provider page (views/FirstRunProvidersPage.ts) covers the desktop until a provider is connected
- * or skipped. It is drawn from the system's tokens and components like any page.
+ * or skipped. It is the last page of Imbue Studio's first run, so it stands on that run's ground in its ink (the
+ * cream Studio's title bar wears over it, and Courage), whatever the workspace's colour or theme: the page's surface
+ * and text tokens are set to them here, and its components draw from those like on any page. Its title is in the
+ * brand's display face, as the titles of Studio's own first-run pages are (workspace-ui's fonts.css has the file).
  */
 .first-run-page {
+  --first-run-ground: #fff8e9;
+  --first-run-ink: #492222;
+  --first-run-ink-muted: #7a5a52;
+  --first-run-display: "Caslon Ionic", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --color-surface: var(--first-run-ground);
+  --color-content: var(--first-run-ink);
+  --color-content-subtle: var(--first-run-ink-muted);
   position: fixed;
   inset: 0;
   display: flex;
@@ -999,6 +1009,19 @@
   padding: --spacing(12) --spacing(6);
   background: var(--color-surface);
   color: var(--color-content);
+}
+/* The page's title: Caslon Ionic Regular at 28/34, the size Studio's first-run titles are set at, on the leading the
+ * brand's heading steps keep (the size and 6px). */
+.first-run-headline {
+  font-family: var(--first-run-display);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: var(--font-weight-regular);
+}
+/* The line under the page's title: 17px, between the type scale's body and heading, by decision. */
+.first-run-lead {
+  font-size: 17px;
+  line-height: var(--text-heading--line-height);
 }
 /* A lane's mark, or the "Add another" row's plus, centred in one slot so every row's words start on one edge. */
 .first-run-mark {
