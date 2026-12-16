@@ -4,9 +4,10 @@ import contextlib
 import json
 import os
 import re
-import select
+import selectors
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -19,9 +20,11 @@ from ai_integration.codex_exec import codex_exec_environment
 from ai_integration.data_types import AIEffort
 from ai_integration.effort import NO_EFFORT_VALUE
 
-# The account's models as its codex last listed them, raw, in the account folder; the chat's model picker shares it
+# The account's models as its codex last listed them, raw, in the account folder
 CODEX_MODEL_OPTIONS_FILENAME: Final = "minds_codex_model_options.json"
 CODEX_MODEL_PROBE_TIMEOUT_SECONDS: Final = 30.0
+# How long a folder whose probe failed or listed nothing goes unprobed in this process
+CODEX_MODEL_PROBE_RETRY_SECONDS: Final = 300.0
 # OpenAI's smallest model families across versions, e.g. gpt-5.6-luna and gpt-5-mini
 _SMALL_MODEL_FAMILIES: Final = frozenset({"luna", "mini"})
 _MODELS_KEY: Final = "models"
@@ -31,6 +34,8 @@ _INITIALIZE_REQUEST_ID: Final = 1
 _MODEL_LIST_REQUEST_ID: Final = 2
 _READ_CHUNK_BYTES: Final = 65536
 _STDERR_DETAIL_CHARS: Final = 500
+_failed_probe_lock: Final = threading.Lock()
+_failed_probe_at_by_account_dir: Final[dict[Path, float]] = {}
 
 
 class CodexModelProbeError(Exception):
@@ -89,14 +94,11 @@ def write_codex_model_entries(
         dir=path.parent,
         prefix=f".{path.name}.",
         suffix=".tmp",
-        delete=False,
+        delete_on_close=False,
     ) as temporary:
         json.dump({_MODELS_KEY: [dict(entry) for entry in entries]}, temporary)
-    try:
+        temporary.close()
         Path(temporary.name).replace(path)
-    except OSError:
-        Path(temporary.name).unlink(missing_ok=True)
-        raise
 
 
 def parse_codex_account_models(
@@ -132,23 +134,29 @@ def _await_reply(
     stdout_fd: int, pending: bytearray, request_id: int, deadline: float
 ) -> dict[str, object]:
     """The reply to ``request_id``, read past whatever codex printed ahead of it."""
-    while time.monotonic() < deadline:
-        line_end = pending.find(b"\n")
-        if line_end >= 0:
-            reply = _decoded_line(bytes(pending[:line_end]))
-            del pending[: line_end + 1]
-            if reply is not None and reply.get("id") == request_id:
-                return reply
-            continue
-        ready, _, _ = select.select(
-            [stdout_fd], [], [], max(deadline - time.monotonic(), 0.0)
-        )
-        if ready:
-            chunk = os.read(stdout_fd, _READ_CHUNK_BYTES)
-            if not chunk:
-                raise CodexModelProbeError("codex app-server exited without answering")
-            pending.extend(chunk)
+    with selectors.DefaultSelector() as selector:
+        selector.register(stdout_fd, selectors.EVENT_READ)
+        while time.monotonic() < deadline:
+            line_end = pending.find(b"\n")
+            if line_end >= 0:
+                reply = _decoded_line(bytes(pending[:line_end]))
+                del pending[: line_end + 1]
+                if reply is not None and reply.get("id") == request_id:
+                    return reply
+                continue
+            if selector.select(max(deadline - time.monotonic(), 0.0)):
+                pending.extend(_read_chunk(stdout_fd))
     raise CodexModelProbeError("codex app-server did not answer in time")
+
+
+def _read_chunk(stdout_fd: int) -> bytes:
+    try:
+        chunk = os.read(stdout_fd, _READ_CHUNK_BYTES)
+    except OSError as e:
+        raise CodexModelProbeError(f"could not read codex app-server: {e}") from e
+    if not chunk:
+        raise CodexModelProbeError("codex app-server exited without answering")
+    return chunk
 
 
 def _model_list_data(reply: Mapping[str, object]) -> tuple[dict[str, object], ...]:
@@ -236,22 +244,44 @@ def probe_codex_model_entries(
         ) from failure
 
 
+def _is_probe_resting(account_dir: Path) -> bool:
+    with _failed_probe_lock:
+        failed_at = _failed_probe_at_by_account_dir.get(account_dir)
+    return (
+        failed_at is not None
+        and time.monotonic() - failed_at < CODEX_MODEL_PROBE_RETRY_SECONDS
+    )
+
+
+def _note_probe_outcome(account_dir: Path, *, is_answered: bool) -> None:
+    with _failed_probe_lock:
+        if is_answered:
+            _failed_probe_at_by_account_dir.pop(account_dir, None)
+        else:
+            _failed_probe_at_by_account_dir[account_dir] = time.monotonic()
+
+
 def read_codex_account_models(
     account_dir: Path, *, timeout_seconds: float = CODEX_MODEL_PROBE_TIMEOUT_SECONDS
 ) -> tuple[CodexAccountModel, ...]:
-    """The account's models as last kept, else as its codex lists them now (kept for next time); none when neither answers."""
+    """The account's models as last kept, else as its codex lists them now (kept for next time); none when neither answers.
+
+    A folder whose probe failed or listed nothing is not probed again for ``CODEX_MODEL_PROBE_RETRY_SECONDS``.
+    """
     path = codex_model_options_path(account_dir)
     entries = read_codex_model_entries(path)
-    if not entries:
-        try:
-            entries = probe_codex_model_entries(
-                account_dir, timeout_seconds=timeout_seconds
-            )
-        except CodexModelProbeError:
-            return ()
-        if entries:
-            with contextlib.suppress(OSError):
-                write_codex_model_entries(path, entries)
+    if entries or _is_probe_resting(account_dir):
+        return parse_codex_account_models(entries)
+    try:
+        entries = probe_codex_model_entries(
+            account_dir, timeout_seconds=timeout_seconds
+        )
+    except CodexModelProbeError:
+        entries = ()
+    _note_probe_outcome(account_dir, is_answered=bool(entries))
+    if entries:
+        with contextlib.suppress(OSError):
+            write_codex_model_entries(path, entries)
     return parse_codex_account_models(entries)
 
 

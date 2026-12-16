@@ -188,6 +188,68 @@ def test_an_account_whose_codex_does_not_answer_has_no_models_and_keeps_none(
     assert not codex_model_options_path(tmp_path).exists()
 
 
+_FAILING_STUB_RECORDING_EACH_RUN = """
+import os, sys
+with open(os.environ["STUB_CODEX_RUNS"], "a", encoding="utf-8") as f:
+    f.write("run\\n")
+sys.exit(1)
+"""
+
+
+def test_an_account_whose_codex_failed_is_not_asked_again_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _FAILING_STUB_RECORDING_EACH_RUN)
+    runs = tmp_path / "runs.txt"
+    monkeypatch.setenv("STUB_CODEX_RUNS", str(runs))
+    account_dir = tmp_path / "account"
+
+    first = read_codex_account_models(account_dir, timeout_seconds=8.0)
+    second = read_codex_account_models(account_dir, timeout_seconds=8.0)
+
+    assert (first, second) == ((), ())
+    assert runs.read_text().splitlines() == ["run"]
+
+
+def test_an_account_whose_codex_listed_nothing_is_not_asked_again_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    _serve_models(monkeypatch, stub_bin_dir)
+    record = tmp_path / "record.jsonl"
+    monkeypatch.setenv("STUB_CODEX_RECORD", str(record))
+    account_dir = tmp_path / "account"
+
+    read_codex_account_models(account_dir, timeout_seconds=8.0)
+    read_codex_account_models(account_dir, timeout_seconds=8.0)
+
+    assert len(record.read_text().splitlines()) == 1
+
+
+def test_a_list_kept_after_a_failed_probe_is_read(
+    tmp_path: Path, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", "import sys\nsys.exit(1)\n")
+    read_codex_account_models(tmp_path, timeout_seconds=8.0)
+    write_codex_model_entries(
+        codex_model_options_path(tmp_path), (codex_model_entry("gpt-6-luna"),)
+    )
+
+    models = read_codex_account_models(tmp_path, timeout_seconds=8.0)
+
+    assert [model.model for model in models] == ["gpt-6-luna"]
+
+
+def test_entries_that_cannot_be_written_leave_nothing_in_the_folder(
+    tmp_path: Path,
+) -> None:
+    path = codex_model_options_path(tmp_path / "account")
+
+    with pytest.raises(TypeError):
+        write_codex_model_entries(path, ({"model": object()},))
+
+    assert list(path.parent.iterdir()) == []
+
+
 def test_an_entry_that_is_not_a_model_is_skipped() -> None:
     models = _models({"displayName": "no id"}, codex_model_entry("gpt-6-sol"))
 
