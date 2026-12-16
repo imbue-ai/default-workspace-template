@@ -31,6 +31,7 @@ function mountSheet(
   query: string,
   onShow: (windowId: string) => void,
   shownWindowId: string | null = null,
+  onOpenSomething: (() => void) | null = null,
 ): Element {
   return mountView(() =>
     m(WindowsSheet, {
@@ -43,6 +44,7 @@ function mountSheet(
       onClose: () => undefined,
       onMenu: () => undefined,
       onCloseAll: () => undefined,
+      onOpenSomething,
       onDismiss: () => undefined,
     }),
   );
@@ -105,5 +107,27 @@ describe("the windows sheet's row for the window on screen", () => {
     expect(shown?.classList.contains("bg-surface-selected")).toBe(true);
     expect(other?.hasAttribute("aria-current")).toBe(false);
     expect(other?.classList.contains("bg-surface-selected")).toBe(false);
+  });
+});
+
+describe("the windows sheet's way to the start sheet", () => {
+  it("leads the list with a row that opens it, where the bar has no plus", () => {
+    const onOpenSomething = vi.fn();
+    const root = mountSheet(rows(2), "", () => undefined, null, onOpenSomething);
+
+    const row = root.querySelector<HTMLElement>("[data-phone-open-something]");
+    expect(row?.textContent).toBe("Open something");
+    // Ahead of the windows, and not one of them: it is neither listed nor filtered with them.
+    expect(row?.compareDocumentPosition(root.querySelector("[data-phone-window-row]") as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(row?.hasAttribute("data-phone-window-row")).toBe(false);
+    row?.click();
+    expect(onOpenSomething).toHaveBeenCalledOnce();
+  });
+
+  it("draws no such row where the bar's own plus opens it", () => {
+    const root = mountSheet(rows(2), "", () => undefined);
+    expect(root.querySelector("[data-phone-open-something]")).toBeNull();
   });
 });

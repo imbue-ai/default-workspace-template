@@ -1,13 +1,15 @@
 /**
- * The phone's bar (plan-phone-interface.md): home, the pill, and plus, above the safe-area inset. Home is disabled
- * on the home grid; the pill names what is on screen (the workspace on the home grid, the avatar and the app's
- * name for the pinned window, else the window's icon and title, and "Opening…" before the page lands) with the
- * count of other open windows, opens the windows sheet on a tap and the shown window's menu on a long press; plus
- * opens the start sheet.
+ * The phone's bar (plan-phone-interface.md): home, the pill, and the chat, above the safe-area inset. Home is
+ * disabled on the home grid; the pill names what is on screen (the workspace on the home grid, the avatar and the
+ * app's name for the pinned window, else the window's icon and title, and "Opening…" before the page lands) with
+ * the count of other open windows, opens the windows sheet on a tap and the shown window's menu on a long press;
+ * the chat control, the pinned chat window's own icon, puts the chat on screen and, pressed again, goes back to
+ * what was there before it. A workspace with no pinned chat has plus there instead, which opens the start sheet.
  */
 
 import m from "mithril";
 import { countPillClass } from "@imbue/workspace-ui/src/components/Badge";
+import type { AppRecord, WindowRecord } from "../../model/records";
 import type { AvatarState } from "../../reducers/desktopState";
 import type { PhonePill } from "../../reducers/phone";
 import { glyph } from "../glyphs";
@@ -18,14 +20,24 @@ import { windowIcon } from "./windowIcon";
 const CONTROL_GLYPH_SIZE = 20;
 const PILL_GLYPH_SIZE = 32;
 
+/** The pinned chat window the bar's last control stands for, and whether it is the page on screen. */
+export interface PhoneBarChat {
+  readonly window: WindowRecord;
+  readonly app: AppRecord | undefined;
+  readonly isShown: boolean;
+}
+
 export interface PhoneBarAttrs {
   readonly pill: PhonePill;
+  /** Null in a workspace with no pinned chat, whose bar ends in plus. */
+  readonly chat: PhoneBarChat | null;
   /** Open windows other than the pinned one; the pill shows no count at zero. */
   readonly count: number;
   readonly avatar: AvatarState;
   readonly onHome: () => void;
   readonly onPill: () => void;
   readonly onPillLongPress: (target: HTMLElement) => void;
+  readonly onChat: () => void;
   readonly onNew: () => void;
   readonly thresholdPx: number;
 }
@@ -42,9 +54,33 @@ function pillIcon(pill: PhonePill, avatar: AvatarState): m.Children {
   return windowIcon(pill.window, pill.app, avatar, "phone-pill-icon size-(--desk-phone-pill-icon)", PILL_GLYPH_SIZE);
 }
 
+/** The chat control: the pinned window's icon (the avatar, where its pin draws one), ringed while the chat is the
+ *  page on screen. */
+function chatControl(chat: PhoneBarChat, avatar: AvatarState, onChat: () => void): m.Children {
+  const name = chat.app?.display_name ?? chat.window.app;
+  return m(
+    "button",
+    {
+      type: "button",
+      "data-phone-chat": chat.isShown ? "shown" : "hidden",
+      "aria-label": chat.isShown ? `Leave ${name}` : `Show ${name}`,
+      "aria-pressed": chat.isShown ? "true" : "false",
+      class: CONTROL_CLASS + (chat.isShown ? " before:bg-neutral-hover" : ""),
+      onclick: onChat,
+    },
+    windowIcon(
+      chat.window,
+      chat.app,
+      avatar,
+      "phone-chat-icon relative size-(--desk-phone-pill-icon)",
+      PILL_GLYPH_SIZE,
+    ),
+  );
+}
+
 export const PhoneBar: m.Component<PhoneBarAttrs> = {
   view(vnode) {
-    const { pill, count, avatar, onHome, onPill, onPillLongPress, onNew, thresholdPx } = vnode.attrs;
+    const { pill, chat, count, avatar, onHome, onPill, onPillLongPress, onChat, onNew, thresholdPx } = vnode.attrs;
     const isHome = pill.kind === "home";
     const isWindow = pill.kind === "window";
     return m(
@@ -104,17 +140,19 @@ export const PhoneBar: m.Component<PhoneBarAttrs> = {
                 ),
           ],
         ),
-        m(
-          "button",
-          {
-            type: "button",
-            "data-phone-new": "",
-            "aria-label": "Open an app or send a message",
-            class: CONTROL_CLASS,
-            onclick: onNew,
-          },
-          m.trust(glyph("plus", CONTROL_GLYPH_SIZE)),
-        ),
+        chat !== null
+          ? chatControl(chat, avatar, onChat)
+          : m(
+              "button",
+              {
+                type: "button",
+                "data-phone-new": "",
+                "aria-label": "Open an app or send a message",
+                class: CONTROL_CLASS,
+                onclick: onNew,
+              },
+              m.trust(glyph("plus", CONTROL_GLYPH_SIZE)),
+            ),
       ],
     );
   },

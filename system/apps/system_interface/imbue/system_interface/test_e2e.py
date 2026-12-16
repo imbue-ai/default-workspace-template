@@ -3916,9 +3916,10 @@ def test_the_phone_home_grid_and_windows_sheet(tmp_path: Path, page: Page) -> No
 
 @pytest.mark.timeout(120, func_only=False)
 def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Path, page: Page) -> None:
-    """A long press on the pill offers the shown window's menu without the desktop's placement verbs; a message
-    typed into the start sheet goes to the pinned window's app and the phone shows that window; and an open the
-    shell refuses says so in a toast rather than an alert."""
+    """A long press on the pill offers the shown window's menu without the desktop's placement verbs; the bar's chat
+    control leaves the pinned window and brings it back; a message typed into the start sheet, opened from the
+    windows sheet, goes to the pinned window's app and the phone shows that window; and an open the shell refuses
+    says so in a toast rather than an alert."""
     with _running_e2e_server(tmp_path, pin=("avatar", "linked", "bar")) as server:
         pinned = _pinned_window(server.base_url)
         with _phone_client(page, server) as phone:
@@ -3931,8 +3932,19 @@ def test_the_phone_pill_menu_start_sheet_message_and_a_refused_open(tmp_path: Pa
                 expect(menu.locator(f'[data-menu-row="{absent}"]')).to_have_count(0)
             phone.keyboard.press("Escape")
 
+            chat = phone.locator("[data-phone-chat]")
+            expect(chat).to_have_attribute("data-phone-chat", "shown")
+            chat.tap()
+            expect(_phone_pill(phone)).to_have_attribute("data-phone-pill", "home")
+            expect(chat).to_have_attribute("data-phone-chat", "hidden")
+            chat.tap()
+            _phone_shows(phone, pinned["id"])
+
+            # The chat's control stands where the bar's plus would, so the start sheet opens from the windows sheet.
             phone.locator("[data-phone-home]").tap()
-            phone.locator("[data-phone-new]").tap()
+            expect(phone.locator("[data-phone-new]")).to_have_count(0)
+            _phone_pill(phone).tap()
+            phone.locator("[data-phone-open-something]").tap()
             field = phone.locator("[data-phone-start-field]")
             field.fill("plan the trip")
             field.press("Enter")

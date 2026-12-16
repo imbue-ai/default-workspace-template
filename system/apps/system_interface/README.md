@@ -1020,10 +1020,15 @@ through the workspace that is not answering.
 
 A phone-sized viewport (at most 500px one way and 1000px the other) gets the phone layout
 (`frontend/src/views/phone/`, `docs/system/blueprint/desktop-interface/plan-phone-interface.md`)
-over the same store: a bar of home, a pill naming what is on screen, and plus; a
-home grid of the apps on the first desktop's wallpaper; a windows sheet listing
-every desktop's windows, what this phone showed first; and a start sheet that is
-the launcher's menu made tappable. It shows one window at a time and writes no
+over the same store: a bar of home, a pill naming what is on screen, and the
+pinned chat's control, which shows the chat and, pressed again, goes back to
+what was on screen before it (a workspace with no pinned chat has plus there);
+a home grid of the apps on the first desktop's wallpaper; a windows sheet listing
+every desktop's windows, what this phone showed first, led by a row that opens
+the start sheet; and a start sheet that is the launcher's menu made tappable.
+Under a chrome it says whether the chrome's title bar is wanted
+(`minds:titlebar-wanted`): on the home grid, and not while a window fills the
+screen. It shows one window at a time and writes no
 placement for it, so a laptop sees nothing move: what it shows is recorded as the
 client's `shown_history`, where a reload lands. Every window it opens goes on the
 first desktop, placed minimized for itself alone, and it follows the `show`,

@@ -1,0 +1,3 @@
+On a phone, the chat is always one tap away: the bottom bar's last control is now the chat's avatar in place of the plus. Tapping it shows the chat, and tapping it again goes back to the window you were in, or to the home grid if that is where you were. "Open something", which the plus opened, is now the first row of the windows list. A workspace with no pinned chat keeps the plus.
+
+Inside Imbue Studio on a phone, the workspace asks Studio to put its title bar away while an app or the chat fills the screen, and to bring it back on the home grid (embed contract v24, `minds:titlebar-wanted`). A Studio from before that keeps its bar.

@@ -6,10 +6,14 @@
  *
  * The layout is sized to the visual viewport rather than the layout one, so a soft keyboard leaves the page above
  * it in view; the bar steps aside while the keyboard is up, so the page reaches down to the keyboard.
+ *
+ * A chrome that embeds the page is told whether its title bar is wanted: on the home grid, and not while a window
+ * fills the screen, where the bar's room is the page's.
  */
 
 import m from "mithril";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
+import { reportTitlebarWanted } from "@imbue/workspace-ui/src/embed";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { appLaunchesOf, launchRowKindOf } from "../../model/launch";
 import { appByName, findWindow, isAppShownStopped } from "../../reducers/desktopState";
@@ -17,8 +21,10 @@ import { defaultHighlightIndex, isRowEnabled } from "../../reducers/launcherRows
 import type { LauncherRow } from "../../reducers/launcherRows";
 import {
   homeGridApps,
+  isChatShown,
   openWindowCount,
   phonePillOf,
+  phoneReturnFromChat,
   pinnedChatWindowOf,
   shownWindowOf,
   startSheetRows,
@@ -84,6 +90,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
   let startHighlight: number | null = null;
   let root: HTMLElement | null = null;
   let isKeyboardUp = false;
+  // What the chrome was last told, so it hears only a change; null before the first word.
+  let isTitlebarWantedReported: boolean | null = null;
   const menu = createMenu({
     placement: "below",
     role: "menu",
@@ -110,6 +118,23 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     if (isUp === isKeyboardUp) return;
     isKeyboardUp = isUp;
     m.redraw();
+  }
+
+  function reportTitlebar(isWanted: boolean): void {
+    if (isTitlebarWantedReported === isWanted) return;
+    isTitlebarWantedReported = isWanted;
+    reportTitlebarWanted(isWanted);
+  }
+
+  /** The chrome's bar is wanted wherever no window fills the screen: the home grid, and the page before it lands. */
+  function reportTitlebarFor(store: DesktopStore): void {
+    reportTitlebar(store.getState().phone.shown?.kind !== "window");
+  }
+
+  function openStartSheet(store: DesktopStore): void {
+    // The text of a send that did not go through waits in the field, to be sent again.
+    startHighlight = null;
+    store.openPhoneSheet("start");
   }
 
   function openMenuAt(next: PhoneMenu, target: HTMLElement): void {
@@ -202,6 +227,8 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           onCloseAll: () => {
             isConfirmingCloseAll = openWindowCount(state) > 0;
           },
+          // The chat's control stands where the bar's plus would, so the start sheet is opened from here.
+          onOpenSomething: pinnedChatWindowOf(state) === null ? null : () => openStartSheet(store),
           onDismiss: () => store.openPhoneSheet(null),
         });
       case "start": {
@@ -235,8 +262,14 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
       window.visualViewport?.addEventListener("resize", fitToVisualViewport);
       window.visualViewport?.addEventListener("scroll", fitToVisualViewport);
       fitToVisualViewport();
+      reportTitlebarFor(vnode.attrs.store);
+    },
+    onupdate(vnode) {
+      reportTitlebarFor(vnode.attrs.store);
     },
     onremove() {
+      // The desktop layout, which this one gives way to, keeps the chrome's bar.
+      reportTitlebar(true);
       window.visualViewport?.removeEventListener("resize", fitToVisualViewport);
       window.visualViewport?.removeEventListener("scroll", fitToVisualViewport);
       menu.dispose();
@@ -250,6 +283,7 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
       // Nothing shown yet is the page before it lands, not home: drawing the home grid then would flash it before
       // the window the phone lands on.
       const isHome = state.phone.shown?.kind === "home";
+      const pinnedChat = pinnedChatWindowOf(state);
       const bootFailure = store.getBootFailure();
       const thresholdPx = store.getMetrics().dragThreshold;
       const menuRows =
@@ -328,9 +362,17 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             ? null
             : m(PhoneBar, {
                 pill: phonePillOf(state),
+                chat:
+                  pinnedChat === null
+                    ? null
+                    : { window: pinnedChat, app: appByName(state, pinnedChat.app), isShown: isChatShown(state) },
                 count: openWindowCount(state),
                 avatar: state.avatar,
-                onHome: () => store.goHome(),
+                onHome: () => {
+                  // Asked for ahead of the grid, so the grid is not drawn and then pushed down by the bar's arrival.
+                  reportTitlebar(true);
+                  store.goHome();
+                },
                 onPill: () => {
                   windowQuery = "";
                   store.openPhoneSheet("windows");
@@ -338,11 +380,15 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                 onPillLongPress: (target) => {
                   if (shownWindow !== null) openMenuAt({ kind: "window", windowId: shownWindow.id }, target);
                 },
-                onNew: () => {
-                  // The text of a send that did not go through waits in the field, to be sent again.
-                  startHighlight = null;
-                  store.openPhoneSheet("start");
+                onChat: () => {
+                  if (pinnedChat === null) return;
+                  const next = isChatShown(state)
+                    ? phoneReturnFromChat(state)
+                    : ({ kind: "window", windowId: pinnedChat.id } as const);
+                  if (next.kind === "home") reportTitlebar(true);
+                  store.showOnPhone(next);
                 },
+                onNew: () => openStartSheet(store),
                 thresholdPx,
               }),
           m(Toasts, {

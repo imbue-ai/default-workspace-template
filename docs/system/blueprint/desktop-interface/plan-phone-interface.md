@@ -5,7 +5,7 @@ Status: implemented. Supersedes `plan-desktop-interface.md` section 4.12 (compac
 ## Overview
 
 - Compact mode is the desktop layout squeezed into a phone: a taskbar of icon-and-title chips that overflows past four windows, a landing on bare wallpaper, windows switched by minimize and restore, and every right-click verb unreachable because nothing on a phone right-clicks. The apps inherit the same squeeze: the chat rail collapses to a strip of monograms, the file viewer's table needs 538px, the terminal has no way to raise the keyboard.
-- The phone gets its own layout instead of a squeezed desktop: a bottom bar with home, a pill naming the window you are in, and a plus; a home grid of apps; a windows sheet; a start sheet that is the launcher's menu made tappable. It replaces compact mode entirely and is chosen by a phone-sized viewport (at most 500px one way and 1000px the other), so rotating a phone keeps it and no iPad or short-but-wide desktop window gets it.
+- The phone gets its own layout instead of a squeezed desktop: a bottom bar with home, a pill naming the window you are in, and the chat; a home grid of apps; a windows sheet; a start sheet that is the launcher's menu made tappable. It replaces compact mode entirely and is chosen by a phone-sized viewport (at most 500px one way and 1000px the other), so rotating a phone keeps it and no iPad or short-but-wide desktop window gets it.
 - Desktops are not a phone concept. The phone lists every window of every desktop in one flat list and never names, switches or edits a desktop. Windows it opens go to the first desktop, unplaced, which is exactly what an agent's unplaced `open` does today: laptop clients find them minimized at the bottom of their taskbar, and browsing on the phone never rearranges anyone's windows.
 - The phone's own notion of "the window I am looking at" is per client and stored on the server as a short history, so a reload lands where you left off, the windows sheet can order by recency, and agent ops that target the phone know what it shows.
 - The pinned chat window keeps its rules: exactly one, never closed, its avatar in the pill, chats switched inside it from a drawer. Every other window is a full-page view of the app's page with only that page mounted, plus the chat page, which stays mounted because it is the landing page.
@@ -24,10 +24,12 @@ Status: implemented. Supersedes `plan-desktop-interface.md` section 4.12 (compac
 
 ### The bar
 
-- A bottom bar of three controls: home, the pill, plus. It sits above the safe-area inset and steps aside while the soft keyboard is up, so the shown page reaches down to the keyboard. Geometry: 64px by 42px controls with a circular press highlight, a 48px pill that flexes between them, 12px of padding above the controls and only the safe-area inset below them (none in a browser tab, where the browser's toolbar sits under the bar).
+- A bottom bar of three controls: home, the pill, the chat. It sits above the safe-area inset and steps aside while the soft keyboard is up, so the shown page reaches down to the keyboard. Geometry: 64px by 42px controls with a circular press highlight, a 48px pill that flexes between them, 12px of padding above the controls and only the safe-area inset below them (none in a browser tab, where the browser's toolbar sits under the bar).
 - Home is disabled on the home grid. Tapping it shows the home grid and records "home" as the phone's shown state. Before the page lands, the pill reads "Opening…" and Home is enabled.
 - The pill shows the shown window's app icon and title, or the avatar and "Chat" for the pinned chat window; on the home grid it shows the workspace name. It carries a count of open windows excluding the pinned chat, and shows none when that is zero. Tapping it opens the windows sheet; long-pressing it opens the shown window's menu.
-- Plus opens the start sheet.
+- The chat control is the pinned chat window's own icon (the avatar, where its pin draws one). Tapping it shows the chat; tapping it again, with the chat on screen, goes back to what the phone showed before the chat: the newest entry of its history other than the chat that still means something (a window still open, or the home grid), else the home grid. It reads as pressed while the chat is on screen.
+- A workspace with no pinned chat has plus in the chat control's place, which opens the start sheet.
+- Under a chrome (the Imbue Studio app's window), the layout says whether the chrome's title bar is wanted, with the embed contract's `minds:titlebar-wanted`: wanted on the home grid and before the page lands, not wanted while a window fills the screen. It says so when it is first drawn and on each change, ahead of the home grid's drawing when Home or the chat control leads there, and says wanted again when it gives way to the desktop layout. A chrome that draws no phone layout of its own ignores it.
 
 ### The home grid
 
@@ -38,6 +40,7 @@ Status: implemented. Supersedes `plan-desktop-interface.md` section 4.12 (compac
 ### The windows sheet
 
 - Rows are icon and title only. Order: the windows this phone has shown, most recent first; then every other window, newest first. The pinned chat appears once, as the window on the client's active desktop, and has no X.
+- Where the chat control stands in the bar, the list is led by an "Open something" row that opens the start sheet in the windows sheet's place.
 - Tapping a row shows that window. Each row has an X that closes the window (`409` for the pinned window never arises since it has no X) and a kebab that opens the window menu.
 - "Close all" closes every non-pinned window one by one after a confirm naming the count. A search field appears when more than six windows are open and filters rows by title and app name.
 - Sheets dismiss by dragging down, tapping the scrim, or Escape (a desktop window short enough for the phone layout has a keyboard).

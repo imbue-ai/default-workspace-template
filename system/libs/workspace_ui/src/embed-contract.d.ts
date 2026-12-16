@@ -53,6 +53,8 @@ declare module "@minds/embed-contract" {
   export const MAX_OPEN_LINK_URL_LENGTH: number;
   // The immersive-mode pair (contract v12, the Screen integration spec). Probed like the ones above.
   export const IMMERSIVE_REQUEST: "minds:immersive-request";
+  // The title-bar-wanted report (contract v24). Probed like the ones above.
+  export const TITLEBAR_WANTED: "minds:titlebar-wanted";
   export const IMMERSIVE_CHANGED: "minds:immersive-changed";
   export const MAX_IMMERSIVE_ERROR_LENGTH: number;
   // The chrome ring a workspace's tour asks for (contract v9). Probed like the ones above.

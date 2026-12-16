@@ -1831,6 +1831,124 @@ describe("the switch to the phone layout", () => {
     expect(openStartSheet().value).toBe("");
   });
 
+  describe("with a pinned chat, under a chrome", () => {
+    let chrome: { postMessage: ReturnType<typeof vi.fn> };
+
+    /** What the chrome was told about its title bar, in order. */
+    function titlebarWanted(): unknown[] {
+      return chrome.postMessage.mock.calls
+        .map(([message]) => message as { type?: string; isWanted?: unknown })
+        .filter((message) => message.type === "minds:titlebar-wanted")
+        .map((message) => message.isWanted);
+    }
+
+    function tap(selector: string): void {
+      (document.querySelector(selector) as HTMLElement).click();
+      m.redraw.sync();
+    }
+
+    /** A phone over a desktop holding a docs window and the pinned chat, framed by a chrome, once it has landed. */
+    beforeEach(async () => {
+      unmountViews();
+      // The workspace's own character is a rig that asks the browser about motion.
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn(() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })),
+      );
+      chrome = { postMessage: vi.fn() };
+      Object.defineProperty(window, "parent", { value: chrome, configurable: true });
+      api = new FakeDesktopApi();
+      socket = new FakeDesktopSocket();
+      api.apps = [appRecord("docs"), chatLikeAppRecord("chat")];
+      api.desktops = [
+        desktopRecord("home", {
+          windows: [windowRecord("win-1", "docs", "/a"), windowRecord("win-chat", "chat", "/", { is_pinned: true })],
+        }),
+      ];
+      store = new DesktopStore({
+        clientId: CLIENT,
+        api,
+        socket,
+        metrics: themeMetricsRecord(),
+        modes: { isPhone: true, isTouch: true },
+        redraw: () => m.redraw(),
+        reloadInterface: () => undefined,
+        soloWindowId: null,
+        outsideLinks: {
+          openInEmbedder: () => undefined,
+          openInBrowser: () => undefined,
+          launchInSystemApp: () => undefined,
+        },
+      });
+      mountView(() =>
+        m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      );
+      await store.start(NO_LINK);
+      m.redraw.sync();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(window, "parent", { value: window, configurable: true });
+    });
+
+    it("puts the chat on screen from the bar and goes back to what was there before it", () => {
+      // With nothing recorded the phone lands on the chat, so its control is pressed and leads home.
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
+      expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("shown");
+      expect(document.querySelector("[data-phone-new]")).toBeNull();
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "home" });
+      expect(document.querySelector("[data-phone-chat]")?.getAttribute("data-phone-chat")).toBe("hidden");
+
+      // From a window, the chat comes up over it and a second press returns to that window.
+      store.showOnPhone({ kind: "window", windowId: "win-1" });
+      m.redraw.sync();
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-chat" });
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "window", windowId: "win-1" });
+
+      // From the home grid, a second press returns to the home grid.
+      tap("[data-phone-home]");
+      tap("[data-phone-chat]");
+      tap("[data-phone-chat]");
+      expect(store.getState().phone.shown).toEqual({ kind: "home" });
+    });
+
+    it("tells the chrome its title bar is wanted on the home grid alone, each change once", () => {
+      // Wanted before the page landed, and not once it landed on the chat.
+      expect(titlebarWanted()).toEqual([true, false]);
+
+      tap("[data-phone-home]");
+      expect(titlebarWanted()).toEqual([true, false, true]);
+      // A redraw that changes nothing says nothing.
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true]);
+
+      store.showOnPhone({ kind: "window", windowId: "win-1" });
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true, false]);
+      // From one window to another, the bar stays away.
+      tap("[data-phone-chat]");
+      expect(titlebarWanted()).toEqual([true, false, true, false]);
+
+      // The desktop layout, which takes over on a wider window, keeps the bar.
+      store.setThemeMetrics(themeMetricsRecord(), { isPhone: false, isTouch: false });
+      m.redraw.sync();
+      expect(titlebarWanted()).toEqual([true, false, true, false, true]);
+    });
+
+    it("opens the start sheet from the windows sheet, which the chat's control took the bar's plus from", () => {
+      tap("[data-phone-pill]");
+      expect(document.querySelector("[data-phone-window-row]")).not.toBeNull();
+      tap("[data-phone-open-something]");
+
+      expect(store.getState().phone.sheet).toBe("start");
+      expect(document.querySelector("[data-phone-start-field]")).not.toBeNull();
+      expect(document.querySelector("[data-phone-window-row]")).toBeNull();
+    });
+  });
+
   it("draws no home grid before the phone lands, so the window it lands on is not preceded by home", async () => {
     unmountViews();
     api = new FakeDesktopApi();
