@@ -1,8 +1,8 @@
 # system-monitor
 
 The System Monitor app: how much CPU, memory and disk this workspace is using,
-on one page with an overview and a view per resource, refreshed every five
-seconds. The design is `docs/system/specs/system-monitor.md`.
+on one page with an overview, a view per resource and a view of the user's
+apps, refreshed every five seconds. The design is `docs/system/specs/system-monitor.md`.
 
 - **Overview** (`/`): three tiles, CPU as a share of the cores, memory and
   disk as a share of their totals, the first two with the last 10 minutes
