@@ -50,8 +50,8 @@ class SuggestionAction(LowerCaseStrEnum):
     NEW_CHAT_COACH = auto()
     # Open the Imbue Studio chrome's share panel at its phone-access control.
     PHONE_ACCESS = auto()
-    # Point at the composer.
-    BUILD_APP_COACH = auto()
+    # Send the chat's agent a request for help building an app.
+    BUILD_APP_REQUEST = auto()
     # Send the chat's agent a request for help connecting the user's data.
     CONNECT_DATA_REQUEST = auto()
 

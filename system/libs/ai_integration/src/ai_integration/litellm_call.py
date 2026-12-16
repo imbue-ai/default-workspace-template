@@ -1,9 +1,22 @@
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
+from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from ai_integration.data_types import AIProvider, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+
+# litellm's prefix for each provider it does not name by the provider's value: it has no google
+# provider, and calls the Gemini API on an API key as gemini
+_LITELLM_PROVIDER_PREFIXES: Final[Mapping[AIProvider, str]] = MappingProxyType(
+    {AIProvider.GOOGLE: "gemini"}
+)
+# What litellm wants after an account's endpoint: it adds /models/... to a Gemini base itself, and an
+# account names the host root, as agy takes it
+_LITELLM_API_BASE_SUFFIXES: Final[Mapping[AIProvider, str]] = MappingProxyType(
+    {AIProvider.GOOGLE: "/v1beta"}
+)
 
 
 class LiteLLMRequest(BaseModel):
@@ -79,8 +92,15 @@ class _Response(BaseModel):
 
 def litellm_model_name(provider: AIProvider, model: str) -> str:
     """``model`` with its provider prefix, e.g. ``anthropic/claude-haiku-4-5``."""
-    prefix = f"{provider.value}/"
+    prefix = f"{_LITELLM_PROVIDER_PREFIXES.get(provider, provider.value)}/"
     return model if model.startswith(prefix) else f"{prefix}{model}"
+
+
+def litellm_api_base(provider: AIProvider, api_base: str | None) -> str | None:
+    """The base URL litellm is given for an account whose key goes to ``api_base``; None for the provider's own."""
+    if api_base is None:
+        return None
+    return f"{api_base}{_LITELLM_API_BASE_SUFFIXES.get(provider, '')}"
 
 
 def call_litellm(request: LiteLLMRequest) -> LiteLLMReply:

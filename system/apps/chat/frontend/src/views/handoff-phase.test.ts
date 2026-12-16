@@ -43,7 +43,7 @@ describe("the words for a chat switching harness", () => {
       "Claude Code is writing a summary…",
     );
     expect(handoffPhaseText(handoffStateFixture({ phase: "switching" }), "claude")).toBe("Starting Codex…");
-    expect(handoffPhaseText(handoffStateFixture({ phase: "failed" }), "claude")).toBe("Could not start Codex");
+    expect(handoffPhaseText(handoffStateFixture({ phase: "failed" }), "claude")).toBe("Couldn't start Codex");
     expect(handoffPhaseText(handoffStateFixture({ target_harness: "pi-coding", phase: "switching" }), "codex")).toBe(
       "Starting Pi…",
     );
@@ -56,7 +56,7 @@ describe("the words for a chat switching harness", () => {
       );
     }
     expect(handoffPhaseText(handoffStateFixture({ phase: "failed", is_fresh_start: true }), "pi-coding")).toBe(
-      "Could not start Codex",
+      "Couldn't start Codex",
     );
   });
 
@@ -83,7 +83,7 @@ describe("the words for a chat changing account in place", () => {
       "Restarting Claude Code on Anthropic 2 (Claude Code)…",
     );
     expect(handoffPhaseText(rebindStateFixture({ phase: "failed" }), "claude")).toBe(
-      "Could not restart Claude Code on Anthropic 2 (Claude Code)",
+      "Couldn't restart Claude Code on Anthropic 2 (Claude Code)",
     );
     expect(handoffComposerPlaceholder(rebindStateFixture())).toBe(
       "Type a message; it is delivered once Anthropic 2 (Claude Code) is ready…",

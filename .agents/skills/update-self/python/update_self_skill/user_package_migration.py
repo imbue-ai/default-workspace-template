@@ -81,6 +81,7 @@ _COOLDOWN_COMMENT = (
 _AGENT_FACING_SUFFIXES = (".md", ".toml", ".sh", ".conf", ".py")
 _CONSOLIDATED_CHANGELOGS = frozenset({"CHANGELOG.md", "UNABRIDGED_CHANGELOG.md"})
 _TABLE_HEADER = re.compile(r"^\s*\[")
+_COMMENT_LINE = re.compile(r"^\s*#")
 # What separates the steps of a program's `bash -c` script, as user_packages splits them.
 _SCRIPT_SEPARATOR = re.compile(r"(&&|\|\||;|\n)")
 _DIRECTORY_CHANGES = frozenset({"cd", "pushd"})
@@ -216,12 +217,19 @@ def _inline_table(value: dict) -> str:
 
 
 def _table_span(lines: list[str], header: str) -> tuple[int, int] | None:
-    """The ``[start, end)`` line span of the table ``header`` (its header line included)."""
+    """The ``[start, end)`` line span of the table ``header``, from its header line to its
+    last line of content. The blank lines after it are left out, and so is a comment
+    written directly above the next table's header, which describes that table."""
     for index, line in enumerate(lines):
         if line.strip() == header:
             end = index + 1
             while end < len(lines) and not _TABLE_HEADER.match(lines[end]):
                 end += 1
+            if end < len(lines):
+                while end > index + 1 and _COMMENT_LINE.match(lines[end - 1]):
+                    end -= 1
+            while end > index + 1 and not lines[end - 1].strip():
+                end -= 1
             return index, end
     return None
 
@@ -249,8 +257,10 @@ def _set_sources(text: str, sources: dict[str, dict], changed: set[str]) -> str:
     while kept and not kept[-1].strip():
         kept.pop()
     added = [f"{name} = {_inline_table(sources[name])}\n" for name in sorted(changed)]
+    after = lines[end:]
+    separator = ["\n"] if after and after[0].strip() else []
     return (
-        "".join(lines[: start + 1] + kept + added + ["\n"] + lines[end:]).rstrip("\n")
+        "".join(lines[: start + 1] + kept + added + separator + after).rstrip("\n")
         + "\n"
     )
 

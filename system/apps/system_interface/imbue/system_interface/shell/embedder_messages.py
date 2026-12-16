@@ -58,6 +58,12 @@ class EmbedderMessageRelayRequest(FrozenModel):
         default=EMBEDDER_SENDER,
         description="Who sent the message: ``embedder`` for the Imbue Studio chrome, else the sending app; for logs only",
     )
+    is_app_started_first: bool = Field(
+        default=False,
+        description="Whether an app that is stopped is started, and waited for, before a ``show`` handler's page of "
+        "it is shown, so its window never opens on the loading page: asked by a page that shows one nobody asked "
+        "for by hand, where no click waits on an answer",
+    )
 
     @model_validator(mode="after")
     def _check_payload_leaves_the_envelope_alone(self) -> "EmbedderMessageRelayRequest":

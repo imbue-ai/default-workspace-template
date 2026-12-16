@@ -7,37 +7,37 @@
 import type { TourApi, TourRecord } from "../model/tour";
 import type { TourCard } from "../model/tourCards";
 
+/** What a card holds when it carries nothing beyond its words. */
+const PLAIN_CARD = {
+  bullets: null,
+  target: null,
+  chromeAnchor: null,
+  image: null,
+  links: [],
+  buttonLabel: null,
+  width: null,
+  hasLogoStrip: false,
+  hasPhoneQr: false,
+} as const;
+
 /** Three cards: one the avatar says, one about a chrome control with a link, one at the launcher with a picture,
  *  bullets, and the Done label. */
 export const FAKE_TOUR_CARDS: readonly TourCard[] = [
+  { ...PLAIN_CARD, id: "a", text: "Hello there.", target: "avatar" },
   {
-    id: "a",
-    text: "Hello there.",
-    bullets: null,
-    target: "avatar",
-    chromeAnchor: null,
-    image: null,
-    link: null,
-    buttonLabel: null,
-  },
-  {
+    ...PLAIN_CARD,
     id: "b",
     text: "About sharing.",
-    bullets: null,
-    target: null,
     chromeAnchor: "share",
-    image: null,
-    link: { label: "Join us", url: "https://example.com/discord" },
-    buttonLabel: null,
+    links: [{ label: "Join us", url: "https://example.com/discord", brand: "discord", hasQr: false }],
   },
   {
+    ...PLAIN_CARD,
     id: "c",
     text: "Devices.",
     bullets: ["Laptops", "Phones"],
     target: "launcher",
-    chromeAnchor: null,
     image: { url: "https://cdn.example/devices.png", alt: "devices", aspect: 2 },
-    link: null,
     buttonLabel: "Done",
   },
 ];
@@ -58,14 +58,12 @@ export class FakeTourApi implements TourApi {
   constructor(
     options: {
       isSeen?: boolean;
-      resumeCardId?: string | null;
       isFinished?: boolean;
       isChecklistOffered?: boolean;
     } = {},
   ) {
     this.record = {
       isSeen: options.isSeen ?? false,
-      resumeCardId: options.resumeCardId ?? null,
       isFinished: options.isFinished ?? false,
       isChecklistOffered: options.isChecklistOffered ?? false,
     };

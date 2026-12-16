@@ -7,16 +7,24 @@ at the top, or a worker that dispatches work of its own. Nothing here depends
 on which level the launching agent sits at, so a worker launches a sub-worker
 with exactly the commands a chat agent uses.
 
-Three stamps in the task file's frontmatter make that work without any path or
+Four stamps in the task file's frontmatter make that work without any path or
 address being re-derived downstream:
 
 ``lead_agent``
-    The launching agent's own mngr id (its ``MNGR_AGENT_ID``), which is whose
-    transcript the worker reads. The same id is attached to the worker's agent
-    as a ``--label lead_agent=<id>``, so a lead can find its own workers -- and
-    its workers' workers -- in ``mngr list`` without consulting any task file.
-    An id, not a name: renaming a chat changes its mngr name and would orphan
-    every worker beneath it mid-dispatch.
+    The launching agent's chat id (``MINDS_CHAT_ID``, else its own
+    ``MNGR_AGENT_ID``, which is the chat's id for a chat's first agent and for
+    every worker). The same id is attached to the worker's agent as a
+    ``--label lead_agent=<id>``, so a lead can find its own workers -- and its
+    workers' workers -- in ``mngr list`` without consulting any task file. A
+    chat id, not an agent id or a name: a switch to another account can hand a
+    chat to a new agent, and a rename changes its mngr name, and neither may
+    orphan the workers beneath it mid-dispatch.
+
+``lead_agent_id``
+    The launching agent's own id (``MNGR_AGENT_ID``), stamped and labelled
+    beside ``lead_agent``: the agent whose transcript holds the dispatch, and,
+    since every recurrence of a recurring chat is the same chat, the
+    recurrence a worker belongs to.
 
 ``lead_work_dir``
     The launching agent's own checkout (``MNGR_AGENT_WORK_DIR``), where the
@@ -31,7 +39,7 @@ address being re-derived downstream:
     keep nesting unambiguous: two levels of dispatch can use the same
     directory names without colliding.
 
-A fourth label, ``runtime_dir=<repo-relative runtime dir>``, records where the
+A further label, ``runtime_dir=<repo-relative runtime dir>``, records where the
 worker's task file and reports live, so ``destroy`` can carry a descendant's
 runtime dir upward without opening any task file.
 
@@ -87,7 +95,7 @@ worker side:
 ``reply``
     Sends the lead's answer to a worker's gate (or any nudge) to the worker's
     chat, through the chat app (``workspace_bare_scripts.message_chat``), addressed
-    by the ``worker_agent_id`` that ``launch`` stamped into the task file. The
+    by the ``worker_chat_id`` that ``launch`` stamped into the task file. The
     send revives a worker that is not running: one ``stop`` stopped, one that
     crashed, and one the OOM daemon shed. Once the message is delivered, an
     ``archived_at`` label ``stop`` set is blanked, so a later crash of a worker
@@ -112,6 +120,14 @@ worker side:
     otherwise the exit code is non-zero if any agent failed.
     ``--no-recursive`` destroys the one agent and names each descendant it
     leaves behind.
+
+``switch-account``
+    Moves a worker to another signed-in account, the lead's own by default,
+    through the chat app's switch route: in place when the account is on the
+    worker's own lane, else onto a new agent of the same chat, built from the
+    worker template in the same worktree. Its chat id, which the task file
+    names, stays the same either way. Waits until the switch has landed or
+    failed.
 
 ``stop``
     Stops the worker agent and, by default, its whole subtree (children first)
@@ -147,6 +163,7 @@ Launch lifecycle commands:
 
     mngr create <NAME> -t <TEMPLATE> --label agent_created=true
                                      --label lead_agent=<LEAD_ID>
+                                     --label lead_agent_id=<LAUNCHING_AGENT_ID>   (run inside an agent)
                                      --label runtime_dir=<RUNTIME_DIR>
                                      --format jsonl   (its ``created`` event names the worker's id)
                                      --extra-provision-command
@@ -164,8 +181,9 @@ through ``mngr message`` by its name: a chat is addressed by id (a rename
 changes the name; see ``docs/system/blueprint/chat-agent-split/``), and the
 script falls back to ``mngr message`` itself when the chat app cannot take the
 message. The id is read back from the create's ``created`` event and stamped
-into the task frontmatter as ``worker_agent_id`` so ``reply`` can address the
-worker later without a lookup.
+into the task frontmatter as ``worker_chat_id`` (a new worker's agent id is its
+chat's id) so ``reply`` can address the worker later without a lookup, and
+still reaches it once a switch has moved the chat to another agent.
 
 Report delivery (the worker's side, run by ``report``) needs no agent command
 at all -- every worktree in a dispatch hangs off one repo on one host, so the
@@ -215,6 +233,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import functools
+import http.client
 import io
 import json
 import os
@@ -223,6 +242,7 @@ import shlex
 import subprocess
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Callable, Mapping, NamedTuple, Sequence, TextIO
 
@@ -233,10 +253,15 @@ from workspace_bare_scripts import message_chat
 _COMMON_TRANSCRIPT_REL = Path("commands/common_transcript.sh")
 
 _LEAD_AGENT_FIELD = "lead_agent"
+# The launching agent itself, beside its chat in ``lead_agent``: the agent whose transcript holds the dispatch.
+_LEAD_AGENT_ID_FIELD = "lead_agent_id"
 _LEAD_WORK_DIR_FIELD = "lead_work_dir"
-_WORKER_AGENT_ID_FIELD = "worker_agent_id"
-# Stamped by ``launch`` once the task message reached the worker, naming the agent it
-# reached; until it names the worker's current agent, ``await`` never reads it as idle.
+_WORKER_CHAT_ID_FIELD = "worker_chat_id"
+# CLEANUP: the field launches wrote before ``worker_chat_id``, read when a task file has no
+# ``worker_chat_id``; drop it once no workspace has a dispatch from before that rename in flight.
+_LEGACY_WORKER_AGENT_ID_FIELD = "worker_agent_id"
+# Stamped by ``launch`` once the task message reached the worker, naming the chat it
+# reached; until it names the worker's own chat, ``await`` never reads it as idle.
 _TASK_SENT_TO_FIELD = "task_sent_to"
 
 _DEFAULT_TIMEOUT = "30m"
@@ -494,9 +519,10 @@ def _set_frontmatter_field(text: str, key: str, value: str) -> str:
 class _LeadResolution(NamedTuple):
     """The outcome of resolving (and stamping) the lead in a task file.
 
-    Exactly one of the two fields carries the answer: ``exit_code`` is set when
-    the lead could not be resolved at all (launch must abort with it), and
-    ``lead_id`` is set when it could. Both are ``None`` in the one benign case
+    Exactly one of ``lead_id`` and ``exit_code`` carries the answer:
+    ``exit_code`` is set when the lead could not be resolved at all (launch must
+    abort with it), and ``lead_id`` is set when it could, with ``lead_agent_id``
+    beside it. Both are ``None`` in the one benign case
     where there is nothing to stamp and nothing to fail on -- a task file with
     no frontmatter block at all, which launch tolerates (schema validation is
     the worker's job) and which simply yields no lead label.
@@ -504,26 +530,27 @@ class _LeadResolution(NamedTuple):
 
     lead_id: str | None
     exit_code: int | None
+    # The launching agent's own id (``MNGR_AGENT_ID``), stamped beside the chat; None outside an agent.
+    lead_agent_id: str | None = None
 
 
 def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
-    """Stamp the launching agent, and its work dir, as the report recipient in the task file.
+    """Stamp the launching agent's chat, and its work dir, as the report recipient in the task file.
 
     The agent running ``launch`` *is* the lead that polls for the worker's
-    report, so its own ``MNGR_AGENT_ID`` is the authoritative ``lead_agent`` --
-    we fill it in (overwriting whatever the file holds) from the environment
-    rather than trusting the task file. That frees task-file authors from setting
-    the field at all and eliminates a silent-failure class: a literal,
-    unexpanded ``$MNGR_AGENT_ID`` (or a stale/omitted value) used to leave the
-    worker with no valid address, so its report never reached the lead and the
-    lead's poll waited forever.
+    report, so its own chat id (``_own_chat_id``) is the authoritative
+    ``lead_agent`` -- we fill it in (overwriting whatever the file holds) from
+    the environment rather than trusting the task file. That frees task-file
+    authors from setting the field at all and eliminates a silent-failure class:
+    a literal, unexpanded ``$MNGR_AGENT_ID`` (or a stale/omitted value) used to
+    leave the worker with no valid address, so its report never reached the
+    lead and the lead's poll waited forever.
 
-    The id, not the name: ``mngr transcript`` accepts either, and a user can
-    rename the lead's chat mid-task, which changes its mngr name and leaves a
-    name-addressed worker reading an agent that no longer exists. It is the
-    dispatching *agent*, not its chat: a chat is the chat app's notion, and mngr
-    (whose transcript the worker reads) knows only agents. The field keeps its
-    ``lead_agent`` key so older workers and task files still parse.
+    The chat id, not the agent's id or name: a user can rename the lead's chat
+    mid-task, which changes its mngr name, and a switch to another account can
+    hand the chat to a new agent, which changes the agent's id; the chat id
+    survives both. The field keeps its ``lead_agent`` key so older workers and
+    task files still parse.
 
     ``lead_work_dir`` (``MNGR_AGENT_WORK_DIR``, the lead's own checkout) is what
     the worker writes its report into: the worker's worktree hangs off the same
@@ -531,15 +558,21 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
     the environment names it; a worker without it falls back to the repo's main
     worktree, which is the lead's work dir for every chat agent.
 
-    When ``MNGR_AGENT_ID`` is unset -- i.e. ``launch`` is running outside an
-    mngr agent, as in a manual invocation or a test -- the file's existing value
+    ``lead_agent_id`` (``MNGR_AGENT_ID``, the launching agent itself) is stamped
+    beside the chat whenever the environment names it: the agent whose
+    transcript holds the dispatch, and which of the chat's agents the worker
+    belongs to.
+
+    When neither ``MINDS_CHAT_ID`` nor ``MNGR_AGENT_ID`` is set -- i.e. ``launch``
+    is running outside an mngr agent, as in a manual invocation or a test -- the file's existing value
     is used as a fallback; an unresolved value (missing, blank, or an unexpanded
     ``$...``) in that case is fatal (exit 2) rather than launching an
     unaddressable worker.
 
     Returns the resolved lead's id, which launch also attaches to the worker as
     a ``lead_agent`` label -- the launcher resolves it once, and the task file,
-    the label and the dispatch tree all key on the same durable value. On
+    the label and the dispatch tree all key on the same durable value -- and the
+    ``lead_agent_id`` it stamped, which launch labels beside it. On
     unrecoverable misconfiguration the returned ``exit_code`` is ``2`` instead.
     """
     text = task_file.read_text(encoding="utf-8")
@@ -558,23 +591,28 @@ def _ensure_lead_agent(task_file: Path) -> _LeadResolution:
             f"create_worker: set {_LEAD_WORK_DIR_FIELD} to {lead_work_dir!r}",
             file=sys.stderr,
         )
-    lead_id = os.environ.get("MNGR_AGENT_ID")
+    lead_id = _own_chat_id()
     if lead_id and current != lead_id:
         stamped = _set_frontmatter_field(stamped, _LEAD_AGENT_FIELD, lead_id)
         print(
             f"create_worker: set {_LEAD_AGENT_FIELD} to {lead_id!r} (was {current!r})",
             file=sys.stderr,
         )
+    lead_agent_id = os.environ.get("MNGR_AGENT_ID") or None
+    if lead_agent_id and frontmatter.get(_LEAD_AGENT_ID_FIELD) != lead_agent_id:
+        stamped = _set_frontmatter_field(stamped, _LEAD_AGENT_ID_FIELD, lead_agent_id)
     if stamped != text:
         _write_task_file(task_file, stamped)
     if lead_id:
-        return _LeadResolution(lead_id=lead_id, exit_code=None)
+        return _LeadResolution(
+            lead_id=lead_id, exit_code=None, lead_agent_id=lead_agent_id
+        )
     # No launcher identity in the environment: fall back to the file's own value.
     if isinstance(current, str) and current.strip() and "$" not in current:
         return _LeadResolution(lead_id=current, exit_code=None)
     print(
         f"create_worker: {_LEAD_AGENT_FIELD} is unresolved "
-        f"({current!r}) and MNGR_AGENT_ID is unset -- the worker would have no "
+        f"({current!r}) and neither MINDS_CHAT_ID nor MNGR_AGENT_ID is set -- the worker would have no "
         "address to send its report to.",
         file=sys.stderr,
     )
@@ -667,6 +705,37 @@ class Runner:
         if answer.status != 200 or not isinstance(agents, list):
             return None
         return tuple(agent for agent in agents if isinstance(agent, dict))
+
+    def switch_chat_account(
+        self, chat_id: str, account_id: str
+    ) -> message_chat.ChatAppAnswer:
+        """Ask the chat app to move the chat to ``account_id`` with no message: the note of a move in place, or the
+        prompt of a new agent on another lane, tells the worker to carry on.
+
+        Raises ``ChatAppUnreachableError`` when the chat app cannot be reached, and ``OSError`` or
+        ``http.client.HTTPException`` when the request was dropped after the connect.
+        """
+        return message_chat.post_json(
+            message_chat.chat_app_url(os.environ, Path.cwd()),
+            f"/api/chats/{urllib.parse.quote(chat_id, safe='')}/handoff",
+            {
+                "account_id": account_id,
+                "message": "",
+            },
+        )
+
+    def chat_snapshots(self) -> tuple[Mapping[str, object], ...] | None:
+        """Every chat as the chat app lists it, or None when it cannot say."""
+        try:
+            answer = message_chat.get_json(
+                message_chat.chat_app_url(os.environ, Path.cwd()), _CHATS_PATH
+            )
+        except message_chat.ChatAppUnreachableError:
+            return None
+        chats = answer.body.get("chats") if isinstance(answer.body, dict) else None
+        if answer.status != 200 or not isinstance(chats, list):
+            return None
+        return tuple(chat for chat in chats if isinstance(chat, dict))
 
 
 def _flush_common_transcript(state_dir: Path | None, runner: Runner) -> None:
@@ -1139,6 +1208,10 @@ def launch(
         # is waiting on children of its own) without opening a task file. An id
         # rather than a name so a rename mid-dispatch cannot orphan a subtree.
         create_argv += ["--label", f"{_LEAD_AGENT_LABEL}={lead.lead_id}"]
+    if lead.lead_agent_id is not None:
+        # Which of the lead chat's agents launched the worker: a recurring chat stops the workers of its ended
+        # recurrences by it, since every recurrence's workers name the same chat.
+        create_argv += ["--label", f"{_LEAD_AGENT_ID_LABEL}={lead.lead_agent_id}"]
     # Where the worker's task file and reports live, relative to the repo root,
     # so ``destroy`` can carry this worker's runtime dir up into the destroying
     # lead's tree without opening the task file.
@@ -1187,8 +1260,9 @@ def launch(
         )
         return 2
 
-    worker_agent_id = _created_agent_id(getattr(created, "stdout", "") or "")
-    if worker_agent_id is None:
+    # A new worker is its chat's first agent, so its agent id is its chat id.
+    worker_chat_id = _created_agent_id(getattr(created, "stdout", "") or "")
+    if worker_chat_id is None:
         print(
             f"create_worker: `mngr create {name}` reported no agent id, so the task "
             "cannot be addressed to the worker and was not sent. The worker exists "
@@ -1198,11 +1272,11 @@ def launch(
         )
         return 2
     # Recorded where ``reply`` reads it back.
-    _stamp_frontmatter_field(task_file, _WORKER_AGENT_ID_FIELD, worker_agent_id)
+    _stamp_frontmatter_field(task_file, _WORKER_CHAT_ID_FIELD, worker_chat_id)
 
     _flush_common_transcript(state_dir, runner)
 
-    send_rc = runner.send_message(worker_agent_id, task_file.read_text())
+    send_rc = runner.send_message(worker_chat_id, task_file.read_text())
     if send_rc != 0:
         print(
             f"create_worker: the task message to {name} failed (messenger exit code "
@@ -1211,11 +1285,11 @@ def launch(
             file=sys.stderr,
         )
         return 2
-    _stamp_frontmatter_field(task_file, _TASK_SENT_TO_FIELD, worker_agent_id)
+    _stamp_frontmatter_field(task_file, _TASK_SENT_TO_FIELD, worker_chat_id)
 
     print(
         f"create_worker: worker {name} launched with its runtime dir copied in "
-        f"(agent id {worker_agent_id})"
+        f"(chat id {worker_chat_id})"
     )
     return 0
 
@@ -1236,12 +1310,13 @@ def reply(
 ) -> int:
     """Send the lead's reply to the worker's chat. Returns the process exit code.
 
-    Addressed by the ``worker_agent_id`` ``launch`` stamped into the task file,
+    Addressed by the ``worker_chat_id`` ``launch`` stamped into the task file,
     through the chat app, whose send revives a worker that is not running. Once
-    the message is delivered an ``archived_at`` label ``stop`` set is blanked, so
-    a worker ``stop`` stopped is no longer marked as stopped on purpose; a failed
-    blank is a warning, not a failure, since the message already landed. The
-    messenger's exit status (``mngr message``'s codes) is passed through.
+    the message is delivered an ``archived_at`` label ``stop`` set is blanked on
+    the chat's current agent, so a worker ``stop`` stopped is no longer marked
+    as stopped on purpose; a failed blank is a warning, not a failure, since the
+    message already landed. The messenger's exit status (``mngr message``'s
+    codes) is passed through.
     """
     runner = runner or Runner()
     if (message is None) == (message_file is None):
@@ -1260,24 +1335,28 @@ def reply(
         return 2
     text = message_file.read_text() if message_file is not None else message
     assert text is not None
-    worker_agent_id = _read_frontmatter_field(task_file, _WORKER_AGENT_ID_FIELD)
-    if worker_agent_id is None:
+    worker_chat_id = _read_worker_chat_id(task_file)
+    if worker_chat_id is None:
         print(
-            f"create_worker: {task_file} has no {_WORKER_AGENT_ID_FIELD}, so it names "
+            f"create_worker: {task_file} has no {_WORKER_CHAT_ID_FIELD}, so it names "
             "no worker to reply to.",
             file=sys.stderr,
         )
         return 2
     # Read before the send, which revives a worker that is not running.
-    was_running_unarchived = _is_running_unarchived(worker_agent_id, runner)
-    returncode = runner.send_message(worker_agent_id, text)
-    if (
-        returncode in _MESSENGER_DELIVERED_RCS
-        and not was_running_unarchived
-        and _may_be_archived(worker_agent_id, runner)
-    ):
+    was_running_unarchived = _is_running_unarchived(worker_chat_id, runner)
+    returncode = runner.send_message(worker_chat_id, text)
+    if returncode in _MESSENGER_DELIVERED_RCS and not was_running_unarchived:
+        records = _agent_records(runner)
+        active = _active_member(records, worker_chat_id)
+        if not _may_be_archived(active):
+            return returncode
         unarchived = _mngr_lifecycle_call(
-            "label", worker_agent_id, ["-l", "archived_at="], "unarchived", runner
+            "label",
+            worker_chat_id if active is None else _record_id(active),
+            ["-l", "archived_at="],
+            "unarchived",
+            runner,
         )
         if not unarchived.succeeded:
             print(
@@ -1289,31 +1368,29 @@ def reply(
     return returncode
 
 
-def _may_be_archived(agent_id: str, runner: Runner) -> bool:
+def _may_be_archived(record: Mapping[str, object] | None) -> bool:
     """Whether the agent may carry a non-empty ``archived_at`` label.
 
     mngr cannot remove a label, and its ``--archived`` / ``--active`` filters
     test only for the label's presence, so blanking it on an agent that never
     had one would mark that agent archived. A listing that does not show the
-    agent is no evidence either way, and reads as "may be".
+    agent (``record`` is None) is no evidence either way, and reads as "may be".
     """
-    record = _record_with_id(_agent_records(runner), agent_id)
-    return record is None or _record_label(record, "archived_at") is not None
+    return record is None or _record_label(record, _ARCHIVED_AT_LABEL) is not None
 
 
-def _is_running_unarchived(agent_id: str, runner: Runner) -> bool:
-    """Whether the chat app's own agent list shows the agent in a turn or waiting for one, with no
-    ``archived_at`` label.
+def _is_running_unarchived(chat_id: str, runner: Runner) -> bool:
+    """Whether the chat app's own agent list shows the chat's current agent in a turn or waiting for one,
+    with no ``archived_at`` label.
 
     The label is set only on an agent that was stopped, so one still running has none to blank and needs no
     ``mngr list`` to say so. The app learns of a stop at once and of the label later, so its word is taken
     for a running agent only.
     """
-    tracked = _record_with_id(runner.tracked_agents() or (), agent_id)
-    return (
-        tracked is not None
-        and tracked.get("is_archived") is False
+    return any(
+        tracked.get("is_archived") is False
         and tracked.get("state") in _LIVE_CHILD_STATES
+        for tracked in _chat_members(runner.tracked_agents() or (), chat_id)
     )
 
 
@@ -1356,7 +1433,15 @@ _LIVE_CHILD_STATES = ("RUNNING", "RUNNING_BACKGROUND", "WAITING")
 
 # Labels ``launch`` stamps on every worker it creates.
 _LEAD_AGENT_LABEL = "lead_agent"
+_LEAD_AGENT_ID_LABEL = "lead_agent_id"
 _RUNTIME_DIR_LABEL = "runtime_dir"
+# Labels the chat app gives the agents of a chat a switch handed to a new agent: the chat's id and each agent's
+# place in it (the first agent's own id is the chat's id, and it is seq 1).
+_CHAT_ID_LABEL = "chat_id"
+_CHAT_SEQ_LABEL = "chat_seq"
+# The account an agent runs on, and the mark of an agent stopped on purpose or retired by a switch.
+_ACCOUNT_LABEL = "account"
+_ARCHIVED_AT_LABEL = "archived_at"
 
 
 def _agent_records(runner: Runner) -> tuple[Mapping[str, object], ...]:
@@ -1392,6 +1477,84 @@ def _agent_records(runner: Runner) -> tuple[Mapping[str, object], ...]:
         if isinstance(record, dict) and record.get("resource_type") == "agent":
             records.append(record)
     return tuple(records)
+
+
+def _own_chat_id() -> str | None:
+    """The chat of the agent running this script: ``MINDS_CHAT_ID``, which the chat app sets on every agent it
+    creates, else ``MNGR_AGENT_ID``, the chat's id for an agent the chat app did not create (a worker ``launch``
+    created is its own chat's first agent); None outside any agent."""
+    return os.environ.get("MINDS_CHAT_ID") or os.environ.get("MNGR_AGENT_ID") or None
+
+
+def _record_chat_id(record: Mapping[str, object]) -> str | None:
+    """The chat an agent record belongs to: the chat app's ``chat_id`` field, else mngr's ``chat_id`` label,
+    else the agent's own id."""
+    return (
+        _record_field(record, "chat_id")
+        or _record_label(record, _CHAT_ID_LABEL)
+        or _record_field(record, "id")
+    )
+
+
+def _chat_members(
+    records: Sequence[Mapping[str, object]], chat_id: str
+) -> tuple[Mapping[str, object], ...]:
+    """Every agent record of the chat ``chat_id``."""
+    return tuple(r for r in records if _record_chat_id(r) == chat_id)
+
+
+def _chat_seq(record: Mapping[str, object]) -> int:
+    """The agent's place in its chat: its ``chat_seq`` label, 1 for a chat's first agent, which carries none
+    until a switch retires it."""
+    seq = _record_label(record, _CHAT_SEQ_LABEL)
+    return int(seq) if seq is not None and seq.isdigit() else 1
+
+
+def _active_member(
+    records: Sequence[Mapping[str, object]], chat_id: str
+) -> Mapping[str, object] | None:
+    """The chat's current agent in an ``mngr list`` listing: its latest, or None when the listing has none."""
+    return max(_chat_members(records, chat_id), key=_chat_seq, default=None)
+
+
+def _lead_record(
+    records: Sequence[Mapping[str, object]], lead: str
+) -> Mapping[str, object] | None:
+    """The current agent of the chat a ``lead_agent`` label names; None when the listing has no agent of it."""
+    # CLEANUP: a label from before launches stamped the chat names one of the chat's agents, which the lookup by
+    # id resolves to its chat; drop it once no workspace keeps a worker from before those stamps.
+    named = _record_with_id(records, lead)
+    return _active_member(
+        records, lead if named is None else (_record_chat_id(named) or lead)
+    )
+
+
+def _lead_chat_ids(
+    records: Sequence[Mapping[str, object]], record: Mapping[str, object]
+) -> frozenset[str]:
+    """Every value a worker's ``lead_agent`` label can hold to name the chat ``record`` belongs to."""
+    # CLEANUP: the ids of the chat's agents match labels from before launches stamped the chat, which name the
+    # launching agent; drop them once no workspace keeps a worker from before those stamps.
+    chat_id = _record_chat_id(record)
+    if chat_id is None:
+        return frozenset()
+    return frozenset(
+        {
+            chat_id,
+            *(
+                agent_id
+                for r in _chat_members(records, chat_id)
+                if (agent_id := _record_field(r, "id"))
+            ),
+        }
+    )
+
+
+def _read_worker_chat_id(task_file: Path) -> str | None:
+    """The worker's chat id ``launch`` stamped into the task file."""
+    return _read_frontmatter_field(
+        task_file, _WORKER_CHAT_ID_FIELD
+    ) or _read_frontmatter_field(task_file, _LEGACY_WORKER_AGENT_ID_FIELD)
 
 
 def _record_named(
@@ -1446,16 +1609,16 @@ def _agent_phrase(
 ) -> str:
     """One human sentence about an agent: its name, its state, and its lead.
 
-    The lead is labelled by id, so it is resolved back to a name through the
-    same listing the record came from -- an id in a refusal message tells the
-    reader nothing they can act on. An id with no record left falls back to
-    itself.
+    The lead is labelled by its chat's id, so it is resolved back to the name
+    of the chat's current agent through the same listing the record came from
+    -- an id in a refusal message tells the reader nothing they can act on. An
+    id with no record left falls back to itself.
     """
     state = _record_field(record, "state") or "unknown"
     lead = _record_label(record, _LEAD_AGENT_LABEL)
     if lead is None:
         return f"an agent named {name!r} in state {state}"
-    lead_record = _record_with_id(records, lead)
+    lead_record = _lead_record(records, lead)
     lead_text = lead if lead_record is None else _record_name(lead_record)
     return f"an agent named {name!r} in state {state} (a worker of {lead_text})"
 
@@ -1504,21 +1667,23 @@ def _worker_is_idle(
     while ``launch`` still runs would take that for a worker that went idle
     without reporting. So the worker is idle only once the task file's
     ``task_sent_to``, which ``launch`` stamps after the send, names the worker's
-    current agent: a relaunch under the same name is a new agent, which an
-    earlier launch's stamp does not name.
+    chat: a relaunch under the same name is a new chat, which an earlier
+    launch's stamp does not name, while a switch to another account keeps the
+    chat whatever agent it hands it to.
 
     A worker that ends its turn to wait on a background command of its own
     reads WAITING, but the command's completion starts its next turn, so its
-    chat is busy and it is not idle. A worker is its own chat, so its chat id
-    is its own agent id. ``chat_busy_check`` is injected (defaulting to the
-    marker reader) so tests can drive it without writing marker files.
+    chat is busy and it is not idle. ``chat_busy_check`` is injected
+    (defaulting to the marker reader) so tests can drive it without writing
+    marker files.
 
     A worker may itself be a lead. While it waits on a sub-worker it has ended
     its own turn, so its state alone reads as idle -- and a lead that trusted
     that would abandon a perfectly healthy nested dispatch with
     ``_AWAIT_IDLE_RC``. So a worker with a live child is never idle: any agent
-    labelled with this worker's own agent id whose state is RUNNING or WAITING
-    and which has no pending OOM shed keeps its parent counted as busy.
+    whose ``lead_agent`` names this worker's chat (``_lead_chat_ids``) whose
+    state is RUNNING or WAITING and which has no pending OOM shed keeps its
+    parent counted as busy.
 
     The shed check is what keeps that from becoming a hang in the other
     direction: a child shed by the OOM daemon stays in a live-looking state
@@ -1534,13 +1699,14 @@ def _worker_is_idle(
     own = _record_named(records, worker_name)
     if own is None or _record_field(own, "state") not in _IDLE_STATES:
         return False
-    own_id = _record_field(own, "id")
-    if own_id is None or _task_sent_to(task_file) != own_id:
+    own_chat_id = _record_chat_id(own)
+    if own_chat_id is None or _task_sent_to(task_file) != own_chat_id:
         return False
-    if chat_busy_check(own_id):
+    if chat_busy_check(own_chat_id):
         return False
+    own_keys = _lead_chat_ids(records, own)
     for record in records:
-        if _record_label(record, _LEAD_AGENT_LABEL) != own_id:
+        if _record_label(record, _LEAD_AGENT_LABEL) not in own_keys:
             continue
         if _record_field(record, "state") not in _LIVE_CHILD_STATES:
             continue
@@ -1885,39 +2051,58 @@ def await_report(
 def _dispatch_subtree(
     root_id: str, records: Sequence[Mapping[str, object]]
 ) -> tuple[Mapping[str, object], ...]:
-    """Every agent whose ``lead_agent`` chain reaches ``root_id``, in post-order
-    (each agent after all of its own workers), excluding the root.
+    """Every agent whose ``lead_agent`` chain reaches the chat of the agent
+    ``root_id``, in post-order (each agent after all of its own workers),
+    excluding that chat's own agents.
 
-    The chain is walked by agent id because that is what ``launch`` labels each
+    The chain is walked by chat id because that is what ``launch`` labels each
     worker with: a rename anywhere in the tree would otherwise sever it, and a
-    severed subtree is one a teardown silently leaves running. The order is what
-    lets a teardown work deepest-first: a descendant is handled while its lead
-    -- whose worktree holds the descendant's runtime dir -- still exists.
-    Records without both an ``id`` and a ``name`` are skipped, and a mislabelled
-    cycle cannot loop it.
+    severed subtree is one a teardown silently leaves running. A worker a
+    switch handed to a new agent is reached through each of its chat's agents,
+    the retired one included. The order is what lets a teardown work
+    deepest-first: a descendant is handled while its lead -- whose worktree
+    holds the descendant's runtime dir -- still exists. Records without both an
+    ``id`` and a ``name`` are skipped, and a mislabelled cycle cannot loop it.
     """
-    children: dict[str, list[Mapping[str, object]]] = {}
-    for record in records:
-        lead = _record_label(record, _LEAD_AGENT_LABEL)
-        if (
-            lead is not None
-            and _record_field(record, "name") is not None
-            and _record_field(record, "id") is not None
-        ):
-            children.setdefault(lead, []).append(record)
+    workers = [
+        record
+        for record in records
+        if _record_label(record, _LEAD_AGENT_LABEL) is not None
+        and _record_field(record, "name") is not None
+        and _record_field(record, "id") is not None
+    ]
+    root = _record_with_id(records, root_id)
+    root_chat = root_id if root is None else (_record_chat_id(root) or root_id)
     ordered: list[Mapping[str, object]] = []
-    visited = {root_id}
+    visited = {
+        root_id,
+        *(
+            i
+            for r in _chat_members(records, root_chat)
+            if (i := _record_field(r, "id"))
+        ),
+    }
 
-    def _visit(lead: str) -> None:
-        for child in children.get(lead, ()):
-            child_id = _record_id(child)
-            if child_id in visited:
+    def _visit(lead_keys: frozenset[str]) -> None:
+        for child in workers:
+            if (
+                _record_label(child, _LEAD_AGENT_LABEL) not in lead_keys
+                or _record_id(child) in visited
+            ):
                 continue
-            visited.add(child_id)
-            _visit(child_id)
-            ordered.append(child)
+            # Every agent of the child's chat goes together, its current one first and the one that owns the
+            # worktree last, after the workers any of them launched.
+            child_chat = _record_chat_id(child)
+            members = [
+                w
+                for w in workers
+                if _record_chat_id(w) == child_chat and _record_id(w) not in visited
+            ]
+            visited.update(_record_id(member) for member in members)
+            _visit(_lead_chat_ids(records, child))
+            ordered.extend(sorted(members, key=_chat_seq, reverse=True))
 
-    _visit(root_id)
+    _visit(frozenset({root_id}) if root is None else _lead_chat_ids(records, root))
     return tuple(ordered)
 
 
@@ -1927,7 +2112,7 @@ def _subtree_of(
     """``_dispatch_subtree`` for the agent called ``name``.
 
     The CLI addresses a teardown by name (that is what a lead has to hand), so
-    the name is resolved to the id the dispatch tree is keyed on. An agent the
+    the name is resolved to the chat the dispatch tree is keyed on. An agent the
     listing does not know has no discoverable subtree: the teardown still runs
     on the named agent itself, and mngr reports its own verdict on it.
     """
@@ -2154,8 +2339,10 @@ def destroy(
     ``discard_unmerged`` says to. A worker's branch is ``mngr/<name>`` unless
     ``launch`` was given a ``--branch`` spec; ``read_worker_branch`` reports
     whichever it is, but only while the agent still exists -- so read it before
-    destroying. Every step is best-effort; one outcome line per agent, and ``0``
-    only if every agent was destroyed.
+    destroying. A worker a switch handed to a new agent goes with the agents it
+    retired, after the current one: the first of them owns the worktree. Every
+    step is best-effort; one outcome line per agent, and ``0`` only if every
+    agent was destroyed.
     """
     runner = runner or Runner()
     records = _agent_records(runner)
@@ -2175,8 +2362,9 @@ def destroy(
     if not recursive:
         _orphan_warning(name, subtree, "destroyed")
     for record in doomed_subtree:
-        _relocate_task_dirs(record, runner, toplevel)
-        _unmerged_work_warning(record, runner)
+        if _is_current_member(record, records):
+            _relocate_task_dirs(record, runner, toplevel)
+            _unmerged_work_warning(record, runner)
         child = _record_name(record)
         outcomes.append(
             _mngr_lifecycle_call("destroy", child, flags, "destroyed", runner)
@@ -2185,7 +2373,45 @@ def destroy(
         _relocate_task_dirs(own, runner, toplevel)
         _unmerged_work_warning(own, runner)
     outcomes.append(_mngr_lifecycle_call("destroy", name, flags, "destroyed", runner))
+    for retired in _retired_members(own, records):
+        outcomes.append(
+            _mngr_lifecycle_call(
+                "destroy", _record_name(retired), flags, "destroyed", runner
+            )
+        )
     return _print_outcomes(outcomes)
+
+
+def _is_current_member(
+    record: Mapping[str, object], records: Sequence[Mapping[str, object]]
+) -> bool:
+    """Whether ``record`` is its chat's current agent, rather than one a switch retired, which shares its worktree."""
+    current = _active_member(records, _record_chat_id(record) or "")
+    return current is None or _record_field(current, "id") == _record_field(
+        record, "id"
+    )
+
+
+def _retired_members(
+    own: Mapping[str, object] | None, records: Sequence[Mapping[str, object]]
+) -> tuple[Mapping[str, object], ...]:
+    """The other agents of ``own``'s chat, latest first: the ones a switch retired. None for an agent the
+    listing does not show."""
+    if own is None:
+        return ()
+    own_id = _record_field(own, "id")
+    return tuple(
+        sorted(
+            (
+                r
+                for r in _chat_members(records, _record_chat_id(own) or "")
+                if _record_field(r, "id") != own_id
+                and _record_field(r, "name") is not None
+            ),
+            key=_chat_seq,
+            reverse=True,
+        )
+    )
 
 
 def stop(name: str, runner: Runner | None = None, recursive: bool = True) -> int:
@@ -2213,6 +2439,132 @@ def stop(name: str, runner: Runner | None = None, recursive: bool = True) -> int
         _mngr_lifecycle_call("stop", name, ["--archive"], "stopped", runner)
     )
     return _print_outcomes(outcomes)
+
+
+# The chat app's chat listing, which carries each chat's switch while one is under way.
+_CHATS_PATH = "/api/chats"
+# How long ``switch-account`` waits for a switch to land: a move to another lane first asks the worker for a
+# summary, which the chat app waits up to five minutes for.
+_SWITCH_TIMEOUT_SECONDS = 600.0
+_SWITCH_POLL_INTERVAL_SECONDS = 2.0
+
+
+def _own_account(records: Sequence[Mapping[str, object]]) -> str | None:
+    """The account the agent running this script is bound to, from its ``account`` label; None outside an agent
+    or for one that carries no label."""
+    own_id = os.environ.get("MNGR_AGENT_ID")
+    own = None if not own_id else _record_with_id(records, own_id)
+    return None if own is None else _record_label(own, _ACCOUNT_LABEL)
+
+
+def switch_account(
+    name: str,
+    account_id: str | None,
+    runner: Runner | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Move the worker called ``name`` to ``account_id`` (the lead's own account when None) and wait for it.
+
+    The chat app decides how: in place when the account is on the worker's own lane, else onto a new agent of the
+    worker's chat that keeps its worktree, branch and labels. Either way the chat id the task file names still
+    reaches the worker. A worker already on the account is left alone. Returns 0 once the move has landed, 1 when
+    the chat app refused it, could not be reached, or the move failed or did not land in time, or when it landed
+    but the messages it drained off the worker's queue could not be sent to it again, and 2 for a name or an
+    account that cannot be resolved.
+    """
+    runner = runner or Runner()
+    records = _agent_records(runner)
+    worker = _record_named(records, name)
+    chat_id = None if worker is None else _record_chat_id(worker)
+    if worker is None or chat_id is None:
+        print(f"create_worker: no agent named {name!r} to move", file=sys.stderr)
+        return 2
+    target = account_id or _own_account(records)
+    if target is None:
+        print(
+            "create_worker: this agent carries no account label to move the worker to; "
+            "pass --account <account id>",
+            file=sys.stderr,
+        )
+        return 2
+    if _record_label(worker, _ACCOUNT_LABEL) == target:
+        print(
+            f"create_worker: {name} already runs on account {target}", file=sys.stderr
+        )
+        return 0
+    try:
+        answer = runner.switch_chat_account(chat_id, target)
+    except message_chat.ChatAppUnreachableError as e:
+        print(f"create_worker: could not move {name}: {e}", file=sys.stderr)
+        return 1
+    except (OSError, http.client.HTTPException) as e:
+        print(
+            f"create_worker: the chat app dropped the request to move {name} ({e}); "
+            "it may have started the move, so check the worker's chat before trying again",
+            file=sys.stderr,
+        )
+        return 1
+    if answer.status != 202:
+        print(
+            f"create_worker: the chat app refused to move {name} to account {target} "
+            f"(HTTP {answer.status}): {answer.detail}",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"create_worker: moving {name} to account {target}", file=sys.stderr)
+    landed_rc = _await_switch(name, chat_id, target, runner, clock, sleep)
+    returned = (
+        answer.body.get("returned_block") if isinstance(answer.body, dict) else None
+    )
+    if landed_rc != 0 or not isinstance(returned, str) or not returned.strip():
+        return landed_rc
+    # The switch took back what was queued for the worker; it goes to the worker again once it runs on the account.
+    if runner.send_message(chat_id, returned) in _MESSENGER_DELIVERED_RCS:
+        return 0
+    print(
+        f"create_worker: {name} moved, but the messages queued for it before the move could not be sent again; "
+        f"send them with `reply`:\n{returned}",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def _await_switch(
+    name: str,
+    chat_id: str,
+    target: str,
+    runner: Runner,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> int:
+    """Wait for the chat's switch to land (its listing carries none) or fail (its phase is ``failed``)."""
+    deadline = clock() + _SWITCH_TIMEOUT_SECONDS
+    while True:
+        chat = next(
+            (c for c in runner.chat_snapshots() or () if c.get("chat_id") == chat_id),
+            None,
+        )
+        switch = None if chat is None else chat.get("handoff")
+        if chat is not None and switch is None:
+            print(
+                f"create_worker: {name} now runs on account {target}", file=sys.stderr
+            )
+            return 0
+        if isinstance(switch, dict) and switch.get("phase") == "failed":
+            print(
+                f"create_worker: moving {name} to account {target} failed: {switch.get('error')}",
+                file=sys.stderr,
+            )
+            return 1
+        if clock() >= deadline:
+            print(
+                f"create_worker: moving {name} to account {target} had not landed after "
+                f"{int(_SWITCH_TIMEOUT_SECONDS)}s; its chat shows how far it got",
+                file=sys.stderr,
+            )
+            return 1
+        sleep(_SWITCH_POLL_INTERVAL_SECONDS)
 
 
 # Exit code for a report that could not be delivered at all: the task file named
@@ -2248,8 +2600,8 @@ def _deliver_report_through_listing(
     by a launcher that predates the stamp, or launched from outside an agent.
     Two lookups in one listing give a real destination on disk without either
     agent's cooperation: the worker's own agent record carries the
-    ``lead_agent`` label ``launch`` attached at create time (the lead's agent
-    id), and the record with that id carries its ``work_dir``. Because
+    ``lead_agent`` label ``launch`` attached at create time (the lead's chat
+    id), and that chat's current agent carries its ``work_dir``. Because
     ``finish_report_path`` is repo-relative, joining it onto the lead's work dir
     is the same file the lead's ``await`` is polling for.
 
@@ -2276,7 +2628,7 @@ def _deliver_report_through_listing(
             f"the agent record for {worker_name!r} carries no `lead_agent` "
             "label, so its lead is unknown",
         )
-    lead_record = _record_with_id(records, lead_id)
+    lead_record = _lead_record(records, lead_id)
     if lead_record is None:
         return _report_undeliverable(
             report_path,
@@ -2932,12 +3284,23 @@ def build_parser() -> argparse.ArgumentParser:
         "--task-file",
         required=True,
         type=Path,
-        help="Same task file as launch; its frontmatter `worker_agent_id` names the worker.",
+        help="Same task file as launch; its frontmatter `worker_chat_id` names the worker.",
     )
     reply_source = reply_parser.add_mutually_exclusive_group(required=True)
     reply_source.add_argument("-m", "--message", help="The reply text.")
     reply_source.add_argument(
         "--message-file", type=Path, help="A file whose contents are the reply."
+    )
+
+    switch_parser = subparsers.add_parser(
+        "switch-account",
+        help="Move a worker to another signed-in account, the lead's own by default, "
+        "through the chat app, and wait until the move has landed or failed.",
+    )
+    switch_parser.add_argument("--name", required=True, help="Worker name to move.")
+    switch_parser.add_argument(
+        "--account",
+        help="The account id to move it to; omitted, the account this agent runs on.",
     )
     return parser
 
@@ -2958,4 +3321,6 @@ def main(argv: Sequence[str] | None = None, runner: Runner | None = None) -> int
         return _run_stop(args, runner)
     if args.command == "reply":
         return _run_reply(args, runner)
+    if args.command == "switch-account":
+        return switch_account(args.name, args.account, runner)
     return _run_await(args)

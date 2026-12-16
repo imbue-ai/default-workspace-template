@@ -34,12 +34,15 @@ export interface TourPlacement {
   readonly arrow: { readonly side: PopoverSide; readonly offset: number } | null;
 }
 
-/** Space between the card and what it points at, and between the card and the viewport's edge. */
-export const TOUR_GAP = 12;
+/** Space between the card and what it points at, which the card's tail reaches across, stopping short of the target
+ *  and of the ring around it; and between the card and the viewport's edge. */
+export const TOUR_GAP = 22;
 export const TOUR_EDGE = 12;
-/** How a card beside its target is placed: the gap to the target, the viewport's edge, and how close to a corner of
- *  the card its arrow may come. */
-const BESIDE_OPTIONS: PopoverPlacementOptions = { gap: TOUR_GAP, margin: TOUR_EDGE, arrowInset: 16 };
+/** How close to a corner of the card the middle of its tail may come: far enough that the whole tail joins the card's
+ *  straight edge, clear of the corner's curve. */
+export const TOUR_TAIL_INSET = 28;
+/** How a card beside its target is placed: the gap to the target, the viewport's edge, and the tail's inset. */
+const BESIDE_OPTIONS: PopoverPlacementOptions = { gap: TOUR_GAP, margin: TOUR_EDGE, arrowInset: TOUR_TAIL_INSET };
 
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, max));

@@ -18,7 +18,17 @@ import { Button } from "@imbue/workspace-ui/src/components/Button";
 import { cardClass } from "@imbue/workspace-ui/src/components/Card";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { FIELD_ERROR_CLASS, inputClass } from "@imbue/workspace-ui/src/components/Input";
+import { postJson } from "@imbue/workspace-ui/src/models/http";
+import { SeeDetails } from "@imbue/workspace-ui/src/components/SeeDetails";
+import { describeRequestErrorKind, describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
+import { FailureRemedies } from "@imbue/workspace-ui/src/components/FailureButtons";
+import { getShellConnection } from "../shellConnection";
 import type { ToolCall, ToolResultEvent } from "../models/Response";
+import { mintMessageId, sendMessage } from "../models/Response";
+import { describeSendFailure } from "./composer-failures";
+import { plainFailureLinesOf, plainFailureSentence, shownFailureOfLines } from "./failure-lines";
+import type { FailureLines } from "./failure-lines";
+import { raiseFailureNotice } from "./MessageInput";
 import type { SecretResolution } from "./message-classification";
 import { isSecretRequestCall } from "./message-classification";
 import { FIELD_PART } from "@imbue/workspace-ui/src/themes/parts";
@@ -156,36 +166,58 @@ export const secretStatusCache = new SecretStatusCache();
 
 // Submit and decline
 
-async function postJson(path: string, body: unknown): Promise<{ ok: boolean; detail: string }> {
+/** How a submit or decline ended: done, or the failure as the card tells it, with the route's name for the case. */
+export type SecretAnswerOutcome =
+  { readonly ok: true } | { readonly ok: false; readonly lines: FailureLines; readonly kind: string | null };
+
+async function postAnswer(path: string, body: unknown, whatFailed: string): Promise<SecretAnswerOutcome> {
   try {
-    const response = await fetch(apiUrl(path), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (response.ok) return { ok: true, detail: "" };
-    let detail = `The chat app answered HTTP ${response.status}.`;
-    try {
-      const parsed = (await response.json()) as { detail?: unknown };
-      if (typeof parsed.detail === "string") detail = parsed.detail;
-    } catch {
-      // A non-JSON error body keeps the status-code wording.
-    }
-    return { ok: false, detail };
-  } catch {
-    return { ok: false, detail: "The chat app could not be reached." };
+    await postJson<unknown>(apiUrl(path), body);
+    return { ok: true };
+  } catch (error) {
+    const failure = describeRequestFailure(error);
+    // The card's own Submit and Decline stay beside the failure, and are how it is tried again.
+    return { ok: false, lines: plainFailureLinesOf(failure, whatFailed, { retry: "button" }), kind: failure.kind };
   }
 }
 
-export function submitSecret(
-  requestId: string,
-  values: Record<string, string>,
-): Promise<{ ok: boolean; detail: string }> {
-  return postJson(`/api/secret-requests/${encodeURIComponent(requestId)}/submit`, { values });
+export function submitSecret(requestId: string, values: Record<string, string>): Promise<SecretAnswerOutcome> {
+  return postAnswer(
+    `/api/secret-requests/${encodeURIComponent(requestId)}/submit`,
+    { values },
+    "These values couldn't be saved",
+  );
 }
 
-export function declineSecret(requestId: string, note: string): Promise<{ ok: boolean; detail: string }> {
-  return postJson(`/api/secret-requests/${encodeURIComponent(requestId)}/decline`, note ? { note } : {});
+export function declineSecret(requestId: string, note: string): Promise<SecretAnswerOutcome> {
+  return postAnswer(
+    `/api/secret-requests/${encodeURIComponent(requestId)}/decline`,
+    note ? { note } : {},
+    "This request couldn't be declined",
+  );
+}
+
+/** The longest decline note the chat app takes. */
+export const MAX_DECLINE_NOTE_LENGTH = 2000;
+
+// The verdict a refusal for an already-answered request names, so the card turns to it.
+const ANSWERED_VERDICT_BY_KIND: Readonly<Record<string, SecretResolution>> = {
+  already_stored: "stored",
+  already_declined: "declined",
+};
+
+/** Ask the chat's agent to file a request again that can no longer be answered. */
+async function askAgentToRequestAgain(chatId: string, envPath: string): Promise<void> {
+  const message = `Your request for the values in ${envPath} can't be answered any more. Please file the request again.`;
+  try {
+    await sendMessage(chatId, message, mintMessageId());
+  } catch (error) {
+    raiseFailureNotice(chatId, {
+      describe: describeSendFailure,
+      error,
+      kind: describeRequestErrorKind(error),
+    });
+  }
 }
 
 // Rendering
@@ -199,7 +231,9 @@ export interface SecretCardState {
   note: string;
   isDeclining: boolean;
   isBusy: boolean;
-  error: string | null;
+  error: FailureLines | null;
+  /** The request is gone, so the agent has to be asked to file it again. */
+  isRequestGone: boolean;
 }
 
 export interface SecretCardHandlers {
@@ -210,6 +244,7 @@ export interface SecretCardHandlers {
   onDeclineStart: () => void;
   onDeclineCancel: () => void;
   onDeclineConfirm: () => void;
+  onAskAgain: () => void;
 }
 
 const CARD_CLASS = cardClass({ extra: "secret-request max-w-[560px] px-3.5 py-3" });
@@ -302,6 +337,7 @@ function renderDeclineForm(state: SecretCardState, handlers: SecretCardHandlers)
       ...FIELD_PART,
       type: "text",
       value: state.note,
+      maxlength: MAX_DECLINE_NOTE_LENGTH,
       placeholder: "Optional note for the agent",
       disabled: state.isBusy,
       "data-e2e": "secret-decline-note",
@@ -386,7 +422,29 @@ export function renderSecretCard(
       ),
     ]),
     state.isDeclining ? renderDeclineForm(state, handlers) : renderInputs(details, state, handlers),
-    state.error ? m("div", { class: `secret-request-error ${FIELD_ERROR_CLASS}` }, state.error) : null,
+    state.error
+      ? m("div", { class: "mt-2 flex flex-col gap-1" }, [
+          m("div", { class: `secret-request-error ${FIELD_ERROR_CLASS}` }, plainFailureSentence(state.error)),
+          m("div", { class: "type-caption text-content-subtle" }, m(SeeDetails, { details: state.error.details })),
+          m("div", { class: "flex flex-wrap items-center gap-2" }, [
+            // A request that is gone is answered by asking for it again, which leads; otherwise the card's own
+            // Submit is the way to try again, and the remedies follow it.
+            state.isRequestGone
+              ? m(
+                  Button,
+                  { variant: "primary", sm: true, onclick: () => handlers.onAskAgain() },
+                  "Ask the agent again",
+                )
+              : null,
+            m(FailureRemedies, {
+              connection: getShellConnection(),
+              failure: shownFailureOfLines(state.error),
+              sm: true,
+              variant: "secondary",
+            }),
+          ]),
+        ])
+      : null,
     state.isDeclining
       ? null
       : m("div", { class: "secret-request-actions mt-3 flex items-center gap-2.5" }, [
@@ -405,6 +463,8 @@ export function SecretCard(): m.Component<{
   resolution: SecretResolution | null;
   /** The decline note the transcript carried, when it did. */
   note: string | null;
+  /** The chat whose agent filed the request, for asking it to file one again. */
+  chatId: string;
 }> {
   const state: SecretCardState = {
     valueByVariable: {},
@@ -413,15 +473,17 @@ export function SecretCard(): m.Component<{
     isDeclining: false,
     isBusy: false,
     error: null,
+    isRequestGone: false,
   };
 
   async function run(
     requestId: string,
-    action: () => Promise<{ ok: boolean; detail: string }>,
+    action: () => Promise<SecretAnswerOutcome>,
     verdict: SecretResolution,
   ): Promise<void> {
     state.isBusy = true;
     state.error = null;
+    state.isRequestGone = false;
     m.redraw();
     const outcome = await action();
     state.isBusy = false;
@@ -430,14 +492,21 @@ export function SecretCard(): m.Component<{
       state.valueByVariable = {};
       secretStatusCache.note(requestId, verdict);
     } else {
-      state.error = outcome.detail;
+      const answered = outcome.kind === null ? undefined : ANSWERED_VERDICT_BY_KIND[outcome.kind];
+      if (answered !== undefined) {
+        // Someone answered it already (another window): the card shows how.
+        state.valueByVariable = {};
+        secretStatusCache.note(requestId, answered);
+      }
+      state.error = outcome.lines;
+      state.isRequestGone = outcome.kind === "request_gone";
     }
     m.redraw();
   }
 
   return {
     view(vnode) {
-      const { toolCall, toolResult, resolution, note } = vnode.attrs;
+      const { toolCall, toolResult, resolution, note, chatId } = vnode.attrs;
       const details = parseSecretRequest(toolCall, toolResult);
       const effectiveResolution = resolution ?? (details ? secretStatusCache.known(details.requestId) : null);
       const handlers: SecretCardHandlers = {
@@ -463,6 +532,12 @@ export function SecretCard(): m.Component<{
         onDeclineConfirm: () => {
           if (details === null) return;
           void run(details.requestId, () => declineSecret(details.requestId, state.note.trim()), "declined");
+        },
+        onAskAgain: () => {
+          if (details === null) return;
+          state.error = null;
+          state.isRequestGone = false;
+          void askAgentToRequestAgain(chatId, details.envPath);
         },
       };
       return renderSecretCard(details, effectiveResolution, note, toolResult !== null, state, handlers);

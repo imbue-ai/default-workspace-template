@@ -53,7 +53,12 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
     offered = offered_new_chat_suggestions(_NOTHING_DONE, _NOW)
 
     assert [suggestion.model_dump(mode="json") for suggestion in offered] == [
-        {"suggestion_id": "build_app", "label": "Build an app", "action": "build_app_coach", "is_recommended": False},
+        {
+            "suggestion_id": "build_app",
+            "label": "Build an app",
+            "action": "build_app_request",
+            "is_recommended": False,
+        },
         {
             "suggestion_id": "connect_data",
             "label": "Connect your data",
@@ -76,7 +81,7 @@ def test_every_suggestion_is_offered_in_the_fixed_order_with_its_words_and_actio
     suggestions = {item: new_chat_suggestion(item) for item in OnboardingItem}
     assert suggestions[OnboardingItem.TOUR] is None
     assert {item: suggestion.action for item, suggestion in suggestions.items() if suggestion is not None} == {
-        OnboardingItem.BUILD_APP: SuggestionAction.BUILD_APP_COACH,
+        OnboardingItem.BUILD_APP: SuggestionAction.BUILD_APP_REQUEST,
         OnboardingItem.CONNECT_DATA: SuggestionAction.CONNECT_DATA_REQUEST,
         OnboardingItem.PHONE_ACCESS: SuggestionAction.PHONE_ACCESS,
         OnboardingItem.NEW_CHAT: SuggestionAction.NEW_CHAT_COACH,

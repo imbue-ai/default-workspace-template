@@ -10,11 +10,10 @@ dependencies = [
     "disk-headroom",
     "flask>=3.0",
     "host-backup",
-    "httpx>=0.27",
     "imbue-common",
     "oom-priority",
     "pydantic>=2.0",
-    # The running programs' pids, and quitting one of the user's apps, over supervisord's control socket.
+    # The running programs' pids, from supervisord's control socket.
     "supervisord-client",
     # How the backup runs stand, read from the backup service's event log.
     "workspace-backups",
@@ -28,7 +27,7 @@ dev = [
     # What the API-document test validates the served document with.
     "imbue-app-sdk[testing]",
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 [project.scripts]
