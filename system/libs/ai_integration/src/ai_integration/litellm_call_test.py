@@ -228,7 +228,7 @@ def test_call_sends_effort_off_as_litellms_none() -> None:
         (AIEffort.MAX, AIEffort.HIGH),
     ],
 )
-def test_call_sends_the_nearest_level_the_model_takes(
+def test_call_sends_the_effort_clamped_to_the_levels_the_model_takes(
     asked: AIEffort, sent: AIEffort
 ) -> None:
     assert _effort_sent(asked, (AIEffort.LOW, AIEffort.HIGH)) == (sent.value, sent)

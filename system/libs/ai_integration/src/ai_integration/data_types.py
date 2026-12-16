@@ -17,7 +17,7 @@ class AIProvider(StrEnum):
 
 
 class AIEffort(StrEnum):
-    """How hard the model thinks before it answers, cheapest first; a call runs at the nearest level its provider takes."""
+    """How hard the model thinks before it answers, cheapest first; a call runs at the level asked, else the next one up its provider takes, else the highest."""
 
     OFF = "off"
     MINIMAL = "minimal"
@@ -114,7 +114,7 @@ class AIResult(BaseModel):
     )
     effort: AIEffort | None = Field(
         default=None,
-        description="The effort the call asked the model for, the one passed moved to the nearest level the provider and model take; None for the model's own default",
+        description="The effort level the call sent, the one passed moved to a level the provider takes; the provider's CLI can still change it for its model. None when the call sent none",
     )
 
     @model_validator(mode="after")

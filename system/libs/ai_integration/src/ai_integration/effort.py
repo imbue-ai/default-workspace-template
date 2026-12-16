@@ -8,7 +8,7 @@ from typing import Final
 from ai_integration.data_types import AIEffort
 from ai_integration.errors import UnknownEffortError
 
-# What codex, grok and litellm call AIEffort.OFF
+# What codex and litellm call AIEffort.OFF
 NO_EFFORT_VALUE: Final = "none"
 
 
@@ -40,9 +40,10 @@ EFFORT_LEVELS_BY_ROUTE: Final[Mapping[EffortRoute, tuple[AIEffort, ...]]] = (
                 AIEffort.OFF,
                 *effort_span(AIEffort.LOW, AIEffort.MAX),
             ),
-            # Every model of codex 0.172's own catalog takes low to xhigh
+            # Every model of codex 0.169's own catalog takes low to xhigh
             EffortRoute.CODEX: effort_span(AIEffort.LOW, AIEffort.XHIGH),
-            EffortRoute.AGY: effort_span(AIEffort.LOW, AIEffort.MAX),
+            # Every model with effort levels agy lists on a starter and a paid plan takes low to high
+            EffortRoute.AGY: effort_span(AIEffort.LOW, AIEffort.HIGH),
             # Both models of grok 2.0.13's default model list take low to high
             EffortRoute.GROK: effort_span(AIEffort.LOW, AIEffort.HIGH),
             EffortRoute.PI: effort_span(AIEffort.OFF, AIEffort.MAX),

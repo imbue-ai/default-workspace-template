@@ -41,7 +41,8 @@ def complete(
 ) -> AIResult:
     """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in.
 
-    ``effort`` runs at the nearest level the provider takes, reported as ``AIResult.effort``; None leaves the model's default.
+    ``effort`` runs at that level, else the next one up the provider takes, else its highest, reported as
+    ``AIResult.effort``; None leaves the model's default, except on a pi account, which then runs with thinking off.
     """
     asked_effort = parse_effort(effort)
     resolved = _resolve_call_account(account, provider)
@@ -73,7 +74,8 @@ def run_task(
 ) -> AIResult:
     """One agentic task with tools and file access in ``cwd``, on the named account, else the named provider's, else the default.
 
-    ``effort`` runs at the nearest level the provider takes, reported as ``AIResult.effort``; None leaves the model's default.
+    ``effort`` runs at that level, else the next one up the provider takes, else its highest, reported as
+    ``AIResult.effort``; None leaves the model's default.
     """
     asked_effort = parse_effort(effort)
     resolved = _resolve_call_account(account, provider)

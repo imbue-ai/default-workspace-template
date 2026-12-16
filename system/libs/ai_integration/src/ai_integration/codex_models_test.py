@@ -269,6 +269,25 @@ def test_the_small_model_is_the_newest_of_the_smallest_family() -> None:
     assert chosen is not None and chosen.model == "gpt-5.10-luna"
 
 
+def test_the_small_model_is_the_newest_across_the_luna_and_mini_families() -> None:
+    models = _models(
+        codex_model_entry("gpt-6.2-sol", is_default=True),
+        codex_model_entry("gpt-5.6-luna"),
+        codex_model_entry("gpt-5-mini"),
+        codex_model_entry("gpt-5.1-codex-mini"),
+    )
+    only_mini = _models(
+        codex_model_entry("gpt-6.2-sol", is_default=True),
+        codex_model_entry("gpt-5.1-codex-mini"),
+    )
+
+    chosen = choose_small_codex_model(models)
+    chosen_of_mini = choose_small_codex_model(only_mini)
+
+    assert chosen is not None and chosen.model == "gpt-5.6-luna"
+    assert chosen_of_mini is not None and chosen_of_mini.model == "gpt-5.1-codex-mini"
+
+
 def test_an_account_offering_no_small_model_has_none() -> None:
     models = _models(
         codex_model_entry("gpt-6.2-sol", is_default=True),

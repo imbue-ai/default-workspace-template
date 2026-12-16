@@ -185,7 +185,7 @@ def call_litellm_with(
     # the levels the model takes, cheapest first
     effort_levels: Sequence[AIEffort],
 ) -> LiteLLMReply:
-    """One completion through ``completion_function``, priced by ``cost_function``, at the nearest of ``effort_levels`` to the effort asked."""
+    """One completion through ``completion_function``, priced by ``cost_function``, at the effort asked clamped to ``effort_levels``."""
     # imported here: openai is large, and only an API-key call needs it
     from openai import APITimeoutError, OpenAIError
 

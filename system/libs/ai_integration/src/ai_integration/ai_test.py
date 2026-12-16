@@ -2150,7 +2150,7 @@ def test_a_chatgpt_sign_in_whose_codex_lists_nothing_runs_the_default(
         (AIEffort.MAX, AIEffort.HIGH),
     ],
 )
-def test_effort_on_a_codex_model_runs_at_the_nearest_level_that_model_lists(
+def test_effort_on_a_codex_model_is_clamped_to_the_levels_that_model_lists(
     asked: AIEffort,
     ran: AIEffort,
     tmp_path: Path,
@@ -2335,7 +2335,7 @@ def test_effort_on_a_gemini_key_goes_to_litellm_with_geminis_levels(
     )
 
 
-def test_effort_on_a_google_sign_in_runs_agy_at_its_nearest_level(
+def test_effort_on_a_google_sign_in_is_clamped_to_agys_levels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
     write_stub_executable(stub_bin_dir, "agy", _STUB_AGY)
@@ -2349,7 +2349,7 @@ def test_effort_on_a_google_sign_in_runs_agy_at_its_nearest_level(
     assert result.effort is AIEffort.LOW
 
 
-def test_effort_on_a_grok_sign_in_runs_grok_at_its_nearest_level(
+def test_effort_on_a_grok_sign_in_is_clamped_to_groks_levels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
     _grok_root(tmp_path, monkeypatch, stub_bin_dir)
