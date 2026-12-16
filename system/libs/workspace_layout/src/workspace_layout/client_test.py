@@ -79,7 +79,7 @@ _PROVIDER_ACTIVITY = ProviderActivityReport(
     credential_kind=ProviderCredentialKind.API_KEY,
 )
 _FIRST_CHAT_SUGGESTION = FirstChatSuggestionReport(
-    suggestion_id=FirstChatSuggestionId("start-features"), client_id=_CLIENT, is_owner=True
+    suggestion_id=FirstChatSuggestionId("start-learn"), client_id=_CLIENT, is_owner=True
 )
 
 
@@ -435,7 +435,7 @@ def test_a_first_chat_pick_is_posted_to_the_shells_first_chat_activity_route(loo
     assert loopback_shell.posted == [
         (
             FIRST_CHAT_ACTIVITY_ROUTE,
-            {"suggestion_id": "start-features", "client_id": str(_CLIENT), "is_owner": True},
+            {"suggestion_id": "start-learn", "client_id": str(_CLIENT), "is_owner": True},
         )
     ]
 

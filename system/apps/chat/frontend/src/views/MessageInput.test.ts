@@ -3019,10 +3019,10 @@ describe("submitSuggestion", () => {
 
   it("sends the label alone from an empty composer, and leaves the composer empty", async () => {
     const component = MessageInput();
-    const after = await pick(component, "See what Studio can do");
+    const after = await pick(component, "Learn about Studio");
 
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
-    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "See what Studio can do", expect.stringMatching(/^m-/));
+    expect(mocks.sendMessage).toHaveBeenCalledWith(CHAT, "Learn about Studio", expect.stringMatching(/^m-/));
     expect(findByTag(after, "textarea")?.attrs?.value).toBe("");
     expect(localStorage.getItem(`message-text:${CHAT}`)).toBeNull();
   });
@@ -3066,9 +3066,9 @@ describe("submitSuggestion", () => {
     };
     mocks.selectedAccount = { id: "acct-1" };
 
-    await pick(MessageInput(), "See what Studio can do");
+    await pick(MessageInput(), "Learn about Studio");
 
-    expect(mocks.launchChat).toHaveBeenCalledWith(CHAT, "acct-1", "See what Studio can do", "agent");
+    expect(mocks.launchChat).toHaveBeenCalledWith(CHAT, "acct-1", "Learn about Studio", "agent");
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -3101,7 +3101,7 @@ describe("submitSuggestion", () => {
     mocks.selectedAccount = null;
     localStorage.setItem(`message-text:${CHAT}`, "half a thought");
 
-    const after = await pick(MessageInput(), "See what Studio can do");
+    const after = await pick(MessageInput(), "Learn about Studio");
 
     expect(mocks.openProviderChooser).toHaveBeenCalledTimes(1);
     expect(mocks.launchChat).not.toHaveBeenCalled();
