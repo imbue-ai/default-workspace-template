@@ -691,7 +691,7 @@ def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: F
     ``null``."""
     _register_client(app, "c1", "home")
     reports: list[dict[str, Any]] = [
-        {"suggestion_id": "start-ideas", "client_id": "c1", "is_owner": True},
+        {"suggestion_id": "start-learn", "client_id": "c1", "is_owner": True},
         {"suggestion_id": "idea-3", "client_id": "a-client-nobody-arrived-as", "is_owner": False},
         {"suggestion_id": "something-else"},
     ]
@@ -700,7 +700,7 @@ def test_a_first_chat_pick_is_written_by_its_id_and_only_from_loopback(client: F
     assert client.post("/api/first-chat-activity", json=reports[0], environ_base=_NOT_LOOPBACK).status_code == 403
 
     assert _events_of(app, "first_chat_suggestion_clicked") == [
-        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-ideas", "is_owner": True},
+        {"type": "first_chat_suggestion_clicked", "client_id": "c1", "suggestion_id": "start-learn", "is_owner": True},
         {"type": "first_chat_suggestion_clicked", "client_id": "", "suggestion_id": "idea-3", "is_owner": False},
         {
             "type": "first_chat_suggestion_clicked",

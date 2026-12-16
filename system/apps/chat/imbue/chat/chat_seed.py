@@ -38,8 +38,8 @@ from pydantic import Field
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.primitives import ChatId
@@ -107,8 +107,8 @@ def first_run_start_suggestions(chat_id: ChatId, turns: tuple[SeedTurn, ...]) ->
         source=SuggestionSource.FIXED,
         suggestions=(
             Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL),
-            Suggestion(suggestion_id="start-ideas", label=START_IDEAS_LABEL),
-            Suggestion(suggestion_id="start-features", label=START_FEATURES_LABEL),
+            Suggestion(suggestion_id="start-showcase", label=START_SHOWCASE_LABEL),
+            Suggestion(suggestion_id="start-learn", label=START_LEARN_LABEL),
         ),
     )
 

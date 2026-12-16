@@ -146,11 +146,13 @@ from imbue.chat.compaction_status import write_compaction_request
 from imbue.chat.create_defaults import create_defaults_path
 from imbue.chat.first_run_tree import FIRST_RUN_TREE_FILENAME
 from imbue.chat.first_run_tree import FirstConversationState
+from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import fixed_suggestions
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import OUTBOX_FILENAME
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
@@ -1243,13 +1245,13 @@ def test_a_first_run_chat_started_as_its_owner_leaves_the_provider_page_is_sent_
         delivered: list[str] = []
         assert (
             manager.carry_pending_seed(
-                chat_id, HarnessType.CLAUDE, START_FEATURES_LABEL, _delivering(delivered, SendOutcome.OK)
+                chat_id, HarnessType.CLAUDE, START_LEARN_LABEL, _delivering(delivered, SendOutcome.OK)
             )
             is SendOutcome.OK
         )
         (carried,) = delivered
         assert carried.startswith(f"<{SEED_CONTEXT_TAG}>")
-        assert carried.endswith(f"</{SEED_CONTEXT_TAG}>\n{START_FEATURES_LABEL}")
+        assert carried.endswith(f"</{SEED_CONTEXT_TAG}>\n{START_LEARN_LABEL}")
         for turn in FIRST_RUN_WELCOME:
             assert turn.text in carried
         assert FIRST_RUN_SKILL_PATH in carried
@@ -1276,8 +1278,8 @@ def test_a_first_run_seed_offers_the_start_suggestions_under_the_welcomes_last_t
             source=SuggestionSource.FIXED,
             suggestions=(
                 Suggestion(suggestion_id="start-describe", label=START_DESCRIBE_LABEL, is_recommended=False),
-                Suggestion(suggestion_id="start-ideas", label=START_IDEAS_LABEL, is_recommended=False),
-                Suggestion(suggestion_id="start-features", label=START_FEATURES_LABEL, is_recommended=False),
+                Suggestion(suggestion_id="start-showcase", label=START_SHOWCASE_LABEL, is_recommended=False),
+                Suggestion(suggestion_id="start-learn", label=START_LEARN_LABEL, is_recommended=False),
             ),
         )
         assert manager.get_chat_suggestions(ChatId(ordinary.chat_id)) is None
@@ -1326,7 +1328,7 @@ def test_the_welcome_is_unanswered_in_the_first_run_seed_alone_until_its_user_an
         manager.stop()
 
 
-def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_message_its_user_sends(
+def test_a_first_run_chats_tree_starts_at_the_welcome_and_ends_with_the_first_message_its_user_sends(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     manager, _store = _seed_manager(broadcaster, tmp_path)
@@ -1334,12 +1336,35 @@ def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_messag
         chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
         steps = [manager.get_first_run_tree_step(chat_id)]
 
-        for message in (START_IDEAS_LABEL, "Sales, Money, ", "Show me some ideas", "More ideas", "Something else"):
+        for message in (START_SHOWCASE_LABEL, START_LEARN_LABEL):
+            manager.advance_first_run_tree(chat_id, message)
+            steps.append(manager.get_first_run_tree_step(chat_id))
+
+        assert steps == [FirstRunTreeStep.START, FirstRunTreeStep.DONE, FirstRunTreeStep.DONE]
+    finally:
+        manager.stop()
+
+
+def _leave_in_the_ideas_flow(tmp_path: Path, chat_id: ChatId) -> None:
+    """Put a first-run chat's tree at the ideas flow's first question, where an older build left a conversation
+    that had picked "Get ideas for what to make"."""
+    write_first_run_tree(_seed_files_root(tmp_path) / chat_id, FirstRunTreeStep.CATEGORIES, is_tour_asked=False)
+
+
+def test_a_first_run_chats_tree_left_in_the_ideas_flow_moves_with_each_message_its_user_sends(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        _leave_in_the_ideas_flow(tmp_path, chat_id)
+        steps = [manager.get_first_run_tree_step(chat_id)]
+
+        for message in ("Sales, Money, ", "Show me some ideas", "More ideas", "Something else"):
             manager.advance_first_run_tree(chat_id, message)
             steps.append(manager.get_first_run_tree_step(chat_id))
 
         assert steps == [
-            FirstRunTreeStep.START,
             FirstRunTreeStep.CATEGORIES,
             FirstRunTreeStep.CONNECTORS,
             FirstRunTreeStep.IDEAS,
@@ -1350,15 +1375,43 @@ def test_a_first_run_chats_tree_starts_at_the_welcome_and_moves_with_each_messag
         manager.stop()
 
 
-def test_advancing_a_first_run_chats_tree_answers_the_suggestion_each_message_picked_until_the_tree_is_done(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path
+@pytest.mark.parametrize(
+    ("first_pick", "picked_id"),
+    [
+        (START_DESCRIBE_LABEL, "start-describe"),
+        (START_SHOWCASE_LABEL, "start-showcase"),
+        (START_LEARN_LABEL, "start-learn"),
+    ],
+)
+def test_advancing_a_first_run_chats_tree_answers_the_welcomes_suggestion_its_first_message_picked(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, picked_id: str
 ) -> None:
-    """A pick reaches the chat as its words, matched against the set offered under the last reply: the welcome's
-    start suggestions, then each scripted reply's fixed set. A typed answer, and anything once the tree is done,
-    picked nothing."""
+    """A pick reaches the chat as its words, matched against the welcome's start suggestions. It ends the tree, so
+    the same words said again pick nothing."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     try:
         chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+
+        picked = [
+            manager.advance_first_run_tree(chat_id, first_pick),
+            manager.advance_first_run_tree(chat_id, first_pick),
+        ]
+
+        assert picked == [picked_id, None]
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
+    finally:
+        manager.stop()
+
+
+def test_advancing_a_first_run_chats_tree_left_in_the_ideas_flow_answers_each_suggestion_picked_until_it_is_done(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """Each scripted reply's fixed set is matched as the welcome's is. A typed answer, and anything once the tree is
+    done, picked nothing."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        _leave_in_the_ideas_flow(tmp_path, chat_id)
 
         def offer(step: FirstRunTreeStep, reply_text: str) -> None:
             suggestions = fixed_suggestions(step, reply_text)
@@ -1368,9 +1421,8 @@ def test_advancing_a_first_run_chats_tree_answers_the_suggestion_each_message_pi
                 ChatSuggestions(after_event_id="evt-1", source=SuggestionSource.FIXED, suggestions=suggestions),
             )
 
-        picked = [manager.advance_first_run_tree(chat_id, START_IDEAS_LABEL)]
         offer(FirstRunTreeStep.CATEGORIES, "")
-        picked.append(manager.advance_first_run_tree(chat_id, "Sales, Money"))
+        picked = [manager.advance_first_run_tree(chat_id, "Sales, Money")]
         offer(FirstRunTreeStep.CONNECTORS, "")
         picked.append(manager.advance_first_run_tree(chat_id, "Show me some ideas"))
         offer(FirstRunTreeStep.IDEAS, "- **Sales CRM**: follow-ups\n- **Subscription tracker**: renewals")
@@ -1378,7 +1430,7 @@ def test_advancing_a_first_run_chats_tree_answers_the_suggestion_each_message_pi
         picked.append(manager.advance_first_run_tree(chat_id, "Subscription tracker"))
         picked.append(manager.advance_first_run_tree(chat_id, "Sales CRM"))
 
-        assert picked == ["start-ideas", None, "show-ideas", "more-ideas", "idea-2", None]
+        assert picked == [None, "show-ideas", "more-ideas", "idea-2", None]
         assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
     finally:
         manager.stop()
@@ -1404,7 +1456,7 @@ def test_a_chat_that_is_no_first_run_chat_has_no_tree(broadcaster: WebSocketBroa
     try:
         chat_id = ChatId(manager.seed_chat("Getting started", _seed_turns()).chat_id)
 
-        manager.advance_first_run_tree(chat_id, START_IDEAS_LABEL)
+        manager.advance_first_run_tree(chat_id, START_SHOWCASE_LABEL)
 
         assert manager.get_first_run_tree_step(chat_id) is None
         assert not (_seed_files_root(tmp_path) / chat_id / FIRST_RUN_TREE_FILENAME).exists()
@@ -1472,7 +1524,8 @@ def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_lis
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
     """The shell holds its tour on this, so the message that ends the tree is pushed at once; a message that
-    only moves the tree on changes nothing a page reads off the list."""
+    only moves the tree on (in the ideas flow an older build left a conversation in) changes nothing a page reads
+    off the list."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:
@@ -1481,8 +1534,10 @@ def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_lis
         pending_by_step: dict[FirstRunTreeStep | None, bool] = {
             manager.get_first_run_tree_step(chat_id): manager.get_first_conversation_state().is_pending
         }
+        _leave_in_the_ideas_flow(tmp_path, chat_id)
+        pending_by_step[manager.get_first_run_tree_step(chat_id)] = manager.get_first_conversation_state().is_pending
 
-        for message in (START_IDEAS_LABEL, "Sales, Money, ", "Show me some ideas"):
+        for message in ("Sales, Money, ", "Show me some ideas"):
             manager.advance_first_run_tree(chat_id, message)
             pending_by_step[manager.get_first_run_tree_step(chat_id)] = (
                 manager.get_first_conversation_state().is_pending
@@ -1506,14 +1561,20 @@ def test_a_first_conversation_is_pending_until_its_tree_is_done_and_the_chat_lis
 
 
 @pytest.mark.parametrize(
-    ("first_pick", "is_tour_asked"),
-    [(START_FEATURES_LABEL, True), (f"  {START_FEATURES_LABEL}\n", True), (START_DESCRIBE_LABEL, False)],
+    "first_pick",
+    [
+        START_DESCRIBE_LABEL,
+        START_SHOWCASE_LABEL,
+        f"  {START_SHOWCASE_LABEL}\n",
+        START_LEARN_LABEL,
+        "See what Studio can do",
+    ],
 )
-def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on_see_what_studio_can_do(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, is_tour_asked: bool
+def test_every_pick_of_the_welcome_ends_the_first_conversation_at_once_without_asking_for_the_tour(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str
 ) -> None:
-    """Both picks end the tree at once; the push that says so also says whether the pick asked to see what Studio
-    can do, and the tree file keeps it for every later push."""
+    """Each pick, clicked or typed, and an older welcome's "See what Studio can do" alike, ends the tree at once; the
+    push that says so says the tour was not asked for."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:
@@ -1528,8 +1589,27 @@ def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on
         assert [
             (listing["is_first_conversation_pending"], listing["is_tour_asked_by_first_conversation"])
             for listing in pushed
-        ] == [(False, is_tour_asked)]
-        assert manager.get_first_conversation_state().is_tour_asked is is_tour_asked
+        ] == [(False, False)]
+        assert manager.get_first_conversation_state() == FirstConversationState(is_pending=False, is_tour_asked=False)
+    finally:
+        manager.stop()
+
+
+def test_a_first_conversation_an_older_build_ended_asking_for_the_tour_still_says_so(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path
+) -> None:
+    """A tree file written by an older build for a conversation that ended on "See what Studio can do" keeps the
+    shell's tour coming in the checklist's place, and every later pick leaves it so."""
+    manager, _store = _seed_manager(broadcaster, tmp_path)
+    try:
+        chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        write_first_run_tree(_seed_files_root(tmp_path) / chat_id, FirstRunTreeStep.DONE, is_tour_asked=True)
+        state_as_written = manager.get_first_conversation_state()
+
+        manager.advance_first_run_tree(chat_id, START_LEARN_LABEL)
+
+        assert state_as_written == FirstConversationState(is_pending=False, is_tour_asked=True)
+        assert manager.get_first_conversation_state() == FirstConversationState(is_pending=False, is_tour_asked=True)
     finally:
         manager.stop()
 
@@ -1537,11 +1617,12 @@ def test_the_first_conversation_says_it_asked_for_the_tour_only_when_it_ended_on
 def test_a_pick_that_is_not_the_first_never_asks_for_the_tour(
     broadcaster: WebSocketBroadcaster, tmp_path: Path
 ) -> None:
-    """Only the welcome's own pick counts: the same words said at the list of ideas end the tree without the tour."""
+    """An older welcome's "See what Studio can do", said at the list of ideas, ends the tree without the tour."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     try:
         chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-        for message in (START_IDEAS_LABEL, "Sales", "Slack", START_FEATURES_LABEL):
+        _leave_in_the_ideas_flow(tmp_path, chat_id)
+        for message in ("Sales", "Slack", "See what Studio can do"):
             manager.advance_first_run_tree(chat_id, message)
 
         assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
@@ -1552,21 +1633,25 @@ def test_a_pick_that_is_not_the_first_never_asks_for_the_tour(
 
 _NO_FIRST_CONVERSATION = FirstConversationState(is_pending=False, is_tour_asked=False)
 
-_FIRST_CONVERSATION_STATE_BY_FIRST_PICK = [
-    (START_IDEAS_LABEL, FirstConversationState(is_pending=True, is_tour_asked=False)),
-    (START_FEATURES_LABEL, FirstConversationState(is_pending=False, is_tour_asked=True)),
+# A tree still at the welcome, and one an older build left ended on "See what Studio can do".
+_FIRST_CONVERSATION_STATE_BY_TREE = [
+    (FirstRunTree(step=FirstRunTreeStep.START), FirstConversationState(is_pending=True, is_tour_asked=False)),
+    (
+        FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=True),
+        FirstConversationState(is_pending=False, is_tour_asked=True),
+    ),
 ]
 
 
-@pytest.mark.parametrize(("first_pick", "state_while_listed"), _FIRST_CONVERSATION_STATE_BY_FIRST_PICK)
+@pytest.mark.parametrize(("tree", "state_while_listed"), _FIRST_CONVERSATION_STATE_BY_TREE)
 def test_a_deleted_first_run_chat_says_nothing_of_the_first_conversation(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, state_while_listed: FirstConversationState
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, tree: FirstRunTree, state_while_listed: FirstConversationState
 ) -> None:
     manager, _store = _seed_manager(broadcaster, tmp_path)
     q = broadcaster.register()
     try:
         seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
-        manager.advance_first_run_tree(ChatId(seeded.chat_id), first_pick)
+        write_first_run_tree(_seed_files_root(tmp_path) / seeded.chat_id, tree.step, is_tour_asked=tree.is_tour_asked)
         state_before_the_delete = manager.get_first_conversation_state()
         _queued_chat_listings(q)
 
@@ -1582,15 +1667,15 @@ def test_a_deleted_first_run_chat_says_nothing_of_the_first_conversation(
         manager.stop()
 
 
-@pytest.mark.parametrize(("first_pick", "state_while_listed"), _FIRST_CONVERSATION_STATE_BY_FIRST_PICK)
+@pytest.mark.parametrize(("tree", "state_while_listed"), _FIRST_CONVERSATION_STATE_BY_TREE)
 def test_a_first_run_chat_that_is_not_listed_says_nothing_of_the_first_conversation(
-    broadcaster: WebSocketBroadcaster, tmp_path: Path, first_pick: str, state_while_listed: FirstConversationState
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, tree: FirstRunTree, state_while_listed: FirstConversationState
 ) -> None:
     """A record can outlive its chat (its agents destroyed outside this app); the shell is told nothing of one."""
     manager, _store = _seed_manager(broadcaster, tmp_path)
     try:
         seeded = manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True)
-        manager.advance_first_run_tree(ChatId(seeded.chat_id), first_pick)
+        write_first_run_tree(_seed_files_root(tmp_path) / seeded.chat_id, tree.step, is_tour_asked=tree.is_tour_asked)
         state_before_the_chat_went = manager.get_first_conversation_state()
         with manager._lock:
             del manager._provisional_chats[ChatId(seeded.chat_id)]
@@ -2074,7 +2159,7 @@ def test_a_first_run_seeds_first_message_waits_for_the_provider_page_and_moves_t
     manager, store = _seed_manager(broadcaster, tmp_path, mngr_binary=mngr_binary)
     try:
         turns = (*FIRST_RUN_WELCOME, SeedTurn(role=SeedRole.ASSISTANT, text="The pantry app is installed."))
-        seeded = manager.seed_chat("Main", turns, first_message=START_IDEAS_LABEL, is_first_run=True)
+        seeded = manager.seed_chat("Main", turns, first_message=START_SHOWCASE_LABEL, is_first_run=True)
         chat_id = ChatId(seeded.chat_id)
         awaiting = manager.get_provisional_chat(seeded.chat_id)
         assert awaiting is not None and awaiting.phase is ProvisionalChatPhase.AWAITING_FIRST_SEND
@@ -2084,9 +2169,11 @@ def test_a_first_run_seeds_first_message_waits_for_the_provider_page_and_moves_t
 
         manager.finish_first_run_provider_step()
         wait_until_true(lambda: _is_launch_failed(manager, seeded.chat_id), 10, "the failed creation")
-        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.DONE
         withdrawn = store.read(chat_id)
         assert withdrawn is not None and withdrawn.is_seed_only
+        # Back at the start, the tree would show a second move by the message.
+        write_first_run_tree(_seed_files_root(tmp_path) / chat_id, FirstRunTreeStep.START, is_tour_asked=False)
 
         fixed_path.touch()
         manager.create_chat("", chat_id=seeded.chat_id)
@@ -2095,8 +2182,8 @@ def test_a_first_run_seeds_first_message_waits_for_the_provider_page_and_moves_t
         # The stand-in logs the message as it came, so the one create's line runs on over the conversation's.
         assert len(_create_lines(argv_log)) == 1
         logged = argv_log.read_text()
-        assert FIRST_RUN_SKILL_PATH in logged and logged.rstrip().endswith(START_IDEAS_LABEL)
-        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.CATEGORIES
+        assert FIRST_RUN_SKILL_PATH in logged and logged.rstrip().endswith(START_SHOWCASE_LABEL)
+        assert manager.get_first_run_tree_step(chat_id) is FirstRunTreeStep.START
     finally:
         manager.stop()
 

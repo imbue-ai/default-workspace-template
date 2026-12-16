@@ -75,11 +75,12 @@ from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.first_run import finish_provider_step
+from imbue.chat.first_run_tree import FirstConversationState
 from imbue.chat.first_run_tree import FirstRunTreeStep
-from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
 from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
@@ -780,7 +781,7 @@ _HITS_BESIDE_AND_ON_THE_FIRST_PILL_JS = """
 }
 """
 
-_START_LABELS = ["Describe what you want to make", "Get ideas for what to make", "See what Studio can do"]
+_START_LABELS = [START_DESCRIBE_LABEL, START_SHOWCASE_LABEL, START_LEARN_LABEL]
 
 
 def _open_long_idle_chat(page: Page, server: RunningWorkspace) -> None:
@@ -6083,14 +6084,12 @@ _LAST_FIRST_CONVERSATION_STEP_JS = "() => (window.firstConversationSteps ?? []).
 _FIRST_CONVERSATION_IS_PENDING_JS = "() => (window.firstConversationSteps ?? []).slice(-1)[0] === true"
 
 
-def _land_mid_first_conversation(page: Page, server: RunningWorkspace, said: Sequence[str] = ()) -> ChatId:
-    """Land on the desktop of a workspace whose first-run chat has taken each message of ``said``, and open the
+def _land_mid_first_conversation(page: Page, server: RunningWorkspace) -> ChatId:
+    """Land on the desktop of a workspace whose first-run chat still shows its welcome unanswered, and open the
     avatar's window: the first conversation is had there, and its page is the one that tells the shell where the
     conversation stands. Returns the chat's id once that page has said the conversation is under way."""
     manager = server.chat_state.agent_manager
     first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-    for message in said:
-        manager.advance_first_run_tree(first_run_chat_id, message)
     page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
     _land_on_the_desktop(page, server)
     _avatar_entry(page).click()
@@ -6231,11 +6230,11 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
     tmp_path: Path, page: Page
 ) -> None:
     """In a new workspace whose first-run chat is still following its tree, an agent going to work opens nothing:
-    the chat root told the shell the conversation is under way. The message that ends the tree reaches the shell
-    through the chat list's push, and the checklist's window opens while that same stretch of work goes on, with no
-    tour card."""
+    the chat root told the shell the conversation is under way. The message that ends the tree, the pick "See what
+    others have made", reaches the shell through the chat list's push, and the checklist's window opens while that
+    same stretch of work goes on, with no tour card."""
     with _new_onboarding_workspace(tmp_path) as server:
-        first_run_chat_id = _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        first_run_chat_id = _land_mid_first_conversation(page, server)
         avatar = _avatar_entry(page)
         expect(_page_of_window(page, _pinned_chat_window_id(server)).locator(".chat-rail-new").first).to_be_visible(
             timeout=15000
@@ -6250,8 +6249,7 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
         assert get_json(f"{server.shell_url}/api/tour") == _NEW_WORKSPACE_TOUR_RECORD
         page.screenshot(path=str(tmp_path / "checklist-held-by-the-first-conversation.png"))
 
-        for message in ("Sales", "Slack", SOMETHING_ELSE_LABEL):
-            server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, message)
+        server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, START_SHOWCASE_LABEL)
 
         checklist_id = _checklist_window_id(server)
         _wait_for_window_at_the_bottom_left(page, checklist_id)
@@ -6270,7 +6268,7 @@ def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_c
     first conversation. It brings nothing up until the page has spoken, so loading the shell again in the middle of
     that conversation opens no checklist and leaves the workspace's one offer of it unspent."""
     with _new_onboarding_workspace(tmp_path) as server:
-        _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        _land_mid_first_conversation(page, server)
         avatar = _avatar_entry(page)
         _put_an_agent_to_work(server)
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
@@ -6288,16 +6286,21 @@ def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_c
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tour_instead_of_the_checklist(
+def test_a_first_conversation_an_older_build_ended_asking_for_the_tour_starts_the_tour_instead_of_the_checklist(
     tmp_path: Path, page: Page
 ) -> None:
-    """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
-    tour's first card and opens no checklist. Exit puts the tour away and opens none either; the checklist comes with
-    the agent's next work, as it would have had no tour been asked for."""
+    """An older build ended the first conversation asking for the tour as it took "See what Studio can do": the
+    agent's work on it starts the tour's first card and opens no checklist. Exit puts the tour away and opens none
+    either; the checklist comes with the agent's next work, as it would have had no tour been asked for."""
     with _new_onboarding_workspace(tmp_path) as server:
-        first_run_chat_id = _land_mid_first_conversation(page, server)
+        manager = server.chat_state.agent_manager
+        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        write_first_run_tree(manager.chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=True)
+        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
+        _land_on_the_desktop(page, server)
+        _avatar_entry(page).click()
+        page.wait_for_function(f"() => ({_LAST_FIRST_CONVERSATION_STEP_JS})() === false", timeout=15000)
 
-        server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, START_FEATURES_LABEL)
         _put_an_agent_to_work(server)
 
         card = page.locator("[data-tour-card]")
@@ -6553,23 +6556,25 @@ def test_the_owners_first_load_and_an_item_becoming_done_are_each_logged_once_by
         assert [_without_the_envelope(event) for event in logged] == [owner_arrived, new_chat_done]
 
 
+@pytest.mark.parametrize(("pill_index", "suggestion_id"), [(1, "start-showcase"), (2, "start-learn")])
 @pytest.mark.timeout(120, func_only=False)
 def test_a_click_on_a_suggestion_of_the_first_conversation_is_logged_by_its_id_as_the_owners(
-    tmp_path: Path, page: Page
+    tmp_path: Path, page: Page, pill_index: int, suggestion_id: str
 ) -> None:
     """A click on one of the welcome's start suggestions in a new workspace's first chat writes a
     ``first_chat_suggestion_clicked`` naming the client it came from, the suggestion by its id (never its words), and
-    that the owner picked it; the chat's first conversation moves on as the pick says."""
+    that the owner picked it; the chat's first conversation ends at the pick, without asking for the tour."""
     # Under reduced motion the welcome is drawn whole at once, with its suggestions open.
     page.emulate_media(reduced_motion="reduce")
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
         client_id = _client_id(page)
         pills = _chat(page, main_chat_id).locator(".suggestion-layer .suggestion-pill")
-        expect(pills).to_have_text([START_DESCRIBE_LABEL, START_IDEAS_LABEL, START_FEATURES_LABEL], timeout=15000)
+        expect(pills).to_have_text(_START_LABELS, timeout=15000)
         assert _logged_activity(server, "first_chat_suggestion_clicked") == []
+        page.screenshot(path=str(tmp_path / "welcome-start-suggestions.png"))
 
-        pills.nth(1).click()
+        pills.nth(pill_index).click()
 
         clicked = _wait_for_logged_activity(server, "first_chat_suggestion_clicked")
         assert [_without_the_envelope(event) for event in clicked] == [
@@ -6577,12 +6582,13 @@ def test_a_click_on_a_suggestion_of_the_first_conversation_is_logged_by_its_id_a
                 "type": "first_chat_suggestion_clicked",
                 "source": "client_activity",
                 "client_id": client_id,
-                "suggestion_id": "start-ideas",
+                "suggestion_id": suggestion_id,
                 "is_owner": True,
             }
         ]
-        step = server.chat_state.agent_manager.get_first_run_tree_step(ChatId(main_chat_id))
-        assert step is FirstRunTreeStep.CATEGORIES
+        manager = server.chat_state.agent_manager
+        assert manager.get_first_run_tree_step(ChatId(main_chat_id)) is FirstRunTreeStep.DONE
+        assert manager.get_first_conversation_state() == FirstConversationState(is_pending=False, is_tour_asked=False)
 
 
 @contextmanager
