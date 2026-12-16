@@ -922,12 +922,7 @@ target_path = "/home/user/workspace/"
 # sandbox instead runs until the max-age timeout the connection block sets
 # (matching how the vultr/aws/imbue_cloud templates disable idle).
 idle_mode = "disabled"
-# Root's home is /home/user from the first agent on. The passwd edit below moves
-# it, but sshd reads a login's home once, when the connection authenticates, and
-# mngr provisions and starts the agent over the connection it opened before that
-# edit: without this line the tmux server, the services and every chat keep
-# HOME=/root while a later login gets /home/user. Every agent shell and
-# minds_start_services_agent.sh source the host env, so this is what they run with.
+# Same host-env home as the lima template; see the comment there.
 host_env__extend = ["HOME=/home/user"]
 # Modal has no Dockerfile build (like lima): run the same setup a Dockerfile-built
 # workspace would, directly in the sandbox over SSH.
