@@ -57,6 +57,7 @@ members = [
     "manage-routines-skill",
     "migrate-workspace-skill",
     "mngr-cli-contract",
+    "notification-sender",
     "notify-user-skill",
     "onboarding-activity",
     "onboarding-checklist",
@@ -868,6 +869,7 @@ dependencies = [
     { name = "imbue-mngr-opencode" },
     { name = "imbue-mngr-pi-coding" },
     { name = "latchkey-access" },
+    { name = "notification-sender" },
     { name = "onboarding-activity" },
     { name = "oom-priority" },
     { name = "pexpect" },
@@ -927,6 +929,7 @@ requires-dist = [
     { name = "imbue-mngr-opencode", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_opencode&rev=1fe15c382f09c07b908d37e17728aa353a8767ad" },
     { name = "imbue-mngr-pi-coding", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_pi_coding&rev=1fe15c382f09c07b908d37e17728aa353a8767ad" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
+    { name = "notification-sender", editable = "system/libs/notification_sender" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pexpect", specifier = ">=4.9" },
@@ -2821,15 +2824,34 @@ wheels = [
 ]
 
 [[package]]
+name = "notification-sender"
+version = "0.1.0"
+source = { editable = "system/libs/notification_sender" }
+
+[package.dev-dependencies]
+dev = [
+    { name = "ty" },
+]
+
+[package.metadata]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ty", specifier = "==1.0.0" }]
+
+[[package]]
 name = "notify-user-skill"
 version = "0.1.0"
 source = { editable = ".agents/skills/notify-user/python" }
 dependencies = [
+    { name = "notification-sender" },
     { name = "workspace-scripts" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "workspace-scripts", editable = "system/scripts" }]
+requires-dist = [
+    { name = "notification-sender", editable = "system/libs/notification_sender" },
+    { name = "workspace-scripts", editable = "system/scripts" },
+]
 
 [[package]]
 name = "onboarding-activity"
@@ -3967,6 +3989,7 @@ dependencies = [
     { name = "imbue-common" },
     { name = "latchkey-access" },
     { name = "loguru" },
+    { name = "notification-sender" },
     { name = "pydantic" },
     { name = "tomlkit" },
     { name = "workspace-update-control" },
@@ -3988,6 +4011,7 @@ requires-dist = [
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=1fe15c382f09c07b908d37e17728aa353a8767ad" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
     { name = "loguru", specifier = ">=0.7" },
+    { name = "notification-sender", editable = "system/libs/notification_sender" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "tomlkit", specifier = ">=0.12" },
     { name = "workspace-update-control", editable = "system/libs/workspace_update_control" },
@@ -4480,6 +4504,7 @@ dependencies = [
     { name = "imbue-app-sdk" },
     { name = "imbue-common" },
     { name = "latchkey-access" },
+    { name = "notification-sender" },
     { name = "onboarding-activity" },
     { name = "oom-priority" },
     { name = "pydantic-settings" },
@@ -4532,6 +4557,7 @@ requires-dist = [
     { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=1fe15c382f09c07b908d37e17728aa353a8767ad" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=1fe15c382f09c07b908d37e17728aa353a8767ad" },
     { name = "latchkey-access", editable = "system/libs/latchkey_access" },
+    { name = "notification-sender", editable = "system/libs/notification_sender" },
     { name = "onboarding-activity", editable = "system/libs/onboarding_activity" },
     { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "pydantic-settings", specifier = ">=2.13.1" },

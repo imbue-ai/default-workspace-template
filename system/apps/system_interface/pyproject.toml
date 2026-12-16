@@ -24,6 +24,8 @@ dependencies = [
     "imbue-common",
     # The latchkey gateway's address, credentials and headers, read from the environment mngr injects.
     "latchkey-access",
+    # Sends the resource gauge's warnings to the desktop and the inbox.
+    "notification-sender",
     # The resource gauge reads memory through the memory guard's reader and CPU from its sampler's file.
     "oom-priority",
     "pydantic-settings>=2.13.1",

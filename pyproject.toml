@@ -155,6 +155,7 @@ members = [
     "system/libs/github_sync",
     "system/libs/latchkey_access",
     "system/libs/mngr_cli_contract",
+    "system/libs/notification_sender",
     "system/libs/onboarding_activity",
     "system/libs/pytest_executable_tmp",
     "system/libs/pytest_workspace_env",
@@ -220,6 +221,7 @@ workspace-layout = { workspace = true }
 ai-integration = { workspace = true }
 workspace-profile = { workspace = true }
 latchkey-access = { workspace = true }
+notification-sender = { workspace = true }
 routines = { workspace = true }
 caretaker = { workspace = true }
 disk-headroom = { workspace = true }
