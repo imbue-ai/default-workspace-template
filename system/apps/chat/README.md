@@ -72,7 +72,7 @@ observe`, its own supervised service) writes, and serves:
   account list changes (`accounts_updated` on `/api/ws`, from a poll of the
   account index) and reads it again, so a chat whose account was removed
   elsewhere shows the signed-out notice at once, and a provider chooser waiting
-  on a first account (none was signed in as it opened) takes the one signed in
+  to pick an account while none is signed in takes the first one signed in
   elsewhere and closes, as its own sign-in would; a send refused for it anyway
   offers "Choose a provider" in place of Try again. Each account carries when it
   last finished a sign-in (`signed_in_at`, kept in its own folder), so a turn
