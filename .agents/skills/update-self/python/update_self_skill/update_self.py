@@ -283,6 +283,7 @@ from update_self_skill.update_classification import (
     classify_merge,
 )
 from update_self_skill.update_environment import default_sweep_homes
+from update_self_skill.update_git import UpstreamFetchError, fetch_upstream
 from update_self_skill.update_history_bridge import (
     DEFAULT_STATE_PATH,
     HistoryBridgeError,
@@ -437,6 +438,12 @@ def _desktop_template_ref(repo_root: Path) -> str | None:
     if not is_workspace_without_update_settings(repo_root):
         return None
     return fetch_desktop_template_ref()
+
+
+def _cmd_fetch_upstream(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args)
+    fetch_upstream(repo_root)
+    return 0
 
 
 def _cmd_resolve_target(args: argparse.Namespace) -> int:
@@ -1576,6 +1583,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, parents=[common])
     sub = parser.add_subparsers(dest="command", required=True)
 
+    fetch_parser = sub.add_parser(
+        "fetch-upstream",
+        help="Add the upstream remote if missing, complete a shallow clone, and fetch "
+        "upstream's tags, forced; a fetch the latchkey gateway refuses runs again without it.",
+        parents=[common],
+    )
+    fetch_parser.set_defaults(func=_cmd_fetch_upstream)
+
     resolve_parser = sub.add_parser(
         "resolve-target", help="Resolve the update target ref.", parents=[common]
     )
@@ -2129,6 +2144,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         NoUpdateTargetError,
         ApplyPreconditionError,
         HistoryBridgeError,
+        UpstreamFetchError,
     ) as e:
         # These carry the "why you cannot update right now" explanation the lead
         # relays to the user, so print the message alone: a traceback would bury it
