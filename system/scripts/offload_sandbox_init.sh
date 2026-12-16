@@ -44,3 +44,5 @@ curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
 "$CARGO_HOME/bin/cargo" install "offload@$OFFLOAD_VERSION" --locked --root "$BUILD_HOME/offload"
 install -m 0755 "$BUILD_HOME/offload/bin/offload" /usr/local/bin/offload
 rm -rf "$BUILD_HOME"
+
+# scratch: force a fresh offload checkpoint image (not for merge)
