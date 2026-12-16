@@ -134,7 +134,8 @@ answer shapes live in one place the shell and its callers share.
   `ChatActivity`, with its `ChatActivityStatus` and `ChatActivityKind`), the
   multiplayer spec's sections 6.5 and 6.4.
 - `workspace_layout.client`: `ShellLayoutClient` (the shell over loopback, with
-  the requester every op carries and a per-request timeout), `DisconnectedShell`
+  the requester every op carries, a per-request timeout, and an optional longer
+  one for ops), `DisconnectedShell`
   (nobody connected and nothing to show on: the stand-in where no shell is
   wired), `requester_from_environment()` (an agent's own chat, from
   `MINDS_CHAT_ID`, else `MNGR_AGENT_ID`), and `request_shell`, the one request
