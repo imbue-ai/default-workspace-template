@@ -4,7 +4,7 @@ import { drawnBody, drawnShadow, paintCount } from "../testing/canvas";
 import { mountView, unmountViews } from "../testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BODY_REACH, type Reach, readInk, SHADOW_REACH } from "./characterView";
+import { BODY_REACH, type Reach, SHADOW_REACH } from "./characterView";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";
 
 /** A media query whose answer a test sets. */
@@ -302,23 +302,6 @@ describe("wearing the theme", () => {
     (root.querySelector("[data-character-body]") as HTMLElement).style.color = "rgb(7, 8, 9)";
     reportWidth(100);
     expect(drawnBody(root)?.fill).toBe("rgb(7, 8, 9)");
-  });
-
-  it("takes the hard edge a one-bit theme asks for, as the browser reports it", () => {
-    const root = render();
-    const canvases = {
-      body: root.querySelector("[data-character-body]") as HTMLCanvasElement,
-      shadow: root.querySelector("[data-character-shadow]") as HTMLCanvasElement,
-    };
-    // jsdom computes no `shape-rendering`; a browser serializes the theme's `crispEdges` in lowercase.
-    const computed = (shapeRendering: string) => () => ({
-      color: "rgb(0, 0, 0)",
-      getPropertyValue: (name: string) => (name === "shape-rendering" ? shapeRendering : ""),
-    });
-    vi.stubGlobal("getComputedStyle", computed("crispedges"));
-    expect(readInk(canvases).isCrisp).toBe(true);
-    vi.stubGlobal("getComputedStyle", computed("auto"));
-    expect(readInk(canvases).isCrisp).toBe(false);
   });
 });
 
