@@ -1,1 +1,0 @@
-`update-app` sends a repair to `heal-creation`: an app or service that errored or gave a wrong result gets a workaround in chat and its fix from the heal worker in the same turn, whether the agent hit the fault or the user reported it. A bug fix is no longer listed among the changes the skill applies live, and its last step dispatches `update-creation` only.
