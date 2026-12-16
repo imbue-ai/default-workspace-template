@@ -7,7 +7,7 @@
  * the visit has none, which leaves the avatar as it is drawn at rest.
  */
 
-import { AVATAR_SPIN_IN_MS, AVATAR_SPIN_OUT_MS } from "../model/avatarVisit";
+import { AVATAR_SHADOW_IN_MS, AVATAR_SPIN_IN_MS, AVATAR_SPIN_OUT_MS } from "../model/avatarVisit";
 import type { AvatarSpin } from "../model/avatarVisit";
 
 const SPIN_OUT_KEYFRAMES: Keyframe[] = [
@@ -21,7 +21,6 @@ const SPIN_IN_KEYFRAMES: Keyframe[] = [
 const EASE_SPIN_OUT = "cubic-bezier(0.55, 0, 1, 0.45)";
 const EASE_SPIN_IN = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 const SHADOW_OUT_MS = 60;
-const SHADOW_IN_MS = 520;
 /** How far into its return the shadow starts to come back: once the body is all but still. */
 const SHADOW_IN_FROM = 0.7;
 
@@ -59,7 +58,7 @@ export function showAvatarSpin(element: HTMLElement, spin: AvatarSpin | null): v
     if (shadow !== null) {
       animations.push(
         shadow.animate([{ opacity: 0 }, { opacity: 0, offset: SHADOW_IN_FROM }, { opacity: 1 }], {
-          duration: SHADOW_IN_MS,
+          duration: AVATAR_SHADOW_IN_MS,
           fill: "forwards",
         }),
       );

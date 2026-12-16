@@ -34,11 +34,13 @@ export const WINDOW_SLIDE_MS = 320;
 export const AVATAR_SPIN_OUT_MS = 280;
 export const AVATAR_SPIN_IN_MS = 360;
 
+/** How long the avatar's floor shadow takes to come back once it spins in at home (``avatarSpin.ts``). */
+export const AVATAR_SHADOW_IN_MS = 520;
+
 /** One trip of the avatar's: it spins out, is moved while out of sight, and spins in, ``MOVE_AFTER_MS`` and
- *  ``SPIN_IN_AFTER_MS`` after it set off, and is still again ``TRIP_MS`` after. */
+ *  ``SPIN_IN_AFTER_MS`` after it set off. */
 const MOVE_AFTER_MS = 290;
 const SPIN_IN_AFTER_MS = 330;
-const TRIP_MS = 710;
 
 /** When each line is said, when the bubble goes, and when the avatar sets off home, from the visit's start. */
 const FIRST_LINE_AT_MS = 860;
@@ -94,8 +96,9 @@ function visitSteps(lines: readonly [string, string]): readonly VisitStep[] {
   ];
 }
 
-/** When a visit is over, from its start. */
-export const VISIT_MS = HOMEWARD_AT_MS + TRIP_MS;
+/** When a visit is over, from its start: once the avatar's shadow is back at home, since the end cancels whatever
+ *  the last spin still runs. */
+export const VISIT_MS = HOMEWARD_AT_MS + SPIN_IN_AFTER_MS + AVATAR_SHADOW_IN_MS;
 
 /** What can get in a visit's way, each read off the desktop as it is drawn. */
 export interface VisitConditions {

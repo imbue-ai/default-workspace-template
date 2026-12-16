@@ -176,14 +176,15 @@ describe("AvatarVisit", () => {
     expect(at(1)).toEqual(frameOf({ spin: { kind: "out", step: 6 } }));
     expect(at(39)?.spin).toEqual({ kind: "out", step: 6 });
     expect(at(1)).toEqual(frameOf({ spin: { kind: "in", step: 8 } }));
-    expect(at(379)).not.toBeNull();
+    // Over once the shadow's return has run its 520 ms at home, so the end cancels nothing still to draw.
+    expect(at(519)).not.toBeNull();
     expect(at(1)).toBeNull();
     expect(h.clock.pendingCount()).toBe(0);
     expect(h.visit.isActive()).toBe(false);
   });
 
-  it("lasts as long as the prototype's entrance", () => {
-    expect(VISIT_MS).toBe(5370);
+  it("lasts as long as the prototype's entrance, the shadow's return at home included", () => {
+    expect(VISIT_MS).toBe(5510);
   });
 
   it("starts anyway once the window has waited WINDOW_SIZE_WAIT_MS for its page to say its height", () => {
