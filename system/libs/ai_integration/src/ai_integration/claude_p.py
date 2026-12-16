@@ -27,7 +27,8 @@ handles the things that are easy to get wrong by hand:
 
 - ``claude_p_completion(prompt, *, system, model=...)`` -- a non-agentic
   completion (classify / summarize / extract / rewrite / answer-from-context).
-  Disables all tools (``--tools ""``) **and** runs from an isolated temp directory
+  Disables all tools (``--tools ""``), loads no MCP server, the account's
+  claude.ai connectors included, **and** runs from an isolated temp directory
   so ``claude -p`` does not auto-discover the repo's ``CLAUDE.md`` / ``.claude``
   hooks (which otherwise bleed into -- and intermittently hijack -- the answer).
   ``system`` is required: it frames the task and is the neutralizing instruction.
@@ -72,6 +73,13 @@ from ai_integration.account_index import (
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 _MAX_THINKING_TOKENS = "MAX_THINKING_TOKENS"
+# ``--tools ""`` removes claude's built-in tools only. An account signed in through
+# claude.ai also brings that account's connectors (mail, drive, calendar) as MCP tools,
+# and a headless run calls them unasked. A completion turns off both ways an MCP
+# server reaches it: the flag drops every configured server, the variable the
+# account's connectors.
+_NO_CONFIGURED_MCP_SERVERS_FLAG = "--strict-mcp-config"
+_CLAUDEAI_MCP_SERVERS = "ENABLE_CLAUDEAI_MCP_SERVERS"
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
 # depth (the session-hook fix only needs MAIN_CLAUDE_SESSION_ID unset).
 _MNGR_AGENT_VARS = ("MNGR_AGENT_STATE_DIR", "MNGR_AGENT_NAME", "MNGR_HOST_DIR")
@@ -318,6 +326,7 @@ def _build_argv(
     permission_mode: str | None,
     # flags placed before the prompt, e.g. ["--system-prompt-file", <path>]
     extra_flags: Sequence[str] = (),
+    is_without_mcp_servers: bool = False,
 ) -> list[str]:
     """Assemble the ``claude -p`` argv. Pure, so flag emission is unit-testable.
 
@@ -338,6 +347,8 @@ def _build_argv(
         argv += ["--append-system-prompt", append_system]
     if tools is not None:
         argv += ["--tools", tools]
+    if is_without_mcp_servers:
+        argv.append(_NO_CONFIGURED_MCP_SERVERS_FLAG)
     if permission_mode is not None:
         argv += ["--permission-mode", permission_mode]
     argv.append("--no-session-persistence")
@@ -360,6 +371,7 @@ def _completion_argv(
         tools="",
         permission_mode=None,
         extra_flags=extra_flags,
+        is_without_mcp_servers=True,
     )
 
 
@@ -626,6 +638,7 @@ def claude_p_completion(
 ) -> ClaudeResult:
     """One non-agentic completion. ``system`` is required (see module docstring)."""
     env = _child_env(strip_mngr_agent_vars, account_dir=account_dir)
+    env[_CLAUDEAI_MCP_SERVERS] = "false"
     if max_thinking_tokens is not None:
         env[_MAX_THINKING_TOKENS] = str(max_thinking_tokens)
     # Isolated cwd: claude -p auto-discovers CLAUDE.md / .claude hooks from the
