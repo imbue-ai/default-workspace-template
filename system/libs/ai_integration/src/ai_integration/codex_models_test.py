@@ -129,6 +129,15 @@ def test_kept_entries_read_back_whole(tmp_path: Path) -> None:
     assert read_codex_model_entries(path) == entries
 
 
+def test_entries_are_kept_in_a_folder_made_for_them(tmp_path: Path) -> None:
+    path = codex_model_options_path(tmp_path / "plugin" / "codex" / "home")
+
+    write_codex_model_entries(path, (codex_model_entry("gpt-6-sol"),))
+
+    assert read_codex_model_entries(path) == (codex_model_entry("gpt-6-sol"),)
+    assert [entry.name for entry in path.parent.iterdir()] == [path.name]
+
+
 @pytest.mark.parametrize(
     "text", ["", "{not json", "[]", '{"models": {}}', '{"other": []}']
 )

@@ -81,13 +81,22 @@ def read_codex_model_entries(path: Path) -> tuple[dict[str, object], ...]:
 def write_codex_model_entries(
     path: Path, entries: Sequence[Mapping[str, object]]
 ) -> None:
-    """Keep the raw ``model/list`` ``entries`` at ``path``, replacing what was there whole."""
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(
-        json.dumps({_MODELS_KEY: [dict(entry) for entry in entries]}),
+    """Keep the raw ``model/list`` ``entries`` at ``path``, replacing what was there whole; raises ``OSError``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        "w",
         encoding="utf-8",
-    )
-    temporary.replace(path)
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        delete=False,
+    ) as temporary:
+        json.dump({_MODELS_KEY: [dict(entry) for entry in entries]}, temporary)
+    try:
+        Path(temporary.name).replace(path)
+    except OSError:
+        Path(temporary.name).unlink(missing_ok=True)
+        raise
 
 
 def parse_codex_account_models(
