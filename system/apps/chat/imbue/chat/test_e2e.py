@@ -526,8 +526,22 @@ def _offer_fixed_suggestions(server: RunningWorkspace, labels: Sequence[str]) ->
     return reply_event_id
 
 
-def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) -> None:
-    """One pill to a row, all as wide as the widest, their right edge on the column's."""
+# What a pill's number is drawn as, and where its words start: the number is the page's style, no part of its text.
+_PILL_NUMBERS_AND_LABEL_LEFTS_JS = """
+(pills) => pills.map((pill) => ({
+  number: getComputedStyle(pill, '::before').content,
+  labelLeft: pill.querySelector('.suggestion-pill-label').getBoundingClientRect().left,
+}))
+"""
+
+# Where the composer's own text starts: the left edge of its text box, past that box's padding.
+_COMPOSER_TEXT_LEFT_JS = """
+(field) => field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft)
+"""
+
+
+def _assert_pills_are_a_numbered_list_at_the_left(pills: Locator, column: Locator) -> None:
+    """One pill to a row, all as wide as the widest, each numbered, on the left half of the column."""
     boxes = [_box(pills.nth(index)) for index in range(pills.count())]
     assert len(boxes) > 1
     column_box = _box(column)
@@ -535,19 +549,29 @@ def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) 
         assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
     assert max(box["right"] - box["left"] for box in boxes) - min(box["right"] - box["left"] for box in boxes) < 1
     for box in boxes:
-        assert abs(column_box["right"] - box["right"]) < 1, "the pills end at the column's edge"
-        assert box["left"] > column_box["left"] + (column_box["right"] - column_box["left"]) / 3, (
-            "the pills sit on the user's side of the column"
+        assert abs(box["left"] - boxes[0]["left"]) < 1, "the pills start at one edge"
+        assert box["left"] < column_box["left"] + (column_box["right"] - column_box["left"]) / 3, (
+            "the pills sit at the left of the column"
         )
+    drawn = pills.evaluate_all(_PILL_NUMBERS_AND_LABEL_LEFTS_JS)
+    assert all("counter(suggestion)" in pill["number"] for pill in drawn), "each pill is numbered"
+    assert max(pill["labelLeft"] for pill in drawn) - min(pill["labelLeft"] for pill in drawn) < 1
+
+
+def _assert_pill_words_start_where_the_composers_text_does(pills: Locator, chat: Locator) -> None:
+    text_left = chat.locator(".message-input-textbox").evaluate(_COMPOSER_TEXT_LEFT_JS)
+    for pill in pills.evaluate_all(_PILL_NUMBERS_AND_LABEL_LEFTS_JS):
+        assert abs(pill["labelLeft"] - text_left) < 1, "a pill's words start where the composer's text does"
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_the_reply_once_answered(
+def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_once_answered(
     e2e_server: RunningWorkspace, page: Page, tmp_path: Path
 ) -> None:
-    """The line above the composer keeps its height, so a set that arrives moves nothing. The chat app's own set
-    shows at once, as a list on the user's side; a model's waits behind "See N suggestions". Once the reply is
-    answered its set is the same line in the transcript, hidden, and a pill clicked there is sent."""
+    """A reply's suggestions float over the end of the transcript, so a set that arrives moves nothing in the
+    footer. The chat app's own set shows at once, as a numbered list at the left under a quiet line; a model's waits
+    behind "Suggestions (N)". Once the reply is answered its set is the same line in the transcript, folded, and a
+    pill clicked there is sent."""
     state = e2e_server.chat_state
     manager = state.agent_manager
     messenger = manager._messenger
@@ -569,18 +593,20 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     _open_fixture_chat(page, e2e_server)
     chat = _chat(page)
     expect(chat.locator(".message-assistant").first).to_contain_text("Hello! How can I help you?")
-    column = chat.locator(".chat-suggestions")
+    column = chat.locator(".suggestion-layer .chat-suggestions")
+    strip = column.locator(".suggestion-strip")
     line = column.locator(".suggestion-line")
     toggle = column.locator(".suggestion-line-toggle")
     pills = chat.locator(".suggestion-layer .suggestion-pill")
     composer = chat.locator(".message-input-box")
+    footer = chat.locator(".app-footer")
     answered_lines = chat.locator(".answered-reply-suggestions")
 
-    # With no set, the line is there and empty.
-    expect(line).to_have_count(1)
-    expect(line).to_have_text("")
+    # With no set, nothing of the suggestions is drawn, in the footer or over the transcript.
+    expect(column).to_have_count(0)
+    expect(chat.locator(".suggestion-line")).to_have_count(0)
     expect(pills).to_have_count(0)
-    empty_line_box, composer_box = _box(line), _box(composer)
+    footer_box, composer_box = _box(footer), _box(composer)
 
     # The chat app's own set, under the fixture's reply, shows at once.
     fixed_labels = ["Describe what you want to make", "Get ideas for what to make", "See what Studio can do"]
@@ -588,18 +614,26 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
 
     expect(pills).to_have_text(fixed_labels, timeout=15000)
     expect(toggle).to_have_text("Hide")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(toggle).to_have_accessible_name("Hide suggestions")
     disable = column.locator(".suggestion-strip-disable")
     expect(disable).to_have_text("Disable")
-    _assert_pills_are_a_list_on_the_users_side(pills, column)
-    assert _box(pills.last)["bottom"] <= _box(line)["top"]
-    assert _box(line) == empty_line_box, "the line stays where it was"
+    expect(disable).to_have_accessible_name("Disable suggestions")
+    _chat_frame(page).wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
+    _assert_pills_are_a_numbered_list_at_the_left(pills, column)
+    _assert_pill_words_start_where_the_composers_text_does(pills, chat)
+    # The line is over the pills, the whole strip over the transcript and clear of the footer.
+    assert _box(line)["bottom"] <= _box(pills.first)["top"]
+    assert _box(pills.last)["bottom"] <= _box(footer)["top"]
+    assert _box(footer) == footer_box, "the footer keeps its box"
     assert _box(composer) == composer_box, "the composer does not move"
-    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
-        "the line's words end 16px in from the box's edge"
-    )
-    # The link sits immediately left of the button that hides the suggestions, 12px away, on the same line.
-    assert abs(_box(toggle)["left"] - _box(disable)["right"] - 12) < 1
-    assert abs(_box(toggle)["top"] - _box(disable)["top"]) < 1
+    # The button that hides the suggestions starts the line, and the word that switches them off ends it, where
+    # the pills end. That word waits until the pointer is on the strip.
+    assert _box(toggle)["left"] < _box(disable)["left"]
+    assert abs(_box(disable)["right"] - _box(pills.first)["right"]) < 1
+    expect(disable).to_have_css("opacity", "0")
+    strip.hover()
+    expect(disable).to_have_css("opacity", "1")
     page.screenshot(path=str(tmp_path / "1-fixed-set-shown.png"))
 
     # A turn starts: the set leaves the composer for the transcript, under its reply and hidden.
@@ -609,11 +643,11 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     expect(answered_lines).to_have_count(1, timeout=15000)
     first_answered = chat.locator(f'.answered-reply-suggestions[data-after-event-id="{first_reply_event_id}"]')
     answered_toggle = first_answered.locator(".suggestion-line-toggle")
-    expect(answered_toggle).to_have_text("See 3 suggestions")
+    expect(answered_toggle).to_have_text("Suggestions (3)")
     expect(answered_toggle).to_have_attribute("aria-expanded", "false")
     expect(pills).to_have_count(0)
-    expect(line).to_have_text("")
-    assert _box(line) == empty_line_box
+    expect(column).to_have_count(0)
+    assert _box(footer) == footer_box
 
     # The reply lands, and a model's set for it waits behind the line.
     reply = [{"type": "text", "text": "Here is a plan for your week."}]
@@ -624,21 +658,23 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     composer_box_before_the_set = _box(composer)
     state.suggestion_generator.consider_turn_end(chat_id)
 
-    expect(toggle).to_have_text("See 5 suggestions", timeout=15000)
+    expect(toggle).to_have_text("Suggestions (5)", timeout=15000)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(pills).to_have_count(0)
     expect(column.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(composer) == composer_box_before_the_set, "the set's arrival moves nothing"
-    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
-        "the line's words end 16px in from the box's edge"
-    )
+    assert _box(toggle)["bottom"] <= _box(footer)["top"]
     page.screenshot(path=str(tmp_path / "2-generated-set-line.png"))
 
     toggle.click()
 
     expect(pills).to_have_text(generated_labels)
     expect(pills.first).to_have_class(re.compile(r"suggestion-pill--recommended"))
+    expect(pills.nth(1)).not_to_have_class(re.compile(r"suggestion-pill--recommended"))
     expect(toggle).to_have_text("Hide")
-    _assert_pills_are_a_list_on_the_users_side(pills, column)
+    _chat_frame(page).wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
+    _assert_pills_are_a_numbered_list_at_the_left(pills, column)
+    _assert_pill_words_start_where_the_composers_text_does(pills, chat)
     assert _box(composer) == composer_box_before_the_set
     page.screenshot(path=str(tmp_path / "3-generated-set-shown.png"))
 
@@ -653,7 +689,7 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     expect(answered_toggle).to_have_text("Hide")
     expect(first_answered.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(answered_toggle)["bottom"] <= _box(answered_pills.first)["top"]
-    _assert_pills_are_a_list_on_the_users_side(answered_pills, chat.locator(".message-list"))
+    _assert_pills_are_a_numbered_list_at_the_left(answered_pills, chat.locator(".message-list"))
     page.screenshot(path=str(tmp_path / "4-answered-reply-line-shown.png"))
 
     answered_pills.nth(1).click()
@@ -670,34 +706,38 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
     tmp_path: Path, page: Page
 ) -> None:
     """With no first conversation under way, a chat nobody has spoken in shows the Things to try strip above the
-    composer: the things this page can point at, over a quiet line with the link that switches them off. The chat's
-    first message takes the strip away, and nothing is left to open it by."""
+    composer: a quiet line naming it, with the word that switches it off, over the things this page can point at.
+    The chat's first message takes the strip away, and nothing is left to open it by."""
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
         expect(chat.locator(".message-list")).to_contain_text("Welcome! What shall we build?")
-        column = chat.locator(".chat-suggestions")
+        column = chat.locator(".suggestion-layer .chat-suggestions")
         strip = column.locator('.suggestion-strip[data-placement="new_chat"]')
-        shown = chat.locator('.suggestion-layer [data-placement="new_chat"]')
-        pills = shown.locator(".suggestion-strip-pills .suggestion-pill")
+        pills = strip.locator(".suggestion-strip-pills .suggestion-pill")
         line = column.locator(".suggestion-line")
         disable = strip.locator(".suggestion-line .suggestion-strip-disable")
-        composer = chat.locator(".message-input-box")
+        footer = chat.locator(".app-footer")
 
         # No Imbue Studio app frames this workspace, so the one suggestion that needs one is not offered.
         expect(pills).to_have_text(["Build an app", "Connect your data", "Work in parallel"], timeout=15000)
-        expect(shown).to_have_attribute("aria-label", "Things to try")
-        expect(disable).to_have_text("Disable new chat suggestions")
-        # The strip's line is the column's one quiet line, and holds the link alone.
+        expect(strip).to_have_attribute("aria-label", "Things to try")
+        expect(disable).to_have_text("Disable")
+        expect(disable).to_have_accessible_name("Disable new chat suggestions")
+        # The strip's line is the column's one quiet line: the strip's name as words, with nothing to fold the
+        # pills away by, and the word that switches the strip off.
         expect(line).to_have_count(1)
-        expect(line).to_have_text("Disable new chat suggestions")
-        expect(column.get_by_role("button")).to_have_count(1)
-        _assert_pills_are_a_list_on_the_users_side(pills, column)
-        assert _box(disable)["top"] >= _box(pills.last)["bottom"]
-        assert abs(_box(composer)["right"] - 16 - _box(disable)["right"]) < 1, (
-            "the line's words end 16px in from the box's edge"
-        )
-        assert _box(line)["bottom"] <= _box(composer)["top"]
+        expect(line.locator(".suggestion-line-label")).to_have_text("Things to try")
+        expect(line.locator(".suggestion-line-toggle")).to_have_count(0)
+        expect(line.get_by_role("button")).to_have_count(1)
+        _chat_frame(page).wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
+        _assert_pills_are_a_numbered_list_at_the_left(pills, column)
+        _assert_pill_words_start_where_the_composers_text_does(pills, chat)
+        assert _box(line)["bottom"] <= _box(pills.first)["top"]
+        assert abs(_box(disable)["right"] - _box(pills.first)["right"]) < 1
+        assert _box(pills.last)["bottom"] <= _box(footer)["top"]
+        strip.hover()
+        expect(disable).to_have_css("opacity", "1")
         page.screenshot(path=str(tmp_path / "new-chat-strip.png"))
 
         textbox = chat.locator(".message-input-textbox")
@@ -706,10 +746,9 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
 
         expect(strip).to_have_count(0)
         expect(chat.locator(".suggestion-pill")).to_have_count(0)
-        # Nothing is left to bring the strip back: the column holds the line's kept height, with nothing to click.
-        expect(column.get_by_role("button")).to_have_count(0)
-        expect(line).to_have_count(1)
-        expect(line).to_have_text("")
+        # Nothing is left to bring the strip back: its line went with it.
+        expect(column).to_have_count(0)
+        expect(chat.locator(".suggestion-line")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "new-chat-strip-gone.png"))
 
 
@@ -764,20 +803,20 @@ async () => {
 """
 
 # What lies under a point beside the pills and under the middle of the first pill: the point is inside the layer's
-# box, level with the first pill and 40px in from the layer's left edge.
+# box, level with the first pill and 40px in from the layer's right edge.
 _HITS_BESIDE_AND_ON_THE_FIRST_PILL_JS = """
 () => {
   const layer = document.querySelector('.suggestion-layer').getBoundingClientRect();
   const pill = document.querySelector('.suggestion-layer .suggestion-pill').getBoundingClientRect();
   const y = (pill.top + pill.bottom) / 2;
-  const beside = document.elementFromPoint(layer.left + 40, y);
+  const beside = document.elementFromPoint(layer.right - 40, y);
   const onPill = document.elementFromPoint((pill.left + pill.right) / 2, y);
   return {
-    isPointLeftOfThePill: layer.left + 40 < pill.left,
+    isPointRightOfThePill: layer.right - 40 > pill.right,
     isPointInTheLayerBox: layer.top <= y && y <= layer.bottom,
     isBesideInTheLayer: beside.closest('.suggestion-layer') !== null,
     isBesideInTheMessageList: beside.closest('.message-list') !== null,
-    isOnPillAPill: onPill.classList.contains('suggestion-pill'),
+    isOnPillAPill: onPill.closest('.suggestion-pill') !== null,
   };
 }
 """
@@ -806,27 +845,30 @@ def _show_start_pills(page: Page, server: RunningWorkspace, labels: Sequence[str
 def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_the_footer_as_it_is(
     tmp_path: Path, page: Page
 ) -> None:
-    """At the end of a chat, the line under the last reply saying when it was ends some 20px above what follows it:
-    the footer's quiet line, or the first pill once pills are shown. The pills are drawn over the transcript's area,
-    above the footer, whose box and composer stay where they are as the pills come and go."""
+    """At the end of a chat, the line under the last reply saying when it was ends some 36px above the strip of
+    suggestions (room for what is drawn behind the strip to fade out): its quiet line, with the pills under it once
+    they are shown. The strip is drawn over the
+    transcript's area, above the footer, whose box and composer stay where they are as the strip comes and its
+    pills are folded away."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
         chat = _chat(page)
         frame = _chat_frame(page)
         area = chat.locator(".chat-transcript-area")
         footer = chat.locator(".app-footer")
-        line = chat.locator(".chat-suggestions .suggestion-line")
-        toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
+        line = chat.locator(".suggestion-layer .suggestion-line")
+        toggle = chat.locator(".suggestion-layer .suggestion-line-toggle")
         composer = chat.locator(".message-input-box")
         end_mark = chat.locator(".last-message-mark")
 
-        footer_box, composer_box, line_box = _box(footer), _box(composer), _box(line)
-        assert 12 <= line_box["top"] - _box(end_mark)["bottom"] <= 32
+        expect(line).to_have_count(0)
+        footer_box, composer_box = _box(footer), _box(composer)
 
         pills = _show_start_pills(page, server)
 
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
-        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
+        assert 24 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 44
+        assert _box(line)["bottom"] <= _box(pills.first)["top"]
         area_box = _box(area)
         for index in range(pills.count()):
             pill_box = _box(pills.nth(index))
@@ -834,17 +876,17 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
             assert pill_box["bottom"] <= footer_box["top"]
         assert _box(footer) == footer_box, "the footer keeps its box with the pills shown"
         assert _box(composer) == composer_box
-        assert _box(line) == line_box
         page.screenshot(path=str(tmp_path / "1-pills-shown-at-the-end.png"))
 
         toggle.click()
 
         expect(pills).to_have_count(0)
-        expect(toggle).to_have_text("See 3 suggestions")
+        expect(toggle).to_have_text("Suggestions (3)")
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         assert _box(footer) == footer_box, "the footer keeps its box with the pills hidden"
         assert _box(composer) == composer_box
-        assert 12 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 32
+        assert _box(line)["bottom"] <= footer_box["top"]
+        assert 24 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 44
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
@@ -855,8 +897,8 @@ _SUGGESTION_PILL_TOKENS_JS = """
   const probe = document.createElement("div");
   probe.style.backgroundColor = "var(--color-surface-raised)";
   probe.style.borderTopColor = "var(--color-neutral-8)";
-  probe.style.fontSize = "var(--text-caption)";
-  probe.style.lineHeight = "var(--text-caption--line-height)";
+  probe.style.fontSize = "var(--text-caption-tight)";
+  probe.style.lineHeight = "var(--text-caption-tight--line-height)";
   document.body.appendChild(probe);
   const resting = getComputedStyle(probe);
   const tokens = {
@@ -879,6 +921,7 @@ _SUGGESTION_PILL_LOOKS_JS = """
     fill: style.backgroundColor,
     edge: style.borderTopColor,
     edgeStyle: style.borderTopStyle,
+    shadow: style.boxShadow,
     fontSize: style.fontSize,
     lineHeight: style.lineHeight,
   };
@@ -892,8 +935,8 @@ _PRESSED_PILL_TRANSFORM = "matrix(0.98, 0, 0, 0.98, 0, 0)"
 def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_when_pressed(
     tmp_path: Path, page: Page
 ) -> None:
-    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral and caption-sized
-    text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
+    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral, no shadow and
+    the tight caption's text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
     keeps its size."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
@@ -902,7 +945,7 @@ def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_whe
         tokens = frame.evaluate(_SUGGESTION_PILL_TOKENS_JS)
         assert tokens["fill"] != tokens["pressedFill"]
 
-        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed"}
+        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed", "shadow": "none"}
         caption = {"fontSize": tokens["fontSize"], "lineHeight": tokens["lineHeight"]}
         assert pills.evaluate_all(_SUGGESTION_PILL_LOOKS_JS) == [resting | caption] * len(_START_LABELS)
 
@@ -944,7 +987,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         frame = _chat_frame(page)
         transcript = chat.locator(".transcript-scroll")
         message_list = chat.locator(".message-list")
-        toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
+        toggle = chat.locator(".suggestion-layer .suggestion-line-toggle")
         end_mark = chat.locator(".last-message-mark")
         pills = _show_start_pills(page, server)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
@@ -979,7 +1022,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
+        assert 24 <= _box(toggle)["top"] - _box(end_mark)["bottom"] <= 44
 
         # A press on the transcript stops it following its end, and the reader there is still kept at the end.
         toggle.click()
@@ -989,7 +1032,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
+        assert 24 <= _box(toggle)["top"] - _box(end_mark)["bottom"] <= 44
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -1013,7 +1056,7 @@ def test_the_space_beside_floating_suggestion_pills_is_the_transcripts_and_a_pil
         frame.evaluate(_TRANSCRIPT_SCROLL_TOP_ONCE_STILL_JS)
 
         assert frame.evaluate(_HITS_BESIDE_AND_ON_THE_FIRST_PILL_JS) == {
-            "isPointLeftOfThePill": True,
+            "isPointRightOfThePill": True,
             "isPointInTheLayerBox": True,
             "isBesideInTheLayer": False,
             "isBesideInTheMessageList": True,
@@ -1068,8 +1111,8 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
 def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_with_its_messages(
     tmp_path: Path, page: Page
 ) -> None:
-    """At a phone's width the pills float over the transcript the same way: ending at the edge of the
-    transcript's own column, above a footer that keeps its box, the last reply ending just above them."""
+    """At a phone's width the pills float over the transcript the same way: a numbered list at the left of the
+    transcript's own column, above a footer that keeps its box, the last reply ending just above their line."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _set_fixture_agent(server, "WAITING", ActivityState.IDLE)
         _open_narrow_chat_root(page, server)
@@ -1080,7 +1123,6 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         footer = chat.locator(".app-footer")
         footer_box = _box(footer)
 
-        # Short enough to leave the far side of a phone's column clear.
         labels = ["Go ahead", "Change the plan", "Stop here"]
         _offer_fixed_suggestions(server, labels)
         pills = chat.locator(".suggestion-layer .suggestion-pill")
@@ -1088,11 +1130,13 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
 
-        _assert_pills_are_a_list_on_the_users_side(pills, chat.locator(".message-list"))
+        line = chat.locator(".suggestion-layer .suggestion-line")
+        _assert_pills_are_a_numbered_list_at_the_left(pills, chat.locator(".message-list"))
+        _assert_pill_words_start_where_the_composers_text_does(pills, chat)
         assert _box(pills.last)["bottom"] <= footer_box["top"]
-        assert _box(pills.first)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
+        assert _box(line)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
         assert _box(footer) == footer_box
-        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
+        assert 24 <= _box(line)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 44
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
@@ -1182,7 +1226,7 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
 ) -> None:
     """With motion allowed the first-run chat's welcome is carried in. While it plays the character, in the
     workspace's colour, stands over the transcript, a message it has not reached keeps its place unseen, and the
-    start suggestions wait, neither open over the transcript nor on the line above the composer. Once it is done the
+    start suggestions wait: neither their pills nor their line is drawn. Once it is done the
     welcome is drawn whole, the character is gone, the suggestions rise, and the welcome is marked played."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
@@ -1194,7 +1238,7 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
         assert fills["body"] == fills["primary"], "the character is not drawn in the workspace's colour"
         expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
         expect(chat.locator(".suggestion-pill")).to_have_count(0)
-        expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
+        expect(chat.locator(".suggestion-line")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
 
         _assert_the_welcome_is_drawn_whole(chat)

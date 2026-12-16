@@ -69,7 +69,8 @@ function draw(): void {
   m.render(root, m(AgentWorkingReport, { chatId: CHAT }));
 }
 
-/** The footer of a chat page, as far as the report and the suggestions go. */
+/** The parts of a chat page the report and the suggestions are: the report in the footer, and the strips the
+ *  layer over the transcript holds. */
 function drawFooter(): void {
   m.render(root, [m(AgentWorkingReport, { chatId: CHAT }), m(ChatSuggestions, { chatId: CHAT })]);
 }

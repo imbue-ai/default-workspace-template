@@ -60,7 +60,6 @@ import {
 } from "../models/suggestionsAnswerFixture";
 import { assistantMessageFixture, userMessageFixture } from "../models/transcriptEventFixture";
 import { isTurnDoneForSuggestions, lastReplyEventId } from "./last-reply";
-import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
 import { SUGGESTIONS_OFF_NOTICE_MS } from "./suggestion-placement";
 
@@ -102,10 +101,9 @@ let requests: { method: string; url: string; body?: unknown }[];
 let root: HTMLElement;
 
 /** The strips of the page, of which these tests offer the next-step one alone (the chat app answers the other
- *  placement with nothing), in the order the chat panel draws a strip's two parts: its open pills in the layer
- *  over the transcript, then its line above the composer. */
+ *  placement with nothing), as the chat panel draws them: in the layer over the transcript's end. */
 function draw(): void {
-  m.render(root, [m(SuggestionLayer, { chatId: CHAT }), m(ChatSuggestions, { chatId: CHAT })]);
+  m.render(root, m(SuggestionLayer, { chatId: CHAT }));
 }
 
 /** Let the page's requests answer, then draw what they brought. */
@@ -120,7 +118,7 @@ async function load(): Promise<void> {
   await settle();
 }
 
-/** Whether the page draws nothing of any strip: no column above the composer, and nothing in the layer. */
+/** Whether the page draws nothing of any strip: no column of them, and nothing in the layer. */
 function drawsNoStrip(): boolean {
   return (
     root.querySelector(".chat-suggestions") === null &&
@@ -132,15 +130,20 @@ function pillLabels(): string[] {
   return [...root.querySelectorAll(".suggestion-pill")].map((pill) => pill.textContent ?? "");
 }
 
-/** The next-step lines above the composer, of which there is one or none. */
+/** The lines of the strips above the composer, of which there is one or none. */
 function lines(): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(".suggestion-line")];
 }
 
-/** What the line above the composer says, "" for an empty one, or null when its height is not kept. */
+/** What the strip's line says, or null when the chat has no strip. */
 function lineText(): string | null {
   expect(lines().length).toBeLessThanOrEqual(1);
   return lines()[0]?.textContent ?? null;
+}
+
+/** What the button that folds the strip's pills away says, or null when there is none. */
+function toggleText(): string | null {
+  return root.querySelector(".suggestion-line-toggle")?.textContent ?? null;
 }
 
 /** A listed chat whose agent has answered a message and is idle: the reply ``replyEventId`` is waited on. */
@@ -357,7 +360,7 @@ describe("the next-step strip", () => {
     firstAgentStarting();
     draw();
     expect(pillLabels()).toEqual(START_LABELS);
-    expect(lineText()).toContain("Hide");
+    expect(toggleText()).toBe("Hide");
 
     // The agent is up, idle, and still has been sent nothing.
     mocks.provisional = undefined;
@@ -387,7 +390,7 @@ describe("the next-step strip", () => {
     stored.suggestions = pendingSuggestionsAnswerFixture(SEED_END);
     await load();
     expect(pillLabels()).toEqual([]);
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
 
     stored.suggestions = START_SET;
     announceSuggestionsUpdated("agent-some-other-chat");
@@ -422,7 +425,7 @@ describe("the next-step strip", () => {
     expect(pillLabels()).toEqual([]);
     expect(root.querySelector(".suggestion-strip")).toBeNull();
     expect(root.querySelectorAll("button")).toHaveLength(0);
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
   });
 
   it("stays where it is when a message is sent in some other chat", async () => {
@@ -451,7 +454,7 @@ describe("the next-step strip", () => {
     await settle();
 
     expect(root.querySelector(".suggestion-strip")).toBeNull();
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
     expect(
       requests.filter((request) => request.url.endsWith("/suggestions") && request.method === "GET"),
     ).toHaveLength(2);
@@ -463,7 +466,7 @@ describe("the next-step strip", () => {
     await load();
 
     expect(root.querySelector(".suggestion-strip")).toBeNull();
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
   });
 
   it("shows nothing in a room, or with next-step suggestions switched off", async () => {
@@ -489,44 +492,42 @@ describe("the next-step strip", () => {
   });
 });
 
-describe("the line above the composer", () => {
-  it("keeps its height, empty, from the first draw: while the settings load and with no set", async () => {
+describe("the strip's line", () => {
+  it("takes no room with no set to speak of: while the settings load, and once they have", async () => {
     stored.suggestions = NO_SUGGESTIONS_ANSWER;
 
     draw();
-    expect(lineText()).toBe("");
-    expect(lines()[0].classList.contains("h-5")).toBe(true);
+    expect(drawsNoStrip()).toBe(true);
 
     await settle();
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
     expect(root.querySelectorAll("button")).toHaveLength(0);
   });
 
-  it("is empty while a reply is under way, and says how many suggestions wait once the reply's set is ready", async () => {
+  it("is not there while a reply is under way, and says how many suggestions wait once the reply's set is ready", async () => {
     stored.suggestions = storedSet("generated", START_SUGGESTIONS, "a-2");
     mocks.provisional = undefined;
     mocks.chat = chatSnapshotFixture(CHAT, { status: "working", active_agent: { activity_state: "THINKING" } });
     mocks.events = [reply(SEED_END), userMessage("u-1")];
     await load();
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
 
     answeredAndIdle("a-2");
     draw();
     await settle();
 
-    expect(lineText()).toBe("See 3 suggestions");
-    expect(lines()[0].classList.contains("h-5")).toBe(true);
+    expect(lineText()).toBe("Suggestions (3)");
     expect(pillLabels()).toEqual([]);
   });
 
-  it("counts one suggestion in the singular", async () => {
+  it("counts a single suggestion too", async () => {
     stored.suggestions = storedSet("generated", START_SUGGESTIONS.slice(0, 1));
     await load();
 
-    expect(lineText()).toBe("See 1 suggestion");
+    expect(lineText()).toBe("Suggestions (1)");
   });
 
-  it("shows a generated set's pills above itself when asked, and hides them again", async () => {
+  it("unfolds a generated set's pills under itself when asked, and folds them away again", async () => {
     stored.suggestions = storedSet("generated");
     await load();
     expect(pillLabels()).toEqual([]);
@@ -534,23 +535,23 @@ describe("the line above the composer", () => {
     click(".suggestion-line-toggle");
 
     const toggle = root.querySelector<HTMLElement>(".suggestion-line-toggle")!;
-    const drawnPills = root.querySelectorAll(".suggestion-pill");
-    const lastPill = drawnPills[drawnPills.length - 1];
+    const firstPill = root.querySelector(".suggestion-pill")!;
     expect(pillLabels()).toEqual(START_LABELS);
     expect(toggle.textContent).toBe("Hide");
-    expect(lastPill.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.compareDocumentPosition(firstPill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(root.querySelector(".suggestion-strip")?.getAttribute("data-placement")).toBe("next_step");
 
     click(".suggestion-line-toggle");
 
     expect(pillLabels()).toEqual([]);
-    expect(lineText()).toBe("See 3 suggestions");
+    expect(lineText()).toBe("Suggestions (3)");
   });
 
-  it("starts a fixed set shown and a generated set hidden", async () => {
+  it("starts a fixed set shown and a generated set folded away", async () => {
     await load();
     expect(pillLabels()).toEqual(START_LABELS);
-    expect(lineText()).toContain("Hide");
+    expect(toggleText()).toBe("Hide");
 
     resetSuggestionsForTests();
     m.render(root, null);
@@ -558,10 +559,10 @@ describe("the line above the composer", () => {
     await load();
 
     expect(pillLabels()).toEqual([]);
-    expect(lineText()).toBe("See 3 suggestions");
+    expect(lineText()).toBe("Suggestions (3)");
   });
 
-  it("offers the link that switches them off only while the suggestions are shown", async () => {
+  it("offers what switches them off only while the suggestions are shown", async () => {
     stored.suggestions = storedSet("generated");
     await load();
     expect(root.querySelector(".suggestion-strip-disable")).toBeNull();
@@ -571,14 +572,14 @@ describe("the line above the composer", () => {
     const link = root.querySelector<HTMLElement>(".suggestion-strip-disable")!;
     const toggle = root.querySelector<HTMLElement>(".suggestion-line-toggle")!;
     expect(link.textContent).toBe("Disable");
-    // Just left of the button that hides the suggestions.
-    expect([...toggle.parentElement!.children]).toEqual([link, toggle]);
+    // At the line's far end, after the button that folds the suggestions away.
+    expect([...toggle.parentElement!.children]).toEqual([toggle, link]);
 
     click(".suggestion-line-toggle");
     expect(root.querySelector(".suggestion-strip-disable")).toBeNull();
   });
 
-  it("keeps no height in a room", async () => {
+  it("is not there in a room", async () => {
     mocks.isRoom = true;
 
     draw();
@@ -589,12 +590,11 @@ describe("the line above the composer", () => {
     expect(drawsNoStrip()).toBe(true);
   });
 
-  it("keeps no height once next-step suggestions are known to be switched off", async () => {
+  it("is not there with next-step suggestions switched off, before the page knows that and after", async () => {
     stored.settings = { ...stored.settings, is_next_step_suggestions_enabled: false };
 
     draw();
-    // Not known yet: the settings are still on their way.
-    expect(lineText()).toBe("");
+    expect(drawsNoStrip()).toBe(true);
     await settle();
 
     expect(lineText()).toBeNull();

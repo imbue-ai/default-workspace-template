@@ -1,74 +1,81 @@
 /**
- * A strip: the suggestions of one placement, above the composer. Its suggestions are pills in a list on the user's
- * side of the column, one to a row and all as wide as the widest (the recommended one in green); their look is
- * ``style.css``'s (``suggestion-pill``).
+ * A strip: the suggestions of one placement, above the composer. It is one quiet line over its pills: the line
+ * folds them away ("Hide") and, folded, names them and says how many wait ("Suggestions (3)"); the pills are a
+ * numbered list, one to a row and all as wide as the widest, the recommended one in the success colour; their look
+ * is ``style.css``'s (``suggestion-pill``).
  *
- * Both placements read alike: the pills, and one quiet line under them. The two are drawn apart: the pills float
- * over the end of the transcript (``views/SuggestionLayer.ts``), and the line, which this module's component
- * draws, stays in the footer directly above the composer, so showing or hiding the pills moves nothing there. The
- * next-step strip's line is always there: it says how many suggestions wait and shows them, then offers to hide
- * them again, with the link that switches the placement off beside that. The same line stands in the transcript
- * under a reply that has been answered (``views/AnsweredReplySuggestions.ts``). A new-chat strip's pills are always
- * shown, and its line holds its link alone.
+ * Both placements read alike. The whole strip floats over the end of the transcript, at the left, its pills' words
+ * starting where the composer's own text does (``views/SuggestionLayer.ts``), so it takes no room in the footer and
+ * showing or hiding the pills moves nothing there. The next-step strip's line is a button: it offers to hide the
+ * pills, folds them away behind itself, where it says how many wait, and unfolds them again. A new-chat strip's
+ * pills are always shown, and its line is its name alone. While the pills are shown the line also holds, at its far
+ * end, the word that switches the placement off ("Disable"), which appears under the pointer or with the
+ * keyboard's focus.
  *
- * The lines of a chat's strips share one column at the composer's width (``views/ChatSuggestions.ts``).
+ * The same line stands in the transcript under a reply that has been answered
+ * (``views/AnsweredReplySuggestions.ts``), with the pills under it.
  */
 
 import m from "mithril";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
-import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { Suggestion, SuggestionPlacement } from "../models/Suggestions";
 
 /** What a placement's strip says of itself. */
 interface PlacementWords {
-  // What its suggestions are called: the accessible name of their group.
+  // What its suggestions are called: the words of its line, and the accessible name of their group.
   label: string;
-  disableLink: string;
+  // What the words that switch the placement off say in full, to a screen reader.
+  disableName: string;
   offNotice: string;
 }
 
 export const SUGGESTION_PLACEMENT_WORDS: Record<SuggestionPlacement, PlacementWords> = {
   next_step: {
     label: "Suggestions",
-    disableLink: "Disable suggestions",
+    disableName: "Disable suggestions",
     offNotice: "Next step suggestions are off.",
   },
   new_chat: {
     label: "Things to try",
-    disableLink: "Disable new chat suggestions",
+    disableName: "Disable new chat suggestions",
     offNotice: "New chat suggestions are off.",
   },
 };
 
+// What the words that switch a placement off say on the page.
+const DISABLE_WORDS = "Disable";
+
+// What the button of a line says while its suggestions are shown, and in full to a screen reader.
+const HIDE_WORDS = "Hide";
+const HIDE_NAME = "Hide suggestions";
+
 export interface SuggestionStripAttrs {
   placement: SuggestionPlacement;
-  /** How many suggestions the strip holds. */
-  count: number;
-  /** The pills are shown, in the layer over the transcript's end. */
+  suggestions: readonly Suggestion[];
+  /** The pills are shown under the strip's line. */
   isOpen: boolean;
-  /** Shows the pills from the strip's line, or hides them behind it; null for a strip whose pills are always
-   *  shown, whose line then holds its link alone. */
+  onPick: (suggestion: Suggestion) => void;
+  /** Folds the pills away behind the strip's line, or unfolds them; null for a strip whose pills are always
+   *  shown, whose line is then its name alone. */
   onToggle: (() => void) | null;
   /** Switches the placement off; null for a viewer who is not offered that (anyone but the workspace's owner). */
   onDisable: (() => void) | null;
 }
 
-// The user's side of the column: the group as wide as its widest pill and every pill stretched to that, ending at
-// the column's edge, where the composer's box ends.
-const PILLS_CLASS = "suggestion-strip-pills ml-auto flex w-fit max-w-full flex-col items-stretch gap-1.5";
+// As wide as its widest pill, the line stretched to that, so what switches the placement off ends where the pills
+// do. It takes the pointer as one box (``style.css``).
+const STRIP_CLASS = "suggestion-strip flex w-fit max-w-full min-h-0 flex-col gap-1.5";
 
-// One height whatever it holds, so a set that arrives moves nothing. What it holds sits at its right end.
-const LINE_CLASS = "suggestion-line flex h-5 w-full items-center justify-end";
+// Every pill stretched to the widest's width, their contents from the left.
+const PILLS_CLASS = "suggestion-strip-pills flex w-full flex-col items-stretch gap-1.5";
 
-// The line's words, 12px apart, set in 16px from the column's end as a bubble sets in its text, so the last of them
-// lines up with a bubble's.
-const WORDS_CLASS = "suggestion-line-words flex h-full items-center gap-3 pr-4";
+// The pills alone rise in. A list taller than the room it is given scrolls here, under the line.
+const SCROLL_CLASS = "suggestion-layer-scroll suggestion-rise min-h-0 overflow-y-auto";
 
-function lineWords(children: m.Children[]): m.Vnode {
-  return m("div", { class: WORDS_CLASS }, children);
-}
+const LINE_CLASS = "suggestion-line";
 
-/** The suggestions as pills, in order; a click picks that one. */
+/** The suggestions as pills, in order, each numbered by the page's style; a click picks that one. */
 export function suggestionPills(
   suggestions: readonly Suggestion[],
   onPick: (suggestion: Suggestion) => void,
@@ -85,115 +92,108 @@ export function suggestionPills(
           class: suggestion.is_recommended ? "suggestion-pill suggestion-pill--recommended" : "suggestion-pill",
           onclick: () => onPick(suggestion),
         },
-        suggestion.label,
+        m("span", { class: "suggestion-pill-label" }, suggestion.label),
       ),
     ),
   );
 }
 
-// The words on a link beside its partner in a reply's line, which say what they act on in their name and tooltip.
-const DISABLE_SHORT = "Disable";
-const HIDE_SHORT = "Hide";
-const HIDE_LINK = "Hide suggestions";
-
-/** The link that switches ``placement`` off: in full where it stands alone, or ``short`` beside Hide with the full
- *  words as its name and tooltip. */
-function disableLink(placement: SuggestionPlacement, onDisable: () => void, isShort: boolean): m.Vnode {
-  const words = SUGGESTION_PLACEMENT_WORDS[placement].disableLink;
-  return m(
-    Button,
-    {
-      variant: "quiet",
-      extra: "suggestion-strip-disable",
-      onclick: onDisable,
-      ...(isShort ? { "aria-label": words, ...hoverTooltipAttrs(words, "above") } : {}),
-    },
-    isShort ? DISABLE_SHORT : words,
-  );
-}
-
-/** What the line of a reply's suggestions holds. */
+/** What the line over a set of suggestions holds. */
 export interface SuggestionLineAttrs {
+  /** What the suggestions are called. */
+  label: string;
   count: number;
-  /** The suggestions are shown, so the line offers to hide them. */
+  /** The suggestions are shown under the line. */
   isOpen: boolean;
-  onToggle: () => void;
-  /** Switches next-step suggestions off, offered beside the button that hides the suggestions while they are
-   *  shown; null where the line offers no such thing. */
+  /** Folds the suggestions away behind the line, or unfolds them; null where they are always shown. */
+  onToggle: (() => void) | null;
+  /** Switches the placement off, offered at the line's far end while the suggestions are shown; null where the
+   *  line offers no such thing. */
   onDisable: (() => void) | null;
+  /** What the words that switch the placement off say in full, to a screen reader. */
+  disableName: string;
 }
 
 /**
- * The quiet line a reply's suggestions wait behind: how many there are, as the button that shows them, or the
- * button that hides them again. ``null`` draws the line empty, at its height.
+ * The quiet line over a set of suggestions: the button that offers to hide them while they are shown and, once they
+ * are folded away, says what they are called and how many wait, and unfolds them. Where they are always shown, what
+ * they are called stands alone as words.
  */
-export function suggestionLine(attrs: SuggestionLineAttrs | null): m.Vnode {
-  if (attrs === null) return m("div", { class: LINE_CLASS });
-  const seeLabel = attrs.count === 1 ? "See 1 suggestion" : `See ${attrs.count} suggestions`;
-  const toggle = m(
-    Button,
-    {
-      variant: "quiet",
-      extra: "suggestion-line-toggle",
-      "aria-expanded": attrs.isOpen ? "true" : "false",
-      onclick: attrs.onToggle,
-      ...(attrs.isOpen ? { "aria-label": HIDE_LINK, ...hoverTooltipAttrs(HIDE_LINK, "above") } : {}),
-    },
-    attrs.isOpen ? HIDE_SHORT : seeLabel,
-  );
-  // Disable just left of Hide; the toggle alone otherwise.
-  return m(
-    "div",
-    { class: LINE_CLASS },
+export function suggestionLine(attrs: SuggestionLineAttrs): m.Vnode {
+  const name =
+    attrs.onToggle === null
+      ? m("span", { class: "suggestion-line-label" }, attrs.label)
+      : m(
+          "button",
+          {
+            type: "button",
+            class: "suggestion-line-label suggestion-line-toggle",
+            "aria-expanded": attrs.isOpen ? "true" : "false",
+            ...(attrs.isOpen ? { "aria-label": HIDE_NAME } : {}),
+            onclick: attrs.onToggle,
+          },
+          [
+            m("span", { class: "suggestion-line-chevron" }, m.trust(icon("chevron-down", { size: 12 }))),
+            attrs.isOpen ? HIDE_WORDS : `${attrs.label} (${attrs.count})`,
+          ],
+        );
+  const disable =
     attrs.isOpen && attrs.onDisable !== null
-      ? lineWords([disableLink("next_step", attrs.onDisable, true), toggle])
-      : lineWords([toggle]),
-  );
+      ? m(
+          "button",
+          {
+            type: "button",
+            class: "suggestion-strip-disable",
+            "aria-label": attrs.disableName,
+            onclick: attrs.onDisable,
+          },
+          DISABLE_WORDS,
+        )
+      : null;
+  return m("div", { class: LINE_CLASS }, [name, disable]);
 }
 
-/** The next-step line with no set to speak of, which keeps its height above the composer. */
-export function emptyNextStepLine(): m.Vnode {
-  return m("div", { class: "suggestion-strip-placeholder" }, suggestionLine(null));
-}
-
-/** The line under a strip whose pills are always shown: its link alone, at the height of a reply's line. */
-function linkLine(placement: SuggestionPlacement, onDisable: (() => void) | null): m.Vnode {
-  return m(
-    "div",
-    { class: LINE_CLASS },
-    onDisable === null ? null : lineWords([disableLink(placement, onDisable, false)]),
-  );
-}
-
-/** A strip's part in the footer: its line. */
+/** A strip: its line, and under it its pills while they are shown. */
 export function SuggestionStrip(): m.Component<SuggestionStripAttrs> {
   return {
     view({ attrs }) {
+      const words = SUGGESTION_PLACEMENT_WORDS[attrs.placement];
       return m(
         "div",
         {
-          class: `suggestion-strip ${attrs.isOpen ? "suggestion-strip--open" : "suggestion-strip--collapsed"}`,
+          class: `${STRIP_CLASS} ${attrs.isOpen ? "suggestion-strip--open" : "suggestion-strip--collapsed"}`,
           "data-placement": attrs.placement,
+          role: "group",
+          "aria-label": words.label,
         },
-        attrs.onToggle === null
-          ? linkLine(attrs.placement, attrs.onDisable)
-          : suggestionLine({
-              count: attrs.count,
-              isOpen: attrs.isOpen,
-              onToggle: attrs.onToggle,
-              onDisable: attrs.onDisable,
-            }),
+        [
+          suggestionLine({
+            label: words.label,
+            count: attrs.suggestions.length,
+            isOpen: attrs.isOpen,
+            onToggle: attrs.onToggle,
+            onDisable: attrs.onDisable,
+            disableName: words.disableName,
+          }),
+          attrs.isOpen
+            ? m(
+                "div",
+                { class: "suggestion-strip-body flex min-h-0 flex-col" },
+                m("div", { class: SCROLL_CLASS }, suggestionPills(attrs.suggestions, attrs.onPick)),
+              )
+            : null,
+        ],
       );
     },
   };
 }
 
-/** What takes a strip's place for a few seconds once its link switched the placement off: one line, and a way back. */
+/** What takes a strip's place for a few seconds once its line switched the placement off: one line, and a way back. */
 export function suggestionsOffNotice(placement: SuggestionPlacement, onUndo: () => void): m.Vnode {
   return m(
     "div",
     {
-      class: "suggestions-off-notice flex items-center gap-1 type-caption text-content-subtle",
+      class: "suggestions-off-notice flex w-fit max-w-full items-center gap-1 type-caption text-content-subtle",
       "data-placement": placement,
       role: "status",
     },
