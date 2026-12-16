@@ -1,6 +1,6 @@
 /**
- * The System Monitor page's root: one document for the overview and each resource's view, which reads its path.
- * Framed by the workspace shell, it wears the theme the shell names, reports where it is (``shell:location``) once
+ * The System Monitor page's root: one document for the overview, each resource's view and the Apps view, which
+ * reads its path. Framed by the workspace shell, it wears the theme the shell names, reports where it is (``shell:location``) once
  * greeted, so the shell reopens a window on the view it was on, and installs the element context menu. A page
  * visited outside the shell runs it harmlessly: nothing arrives, and the menu's Explain and Modify rows grey out.
  */
