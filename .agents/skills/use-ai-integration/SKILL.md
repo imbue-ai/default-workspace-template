@@ -146,9 +146,9 @@ print(result.text, result.billing, result.usage)
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant beside the
   provider's, plus a `--model` override, independent of the chat's `/model`.
-- **Effort**: `effort=` (`"off"` to `"max"`) runs at the nearest level the
-  account takes, reported in `result.effort`; `None` keeps the model's own.
-  Default models and levels by account type: providers.md.
+- **Effort**: `effort=` (`"off"` to `"max"`), moved up to a level the account
+  takes (else its highest), reported in `result.effort`; `None` keeps the
+  model's own (`off` on `pi`). Levels: providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
   through litellm, but a few on an account a CLI calls, where each worker is a

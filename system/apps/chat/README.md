@@ -1141,11 +1141,13 @@ its user comes back to it.
 
 The question goes to the account the chat runs on, as chat naming's does, through
 ai_integration's `complete()`, and never enters the chat's transcript. It is asked at `medium`
-effort, which each account runs at its nearest level, with 120 seconds to answer: on an Anthropic
-account on Sonnet (`claude-sonnet-5-5`, the model the pinned Claude Code's `sonnet` alias
-resolves to, an id both `claude -p` and litellm take), and on every other account on the model
-`complete()` picks for it (on a ChatGPT sign-in, the newest "luna" model the account offers). The
-`use-ai-integration` skill's `providers.md` has each account type's model and effort levels. The
+effort with 120 seconds to answer: a Claude chat on Sonnet (`claude-sonnet-5-5`, an id both
+`claude -p` and litellm take), a Codex chat on the newest "terra" model in the account's kept
+model list (`minds_codex_model_options.json` in the account folder), and every other chat, or a
+Codex account that lists no terra model, on the model `complete()` picks for it. A model the
+account refuses is asked again on the one `complete()` picks, within the same 120 seconds, and a
+call that takes over 15 seconds is logged as a warning. The `use-ai-integration` skill's
+`providers.md` has each account type's model and effort levels. The
 system prompt asks for a draft, a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
 question has a few possible answers gets those answers themselves. The prompt is the end of
@@ -1162,7 +1164,7 @@ is kept replaces the stored file; an answer with no suggestions, a failed or tim
 a turn's end at which nothing is asked all remove it, so the file never holds the set of a
 reply the chat has moved past. A failed call is logged and not tried again for the same message. Each change to the
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
-chat on a harness with no one-shot call (OpenCode) gets no generated sets.
+chat with no account to ask on (a room, or a chat from before accounts) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
@@ -1319,7 +1321,7 @@ the user has), and at `ideas` one suggestion per idea the reply lists, then "Mor
 "Something else". An idea's name is the bold text that opens a list item (`- **<name>**: ...`),
 the form the skill has the agent write; up to ten are read, each one line of at most 80
 characters, in order and without repeats. A fixed set needs neither the switch (the page hides
-it while the switch is off) nor a harness with a one-shot call, but like any set it is stored
+it while the switch is off) nor an account to ask a model on, but like any set it is stored
 only under a reply the agent wrote, in a chat that is idle with nothing queued. A reply at
 `ideas` that lists no idea in that form is left to a model: the generator runs with a "Fixed
 onboarding suggestions" section added to its system prompt, and the set is stored as
@@ -1543,12 +1545,15 @@ A new chat is minted as "Chat N". Its first message is sent, in the background
 and outside the chat, through ai_integration's `complete()` on the chat's
 account (`chat_naming.py`), with effort `off` and 60 seconds to answer, and the
 answer, a short title such as "Simple map app", renames the chat the way the
-rail's rename does. The model is the one `complete()` picks for the account, a
-small one where it picks: `claude-haiku-4-5` with thinking off on a Claude
-sign-in, the newest "luna" model the account offers on a ChatGPT sign-in
-(the account's default when it offers none, or refuses it), and the account's
-or the provider's default elsewhere. The `use-ai-integration` skill's
-`providers.md` has each account type in full.
+rail's rename does. A Claude chat is named on Haiku (`claude-haiku-5-5`) with
+thinking off; every other chat on the model `complete()` picks for the account,
+a small one where it picks: the newest "luna" or "mini" model the account offers
+on a ChatGPT sign-in (the account's default when it offers none, or refuses it),
+and the account's or the provider's default elsewhere. A model the account
+refuses is asked again on the one `complete()` picks, within the same 60
+seconds. A room and a chat from before accounts have no account to ask on and
+are not named. The `use-ai-integration` skill's `providers.md` has each account
+type in full.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model

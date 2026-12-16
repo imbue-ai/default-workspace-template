@@ -1,3 +1,3 @@
 - `use-ai-integration` covers Grok: `provider="grok"` (or `account=` naming a Grok account) calls a Grok Build sign-in, billed to the plan as `subscription`, and a call naming neither can run on a Grok account that is the workspace's default. `providers.md` and `billing-and-credentialing.md` say how each Grok call is run, isolated and billed.
 
-- It documents `effort=` on `complete()` and `run_task()` (`off` to `max`, reported in `result.effort`) and `UnknownEffortError`; `providers.md` has the levels each account type takes, how an asked level is moved to the nearest one, and that a ChatGPT completion runs the account's newest small model.
+- It documents `effort=` on `complete()` and `run_task()` (`off` to `max`, reported in `result.effort`) and `UnknownEffortError`; `providers.md` has the levels each account type takes, the level a call runs at when the one asked is not taken, and that a ChatGPT completion runs the account's newest small model.

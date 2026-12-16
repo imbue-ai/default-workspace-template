@@ -16,32 +16,32 @@ CLI leaves in the account folder. SKILL.md has the summary table.
 `effort=` takes an `AIEffort` or its value, cheapest first: `off`, `minimal`,
 `low`, `medium`, `high`, `xhigh`, `max`; any other string raises
 `UnknownEffortError` before anything runs. Each way of calling a model takes
-some of the levels (`EFFORT_LEVELS_BY_ROUTE` in `ai_integration.effort`). A
-call runs at the level asked when it is taken, else at the next one up, else
-at the highest, and `result.effort` reports the level sent. `None` sends none,
+some of the levels (the table below). A call runs at the level asked when it
+is taken, else at the next one up, else at the highest, and `result.effort`
+reports the level sent. `None` sends none,
 so the model runs at its own default and `result.effort` is `None`; a `pi`
 completion is the exception, run with thinking `off`.
 
 | Calls | Through | Levels | Sent as |
 |---|---|---|---|
-| `complete()` on an Anthropic sign-in; `run_task()` on any Anthropic account | `claude -p` | `off`, `low` to `max` | `--effort`; `off` is `MAX_THINKING_TOKENS=0` with `--effort low` |
+| `complete()` on an Anthropic sign-in; `run_task()` on any Anthropic account | `claude -p` | `off`, `low` to `max` | `--effort`; `off` is `CLAUDE_CODE_DISABLE_THINKING=1` with `--effort low` |
 | Any call on a ChatGPT sign-in; `run_task()` on an OpenAI key | `codex exec` | the model's own, as the account's model list names them; else `low` to `xhigh` | `-c model_reasoning_effort=` (`off` as `none`) |
-| Any call on a Google sign-in; `run_task()` on a Gemini key | `agy` | `low` to `max` | `--effort` |
+| Any call on a Google sign-in; `run_task()` on a Gemini key | `agy` | `low` to `high` | `--effort` |
 | Grok | `grok -p` | `low` to `high` | `--reasoning-effort` |
 | Opencode Go, OpenRouter, API key option | `pi` | `off` to `max` | `--thinking` |
 | `complete()` on an Anthropic, OpenAI or Gemini key | litellm | `off` to `max` on Anthropic, to `xhigh` on OpenAI, to `high` on Gemini, less what litellm's model map rules out | `reasoning_effort` (`off` as `none`) |
 
 - The CLI can move the level again for its model. Claude Code ignores
-  `--effort` on a model without effort levels (Haiku 4.5) and keeps thinking on
-  a model that always thinks (Sonnet 5.5), which then runs `off` at low effort;
-  pi fits `--thinking` to the model.
-- Grok's own docs list `none` to `max`, each model taking the levels its menu
-  advertises; `low` to `high` is what both models of grok 2.0.13's default list
-  take.
+  `--effort` on a model without effort levels (Haiku 4.5), where every level
+  from `low` up runs the same; pi fits `--thinking` to the model.
+- agy and grok take levels per model, and a model may refuse a level it lacks
+  or take none at all. `low` to `high` is what every model with levels in agy's
+  lists and in grok 2.0.13's default list takes, so a call there never sends
+  `xhigh` or `max`, even to a model that takes them.
 - litellm sends a model no effort when it does not know the model to take one
   (such as `DEFAULT_GEMINI_API_MODEL` in litellm 1.93's own map), and then
   `result.effort` is `None`; it sends `xhigh` and `max` only to a model its map
-  says takes them.
+  says takes them, or to one its map does not know.
 - More effort spends more output tokens: more of a plan's usage limits, or more
   dollars on a key.
 
@@ -68,14 +68,16 @@ completion is the exception, run with thinking `off`.
   account's config and rules ignored. It is still an agent that can run
   commands that read files, and `system` only leads the prompt.
 - **Default model on a ChatGPT plan**: `complete()` runs the newest model of
-  OpenAI's smallest family the account offers (`luna`, e.g. `gpt-6-luna`), else
-  the account's own (`result.model` is `None`); when the account refuses the
-  small model, the call runs again on the account's own. `run_task()` runs the
-  account's own. The account's model list is the one the chat's model picker
-  keeps in the account folder (`minds_codex_model_options.json`). A folder that
-  keeps none has its codex asked for it (`codex app-server` with `CODEX_HOME`
-  set to the folder, for up to 30 seconds) by the first `complete()`, or the
-  first `run_task()` naming an effort, and the answer kept there.
+  OpenAI's smallest families the account offers (`luna` or `mini`, e.g.
+  `gpt-6-luna`), else the account's own (`result.model` is `None`); when the
+  account refuses the small model, the call runs again on the account's own,
+  within the same `timeout_seconds`. `run_task()` runs the account's own. The
+  account's model list is the one kept in the account folder
+  (`minds_codex_model_options.json`). A folder that keeps none has its codex
+  asked for it (`codex app-server` with `CODEX_HOME` set to the folder, for up
+  to 30 seconds) by the first `complete()`, or the first `run_task()` naming an
+  effort, and the answer kept there; a folder whose codex fails to answer is
+  not asked again for five minutes.
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
   `run_task()` runs `codex exec` on the key, which reports no cost. Both send
   the key to the endpoint the account folder's `config.toml` names as
