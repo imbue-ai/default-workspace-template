@@ -1669,8 +1669,8 @@ rename does. Models are named
 by family rather than by id, so a change to a provider's model list moves the
 call to the new model instead of breaking it:
 
-- Claude: `claude -p` with no tools and thinking off, on the `haiku` alias; the
-  account's default model when it refuses that.
+- Claude: `claude -p` with no tools, no MCP servers and thinking off, on the
+  `haiku` alias; the account's default model when it refuses that.
 - Codex: `codex exec` with every tool that acts off, the system prompt as its
   instructions and the account's config ignored, on the newest "luna" model in
   the account's own model list (the sidecar a model probe keeps in the account
