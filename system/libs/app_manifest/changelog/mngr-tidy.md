@@ -1,0 +1,1 @@
+The test selection treats `system/tidy.json`, `system/scripts/format_files.sh` and `system/scripts/tidy.sh` (in place of `system/.prettierrc`) as configuration every frontend check reads, so a change to them reruns each package's checks.

@@ -1,0 +1,1 @@
+update-self counts `system/tidy.json` (in place of `system/.prettierrc`) among the frontends' shared tooling. The runtime-failures reference notes the pre-commit hook can also stop a commit when tidy reformats files.
