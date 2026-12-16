@@ -190,7 +190,7 @@ def test_a_command_names_its_routine_as_the_caller_of_its_model_calls(
     script = 'printf \'{"summary": "called as %s"}\' "$AI_CALLER" > "$ROUTINES_RUN_DIR/result.json"'
     _command_routine(definitions, "sh", "-c", script)
 
-    event = runner.run(SYNC, RunTrigger.MANUAL, None)
+    event = runner.run(SYNC, RunTrigger.MANUAL, None, None)
 
     assert event.summary == f"called as routine:{SYNC}"
 
