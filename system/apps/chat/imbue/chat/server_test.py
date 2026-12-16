@@ -224,6 +224,7 @@ from imbue.chat.testing import seed_agent_state
 from imbue.chat.testing import seed_creating_chat
 from imbue.chat.testing import seed_failed_chat
 from imbue.chat.testing import serve_app
+from imbue.chat.testing import settle_usage_totals
 from imbue.chat.testing import turns_of_first_messages
 from imbue.chat.testing import utc_iso_seconds_ago
 from imbue.chat.testing import wait_until_true
@@ -6893,6 +6894,124 @@ def test_a_two_member_chats_subagent_reads_resolve_by_member(client: FlaskClient
     assert archived.get_json() == {"events": [], "metadata": None}
     assert stranger.status_code == 404
     assert stranger.get_json()["detail"] == f"Chat '{first}' has no agent 'agent-stranger'"
+
+
+def _assistant_line(uuid: str, timestamp: str, message_id: str, model: str, usage: dict[str, int]) -> dict[str, Any]:
+    return {
+        "type": "assistant",
+        "uuid": uuid,
+        "timestamp": timestamp,
+        "message": {
+            "id": message_id,
+            "role": "assistant",
+            "model": model,
+            "content": [{"type": "text", "text": "Done."}],
+            "usage": usage,
+        },
+    }
+
+
+def test_a_two_member_chats_usage_counts_every_agent(client: FlaskClient, app: Flask, tmp_path: Path) -> None:
+    first, second = "agent-first-member", "agent-second-member"
+    first_state_dir = _track_claude_agent(app, first, f"archived-1-Chat-1-{first}", tmp_path / "first_config")
+    usage = {"input_tokens": 10, "output_tokens": 4, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 2}
+    _write_claude_session(
+        tmp_path / "first_config",
+        "first-session",
+        [
+            _user_event("f-1", "2026-01-01T00:00:00Z", "Hello"),
+            # Two lines of one API response: counted once.
+            _assistant_line("f-2", "2026-01-01T00:00:01Z", "msg_1", "claude-opus-4-8", usage),
+            _assistant_line("f-3", "2026-01-01T00:00:02Z", "msg_1", "claude-opus-4-8", usage),
+        ],
+    )
+    (first_state_dir / "claude_session_id_history").write_text("first-session\n")
+    second_state_dir = _track_claude_agent(app, second, "Chat-1", tmp_path / "second_config")
+    _write_claude_session(
+        tmp_path / "second_config",
+        "second-session",
+        [_assistant_line("s-1", "2026-01-02T00:00:00Z", "msg_2", "claude-sonnet-4-6", usage)],
+    )
+    (second_state_dir / "claude_session_id_history").write_text("second-session\n")
+    manager: AgentManager = state_of(app).agent_manager
+    with manager._lock:
+        manager._agents[first] = manager._agents[first].model_copy_update(
+            to_update(manager._agents[first].field_ref().state, "STOPPED")
+        )
+    manager._chat_record_store.write(make_two_member_chat_record(first, second, first_event_count=2))
+    manager.refresh_chat_records()
+
+    response = client.get(f"/api/chats/{first}/usage")
+    assert response.status_code == 200
+    breakdown = response.get_json()
+    assert breakdown["total"] == {
+        "input_tokens": 24,
+        "output_tokens": 8,
+        "cached_tokens": 200,
+        "cost_usd": None,
+        "is_cost_estimated": False,
+    }
+    assert [agent["agent_id"] for agent in breakdown["agents"]] == [first, second]
+    assert [agent["tokens"]["output_tokens"] for agent in breakdown["agents"]] == [4, 4]
+    assert [model["model"] for model in breakdown["models"]] == ["claude-opus-4-8", "claude-sonnet-4-6"]
+
+    records = client.get(f"/api/chats/{first}/usage/records").get_json()["records"]
+    # One record per counted reply, newest first, the two lines of msg_1 merged into one.
+    assert [(record["key"], len(record["raw"])) for record in records] == [("msg_2", 1), ("msg_1", 2)]
+    assert records[1]["raw"][0]["usage"]["cache_read_tokens"] == 100
+    assert records[1]["tokens"] == {
+        "input_tokens": 12,
+        "output_tokens": 4,
+        "cached_tokens": 100,
+        "cost_usd": None,
+        "is_cost_estimated": False,
+    }
+    assert client.get("/api/chats/agent-stranger/usage").status_code == 404
+
+
+def test_the_running_usage_totals_read_a_finished_agent_without_keeping_its_transcript(
+    app: Flask, tmp_path: Path
+) -> None:
+    """Counting a chat's usage reads each finished agent's transcript once, through a loader closed after the read,
+    so a chat nobody is reading holds none of its history (``release_unviewed_stopped_transcripts`` would otherwise
+    have it to release)."""
+    first, second = "agent-first-counted", "agent-second-counted"
+    usage = {"input_tokens": 10, "output_tokens": 4, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 2}
+    first_state_dir = _track_claude_agent(app, first, f"archived-1-Chat-1-{first}", tmp_path / "first_config")
+    _write_claude_session(
+        tmp_path / "first_config",
+        "first-session",
+        [_assistant_line("f-1", "2026-01-01T00:00:01Z", "msg_1", "claude-opus-4-8", usage)],
+    )
+    (first_state_dir / "claude_session_id_history").write_text("first-session\n")
+    _track_claude_agent(app, second, "Chat-1", tmp_path / "second_config")
+    manager: AgentManager = state_of(app).agent_manager
+    with manager._lock:
+        manager._agents[first] = manager._agents[first].model_copy_update(
+            to_update(manager._agents[first].field_ref().state, "STOPPED")
+        )
+    manager._chat_record_store.write(make_two_member_chat_record(first, second, first_event_count=1))
+    manager.refresh_chat_records()
+
+    manager.update_session_events(
+        second,
+        [
+            {
+                "type": "assistant_message",
+                "event_id": "s-1",
+                "timestamp": "2026-01-02T00:00:00Z",
+                "usage": {"input_tokens": 5, "output_tokens": 1},
+            }
+        ],
+    )
+    settle_usage_totals(manager)
+
+    totals = manager._agents[second].usage_totals
+    assert totals is not None and totals.total is not None
+    # The finished agent's reply (10 fresh + 2 cache writes) was counted...
+    assert totals.total.input_tokens == 12 + 5
+    # ...and its transcript was not left loaded.
+    assert first not in state_of(app).loaders
 
 
 def _recurring_chat_of_three_agents(app: Flask, tmp_path: Path, unlisted: frozenset[int] = frozenset()) -> list[str]:

@@ -9,18 +9,24 @@ from __future__ import annotations
 
 import pytest
 
+from imbue.chat.harnesses.antigravity.agy_transcript import GeneratorModel
 from imbue.chat.harnesses.antigravity.agy_transcript import STEP_TYPE_ERROR_MESSAGE
 from imbue.chat.harnesses.antigravity.agy_transcript import STEP_TYPE_PLANNER_RESPONSE
 from imbue.chat.harnesses.antigravity.agy_transcript import STEP_TYPE_USER_INPUT
 from imbue.chat.harnesses.antigravity.agy_transcript import TruncatedError
 from imbue.chat.harnesses.antigravity.agy_transcript import _iter_messages
+from imbue.chat.harnesses.antigravity.agy_transcript import decode_generator_model
 from imbue.chat.harnesses.antigravity.agy_transcript import decode_step
+from imbue.chat.harnesses.antigravity.testing import build_generator
 from imbue.chat.harnesses.antigravity.testing import build_metadata as _timestamp_metadata
 from imbue.chat.harnesses.antigravity.testing import build_step_payload as _step
 from imbue.chat.harnesses.antigravity.testing import build_tool_body as _tool_body
 from imbue.chat.harnesses.antigravity.testing import build_tool_metadata as _tool_metadata
+from imbue.chat.harnesses.antigravity.testing import build_usage
 from imbue.chat.harnesses.antigravity.testing import encode_varint as _varint
+from imbue.chat.harnesses.antigravity.testing import generator_link
 from imbue.chat.harnesses.antigravity.testing import len_field as _lfield
+from imbue.chat.harnesses.antigravity.testing import load_captured_model_call
 from imbue.chat.harnesses.antigravity.testing import load_captured_step
 from imbue.chat.harnesses.antigravity.testing import str_field as _sfield
 
@@ -204,3 +210,44 @@ def test_iter_messages_skips_fixed_width_fields_on_the_same_field_number() -> No
     message_on_field_1 = _lfield(1, _sfield(1, "real"))
     found = list(_iter_messages(double_on_field_1 + message_on_field_1, 1))
     assert found == [_sfield(1, "real")]
+
+
+# --- a model call's tokens and model ------------------------------------------------------
+
+
+def test_a_real_planner_step_carries_its_calls_tokens_and_generator() -> None:
+    """agy's input is already cache-exclusive and its output includes the thinking: both pass through as is."""
+    conv_id, (idx, step_type, status, payload), _generator = load_captured_model_call()
+    step = decode_step(conv_id, idx, step_type, status, payload)
+    assert step.usage == {"input_tokens": 26913, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 142}
+    assert step.generator_index == 0
+
+
+def test_a_real_generator_row_names_the_model_that_answered_and_its_step() -> None:
+    _conv_id, _step_row, (_idx, data) = load_captured_model_call()
+    assert decode_generator_model(data) == GeneratorModel(model="gemini-4-hydrogen", step_indices=(1,))
+
+
+def test_a_generator_without_a_model_id_falls_back_to_its_display_name() -> None:
+    data = build_generator("", [4, 300], display_name="Gemini 4 Carbon (High)")
+    assert decode_generator_model(data) == GeneratorModel(model="Gemini 4 Carbon", step_indices=(4, 300))
+    assert decode_generator_model(build_generator("", [4])) is None
+
+
+def test_usage_without_a_total_output_adds_thinking_and_response() -> None:
+    metadata = _timestamp_metadata(
+        source=2,
+        extra=build_usage(input_tokens=10, cache_read_tokens=500, thinking_tokens=7, response_tokens=3)
+        + generator_link(5),
+    )
+    step = decode_step("c", 2, STEP_TYPE_PLANNER_RESPONSE, 3, _step(metadata, _lfield(20, _sfield(1, "hi"))))
+    assert step.usage == {"input_tokens": 10, "cache_write_tokens": 0, "cache_read_tokens": 500, "output_tokens": 10}
+    assert step.generator_index == 5
+
+
+def test_a_step_with_no_usage_or_link_has_neither() -> None:
+    step = decode_step(
+        "c", 2, STEP_TYPE_PLANNER_RESPONSE, 3, _step(_timestamp_metadata(source=2), _lfield(20, _sfield(1, "hi")))
+    )
+    assert step.usage is None
+    assert step.generator_index is None

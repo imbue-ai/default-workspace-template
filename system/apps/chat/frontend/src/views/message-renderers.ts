@@ -11,6 +11,7 @@ import { MarkdownContent } from "../markdown";
 import { readComposerDraft } from "../models/ComposerDraft";
 import { mayHoldStudioWidget } from "../studio-widgets";
 import type { TranscriptEvent, AssistantMessageEvent, ToolResultEvent, ToolCall } from "../models/Response";
+import { countsLine, helperUsage, replyUsageLine } from "../models/UsageBreakdown";
 import {
   CONTEXT_TOO_LONG_KIND,
   USAGE_LIMIT_KIND,
@@ -236,6 +237,22 @@ function runningChipSignature(event: AssistantMessageEvent, chatId: string): str
   return `${running.tool_call_id}|${runningCallElapsed(chatId) ?? ""}`;
 }
 
+/** The tokens line of each sub-agent card this event draws, as the chat's running usage totals last had them: the
+ *  totals live outside the event, so the memo below has to carry them for a running card's line to move. */
+function helperUsageSignature(event: AssistantMessageEvent, chatId: string): string {
+  const sessionIds = event.tool_calls
+    .map((call) => call.subagent_metadata?.session_id)
+    .filter((sessionId): sessionId is string => typeof sessionId === "string" && sessionId !== "");
+  if (sessionIds.length === 0) return "";
+  return sessionIds.map((sessionId) => helperTokensLine(chatId, sessionId) ?? "").join("|");
+}
+
+/** A sub-agent card's tokens line, or null before the chat's usage totals have the helper. */
+function helperTokensLine(chatId: string, sessionId: string): string | null {
+  const helper = helperUsage(chatId, sessionId);
+  return helper === null ? null : countsLine(helper.tokens);
+}
+
 export function StableAssistantMessage(): m.Component<{
   event: AssistantMessageEvent;
   toolResults: Map<string, ToolResultEvent>;
@@ -249,6 +266,8 @@ export function StableAssistantMessage(): m.Component<{
   let renderedErrorCardSignature = "";
   let renderedRunningChipSignature = "";
   let renderedPickerSignature = "";
+  let renderedHelperUsageSignature = "";
+  let renderedUsageLine: string | null = null;
   let renderedIsStretchHead = false;
   let renderedDetailVersion = -1;
   let renderedExpansionVersion = -1;
@@ -275,6 +294,9 @@ export function StableAssistantMessage(): m.Component<{
         errorCardSignature(event, chatId) !== renderedErrorCardSignature ||
         runningChipSignature(event, chatId) !== renderedRunningChipSignature ||
         pickerSignature(event, chatId) !== renderedPickerSignature ||
+        helperUsageSignature(event, chatId) !== renderedHelperUsageSignature ||
+        // A later line of the same response carries its final usage, which the reply's line shows.
+        replyUsageLine(event, chatId) !== renderedUsageLine ||
         isStretchHead !== renderedIsStretchHead ||
         getEventDetailVersion(chatId) !== renderedDetailVersion ||
         // Opening a tool chip swaps WHICH detail panel exists, so it needs a
@@ -294,6 +316,8 @@ export function StableAssistantMessage(): m.Component<{
       renderedErrorCardSignature = errorCardSignature(event, chatId);
       renderedRunningChipSignature = runningChipSignature(event, chatId);
       renderedPickerSignature = pickerSignature(event, chatId);
+      renderedHelperUsageSignature = helperUsageSignature(event, chatId);
+      renderedUsageLine = replyUsageLine(event, chatId);
       renderedIsStretchHead = isStretchHead;
       renderedDetailVersion = getEventDetailVersion(chatId);
       renderedExpansionVersion = getExpansionVersion();
@@ -413,6 +437,7 @@ export function renderSubagentCard(
   const description = toolCall.description || metadata?.description || "Sub-agent";
   const agentType = toolCall.subagent_type || metadata?.agent_type || "";
   const sessionId = metadata?.session_id;
+  const tokensLine = sessionId ? helperTokensLine(chatId, sessionId) : null;
 
   // The header status indicator communicates whether the sub-agent is still working: a pulsing
   // green dot while the Agent call is in flight (no tool result yet), switching to a muted
@@ -456,12 +481,23 @@ export function renderSubagentCard(
       ...(layout === "stretch" ? railNodeAttrs("box") : {}),
     },
     [
-      m("div", { class: "subagent-card-header flex min-w-0 flex-1 items-center gap-2" }, [
-        statusIndicator,
-        m("span", { class: "subagent-card-description truncate type-title text-content" }, description),
-        agentType
-          ? m("span", { class: badgeClass("neutral", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
-          : null,
+      m("div", { class: "flex min-w-0 flex-1 flex-col" }, [
+        m("div", { class: "subagent-card-header flex min-w-0 items-center gap-2" }, [
+          statusIndicator,
+          m("span", { class: "subagent-card-description truncate type-title text-content" }, description),
+          agentType
+            ? m("span", { class: badgeClass("neutral", { mono: true, extra: "shrink-0" }), ...BADGE_PART }, agentType)
+            : null,
+        ]),
+        // What the helper has used so far (its final total once done), from the chat's usage breakdown: a quiet
+        // second line, so the description keeps the header's width.
+        tokensLine === null
+          ? null
+          : m(
+              "span",
+              { class: "subagent-card-tokens pl-6 type-caption tabular-nums text-content-subtlest" },
+              tokensLine,
+            ),
       ]),
       // The click-through needs the subagent session_id, which only arrives once the call is
       // linked. The label stays "View conversation" throughout so it doesn't flip-flop; before
@@ -783,6 +819,7 @@ function appendEventParts(
         isStretchHead: placement.isStretchHead && children.length === 0,
         chatId,
         isPickerLive: mayHoldStudioWidget(textContent) && isReplyAwaitingAnswer(chatId, event.event_id),
+        usageLine: replyUsageLine(event, chatId),
       });
       if (prose !== null) children.push(prose);
     }

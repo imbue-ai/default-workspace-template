@@ -9,6 +9,7 @@
  */
 
 import m from "mithril";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { MarkdownContent } from "../markdown";
 import { splitStudioWidgets } from "../studio-widgets";
 import { getWorkspaceAgent } from "../models/Participants";
@@ -45,6 +46,24 @@ export interface AgentProseAttrs {
   readonly chatId: string;
   /** Whether a picker the text carries takes clicks (``views/StudioPickers.ts``). */
   readonly isPickerLive: boolean;
+  /** The quiet line under the prose, shown on hover or focus ("Opus 5.5 · 2.1k in · 640 out · 38k cached"); null
+   *  or absent for none. */
+  readonly usageLine?: string | null;
+}
+
+/** Inside the prose under its text, its row always reserved so showing it moves nothing, and only ever as wide as
+ *  the prose (it is cut short with its full text in a tooltip, rather than widening a short reply). Shown while the
+ *  reply is hovered or holds focus, and always on a touchscreen, which has no hover: there it wraps onto more lines
+ *  instead, since no tooltip would show the rest. */
+const USAGE_LINE_CLASS =
+  "agent-reply-usage mt-1 w-0 min-w-full max-w-full truncate type-micro tabular-nums text-content-subtlest " +
+  "opacity-0 transition-opacity duration-base group-hover/reply:opacity-100 group-focus-within/reply:opacity-100 " +
+  "pointer-coarse:opacity-100 pointer-coarse:whitespace-normal";
+
+function usageLine(attrs: AgentProseAttrs): m.Vnode | null {
+  const line = attrs.usageLine ?? null;
+  if (line === null) return null;
+  return m("div", { class: USAGE_LINE_CLASS, ...hoverTooltipAttrs(line, "below", { wrap: "nowrap" }) }, line);
 }
 
 /** The prose as it is drawn: its markdown, with a picker wherever the text carries a picker's tag on a line of its
@@ -79,16 +98,20 @@ export function renderAgentProse(attrs: AgentProseAttrs): m.Vnode | null {
   const trimmed = attrs.text.trim();
   if (!trimmed) return null;
   const content = proseContent(attrs, trimmed);
-  if (attrs.layout === "plain") return m("div", { class: "agent-prose", "data-agent-prose": "" }, content);
+  const footer = usageLine(attrs);
+  const hoverHost = footer === null ? "" : " group/reply";
+  if (attrs.layout === "plain") {
+    return m("div", { class: `agent-prose${hoverHost}`, "data-agent-prose": "" }, [content, footer]);
+  }
   return m(
     "div",
     {
-      class: `agent-prose ${AGENT_BUBBLE_CLASS}${attrs.isStretchHead ? " rounded-tl-[4px]" : ""}`,
+      class: `agent-prose ${AGENT_BUBBLE_CLASS}${attrs.isStretchHead ? " rounded-tl-[4px]" : ""}${hoverHost}`,
       "data-agent-prose": "",
       "data-machine-bubble": "",
       ...railNodeAttrs("box"),
     },
-    content,
+    [content, footer],
   );
 }
 

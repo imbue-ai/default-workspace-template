@@ -7,6 +7,7 @@ it shares with the user's own chats.
 - [Why `claude -p` uses more than the direct API](#why-claude--p-uses-more-than-the-direct-api)
 - [Credential resolution](#credential-resolution)
 - [The mngr `claude -p` session-hook bug](#the-mngr-claude--p-session-hook-bug)
+- [The call log](#the-call-log)
 - [The footguns](#the-footguns)
 
 ## Billing buckets
@@ -167,6 +168,16 @@ which neutralizes them. The library does the same for `claude -p`, and runs
 `codex exec`, `agy` and `pi` without `MNGR_AGENT_STATE_DIR`, so no child is
 taken for the agent that started it -- one reason to call the library rather
 than shelling out to a CLI yourself.
+
+## The call log
+
+Each `complete()` and `run_task()`, failed or timed out included, appends one
+line of metadata (caller, account, model, outcome, tokens, cost; never the
+prompt or answer) to `data/.state/ai_calls/<UTC day>.jsonl`, which the Usage
+app reads. Pass `caller="<app or routine name>"` so the user sees who spent
+it; without it the call is named by `$AI_CALLER`, else the script (one in an
+app's folder counts as that app), else the supervisord program. Day files
+older than 400 days are deleted.
 
 ## The footguns
 

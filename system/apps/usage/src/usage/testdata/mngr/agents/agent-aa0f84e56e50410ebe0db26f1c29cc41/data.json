@@ -1,0 +1,15 @@
+{
+  "id": "agent-aa0f84e56e50410ebe0db26f1c29cc41",
+  "name": "Main",
+  "type": "claude",
+  "create_time": "2026-12-14T17:48:55.360907+00:00",
+  "labels": {
+    "project": "default-workspace-template",
+    "account": "1049c63f75654531b7680a6cf95076bb",
+    "user_created": "true",
+    "display_name": "Main",
+    "chat_id": "agent-421c78df1691430b93bdb082c27ebe05",
+    "chat_seq": "2",
+    "autocompact": "on"
+  }
+}

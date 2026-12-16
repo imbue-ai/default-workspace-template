@@ -1,0 +1,17 @@
+{
+  "id": "agent-7ab8e726b414449ab2421d144b1507fc",
+  "name": "Nightly-check-up",
+  "type": "claude",
+  "create_time": "2026-12-14T17:51:08.098597+00:00",
+  "labels": {
+    "project": "default-workspace-template",
+    "account": "1049c63f75654531b7680a6cf95076bb",
+    "user_created": "true",
+    "display_name": "Nightly check-up",
+    "recurrence_id": "recurrence-agent-7ab8e726b414449ab2421d144b1507fc",
+    "recurrence_seq": "1",
+    "autocompact": "on",
+    "routine": "caretaker",
+    "workspace": "workspace-1"
+  }
+}

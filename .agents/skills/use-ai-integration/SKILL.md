@@ -135,6 +135,7 @@ result = complete(
     system="You are an email triage classifier.",
     model=CLASSIFY_MODEL,
     provider=CLASSIFY_PROVIDER,
+    caller="email-triage",  # names it in the Usage app
 )
 print(result.text, result.billing, result.usage)
 ```
@@ -189,8 +190,8 @@ fewer, larger calls rather than one call per item.
 ## Scenario 3: full agent
 
 A `launch-task` worker gives the run its own branch and worktree; scenario 2
-runs in the caller's own working directory. Launch the worker synchronously and collect its structured result -- do not wrap
-it; call the script directly:
+runs in the caller's own working directory. Call the script directly, never
+wrapped:
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch-sync \
@@ -267,5 +268,5 @@ estimate.
 
 See [references/billing-and-credentialing.md](references/billing-and-credentialing.md)
 for the billing buckets, whose use a plan sign-in covers, how credentials are
-resolved, and the footguns (a stray provider key in the environment switches a
+resolved, the call log, and the footguns (a stray provider key in the environment switches a
 CLI to that key).

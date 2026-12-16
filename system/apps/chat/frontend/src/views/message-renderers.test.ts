@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import m from "mithril";
 import type { ToolCall, TranscriptEvent } from "../models/Response";
 import type { AssistantMessageEvent } from "../models/Response";
@@ -1256,5 +1256,72 @@ describe("the failed-turn card's switch button", () => {
 
     expect(findButton(children, "Switch to another provider")).toBeNull();
     expect(findButton(children, "Sign in again")).not.toBeNull();
+  });
+});
+
+describe("a reply's usage line placement", () => {
+  const PROMPT_EVENT = {
+    timestamp: "t0",
+    type: "user_message",
+    event_id: "u1",
+    source: "test",
+    content: "hi",
+  } as unknown as TranscriptEvent;
+
+  // A chat of its own: earlier tests here leave messages on their way in "chat-1", and a message on its way keeps
+  // a turn from being done.
+  const CHAT_ID = "chat-usage-line";
+
+  function reply(id: string, calls: ToolCall[] = []): AssistantMessageEvent {
+    return {
+      timestamp: "t1",
+      type: "assistant_message",
+      event_id: id,
+      source: "test",
+      model: "m",
+      text: "Here it is.",
+      tool_calls: calls,
+      stop_reason: null,
+      usage: { input_tokens: 2000, output_tokens: 600 },
+      is_auth_error: false,
+      is_api_error: false,
+      api_error_kind: null,
+      is_provider_fault: false,
+    } as AssistantMessageEvent;
+  }
+
+  function usageLineClasses(children: unknown): string[] | null {
+    const line = findByClass(children, "agent-reply-usage");
+    const className = line?.attrs?.className;
+    return typeof className === "string" ? className.split(" ") : null;
+  }
+
+  function idleChat(activityState: string): void {
+    switching.chat = chatSnapshotFixture(CHAT_ID, { active_agent: { activity_state: activityState } });
+  }
+
+  beforeEach(() => {
+    idleChat("IDLE");
+  });
+
+  afterEach(() => {
+    switching.chat = undefined;
+    transcript.events = [];
+  });
+
+  it("opens inside every reply, so on hover it never covers what follows", () => {
+    const earlier = reply("a1");
+    const withCalls = reply("a2", [{ tool_call_id: "t1", tool_name: "Read", input_chars: 10 }]);
+    const last = reply("a3");
+    transcript.events = [PROMPT_EVENT, earlier, withCalls, last];
+    for (const event of [earlier, withCalls, last]) {
+      const classes = usageLineClasses(renderAssistantMessageChildren(event, new Map(), CHAT_ID));
+      expect(classes).toContain("opacity-0");
+      expect(classes).not.toContain("hidden");
+      expect(classes).not.toContain("absolute");
+    }
+    idleChat("RUNNING");
+    const running = usageLineClasses(renderAssistantMessageChildren(last, new Map(), CHAT_ID));
+    expect(running).toContain("opacity-0");
   });
 });

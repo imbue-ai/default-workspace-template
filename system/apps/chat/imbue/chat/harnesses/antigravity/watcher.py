@@ -18,6 +18,14 @@ transcript takes the text only once the row settles. While a conversation's newe
 a step, its text so far is the reply draft the chat shows (``read_reply_draft``); the scan that
 sees the row settle emits the reply and drops the draft under the same lock.
 
+Each assistant event names the model it ran on and carries its model call's tokens. The tokens are
+on the planner step's own row; the model is on the ``gen_metadata`` row of the model call that
+produced the step, which agy commits in a later transaction. So an event emitted before its model
+call's row is seen goes out as ``unknown`` and is replaced, under the same id, once the row lands
+(the store and the live stream both carry the replacement; the client upgrades its copy in place).
+A planner step that shows nothing (no text, no readable thinking) still made a model call, so its
+tokens move onto the first tool call that call produced.
+
 No subagents in this cut: agy's ``invoke_subagent`` opens a separate conversation, which we
 do not follow yet (``get_subagent_metadata`` -> None, ``is_main_session_event`` -> True).
 """
@@ -33,14 +41,18 @@ from typing import Callable
 from typing import Final
 
 from loguru import logger
+from pydantic import Field
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.harnesses.antigravity.agy_transcript import DecodedStep
 from imbue.chat.harnesses.antigravity.agy_transcript import TruncatedError
+from imbue.chat.harnesses.antigravity.agy_transcript import decode_generator_model
 from imbue.chat.harnesses.antigravity.agy_transcript import decode_step
 from imbue.chat.harnesses.antigravity.queue_tracker import AntigravityQueueTracker
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import get_agent_tracker
 from imbue.chat.harnesses.antigravity.queue_tracker import session_token
+from imbue.chat.harnesses.antigravity.session_parser import UNKNOWN_MODEL
 from imbue.chat.harnesses.antigravity.session_parser import parse_step
 from imbue.chat.harnesses.antigravity.session_parser import parse_step_detail
 from imbue.chat.harnesses.antigravity.session_parser import planner_draft_text
@@ -57,6 +69,7 @@ from imbue.chat.harnesses.session_watcher import TRANSCRIPT_CLOCK_SLACK_SECONDS
 from imbue.chat.harnesses.session_watcher import TranscriptLoader
 from imbue.chat.watcher_common import POLL_INTERVAL_SECONDS
 from imbue.chat.watcher_common import WakeOnChangeHandler
+from imbue.imbue_common.mutable_model import MutableModel
 
 # agy's per-agent conversation store + the capture-hook file listing this agent's
 # conversation ids, both relative to the mngr agent state dir.
@@ -64,6 +77,39 @@ _CONVERSATIONS_RELATIVE = Path("plugin") / "antigravity" / "home" / ".gemini" / 
 _CONVERSATION_IDS_RELATIVE = Path("antigravity_conversation_ids")
 
 _STEPS_QUERY = "SELECT idx, step_type, status, step_payload FROM steps WHERE idx >= ? ORDER BY idx"
+# One row per model call. Older agy stores have no such table; the query then fails and the
+# events keep the placeholder model.
+_GENERATORS_QUERY = "SELECT idx, data FROM gen_metadata WHERE idx >= ? ORDER BY idx"
+
+
+class _ConversationModels(MutableModel):
+    """What one conversation's model calls say: which model each ran on, and the events still waiting
+    to learn theirs. Guarded by the watcher's lock."""
+
+    scan_from: int = Field(default=0, description="The lowest gen_metadata idx not yet read with a model")
+    model_by_generator: dict[int, str] = Field(default_factory=dict)
+    model_by_step: dict[int, str] = Field(default_factory=dict)
+    unresolved: dict[str, tuple[int, int | None]] = Field(
+        default_factory=dict,
+        description="event_id -> (step idx, generator idx) of an emitted event whose model is not known yet",
+    )
+    event_by_generator: dict[int, str] = Field(
+        default_factory=dict,
+        description="generator idx -> the first assistant event its steps produced, where a silent planner's tokens go",
+    )
+    usage_by_generator: dict[int, dict[str, int]] = Field(
+        default_factory=dict, description="generator idx -> a silent planner's tokens, waiting for its first tool call"
+    )
+    usage_moved_steps: set[int] = Field(
+        default_factory=set, description="Silent planner steps whose tokens are placed, so a re-read moves them once"
+    )
+
+    def model_of(self, step: DecodedStep) -> str | None:
+        if step.generator_index is not None:
+            model = self.model_by_generator.get(step.generator_index)
+            if model is not None:
+                return model
+        return self.model_by_step.get(step.idx) or step.model_name
 
 
 # How long the flush worker waits for agy to be reachable before giving up on one attempt.
@@ -107,6 +153,7 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
     _index_by_id: dict[str, int]
     _emitted_ids: set[str]
     _scan_from: dict[str, int]
+    _models: dict[str, _ConversationModels]
     # (conversation id, text) of the planner step agy is writing, or None.
     _reply_draft: tuple[str, str] | None
     _wake: threading.Event
@@ -155,6 +202,7 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         self._emitted_ids = set()
         # Per-conversation cursor: the lowest idx not yet known-terminal (re-read until it is).
         self._scan_from = {}
+        self._models = {}
         self._reply_draft = None
         self._wake = threading.Event()
         self._stopping = threading.Event()
@@ -335,6 +383,9 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         return pending
 
     def _scan_conversation(self, conv_id: str, db_path: Path, pending: list[dict[str, Any]]) -> None:
+        models = self._models.setdefault(conv_id, _ConversationModels())
+        # Model calls first, so a step whose call is already recorded is emitted with its model.
+        self._read_generator_models(db_path, models, pending)
         scan_from = self._scan_from.get(conv_id, 0)
         rows = self._read_rows(db_path, scan_from)
         # Advanced over the rows we actually READ, not over the absolute index space. Anchoring
@@ -354,16 +405,20 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
                 is_scan_whole = False
                 break
             draft_text = planner_draft_text(decoded)
-            for event in parse_step(decoded):
+            model = models.model_of(decoded)
+            for event in parse_step(decoded, model):
                 event_id = event["event_id"]
                 if event_id in self._emitted_ids:
                     continue
                 # Every event on the wire names its agent (the chat it belongs to may span several).
                 event["agent_id"] = self._agent_id
+                if event["type"] == "assistant_message":
+                    self._note_assistant_event(decoded, event, models)
                 self._emitted_ids.add(event_id)
                 self._index_by_id[event_id] = len(self._events)
                 self._events.append(event)
                 pending.append(event)
+            self._place_silent_planner_usage(decoded, models, pending)
             # Advance only through the unbroken leading run of terminal rows, so a
             # still-running row (and anything after it) is re-scanned until it settles.
             if is_prefix_terminal and decoded.is_terminal:
@@ -371,6 +426,10 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
             else:
                 is_prefix_terminal = False
         self._scan_from[conv_id] = next_scan_from
+        if models.unresolved:
+            # agy commits a model call's row just after the step it produced, so this pass may have
+            # emitted a step whose call has landed since the read above.
+            self._read_generator_models(db_path, models, pending)
         # A scan cut short says nothing about the newest row, so the draft stays as it was.
         if is_scan_whole:
             if draft_text is not None:
@@ -381,6 +440,118 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
                 # The draft, if any, is another conversation's, which this scan says nothing about.
                 pass
 
+    def _note_assistant_event(self, step: DecodedStep, event: dict[str, Any], models: _ConversationModels) -> None:
+        """Remember a new assistant event against its model call, and give it a silent planner's tokens."""
+        if event["model"] == UNKNOWN_MODEL:
+            models.unresolved[event["event_id"]] = (step.idx, step.generator_index)
+        generator = step.generator_index
+        if generator is None:
+            return
+        models.event_by_generator.setdefault(generator, event["event_id"])
+        if event.get("usage") is None:
+            moved = models.usage_by_generator.pop(generator, None)
+            if moved is not None:
+                event["usage"] = moved
+
+    def _place_silent_planner_usage(
+        self, step: DecodedStep, models: _ConversationModels, pending: list[dict[str, Any]]
+    ) -> None:
+        """Count the tokens of a settled planner step that showed nothing, on its model call's tool call.
+
+        The call's first tool call may already be out (it is emitted while it runs), in which case it
+        is replaced with the tokens on; otherwise the tokens wait for it.
+        """
+        if (
+            step.step_type_name != "PLANNER_RESPONSE"
+            or not step.is_terminal
+            or step.usage is None
+            or step.generator_index is None
+            or step.idx in models.usage_moved_steps
+            or f"{step.conv_id}:{step.idx}:assistant" in self._index_by_id
+        ):
+            return
+        models.usage_moved_steps.add(step.idx)
+        target = models.event_by_generator.get(step.generator_index)
+        if target is None:
+            models.usage_by_generator[step.generator_index] = step.usage
+            return
+        index = self._index_by_id.get(target)
+        if index is not None and self._events[index].get("usage") is None:
+            self._replace_event_locked(target, {"usage": step.usage}, pending)
+
+    def _read_generator_models(
+        self, db_path: Path, models: _ConversationModels, pending: list[dict[str, Any]]
+    ) -> None:
+        """Read the conversation's new model calls, and give the events waiting on them their model.
+
+        Each row is read once it names a model; a row that names none yet is read again
+        next pass. Caller holds ``self._lock``.
+        """
+        connection = self._connection_locked(db_path)
+        if connection is None:
+            return
+        try:
+            rows = connection.execute(_GENERATORS_QUERY, (models.scan_from,)).fetchall()
+        except sqlite3.Error:
+            # No such table (an older agy), or a transient lock: the steps read decides about the
+            # connection, and the events keep the placeholder until a later pass reads the calls.
+            return
+        is_new_model = False
+        # The cursor moves only through the unbroken leading run of rows that name a model, so a row
+        # agy has not filled in yet is read again even once a later row names one.
+        is_prefix_named = True
+        for generator_idx, data in rows:
+            if not isinstance(generator_idx, int) or not isinstance(data, (bytes, bytearray, memoryview)):
+                continue
+            if generator_idx in models.model_by_generator:
+                # Read on an earlier pass, behind a row that named no model then.
+                if is_prefix_named:
+                    models.scan_from = generator_idx + 1
+                continue
+            try:
+                generator = decode_generator_model(bytes(data))
+            except TruncatedError:
+                generator = None
+            if generator is None:
+                is_prefix_named = False
+                continue
+            if is_prefix_named:
+                models.scan_from = generator_idx + 1
+            models.model_by_generator[generator_idx] = generator.model
+            for step_idx in generator.step_indices:
+                models.model_by_step[step_idx] = generator.model
+            is_new_model = True
+        if not is_new_model or not models.unresolved:
+            return
+        for event_id, (step_idx, generator_idx) in list(models.unresolved.items()):
+            model = models.model_by_generator.get(generator_idx) if generator_idx is not None else None
+            model = model or models.model_by_step.get(step_idx)
+            if model is None:
+                continue
+            del models.unresolved[event_id]
+            self._replace_event_locked(event_id, {"model": model}, pending)
+
+    def _replace_event_locked(self, event_id: str, changes: dict[str, Any], pending: list[dict[str, Any]]) -> None:
+        """Replace an emitted event with a copy carrying ``changes``, and send the copy out again.
+
+        A copy rather than an edit in place, since the old dict may already be with a consumer. The
+        copy goes out in this pass's batch (taking the old one's place if it is still in it), and the
+        client replaces the copy it holds, keyed on the id.
+        """
+        index = self._index_by_id.get(event_id)
+        if index is None:
+            return
+        previous = self._events[index]
+        replacement = {**previous, **changes}
+        if replacement == previous:
+            return
+        self._events[index] = replacement
+        for position, queued in enumerate(pending):
+            if queued is previous:
+                pending[position] = replacement
+                return
+        pending.append(replacement)
+
     def _read_rows(self, db_path: Path, scan_from: int) -> list[tuple[int, int, int, bytes]]:
         """Read the steps at/after ``scan_from`` via the held connection. Caller must hold
         ``self._lock`` (the connections are shared across the poll, flush, and detail
@@ -390,18 +561,25 @@ class AntigravitySessionWatcher(AgentSessionWatcher, TranscriptLoader):
         # (dropping also covers a deleted/replaced db file). The query's implicit read
         # transaction ends at fetchall, so the held connection never pins the WAL or
         # blocks agy's checkpoints.
-        connection = self._connections.get(db_path)
+        connection = self._connection_locked(db_path)
         if connection is None:
-            try:
-                connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
-            except sqlite3.Error:
-                return []
-            self._connections[db_path] = connection
+            return []
         try:
             return connection.execute(_STEPS_QUERY, (scan_from,)).fetchall()
         except sqlite3.Error:
             self._drop_connection_locked(db_path)
             return []
+
+    def _connection_locked(self, db_path: Path) -> sqlite3.Connection | None:
+        """The held read-only connection to ``db_path``, opened on first use; None when it will not open."""
+        connection = self._connections.get(db_path)
+        if connection is None:
+            try:
+                connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, check_same_thread=False)
+            except sqlite3.Error:
+                return None
+            self._connections[db_path] = connection
+        return connection
 
     def _drop_connection_locked(self, db_path: Path) -> None:
         connection = self._connections.pop(db_path, None)

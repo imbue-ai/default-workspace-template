@@ -1,0 +1,27 @@
+# The Usage app: where the workspace's AI use goes. Its one page charts the plan limits over time and the tokens
+# per day, and breaks them down by the chats, helpers, routines and apps that used them, each with its own detail
+# view. A background thread reads the chats' usage and transcript files and the ai_integration call log into one
+# SQLite store under data/.apps/usage/; the page only reads it. It declares no launch path and no shortcut, so the
+# launcher lists it with the synthesized ``open`` at its root and no desktop is seeded with it.
+name = "usage"
+display_name = "Usage"
+icon = "icon.svg"
+description = "Where the workspace's AI use goes: plan limits over time, tokens per day, and which chats, helpers, routines and apps used them"
+api_schema_path = "/api/schema"
+critical = false
+# It keeps running with no window: every 10 s it samples the plan-limit files, whose readings are lost between
+# samples if nobody looks, and reads new transcript and call-log lines.
+stop_when_no_windows = false
+priority = "usage"
+program = "usage"
+# It reports on the workspace itself, so the Share tab lists it under its System group.
+system = true
+
+# The page wears the workspace theme: it loads the page kit, and its look is written on theme tokens.
+[theming]
+mode = "outside"
+
+# A preview serves the page on a free port over a scratch copy of the store.
+[preview]
+env = {USAGE_PORT = "{port:main}", USAGE_HOST = "{host}", USAGE_DATA_DIR = "{copy:data}"}
+copies = {data = "data/.apps/usage"}

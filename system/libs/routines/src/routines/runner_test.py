@@ -184,6 +184,17 @@ def test_a_command_sees_what_started_its_run(
     assert event.summary == f"started by {spelling}"
 
 
+def test_a_command_names_its_routine_as_the_caller_of_its_model_calls(
+    runner: Runner, definitions: FileDefinitionStore
+) -> None:
+    script = 'printf \'{"summary": "called as %s"}\' "$AI_CALLER" > "$ROUTINES_RUN_DIR/result.json"'
+    _command_routine(definitions, "sh", "-c", script)
+
+    event = runner.run(SYNC, RunTrigger.MANUAL, None, None)
+
+    assert event.summary == f"called as routine:{SYNC}"
+
+
 def test_a_result_file_can_name_how_a_failed_run_ended_and_what_it_had_to_say(
     runner: Runner, definitions: FileDefinitionStore
 ) -> None:

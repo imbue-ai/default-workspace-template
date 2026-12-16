@@ -41,6 +41,8 @@ from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
 from imbue.chat.suggestions import SuggestionsStatus
+from imbue.chat.usage_breakdown import ChatUsageTotals
+from imbue.chat.usage_state import AgentUsage
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
@@ -613,6 +615,21 @@ class AgentStateItem(FrozenModel):
             "agent. Twin of ``activity_state``; drives the composer's model bar."
         ),
     )
+    usage: AgentUsage | None = Field(
+        default=None,
+        description=(
+            "The agent's plan limits, this chat's share of them, a pace forecast and its token totals, "
+            "derived from the harness's ``usage_state.json``; None when the harness reports none "
+            "(the composer's usage meter is hidden). Derived like ``model_choice``."
+        ),
+    )
+    usage_totals: ChatUsageTotals | None = Field(
+        default=None,
+        description=(
+            "The running usage totals of the chat this agent is the live agent of (whole chat, each agent, each "
+            "helper), kept as its events arrive; None until its chat's figures are known."
+        ),
+    )
     queued_messages: tuple[QueuedMessageState, ...] = Field(
         default=(),
         description=(
@@ -925,6 +942,12 @@ class ActiveAgentSnapshot(FrozenModel):
         "its current turn with no result yet, in its own conversation); None otherwise"
     )
     model_choice: ModelChoice | None = Field(description="The live model/effort/fast selection, or None")
+    usage: AgentUsage | None = Field(
+        default=None, description="The usage meter's figures (plan limits, share, forecast, tokens), or None"
+    )
+    usage_totals: ChatUsageTotals | None = Field(
+        default=None, description="The chat's running usage totals (whole chat, each agent, each helper), or None"
+    )
     queued_messages: tuple[QueuedMessageState, ...] = Field(description="The harness queue, in enqueue order")
     shoulder_tap_available: bool = Field(description="Whether something is queued and no send is in flight")
     is_connecting: bool = Field(

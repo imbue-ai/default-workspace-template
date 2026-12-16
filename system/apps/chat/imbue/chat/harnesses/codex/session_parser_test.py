@@ -16,13 +16,17 @@ from uuid import uuid4
 import pytest
 
 from imbue.chat.harnesses.codex.session_parser import ImageGenerationCalls
+from imbue.chat.harnesses.codex.session_parser import REPLY_USAGE_MARKER_TYPE
 from imbue.chat.harnesses.codex.session_parser import THINKING_SOURCE_MARKER_TYPE
+from imbue.chat.harnesses.codex.session_parser import USAGE_STATE_KEY
 from imbue.chat.harnesses.codex.session_parser import _labelled_tool_call
 from imbue.chat.harnesses.codex.session_parser import codex_user_turn_event_id
 from imbue.chat.harnesses.codex.session_parser import parse_line_detail
 from imbue.chat.harnesses.codex.session_parser import parse_line_image
 from imbue.chat.harnesses.codex.session_parser import parse_lines
 from imbue.chat.harnesses.codex.session_parser import parse_reasoning_detail
+from imbue.chat.harnesses.codex.session_parser import reply_usage_of_token_count
+from imbue.chat.harnesses.codex.session_parser import usage_state_of_token_count
 from imbue.chat.harnesses.codex.tool_labels import CODE_MODE_TOOL_NAME
 from imbue.chat.harnesses.codex.tool_labels import WAIT_TOOL_NAME
 from imbue.chat.harnesses.events import DisplayKind
@@ -515,7 +519,8 @@ def test_turn_context_effective_model_stamps_assistant_messages() -> None:
 
     context = {"timestamp": "t", "type": "turn_context", "payload": {"model": "gpt-5.6-sol", "effort": "high"}}
     assert parse_lines(context, {}, turn_state) == []
-    assert turn_state == {"model": "gpt-5.6-sol", "effort": "high"}
+    assert turn_state["model"] == "gpt-5.6-sol"
+    assert turn_state["effort"] == "high"
 
     after = parse_lines(_assistant_line("m2", "yo"), {}, turn_state)
     assert after[0]["model"] == "gpt-5.6-sol"
@@ -1040,3 +1045,288 @@ def test_a_real_message_sent_after_stop_opens_its_own_turn_unstamped() -> None:
     assert after_stop["content"] == "which app folder in this workspace is the biggest on disk?"
     assert "delivered_mid_turn" not in opener
     assert "delivered_mid_turn" not in after_stop
+
+
+# When the shared token_count line below was reported, in epoch seconds (2026-12-15T03:54:47.934Z).
+_REPORTED_AT: Final[float] = 1797306887.934
+# When the last token_count line of the real free-plan fixture was reported (2026-12-15T04:03:29.433Z).
+_LAST_REPORT_AT: Final[float] = 1797307409.433
+
+
+def _token_count_line(info: dict[str, Any] | None, rate_limits: dict[str, Any] | None) -> dict[str, Any]:
+    return {
+        "timestamp": "2026-12-15T03:54:47.934Z",
+        "type": "event_msg",
+        "payload": {"type": "token_count", "info": info, "rate_limits": rate_limits},
+    }
+
+
+def test_token_count_records_the_context_fill_and_plan_limits() -> None:
+    """A token_count line is no transcript event, but its context fill and limits go to turn_state."""
+    turn_state: dict[str, Any] = {}
+    info = {"last_token_usage": {"total_tokens": 25840}, "model_context_window": 258400}
+    rate_limits = {
+        "primary": {"used_percent": 12.0, "window_minutes": 43200, "resets_at": 1799898886},
+        "secondary": {"used_percent": 3.5, "window_minutes": 300, "resets_at": None},
+    }
+    assert parse_lines(_token_count_line(info, rate_limits), {}, turn_state) == []
+    assert turn_state[USAGE_STATE_KEY] == {
+        "context_used_pct": 10.0,
+        "session_cost_usd": None,
+        "limits": [
+            {"key": "30_day", "used_pct": 12.0, "resets_at": 1799898886.0},
+            {"key": "five_hour", "used_pct": 3.5, "resets_at": None},
+        ],
+        "observed_at": _REPORTED_AT,
+    }
+
+
+def test_token_count_without_info_keeps_the_fill_and_without_limits_has_none() -> None:
+    """A report with no ``info`` keeps the last fill; an API-key account reports no rate limits."""
+    turn_state: dict[str, Any] = {}
+    info = {"last_token_usage": {"total_tokens": 5000}, "model_context_window": 100000}
+    parse_lines(_token_count_line(info, None), {}, turn_state)
+    parse_lines(_token_count_line(None, None), {}, turn_state)
+    assert turn_state[USAGE_STATE_KEY] == {
+        "context_used_pct": 5.0,
+        "session_cost_usd": None,
+        "limits": [],
+        "observed_at": _REPORTED_AT,
+    }
+
+
+def test_token_count_with_nothing_to_report_records_nothing() -> None:
+    turn_state: dict[str, Any] = {}
+    parse_lines(_token_count_line(None, None), {}, turn_state)
+    assert USAGE_STATE_KEY not in turn_state
+
+
+def test_a_real_free_plan_rollout_reads_as_its_last_report() -> None:
+    """The token_count lines of a real free-plan codex chat: the last one sets the fill and the 30-day limit."""
+    turn_state: dict[str, Any] = {}
+    for line in (_TESTDATA / "rollout_token_counts_free_plan.jsonl").read_text().splitlines():
+        assert parse_lines(json.loads(line), {}, turn_state) == []
+    assert turn_state[USAGE_STATE_KEY] == {
+        "context_used_pct": 10.0,
+        "session_cost_usd": None,
+        "limits": [{"key": "30_day", "used_pct": 0.0, "resets_at": 1799898887.0}],
+        "observed_at": _LAST_REPORT_AT,
+    }
+
+
+@pytest.mark.parametrize(
+    ("window_minutes", "key"),
+    [
+        (300, "five_hour"),
+        (10080, "seven_day"),
+        (43200, "30_day"),
+        (1440, "1_day"),
+        (60, "1_hour"),
+        (90, "90_minute"),
+        (0, "limit"),
+        (None, "limit"),
+        (True, "limit"),
+        ("300", "limit"),
+    ],
+)
+def test_a_rate_limit_is_keyed_by_its_window_length(window_minutes: Any, key: str) -> None:
+    payload = {"rate_limits": {"primary": {"used_percent": 1.0, "window_minutes": window_minutes}}}
+    usage = usage_state_of_token_count(payload, None)
+    assert usage is not None
+    assert [limit["key"] for limit in usage["limits"]] == [key]
+
+
+def test_a_malformed_report_keeps_what_it_can() -> None:
+    """A fill past the window is capped at 100; a limit without a usable percentage is dropped."""
+    payload = {
+        "info": {"last_token_usage": {"total_tokens": 300}, "model_context_window": 200},
+        "rate_limits": {
+            "primary": {"used_percent": "12", "window_minutes": 300},
+            "secondary": {"used_percent": 40, "window_minutes": 10080, "resets_at": "soon"},
+        },
+    }
+    assert usage_state_of_token_count(payload, None) == {
+        "context_used_pct": 100.0,
+        "session_cost_usd": None,
+        "limits": [{"key": "seven_day", "used_pct": 40.0, "resets_at": None}],
+        "observed_at": None,
+    }
+    zero_window = {"info": {"last_token_usage": {"total_tokens": 10}, "model_context_window": 0}}
+    assert usage_state_of_token_count(zero_window, {"context_used_pct": 7.0}) == {
+        "context_used_pct": 7.0,
+        "session_cost_usd": None,
+        "limits": [],
+        "observed_at": None,
+    }
+
+
+def _realistic_report(rate_limits: dict[str, Any] | None) -> dict[str, Any]:
+    """A token_count line in the full shape codex 0.169 writes, with the given ``rate_limits``."""
+    usage = {
+        "input_tokens": 41200,
+        "cached_input_tokens": 38000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 310,
+        "reasoning_output_tokens": 120,
+        "total_tokens": 41510,
+    }
+    return {
+        "timestamp": "2026-12-15T03:54:47.934Z",
+        "type": "event_msg",
+        "payload": {
+            "type": "token_count",
+            "info": {
+                "total_token_usage": usage,
+                "last_token_usage": usage,
+                "last_usage_includes_reasoning": True,
+                "model_context_window": 258400,
+            },
+            "rate_limits": rate_limits,
+        },
+    }
+
+
+def test_a_paid_plan_report_reads_as_its_5_hour_and_weekly_limits() -> None:
+    """A Plus/Pro-style report: a 5-hour primary and a weekly secondary, named like claude's."""
+    rate_limits = {
+        "limit_id": "codex",
+        "limit_name": None,
+        "primary": {"used_percent": 42.0, "window_minutes": 300, "resets_at": 1797318000},
+        "secondary": {"used_percent": 77.5, "window_minutes": 10080, "resets_at": 1797800000},
+        "credits": {"has_credits": True, "unlimited": False, "balance": "12.50"},
+        "individual_limit": None,
+        "spend_control_reached": None,
+        "plan_type": "plus",
+        "rate_limit_reached_type": None,
+    }
+    turn_state: dict[str, Any] = {}
+    assert parse_lines(_realistic_report(rate_limits), {}, turn_state) == []
+    assert turn_state[USAGE_STATE_KEY] == {
+        "context_used_pct": 16.1,
+        "session_cost_usd": None,
+        "limits": [
+            {"key": "five_hour", "used_pct": 42.0, "resets_at": 1797318000.0},
+            {"key": "seven_day", "used_pct": 77.5, "resets_at": 1797800000.0},
+        ],
+        "observed_at": _REPORTED_AT,
+    }
+
+
+@pytest.mark.parametrize(
+    "rate_limits",
+    [None, {"limit_id": "codex", "primary": None, "secondary": None, "credits": None, "plan_type": None}],
+)
+def test_an_api_key_report_has_the_context_fill_and_no_limits(rate_limits: dict[str, Any] | None) -> None:
+    """An API-key account has no plan limits: the report carries the context fill alone, so no plan ring shows."""
+    turn_state: dict[str, Any] = {}
+    parse_lines(_realistic_report(rate_limits), {}, turn_state)
+    assert turn_state[USAGE_STATE_KEY] == {
+        "context_used_pct": 16.1,
+        "session_cost_usd": None,
+        "limits": [],
+        "observed_at": _REPORTED_AT,
+    }
+
+
+@pytest.mark.parametrize("timestamp", ["", "not a time"])
+def test_a_report_without_a_readable_time_has_no_observed_at(timestamp: str) -> None:
+    """With no usable line time the report carries ``observed_at: None``, so the file's mtime orders it."""
+    line = _realistic_report(None)
+    line["timestamp"] = timestamp
+    turn_state: dict[str, Any] = {}
+    parse_lines(line, {}, turn_state)
+    assert turn_state[USAGE_STATE_KEY]["observed_at"] is None
+
+
+def test_a_naive_line_time_is_read_as_utc() -> None:
+    line = _realistic_report(None)
+    line["timestamp"] = "2026-12-15T03:54:47.934"
+    turn_state: dict[str, Any] = {}
+    parse_lines(line, {}, turn_state)
+    assert turn_state[USAGE_STATE_KEY]["observed_at"] == _REPORTED_AT
+
+
+# A reply's usage: each token_count names the tokens of the model call just before it.
+
+
+def _call_usage(input_tokens: int, cached: int, output_tokens: int, cache_write: int = 0) -> dict[str, Any]:
+    return {
+        "last_token_usage": {
+            "input_tokens": input_tokens,
+            "cached_input_tokens": cached,
+            "cache_write_input_tokens": cache_write,
+            "output_tokens": output_tokens,
+            "reasoning_output_tokens": 0,
+            "total_tokens": input_tokens + output_tokens,
+        },
+        "last_usage_includes_reasoning": True,
+        "model_context_window": 258400,
+    }
+
+
+def _function_call_line(call_id: str) -> dict[str, Any]:
+    return {
+        "timestamp": "t",
+        "type": "response_item",
+        "payload": {"type": "function_call", "call_id": call_id, "name": "exec", "arguments": "{}"},
+    }
+
+
+def test_reply_usage_splits_the_cached_input_out_of_openais_input() -> None:
+    """OpenAI's input_tokens include the cached and cache-written input; the chat's input_tokens are the fresh rest."""
+    usage = reply_usage_of_token_count({"info": _call_usage(25818, 25794, 13, cache_write=4)})
+    assert usage == {"input_tokens": 20, "cache_write_tokens": 4, "cache_read_tokens": 25794, "output_tokens": 13}
+
+
+def test_reply_usage_is_none_without_a_call_and_never_negative() -> None:
+    assert reply_usage_of_token_count({"info": None}) is None
+    assert reply_usage_of_token_count({"info": {"model_context_window": 258400}}) is None
+    usage = reply_usage_of_token_count({"info": _call_usage(10, 25, 3)})
+    assert usage is not None
+    assert usage["input_tokens"] == 0
+
+
+def test_a_token_count_names_the_last_assistant_event_of_its_call_once() -> None:
+    """A call that wrote a message and then a tool call is counted once, on the tool call; the next
+    report finds nothing waiting until another call writes something."""
+    turn_state: dict[str, Any] = {}
+    parse_lines(_assistant_line("m1", "checking"), {}, turn_state)
+    parse_lines(_function_call_line("c1"), {}, turn_state)
+    markers = parse_lines(_token_count_line(_call_usage(100, 60, 7), None), {}, turn_state)
+    assert markers == [
+        {
+            "type": REPLY_USAGE_MARKER_TYPE,
+            "event_id": "codex-call-c1",
+            "usage": {"input_tokens": 40, "cache_write_tokens": 0, "cache_read_tokens": 60, "output_tokens": 7},
+        }
+    ]
+    assert parse_lines(_token_count_line(_call_usage(5, 0, 1), None), {}, turn_state) == []
+
+
+def test_a_token_count_with_no_call_leaves_the_reply_waiting() -> None:
+    turn_state: dict[str, Any] = {}
+    parse_lines(_assistant_line("m1", "hi"), {}, turn_state)
+    assert parse_lines(_token_count_line(None, None), {}, turn_state) == []
+    markers = parse_lines(_token_count_line(_call_usage(9, 0, 2), None), {}, turn_state)
+    assert [marker["event_id"] for marker in markers] == ["codex-m1"]
+
+
+def test_a_real_rollout_names_each_reply_its_own_tokens() -> None:
+    """Two turns of a real codex chat: each reply gets its call's report, the second mostly cached."""
+    turn_state: dict[str, Any] = {}
+    markers: list[dict[str, Any]] = []
+    for line in (_TESTDATA / "rollout_reply_usage_free_plan.jsonl").read_text().splitlines():
+        markers.extend(
+            e for e in parse_lines(json.loads(line), {}, turn_state) if e["type"] == REPLY_USAGE_MARKER_TYPE
+        )
+    assert [(marker["event_id"][:20], marker["usage"]) for marker in markers] == [
+        (
+            "codex-msg_08ff0eb8f3",
+            {"input_tokens": 25797, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 12},
+        ),
+        (
+            "codex-msg_08ff0eb8f3",
+            {"input_tokens": 24, "cache_write_tokens": 0, "cache_read_tokens": 25794, "output_tokens": 13},
+        ),
+    ]
+    assert markers[0]["event_id"] != markers[1]["event_id"]

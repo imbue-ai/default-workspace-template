@@ -21,7 +21,9 @@ lines and reflected into the model-bar state file (the watcher's alone: an archi
 bar is nobody's to update), live suppression of ``user_message`` events (the subscribed
 ledger owns the live user-turn handoff -- the A3b chip-out-then-turn ordering -- so the file
 reader must not broadcast a competing copy; the events stay in the store for the read
-paths), and synthetic "Interrupted." results for tool calls a user interrupt left open
+paths), each model call's token counts put on that call's last assistant event (the
+``token_count`` after the call names them, so the event already in the store is replaced with
+the counts on and re-broadcast), and synthetic "Interrupted." results for tool calls a user interrupt left open
 (codex never persists one, so the card would spin forever).
 """
 
@@ -38,9 +40,11 @@ from imbue.chat.harnesses.codex.ledger import write_codex_model_state
 from imbue.chat.harnesses.codex.live_user_turns import was_live_user_turn_broadcast
 from imbue.chat.harnesses.codex.model import CODEX_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.codex.session_parser import ImageGenerationCalls
+from imbue.chat.harnesses.codex.session_parser import REPLY_USAGE_MARKER_TYPE
 from imbue.chat.harnesses.codex.session_parser import SETTINGS_CHANGED_SINCE_TURN_KEY
 from imbue.chat.harnesses.codex.session_parser import SOURCE as _SOURCE
 from imbue.chat.harnesses.codex.session_parser import THINKING_SOURCE_MARKER_TYPE
+from imbue.chat.harnesses.codex.session_parser import USAGE_STATE_KEY
 from imbue.chat.harnesses.codex.session_parser import assistant_message_event_id
 from imbue.chat.harnesses.codex.session_parser import parse_line_detail
 from imbue.chat.harnesses.codex.session_parser import parse_line_image
@@ -57,6 +61,8 @@ from imbue.chat.harnesses.transcript_store import StoreBackedTranscriptLoader
 from imbue.chat.harnesses.transcript_store import StoreBackedWatcher
 from imbue.chat.harnesses.transcript_store import iter_line_spans
 from imbue.chat.harnesses.transcript_store import split_at_last_complete_line
+from imbue.chat.usage_state import USAGE_STATE_NAME
+from imbue.mngr.utils.file_utils import atomic_write
 from imbue.mngr.utils.file_utils import read_json_dict
 
 logger = _loguru_logger
@@ -147,6 +153,9 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
     # attach to the NEXT assistant event (a reasoning item precedes its output in the
     # rollout). Cleared once attached, and on rotation.
     _pending_thinking_source: tuple[Path, int, int] | None
+    # Each counted reply's token counts by event id, so a copy codex re-serialises later (which
+    # carries none) keeps them.
+    _reply_usage_by_event_id: dict[str, dict[str, int]]
 
     @classmethod
     def build_loader(cls, agent_info: AgentInfo) -> "CodexTranscriptLoader":
@@ -173,6 +182,7 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
         # selected model lying.
         self._turn_state = {}
         self._pending_thinking_source = None
+        self._reply_usage_by_event_id = {}
 
     # base hooks
 
@@ -224,8 +234,13 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
                 if event.get("type") == THINKING_SOURCE_MARKER_TYPE:
                     self._pending_thinking_source = (target, byte_offset, byte_len) if event.get("readable") else None
                     continue
+                if event.get("type") == REPLY_USAGE_MARKER_TYPE:
+                    self._apply_reply_usage_locked(event["event_id"], event["usage"])
+                    continue
                 if event.get("type") == "assistant_message" and self._pending_thinking_source is not None:
                     event["has_thinking"] = True
+                if event.get("type") == "assistant_message" and event.get("usage") is None:
+                    event["usage"] = self._reply_usage_by_event_id.get(event["event_id"])
                 self._ingest_locked(_LANE, event, (target, byte_offset, byte_len))
                 if event.get("type") == "assistant_message" and self._pending_thinking_source is not None:
                     self._store.set_thinking_source(event["event_id"], self._pending_thinking_source)
@@ -250,9 +265,27 @@ class CodexTranscriptLoader(StoreBackedTranscriptLoader):
         # predate them, and the ledger writes what the agent is set to.
         if not self._turn_state.get(SETTINGS_CHANGED_SINCE_TURN_KEY):
             self._reflect_effective_model(self._turn_state.get("model"), self._turn_state.get("effort"))
+        usage = self._turn_state.get(USAGE_STATE_KEY)
+        if isinstance(usage, dict):
+            self._reflect_usage(usage)
+
+    def _apply_reply_usage_locked(self, event_id: str, usage: dict[str, int]) -> None:
+        """Put a model call's token counts on its assistant event, which the store already holds.
+
+        Replaced rather than edited in place, so the store sees the change and re-broadcasts an event
+        it has already sent (the client upgrades its copy, keyed on the id).
+        """
+        self._reply_usage_by_event_id[event_id] = usage
+        held = self._store.get_event(event_id)
+        if held is None or held.get("usage") == usage:
+            return
+        self._ingest_locked(_LANE, {**held, "usage": usage})
 
     def _reflect_effective_model(self, model: Any, effort: Any) -> None:
         """Hand the effective per-turn model to the model bar. A loader has no bar to update."""
+
+    def _reflect_usage(self, usage: dict[str, Any]) -> None:
+        """Hand codex's latest usage report to the usage meter. A loader has no meter to update."""
 
     # codex plumbing
 
@@ -446,3 +479,19 @@ class CodexSessionWatcher(CodexTranscriptLoader, StoreBackedWatcher):
         if current.get("model") == model and current.get("effort") == effective_effort:
             return
         write_codex_model_state(self._model_state_path, model, effective_effort, current.get("fast") is True)
+
+    def _reflect_usage(self, usage: dict[str, Any]) -> None:
+        """Write codex's latest usage report as the harness-neutral ``usage_state.json`` when it changed.
+
+        Codex has no status line to write the file, so the watcher does, from the rollout's
+        ``token_count`` lines. The account's plan limits are ordered by the ``observed_at`` each report
+        carries (when codex made it), so re-reading an old rollout after a restart cannot pass its old
+        limits off as the newest. Writing only on a change avoids churning the file.
+        """
+        usage_path = self._model_state_path.with_name(USAGE_STATE_NAME)
+        if read_json_dict(usage_path) == usage:
+            return
+        try:
+            atomic_write(usage_path, json.dumps(usage))
+        except OSError as exc:
+            logger.opt(exception=exc).warning("codex: failed to write usage state to {}", usage_path)

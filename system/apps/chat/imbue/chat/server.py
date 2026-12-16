@@ -310,6 +310,11 @@ from imbue.chat.state import ChatAppState
 from imbue.chat.state import attach_state
 from imbue.chat.state import get_state
 from imbue.chat.suggestions import SuggestionPlacement
+from imbue.chat.usage_breakdown import ChatUsageBreakdown
+from imbue.chat.usage_breakdown import ChatUsageRecords
+from imbue.chat.usage_breakdown import SegmentUsageInput
+from imbue.chat.usage_breakdown import build_chat_usage
+from imbue.chat.usage_breakdown import build_usage_records
 from imbue.chat.ws_broadcaster import chats_updated_message
 from imbue.chat.ws_broadcaster import provisional_chat_completed_message
 from imbue.chat.ws_broadcaster import provisional_chat_created_message
@@ -2728,6 +2733,49 @@ def _get_subagent_events(chat_id: str, agent_id: str, subagent_session_id: str) 
     return json_response({"events": events, "metadata": metadata})
 
 
+def _chat_usage_inputs(chat_id: str) -> list[SegmentUsageInput] | Response:
+    """Every agent of the chat with the accounts it ran on, its main conversation's events and its helpers'
+    events, or the chat's 404."""
+    parsed = parse_chat_ref(chat_id)
+    state = get_state()
+    segments = state.agent_manager.get_chat_segments(parsed) if parsed is not None else None
+    if segments is None:
+        return _chat_not_found_response(chat_id)
+    inputs: list[SegmentUsageInput] = []
+    for segment in segments:
+        main_events, helper_events = state.segment_usage_events(segment)
+        meta = state.agent_manager.usage_segment_meta(segment)
+        inputs.append(
+            SegmentUsageInput(
+                **meta.model_dump(),
+                main_events=tuple(main_events),
+                helper_events={session_id: tuple(events) for session_id, events in helper_events.items()},
+            )
+        )
+    return inputs
+
+
+def _get_chat_usage(chat_id: str) -> Response:
+    """Where a chat's tokens went: by agent, by model, and by helper.
+
+    Counts every reply of every agent the chat has had, and of the helpers (sub-agents) those replies
+    started. By agent and by model cover the main conversation only; the total adds the helpers. A row
+    whose replies report no usage has no tokens (not reported).
+    """
+    inputs = _chat_usage_inputs(chat_id)
+    if isinstance(inputs, Response):
+        return inputs
+    return model_response(build_chat_usage(inputs, get_state().agent_manager.current_prices()))
+
+
+def _get_chat_usage_records(chat_id: str) -> Response:
+    """The raw usage records behind a chat's usage: one per reply, with its model, time and usage as recorded."""
+    inputs = _chat_usage_inputs(chat_id)
+    if isinstance(inputs, Response):
+        return inputs
+    return model_response(build_usage_records(inputs, get_state().agent_manager.current_prices()))
+
+
 def _stream_subagent_events(chat_id: str, agent_id: str, subagent_session_id: str) -> Response:
     """SSE stream for a subagent's new events, filtered by session_id.
 
@@ -4116,6 +4164,8 @@ _PER_CHAT_ROUTES: Final[tuple[tuple[str, Callable[..., Response], tuple[str, ...
     ("model", _set_model_choice_endpoint, ("POST",)),
     ("model-options", _get_model_options_endpoint, ("GET",)),
     ("powered-by", _get_powered_by_endpoint, ("GET",)),
+    ("usage", _get_chat_usage, ("GET",)),
+    ("usage/records", _get_chat_usage_records, ("GET",)),
     ("suggestions", _get_suggestions_endpoint, ("GET",)),
     ("interrupt", _interrupt_agent_endpoint, ("POST",)),
     ("flush-queue", _flush_queue_endpoint, ("POST",)),
@@ -4257,6 +4307,8 @@ _ROUTE_TABLE: Final[RouteTable] = {
         reason="One image of a tool result's output, as image bytes"
     ),
     ("GET", "/api/chats/{chat_id}/stream"): SchemalessRoute(reason="A server-sent event stream of the chat's events"),
+    ("GET", "/api/chats/{chat_id}/usage"): RouteModels(response_model=ChatUsageBreakdown),
+    ("GET", "/api/chats/{chat_id}/usage/records"): RouteModels(response_model=ChatUsageRecords),
     ("POST", "/api/chats/{chat_id}/message"): RouteModels(
         request_model=SendMessageRequest,
         response_model=SendMessageResponse,

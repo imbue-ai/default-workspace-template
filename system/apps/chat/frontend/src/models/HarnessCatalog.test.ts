@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { HarnessCatalog } from "./HarnessCatalog";
+
+/** The model-naming cases the backend's tests run too (``usage_breakdown.py``), so the two stay identical. */
+const MODEL_LABEL_CASES = JSON.parse(
+  readFileSync(join(__dirname, "../../../../../testdata/model_labels/cases.json"), "utf8"),
+) as { catalog: Record<string, string>; label_cases: { id: string; label: string | null }[] };
 
 const { mockRequest } = vi.hoisted(() => ({ mockRequest: vi.fn() }));
 vi.mock("mithril", () => ({ default: { request: mockRequest, redraw: vi.fn() } }));
@@ -90,6 +97,78 @@ describe("getFastModeLimitNoticeBody", () => {
     expect(harnessCatalog.getFastModeLimitNoticeBody("codex")).toBeNull();
     expect(harnessCatalog.getFastModeLimitNoticeBody("pi-coding")).toBeNull();
     expect(harnessCatalog.getFastModeLimitNoticeBody(undefined)).toBeNull();
+  });
+});
+
+describe("findModelLabel", () => {
+  const option = (id: string, label: string, reported: string | null = null): HarnessCatalog["options"][number] => ({
+    id,
+    label,
+    efforts: [],
+    default_effort: null,
+    supports_fast: false,
+    in_picker: true,
+    harness_reported_model_id: reported,
+  });
+
+  async function loaded(): Promise<typeof import("./HarnessCatalog")> {
+    const harnessCatalog = await loadHarnessCatalog();
+    mockRequest.mockResolvedValue({
+      claude: {
+        ...catalogFixture([]),
+        options: [option("opus", "Opus 5.5", "claude-opus-4-8"), option("sonnet", "Sonnet 5.5", "claude-sonnet-5")],
+      },
+      codex: {
+        ...catalogFixture([]),
+        options: [option("gpt-5", "GPT-5"), option("gpt-5-codex", "GPT-5 Codex"), option("opus", "Codex's opus")],
+      },
+    });
+    await harnessCatalog.ensureHarnessCatalogs();
+    return harnessCatalog;
+  }
+
+  it("names an exact id, and the same model with only a date or an alias after its id", async () => {
+    const { findModelLabel } = await loaded();
+    expect(findModelLabel("claude-opus-4-8")).toBe("Opus 5.5");
+    expect(findModelLabel("claude-opus-4-8-20251101")).toBe("Opus 5.5");
+    expect(findModelLabel("claude-sonnet-5@20250514")).toBe("Sonnet 5.5");
+    expect(findModelLabel("gpt-5-codex-latest")).toBe("GPT-5 Codex");
+    expect(findModelLabel("gpt-5-2025-08-07")).toBe("GPT-5");
+  });
+
+  it("does not take a model for another that merely starts with its id", async () => {
+    const { findModelLabel } = await loaded();
+    expect(findModelLabel("gpt-5.1")).toBeNull();
+    expect(findModelLabel("gpt-50")).toBeNull();
+    expect(findModelLabel("claude-opus-4-80")).toBeNull();
+    expect(findModelLabel("gemini-4")).toBeNull();
+    // A smaller model of the same line is another model, not a variant of the one the catalog lists.
+    expect(findModelLabel("gpt-5-codex-mini")).toBeNull();
+    expect(findModelLabel("gpt-5-mini")).toBeNull();
+    // A date needs its separator: digits run straight on are another version.
+    expect(findModelLabel("claude-sonnet-520250514")).toBeNull();
+  });
+
+  it("names every shared case as the backend does, against the shared catalog", async () => {
+    const harnessCatalog = await loadHarnessCatalog();
+    mockRequest.mockResolvedValue({
+      shared: {
+        ...catalogFixture([]),
+        options: Object.entries(MODEL_LABEL_CASES.catalog).map(([id, label]) => option(id, label)),
+      },
+    });
+    await harnessCatalog.ensureHarnessCatalogs();
+    const named = MODEL_LABEL_CASES.label_cases.map(({ id }) => ({ id, label: harnessCatalog.findModelLabel(id) }));
+    expect(named).toEqual(MODEL_LABEL_CASES.label_cases);
+    expect(named.length).toBeGreaterThan(0);
+  });
+
+  it("prefers the catalog of the harness the reply came from", async () => {
+    const { findModelLabel } = await loaded();
+    expect(findModelLabel("opus", "codex")).toBe("Codex's opus");
+    expect(findModelLabel("opus", "claude")).toBe("Opus 5.5");
+    // Its own catalog does not know it: any other catalog's name is still better than none.
+    expect(findModelLabel("gpt-5", "claude")).toBe("GPT-5");
   });
 });
 

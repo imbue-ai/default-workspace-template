@@ -170,6 +170,18 @@ note = "request_secret.py files secret requests through /api/secret-requests"
 path = ".agents/skills/update-self/python/update_self_skill/update_resume_note.py"
 note = "Writes the resume note whose tag and outcomes harnesses/message_display.py shows as a notice"
 
+# Every claude session runs the status line script, which writes the model_state.json and usage_state.json the
+# composer's model bar and usage meter read (harnesses/claude/statusline_conformance_test.py pins its output).
+[[references]]
+path = "system/scripts/claude_status_line.sh"
+note = "Writes the model_state.json and usage_state.json the model bar and usage meter read"
+
+# Antigravity's (Gemini's) counterpart: run from mngr's agy statusLine (.mngr/settings.toml), it writes the
+# usage_state.json the usage meter reads for a Gemini chat.
+[[references]]
+path = "system/scripts/agy_status_line.sh"
+note = "Writes the usage_state.json the usage meter reads for an Antigravity (Gemini) chat"
+
 # The Imbue Studio app's ask to show a chat (its chat notifications): the shell posts it here, and this app asks the
 # shell's ``show`` op for the window (desktop-interface contracts.md section 8).
 [[message_handlers]]

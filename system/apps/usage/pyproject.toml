@@ -1,0 +1,35 @@
+[project]
+name = "usage"
+version = "0.1.0"
+description = "The Usage app: where the workspace's AI use goes, from plan limits over time and tokens per day to which chats, helpers, routines and apps used them"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "app-schema",
+    "flask>=3.0",
+    "flask-sock>=0.7",
+    "imbue-common",
+    "loguru>=0.7",
+    "pydantic>=2.0",
+    "resvg-py>=0.5.0",
+    "werkzeug>=3.0",
+    "workspace-themes",
+]
+
+[project.scripts]
+usage = "usage.runner:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    # What runner_test.py asserts the API document with.
+    "app-schema[testing]",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==1.0.0",
+]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]

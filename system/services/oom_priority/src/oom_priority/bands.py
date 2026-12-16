@@ -164,9 +164,10 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # then the UI and the chat app, then the sharing stack,
 # then the runtime-state sync (github-sync, opt-in), the host backup and the
 # backups' own setup, then the job scheduler, then the Screen service (the stack
-# it starts sits far above, at SCREEN_STACK), then the Files app, then the two
-# single-page apps (Getting Started, then System Monitor), and last the System
-# Monitor's resource sampler.
+# it starts sits far above, at SCREEN_STACK), then the Files app, then the
+# Routines and Usage apps, then the single-page apps (Getting Started, the
+# Onboarding checklist, the Style Guide, then System Monitor), and last the
+# System Monitor's resource sampler.
 # ``user`` is the single band every *user-created* service shares;
 # it sits above every built-in service so a user's own service is shed before any
 # built-in one, while staying below USER_AGENT.
@@ -242,6 +243,9 @@ SERVICE_BANDS: Final[dict[str, int]] = {
     # The Routines app: a small Flask page over the routines library's state. It stores nothing
     # of its own, so a shed costs one reload.
     "routines": 78,
+    # The Usage page and the ingest thread behind it. A shed costs a gap in the plan-limit samples until
+    # supervisord brings it back; the transcripts and call log it reads stay on disk for it to catch up on.
+    "usage": 79,
     # The Getting Started page: one static page and a cached catalog. A shed costs
     # one reload of a window that shows nothing of the user's.
     "getting-started": 80,

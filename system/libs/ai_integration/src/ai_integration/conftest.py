@@ -27,3 +27,11 @@ def stub_bin_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     bin_dir.mkdir()
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
     return bin_dir
+
+
+@pytest.fixture(autouse=True)
+def isolated_call_log_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Points the call log at a folder under ``tmp_path``, so no test writes the workspace's real one."""
+    log_dir = tmp_path / "ai_calls"
+    monkeypatch.setenv("AI_CALL_LOG_DIR", str(log_dir))
+    return log_dir

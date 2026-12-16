@@ -265,6 +265,16 @@
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
       "match": "fill=\"#0B292B\"",
       "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
+    },
+    {
+      "path": "system/apps/usage/src/usage/assets/style.css",
+      "match": "--s-chats: #bb7c00",
+      "reason": "The usage chart's series colours encode where tokens came from (chats, agents, apps), so they stay the same under every theme."
+    },
+    {
+      "path": "system/apps/usage/src/usage/runner.py",
+      "match": "PAGE_BACKGROUND_COLOR = \"#ffffff\"",
+      "reason": "The web app manifest and the generated icon tile need a literal colour; a page token cannot be read there."
     }
   ],
   "notClasses": {

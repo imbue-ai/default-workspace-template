@@ -105,6 +105,7 @@ from imbue.chat.harnesses.session import SendOutcome
 from imbue.chat.harnesses.signed_in import SignedIn
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.mentions import MentionStore
+from imbue.chat.model_prices import ModelPriceTable
 from imbue.chat.models import ActiveAgentSnapshot
 from imbue.chat.models import AgentStateItem
 from imbue.chat.models import ChatSnapshot
@@ -167,6 +168,32 @@ from imbue.system_interface.wsgi import make_threaded_server_on as make_shell_se
 # this binary explicitly via ``executable_path`` (see the
 # ``browser_type_launch_args`` fixture override in ``conftest.py``).
 FORTRESS_CHROMIUM_PATH = Path("/opt/fortress/tilion-fortress/tilion")
+
+
+class FixedPriceTable(ModelPriceTable):
+    """A price table that never reads or fetches: replies are estimated at ``fixed_prices`` (LiteLLM's own shape)."""
+
+    path: Path = Field(default=Path("/nonexistent/model_prices.json"), frozen=True, description="Never read")
+    is_fetching: bool = Field(default=False, frozen=True, description="Never fetches")
+    fixed_prices: Mapping[str, Any] = Field(
+        description="The prices every reply is estimated at; a test sets new ones to stand for a newer table"
+    )
+
+    def prices(self) -> Mapping[str, Any]:
+        return self.fixed_prices
+
+
+def settle_usage_totals(manager: AgentManager) -> None:
+    """Run the usage poller until every chat's running totals are counted: a pass queues the finished agents' shares
+    it lacks for their own reader thread, and the pass after that thread is done counts them in."""
+    manager._usage_state_poller.poll_once()
+    wait_for(
+        lambda: not manager._is_finished_usage_reader_running,
+        timeout=10.0,
+        poll_interval=0.01,
+        error_message="the finished agents' usage reads did not finish",
+    )
+    manager._usage_state_poller.poll_once()
 
 
 @contextmanager

@@ -16,10 +16,12 @@ import { describe, expect, it } from "vitest";
 
 import * as menuCss from "./modelProviderMenuStyles";
 import * as signInCss from "./providerSignInStyles";
+import * as usageCss from "./usageMeterStyles";
 
 const STYLE_MODULES: Record<string, Record<string, unknown>> = {
   providerSignInStyles: signInCss,
   modelProviderMenuStyles: menuCss,
+  usageMeterStyles: usageCss,
 };
 
 // The tokens are the shared library's: every colour a module names must be defined there.
@@ -125,7 +127,28 @@ describe("the shared style modules", () => {
       const missing = [...roles].filter((role) => !STYLE_SHEET.includes(`@utility ${role} {`));
       expect(missing).toEqual([]);
     });
+
+    it(`sets no letter-spacing, regular weight or capitals of its own (${name})`, () => {
+      // The system has no letter-spacing, and section heads are in sentence case; the shared stylesheet generates
+      // nothing for `tracking-*` or `font-normal`, so they would only look like they did something.
+      const offSystem = usedClasses(module).filter((cls) =>
+        /^(tracking-|font-normal$|uppercase$|normal-case$)/.test(cls),
+      );
+      expect(offSystem).toEqual([]);
+    });
   }
+
+  it("draws the usage indicators and links as the shared quiet button, the indicators with a 28px control's corner", () => {
+    const classes = (value: string): string[] => value.split(/\s+/);
+    for (const indicator of [usageCss.RING_BUTTON, usageCss.PLAN_BUTTON, menuCss.TRIGGER]) {
+      expect(classes(indicator)).toEqual(expect.arrayContaining(["btn", "btn--quiet", "h-control-sm", "rounded-md"]));
+      // One corner only: two radius utilities tie-break by their order in the bundle, not in the class.
+      expect(classes(indicator).filter((cls) => /^rounded-/.test(cls))).toEqual(["rounded-md"]);
+    }
+    for (const link of [usageCss.BREAKDOWN_LINK, usageCss.PANEL_RAW_LINK, usageCss.RAW_SHOW_ALL]) {
+      expect(classes(link)).toEqual(expect.arrayContaining(["btn", "btn--quiet"]));
+    }
+  });
 
   it("defines the elevation tokens the modules reach for", () => {
     for (const shadow of ["--shadow-raised", "--shadow-overlay"]) {

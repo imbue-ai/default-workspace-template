@@ -6,6 +6,7 @@ thread, so the scan/cursor/two-phase logic is tested without timing flakiness.
 
 from __future__ import annotations
 
+import sqlite3
 import time
 from datetime import datetime
 from datetime import timezone
@@ -21,16 +22,21 @@ from imbue.chat.harnesses.antigravity.model import AntigravityModelResolver
 from imbue.chat.harnesses.antigravity.model_list import AgyModelListSnapshot
 from imbue.chat.harnesses.antigravity.queue_tracker import MAX_DELIVERY_ATTEMPTS
 from imbue.chat.harnesses.antigravity.queue_tracker import drop_tracker
+from imbue.chat.harnesses.antigravity.testing import add_generator
 from imbue.chat.harnesses.antigravity.testing import agy_models_output
 from imbue.chat.harnesses.antigravity.testing import append_step
 from imbue.chat.harnesses.antigravity.testing import build_agent_info
+from imbue.chat.harnesses.antigravity.testing import build_generator
 from imbue.chat.harnesses.antigravity.testing import build_metadata
 from imbue.chat.harnesses.antigravity.testing import build_step_payload
 from imbue.chat.harnesses.antigravity.testing import build_steps_db
 from imbue.chat.harnesses.antigravity.testing import build_tool_body
 from imbue.chat.harnesses.antigravity.testing import build_tool_metadata
+from imbue.chat.harnesses.antigravity.testing import build_usage
 from imbue.chat.harnesses.antigravity.testing import encode_varint
+from imbue.chat.harnesses.antigravity.testing import generator_link
 from imbue.chat.harnesses.antigravity.testing import len_field
+from imbue.chat.harnesses.antigravity.testing import load_captured_model_call
 from imbue.chat.harnesses.antigravity.testing import refuse_to_type
 from imbue.chat.harnesses.antigravity.testing import set_step_status
 from imbue.chat.harnesses.antigravity.testing import str_field
@@ -976,3 +982,160 @@ def test_a_pick_made_while_a_switch_is_typed_goes_next_and_the_block_runs_on_it(
 
     assert sent == ["/model claude-sonnet-4-6", "/model gemini-3.8-flash-low", "next thing"]
     assert watcher.get_queued_messages() == []
+
+
+# A reply's model and tokens
+
+
+_USAGE = {"input_tokens": 900, "cache_write_tokens": 0, "cache_read_tokens": 4000, "output_tokens": 60}
+
+
+def _counted_planner_payload(text: str, generator_idx: int, *, thinking: str = "") -> bytes:
+    usage = build_usage(input_tokens=900, cache_read_tokens=4000, output_tokens=60)
+    metadata = build_metadata(source=2, extra=usage + generator_link(generator_idx))
+    planner = (str_field(1, text) if text else b"") + (str_field(3, thinking) if thinking else b"")
+    return build_step_payload(metadata, body=len_field(20, planner))
+
+
+def _linked_tool_payload(generator_idx: int, call_id: str = "abc123") -> bytes:
+    metadata = build_tool_metadata(
+        "run_command", '{"CommandLine":"ls"}', call_id=call_id, extra=generator_link(generator_idx)
+    )
+    return build_step_payload(metadata, body=build_tool_body(result="ok", tool_action="Running ls"))
+
+
+def _replies(events: list[dict[str, Any]]) -> list[tuple[str, str, Any]]:
+    return [(e["event_id"], e["model"], e["usage"]) for e in events if e["type"] == "assistant_message"]
+
+
+def test_a_reply_carries_its_calls_model_and_tokens(tmp_path: Path) -> None:
+    conv = "a1111111-1111-1111-1111-111111111111"
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(db, [(0, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("hi", 0))])
+    add_generator(db, 0, build_generator("gemini-4-hydrogen", [0]))
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:0:assistant", "gemini-4-hydrogen", _USAGE)]
+
+
+def test_a_model_call_row_that_lands_after_the_reply_replaces_it_with_the_model(tmp_path: Path) -> None:
+    """agy commits the model call after the step: the reply goes out as unknown and is then replaced, once."""
+    conv = "a2222222-2222-2222-2222-222222222222"
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(db, [(0, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("hi", 0))])
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:0:assistant", "unknown", _USAGE)]
+
+    add_generator(db, 0, build_generator("gemini-4-hydrogen", [0]))
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:0:assistant", "gemini-4-hydrogen", _USAGE)]
+    assert _replies(watcher.get_all_events()) == [(f"{conv}:0:assistant", "gemini-4-hydrogen", _USAGE)]
+    assert watcher._collect_new_events() == []
+
+
+def test_a_late_model_call_row_is_read_on_the_next_pass(tmp_path: Path) -> None:
+    conv = "a3333333-3333-3333-3333-333333333333"
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(db, [(0, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("hi", 0))])
+    add_generator(db, 0, build_generator("", [0]))
+    assert _replies(watcher._collect_new_events())[0][1] == "unknown"
+    # agy fills the row in (a model call row without a model is read again until it names one).
+    connection = sqlite3.connect(db)
+    connection.execute("UPDATE gen_metadata SET data = ? WHERE idx = 0", (build_generator("gemini-4-hydrogen", [0]),))
+    connection.commit()
+    connection.close()
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:0:assistant", "gemini-4-hydrogen", _USAGE)]
+
+
+def test_an_unnamed_model_call_row_behind_a_named_one_is_still_read_again(tmp_path: Path) -> None:
+    """A later model call naming its model does not move the cursor past an earlier one still unnamed."""
+    conv = "a7777777-7777-7777-7777-777777777777"
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(
+        db,
+        [
+            (0, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("first", 0)),
+            (1, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("second", 1)),
+        ],
+    )
+    add_generator(db, 0, build_generator("", [0]))
+    add_generator(db, 1, build_generator("gemini-4-carbon", [1]))
+    assert [reply[1] for reply in _replies(watcher._collect_new_events())] == ["unknown", "gemini-4-carbon"]
+
+    connection = sqlite3.connect(db)
+    connection.execute("UPDATE gen_metadata SET data = ? WHERE idx = 0", (build_generator("gemini-4-hydrogen", [0]),))
+    connection.commit()
+    connection.close()
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:0:assistant", "gemini-4-hydrogen", _USAGE)]
+    assert watcher._models[conv].scan_from == 2
+    assert watcher._collect_new_events() == []
+
+
+def test_a_store_without_model_calls_keeps_the_placeholder(tmp_path: Path) -> None:
+    conv = "a4444444-4444-4444-4444-444444444444"
+    watcher = _make_watcher(tmp_path, [conv])
+    build_steps_db(
+        _conv_db_path(tmp_path, conv), [(0, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("hi", 0))]
+    )
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:0:assistant", "unknown", _USAGE)]
+
+
+def test_a_silent_planners_tokens_go_on_its_calls_tool_call_once(tmp_path: Path) -> None:
+    """A planner step that shows nothing still made the call: its tokens count on the tool call it produced."""
+    conv = "a5555555-5555-5555-5555-555555555555"
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(
+        db,
+        [
+            (0, _TYPE_PLANNER, _STATUS_DONE, _counted_planner_payload("", 3)),
+            (1, _TYPE_RUN_COMMAND, _STATUS_DONE, _linked_tool_payload(3, "first")),
+            (2, _TYPE_RUN_COMMAND, _STATUS_DONE, _linked_tool_payload(3, "second")),
+        ],
+    )
+    add_generator(db, 3, build_generator("gemini-4-hydrogen", [0, 1, 2]))
+    assert _replies(watcher._collect_new_events()) == [
+        (f"{conv}:1:toolcall", "gemini-4-hydrogen", _USAGE),
+        (f"{conv}:2:toolcall", "gemini-4-hydrogen", None),
+    ]
+
+
+def test_a_silent_planner_settling_after_its_tool_call_puts_its_tokens_on_it(tmp_path: Path) -> None:
+    conv = "a6666666-6666-6666-6666-666666666666"
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(
+        db,
+        [
+            (0, _TYPE_PLANNER, _STATUS_GENERATING, _counted_planner_payload("", 0)),
+            (1, _TYPE_RUN_COMMAND, _STATUS_RUNNING, _linked_tool_payload(0)),
+        ],
+    )
+    add_generator(db, 0, build_generator("gemini-4-hydrogen", [0, 1]))
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:1:toolcall", "gemini-4-hydrogen", None)]
+
+    set_step_status(db, 0, _STATUS_DONE, _counted_planner_payload("", 0))
+    assert _replies(watcher._collect_new_events()) == [(f"{conv}:1:toolcall", "gemini-4-hydrogen", _USAGE)]
+    # Re-reading the settled planner (the running tool row holds the cursor) moves nothing again.
+    assert _replies(watcher._collect_new_events()) == []
+
+
+def test_a_loader_reads_a_real_model_calls_reply_as_mngr_counts_it(tmp_path: Path) -> None:
+    """The same numbers mngr's own common transcript has for this real reply."""
+    conv, step_row, (generator_idx, data) = load_captured_model_call()
+    watcher = _make_watcher(tmp_path, [conv])
+    db = _conv_db_path(tmp_path, conv)
+    build_steps_db(db, [step_row])
+    add_generator(db, generator_idx, data)
+    loader = AntigravitySessionWatcher.build_loader(build_agent_info(tmp_path))
+    try:
+        assert _replies(loader.get_all_events()) == [
+            (
+                f"{conv}:1:assistant",
+                "gemini-4-hydrogen",
+                {"input_tokens": 26913, "cache_write_tokens": 0, "cache_read_tokens": 0, "output_tokens": 142},
+            )
+        ]
+    finally:
+        loader.close()
+    watcher.stop()

@@ -448,6 +448,11 @@ def _parse_assistant_message(
         event["limit_resets_at"] = notice.limit_resets_at.isoformat()
     if session_id is not None:
         event["session_id"] = session_id
+    # Claude Code writes one line per content block of an API response, each carrying the
+    # response's whole usage: the response id lets a token sum count it once.
+    api_message_id = message.get("id")
+    if isinstance(api_message_id, str) and api_message_id:
+        event["api_message_id"] = api_message_id
     existing_event_ids.add(event_id)
     new_events.append((timestamp, event))
 

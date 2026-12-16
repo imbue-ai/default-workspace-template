@@ -2033,6 +2033,14 @@ _STEPPED_TURN_SESSION_EVENTS: list[dict[str, Any]] = [
 ]
 
 
+def _prose_text(bubble: Locator) -> str:
+    """A reply bubble's text without its usage line, the overlay its hover shows."""
+    return bubble.evaluate(
+        "el => { const copy = el.cloneNode(true); copy.querySelector('.agent-reply-usage')?.remove();"
+        " return copy.textContent.trim(); }"
+    )
+
+
 @pytest.mark.timeout(60, func_only=False)
 def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tmp_path: Path, page: Page) -> None:
     """A stretch of the agent's output sits under one header, beside the agent's face: each message's prose a bubble
@@ -2043,8 +2051,12 @@ def test_a_stretch_of_the_agents_output_is_prose_bubbles_and_work_on_one_line(tm
         chat = _chat(page)
         bubbles = chat.locator("[data-machine-bubble]")
         expect(bubbles).to_have_count(2, timeout=15000)
-        expect(bubbles.nth(0)).to_have_text("Checks all passed. Installing now.")
-        expect(bubbles.nth(1)).to_have_text("Your workspace is on the new version.")
+        # A bubble's text is its prose; the reply's usage line (an overlay shown on hover) is not part of it.
+        expect(bubbles.nth(1)).to_contain_text("Your workspace is on the new version.")
+        assert [_prose_text(bubbles.nth(index)) for index in range(2)] == [
+            "Checks all passed. Installing now.",
+            "Your workspace is on the new version.",
+        ]
         expect(chat.locator("[data-machine-header]")).to_have_count(1)
         expect(chat.locator(".agent-rail-segment")).to_have_count(4)
 

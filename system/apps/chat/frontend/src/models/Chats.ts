@@ -11,6 +11,8 @@ import { getChatKind, getTerminalOriginLabel } from "../document-meta";
 import { deriveAppOrigin } from "@imbue/workspace-ui/src/origin";
 import { ReconnectBackoff } from "@imbue/workspace-ui/src/models/backoff";
 import type { ModelChoice, ModelIdentity } from "./ModelSettings";
+import type { AgentUsage } from "./Usage";
+import type { ChatUsageTotals } from "./UsageBreakdown";
 import type { CompactionCause, UserMessageEvent } from "./Response";
 import { parseJsonMessage } from "@imbue/workspace-ui/src/models/ws-json";
 import { fetchOrNotAnswered, postJson, readResponseFailure } from "@imbue/workspace-ui/src/models/http";
@@ -57,6 +59,12 @@ export interface ActiveAgent {
   // The live model/effort/fast selection plus the catalog option it matched. Null when no
   // model resolution is available.
   model_choice: ModelChoice | null;
+  // The composer's usage meter: plan limits, this chat's share of them, a pace forecast and its tokens. Null
+  // when the agent's harness reports no usage (the meter is hidden).
+  usage: AgentUsage | null;
+  // The chat's running usage totals (whole chat, each agent, each helper), kept by the app as replies arrive, so the
+  // usage card and the cards in the transcript need no fetch. Null until the chat's figures are known.
+  usage_totals?: ChatUsageTotals | null;
   // Full snapshot of the messages currently parked in the harness queue, in enqueue order.
   // Replaced wholesale on each push; the frontend holds no queued state of its own.
   queued_messages: QueuedMessage[];
