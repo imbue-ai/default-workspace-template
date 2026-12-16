@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  CHECKLIST_WAIT_AFTER_WORKING_MS,
   FIRST_CONVERSATION_WORD_WAIT_MS,
   IDLE_TOUR,
-  TOUR_START_AFTER_WORKING_MS,
   TourController,
   cardShown,
+  checklistWaitFromSearch,
   chromeAnchorShown,
   dismissCoach,
   exitTour,
@@ -13,7 +14,6 @@ import {
   parseTourRecord,
   showCoach,
   startTour,
-  tourStartDelayFromSearch,
   UNSEEN_TOUR,
 } from "./tour";
 import type { TourRecord } from "./tour";
@@ -101,7 +101,7 @@ describe("the tour's state machine", () => {
     expect(iconsNamed).toEqual(["plus", "settings"]);
   });
 
-  it("reads the record's fields tolerantly, and the start delay from the query string", () => {
+  it("reads the record's fields tolerantly, and the checklist's wait from the query string", () => {
     expect(parseTourRecord({ is_seen: true })).toEqual({ isSeen: true, isFinished: false, isChecklistOffered: false });
     expect(parseTourRecord({ is_seen: true, is_finished: true, is_checklist_offered: true })).toEqual({
       isSeen: true,
@@ -114,9 +114,12 @@ describe("the tour's state machine", () => {
     // any more, so the page reads past it.
     const paused: Record<string, unknown> = { is_seen: true, resume_card_id: "connect" };
     expect(parseTourRecord(paused)).toEqual({ isSeen: true, isFinished: false, isChecklistOffered: false });
-    expect(tourStartDelayFromSearch("")).toBe(TOUR_START_AFTER_WORKING_MS);
-    expect(tourStartDelayFromSearch("?tour_start_ms=15000")).toBe(15000);
-    expect(tourStartDelayFromSearch("?tour_start_ms=soon")).toBe(TOUR_START_AFTER_WORKING_MS);
+    expect(checklistWaitFromSearch("")).toBe(CHECKLIST_WAIT_AFTER_WORKING_MS);
+    expect(checklistWaitFromSearch("?checklist_wait_ms=0")).toBe(0);
+    expect(checklistWaitFromSearch("?checklist_wait_ms=4000")).toBe(4000);
+    expect(checklistWaitFromSearch("?checklist_wait_ms=soon")).toBe(CHECKLIST_WAIT_AFTER_WORKING_MS);
+    expect(checklistWaitFromSearch("?checklist_wait_ms=-1")).toBe(CHECKLIST_WAIT_AFTER_WORKING_MS);
+    expect(checklistWaitFromSearch("?tour_start_ms=0")).toBe(CHECKLIST_WAIT_AFTER_WORKING_MS);
   });
 });
 
@@ -126,7 +129,7 @@ function seenRecord(isFinished: boolean, isChecklistOffered = false): TourRecord
   return { isSeen: true, isFinished, isChecklistOffered };
 }
 
-/** The record of a fresh workspace whose checklist the agent's first work put on screen. */
+/** The record of a fresh workspace whose checklist the agent's work put on screen by itself. */
 const CHECKLIST_OFFERED: TourRecord = { ...UNSEEN_TOUR, isChecklistOffered: true };
 
 /** Let every record write the controller started settle, and what it does once one has. */
@@ -150,7 +153,7 @@ function controller(
   api: FakeTourApi,
   options: {
     isAllowed?: boolean;
-    startAfterWorkingMs?: number;
+    checklistWaitMs?: number;
     isViewerOwner?: () => boolean;
     isFirstConversationUnheard?: boolean;
     cards?: readonly TourCard[];
@@ -171,10 +174,15 @@ function controller(
     },
     schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
     cards: options.cards ?? CARDS,
-    startAfterWorkingMs: options.startAfterWorkingMs,
+    checklistWaitMs: options.checklistWaitMs,
   });
   if (options.isFirstConversationUnheard !== true) tour.noteFirstConversationPending(false, true, false);
   return { tour, highlights, actions, scheduled, redraws: () => redraws };
+}
+
+/** The delays of the starts the controller scheduled and not yet run. */
+function delays(scheduled: readonly { delayMs: number }[]): number[] {
+  return scheduled.map((entry) => entry.delayMs);
 }
 
 /** Run every start the controller scheduled and not yet run. */
@@ -186,11 +194,11 @@ function fire(scheduled: { callback: () => void }[]): void {
 describe("TourController", () => {
   it("puts the checklist up on a fresh workspace once the agent has worked for the configured stretch, not the tour", async () => {
     const api = new FakeTourApi();
-    const { tour, scheduled, actions } = controller(api, { startAfterWorkingMs: 15000 });
+    const { tour, scheduled, actions } = controller(api, { checklistWaitMs: 4000 });
     await tour.load();
     expect(scheduled).toEqual([]);
     tour.noteAgentWorking(true);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([15000]);
+    expect(delays(scheduled)).toEqual([4000]);
     fire(scheduled);
     await settle();
 
@@ -221,26 +229,31 @@ describe("TourController", () => {
 
   it("drops a checklist the agent finished before its stretch was up, and puts it up when it works again", async () => {
     const api = new FakeTourApi();
-    const { tour, scheduled, actions } = controller(api, { startAfterWorkingMs: 15000 });
+    const { tour, scheduled, actions } = controller(api);
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteAgentWorking(false);
-    fire(scheduled);
+    const firstStretch = scheduled.splice(0);
+    tour.noteAgentWorking(true);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+
+    // The first stretch's wait runs out while the agent is at work again.
+    fire(firstStretch);
     await settle();
     expect(actions).toEqual([]);
-    tour.noteAgentWorking(true);
+
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
   });
 
-  it("puts the checklist up at once when the agent was already working as the record arrived", async () => {
+  it("starts the checklist's wait as the record arrives when the agent was already working", async () => {
     const api = new FakeTourApi();
     const { tour, scheduled, actions } = controller(api);
     tour.noteAgentWorking(true);
     expect(scheduled).toEqual([]);
     await tour.load();
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([0]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
@@ -395,6 +408,149 @@ describe("TourController", () => {
   });
 });
 
+describe("the checklist's wait, which the tour's own begin does not wait out", () => {
+  it("puts the checklist up only after the default wait of work", async () => {
+    const api = new FakeTourApi();
+    const { tour, scheduled, actions } = controller(api);
+    await tour.load();
+    tour.noteAgentWorking(true);
+    expect(delays(scheduled)).toEqual([15000]);
+    fire(scheduled);
+    await settle();
+    expect(actions).toEqual(["show-onboarding-checklist"]);
+  });
+
+  it("begins the tour a first conversation asked for with no wait, however long the checklist's is", async () => {
+    const { tour, scheduled } = controller(new FakeTourApi(), { checklistWaitMs: 60000 });
+    await tour.load();
+    endFirstConversationAskingForTheTour(tour);
+    tour.noteAgentWorking(true);
+    expect(delays(scheduled)).toEqual([0]);
+    fire(scheduled);
+    expect(tour.shownCard()?.id).toBe("a");
+  });
+
+  it("begins at once a tour a page asks for while the checklist's wait is under way, and drops that wait", async () => {
+    const api = new FakeTourApi();
+    const { tour, scheduled, actions } = controller(api);
+    await tour.load();
+    tour.noteAgentWorking(true);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+
+    endFirstConversationAskingForTheTour(tour);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS, 0]);
+    const checklistWait = scheduled.splice(0, 1);
+    fire(checklistWait);
+    await settle();
+    expect(tour.getState()).toEqual(IDLE_TOUR);
+    expect(api.writes).toEqual([]);
+
+    fire(scheduled);
+    await settle();
+    expect(tour.shownCard()?.id).toBe("a");
+    expect(actions).toEqual([]);
+    expect(api.writes).toEqual([seenRecord(false)]);
+  });
+
+  it("puts the checklist up only after its own full wait when it becomes due in place of a tour waiting to begin", async () => {
+    for (const unask of [
+      // The page that asked for the tour went away, or loaded again.
+      (tour: TourController) => tour.noteFirstConversationPending(false, false, false),
+      // A page says the tour was not asked for.
+      (tour: TourController) => tour.noteFirstConversationPending(false, true, false),
+    ]) {
+      const { tour, scheduled, actions } = controller(new FakeTourApi());
+      await tour.load();
+      endFirstConversationAskingForTheTour(tour);
+      tour.noteAgentWorking(true);
+      expect(delays(scheduled)).toEqual([0]);
+
+      unask(tour);
+      const tourStart = scheduled.splice(0, 1);
+      fire(tourStart);
+      await settle();
+      expect(tour.getState()).toEqual(IDLE_TOUR);
+      expect(actions).toEqual([]);
+      expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+
+      fire(scheduled);
+      await settle();
+      expect(actions).toEqual(["show-onboarding-checklist"]);
+    }
+  });
+
+  it("does not start the checklist's wait over when a page says again what it said, or loads again", async () => {
+    const { tour, scheduled, actions } = controller(new FakeTourApi());
+    await tour.load();
+    tour.noteAgentWorking(true);
+    tour.noteFirstConversationPending(false, true, false);
+    tour.noteFirstConversationPending(false, false, false);
+    tour.noteFirstConversationPending(false, true, false);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    fire(scheduled);
+    await settle();
+    expect(actions).toEqual(["show-onboarding-checklist"]);
+  });
+
+  it("drops its wait for a tour started from the launcher, and after Exit waits it out in full in the next stretch of work", async () => {
+    // Exit comes before the dropped wait would have run out, or after it.
+    for (const isExitFirst of [true, false]) {
+      const api = new FakeTourApi();
+      const { tour, scheduled, actions } = controller(api);
+      await tour.load();
+      tour.noteAgentWorking(true);
+      const droppedWait = scheduled.splice(0);
+      expect(delays(droppedWait)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+
+      tour.start();
+      if (isExitFirst) tour.exit();
+      fire(droppedWait);
+      await settle();
+      expect(checklistAsks(actions)).toBe(0);
+      if (!isExitFirst) {
+        expect(tour.shownCard()?.id).toBe("a");
+        tour.exit();
+        await settle();
+      }
+      expect(tour.getState()).toEqual(IDLE_TOUR);
+      expect(api.record).toEqual(seenRecord(true));
+
+      // The rest of that stretch brings nothing; the next one puts the checklist up after its whole wait.
+      expect(scheduled).toEqual([]);
+      tour.noteAgentWorking(false);
+      tour.noteAgentWorking(true);
+      expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+      fire(scheduled);
+      await settle();
+      expect(checklistAsks(actions)).toBe(1);
+      expect(api.record).toEqual(seenRecord(true, true));
+    }
+  });
+
+  it("puts nothing up over a tour started from the launcher while its wait ran, which puts the checklist up at its end", async () => {
+    const api = new FakeTourApi();
+    const { tour, scheduled, actions } = controller(api);
+    await tour.load();
+    tour.noteAgentWorking(true);
+    const droppedWait = scheduled.splice(0);
+
+    tour.start();
+    fire(droppedWait);
+    await settle();
+    expect(tour.shownCard()?.id).toBe("a");
+    expect(checklistAsks(actions)).toBe(0);
+
+    tour.next();
+    tour.next();
+    await settle();
+    expect(checklistAsks(actions)).toBe(1);
+    tour.next();
+    tour.noteAgentWorking(false);
+    tour.noteAgentWorking(true);
+    expect(scheduled).toEqual([]);
+  });
+});
+
 describe("the checklist and the tour while the workspace's first conversation is following its script", () => {
   it("puts nothing up while a page says so, whether the avatar or a page says an agent works", async () => {
     for (const noteWork of ["noteAvatar", "notePages"] as const) {
@@ -417,7 +573,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     }
   });
 
-  it("puts the checklist up at once when a page says the conversation is over while an agent is at work", async () => {
+  it("starts the checklist's wait when a page says the conversation is over while an agent is at work", async () => {
     const api = new FakeTourApi();
     const { tour, scheduled, actions } = controller(api);
     await tour.load();
@@ -427,7 +583,7 @@ describe("the checklist and the tour while the workspace's first conversation is
     expect(tour.getState()).toEqual(IDLE_TOUR);
 
     tour.noteFirstConversationPending(false, true, false);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([0]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
 
@@ -470,15 +626,44 @@ describe("the checklist and the tour while the workspace's first conversation is
     expect(actions).toEqual(["show-onboarding-checklist"]);
   });
 
-  it("holds back a checklist that was waiting out its stretch of work when a page says so", async () => {
-    const { tour, scheduled, actions } = controller(new FakeTourApi(), { startAfterWorkingMs: 15000 });
+  it("holds back a checklist that was waiting out its stretch of work when a page says so, and waits anew as it ends", async () => {
+    const { tour, scheduled, actions } = controller(new FakeTourApi());
     await tour.load();
     tour.noteAgentWorking(true);
     tour.noteFirstConversationPending(true, true, false);
+    const heldWait = scheduled.splice(0);
+    fire(heldWait.slice());
+    await settle();
+    expect(actions).toEqual([]);
+
+    tour.noteFirstConversationPending(false, true, false);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
+    fire(heldWait);
+    await settle();
+    expect(actions).toEqual([]);
+
     fire(scheduled);
     await settle();
+    expect(actions).toEqual(["show-onboarding-checklist"]);
+  });
 
-    expect(actions).toEqual([]);
+  it("puts nothing up when the page that held it loads again while the agent works", async () => {
+    for (const isWorkFirst of [false, true]) {
+      const api = new FakeTourApi();
+      const { tour, scheduled, actions } = controller(api);
+      await tour.load();
+      // With the work first, the checklist's wait is under way before the page holds it.
+      if (isWorkFirst) tour.noteAgentWorking(true);
+      tour.noteFirstConversationPending(true, true, false);
+      tour.noteAgentWorking(true);
+
+      tour.noteFirstConversationPending(false, false, false);
+      fire(scheduled);
+      await settle();
+
+      expect(actions).toEqual([]);
+      expect(api.writes).toEqual([]);
+    }
   });
   it("starts from the launcher all the same, and leaves that tour on screen as the conversation ends", async () => {
     const api = new FakeTourApi();
@@ -555,7 +740,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
       // A word dropped with its page is no page's word.
       tour.noteFirstConversationPending(false, false, false);
 
-      expect(scheduled.map((entry) => entry.delayMs)).toEqual([FIRST_CONVERSATION_WORD_WAIT_MS]);
+      expect(delays(scheduled)).toEqual([FIRST_CONVERSATION_WORD_WAIT_MS]);
       await settle();
       expect(tour.getState()).toEqual(IDLE_TOUR);
       expect(actions).toEqual([]);
@@ -578,7 +763,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     expect(api.writes).toEqual([]);
   });
 
-  it("puts the checklist up at once when the first page to speak says it is over while an agent works", async () => {
+  it("starts the checklist's wait when the first page to speak says it is over while an agent works", async () => {
     const api = new FakeTourApi();
     const { tour, scheduled, actions } = controller(api, { isFirstConversationUnheard: true });
     await tour.load();
@@ -586,7 +771,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     const wordWait = scheduled.splice(0);
 
     tour.noteFirstConversationPending(false, true, false);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([0]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
@@ -633,7 +818,7 @@ describe("the checklist and the tour before any page has spoken of the workspace
     await tour.load();
     tour.noteAgentWorking(true);
     fire(scheduled);
-    expect(scheduled.map((entry) => entry.delayMs)).toEqual([0]);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(actions).toEqual(["show-onboarding-checklist"]);
@@ -966,9 +1151,11 @@ describe("the onboarding checklist at the tour's end", () => {
     expect(checklistAsks(actions)).toBe(0);
     expect(api.record).toEqual(seenRecord(true));
 
-    // The workspace has still to be shown its checklist, which the agent's work brings as it would have.
+    // The workspace has still to be shown its checklist, which the agent's work brings as it would have, after the
+    // checklist's whole wait.
     tour.noteAgentWorking(false);
     tour.noteAgentWorking(true);
+    expect(delays(scheduled)).toEqual([CHECKLIST_WAIT_AFTER_WORKING_MS]);
     fire(scheduled);
     await settle();
     expect(tour.getState()).toEqual(IDLE_TOUR);
@@ -1159,7 +1346,7 @@ describe("a coach card", () => {
   });
   it("gives way to a tour that starts, from the launcher or by itself, and its ring goes with it", async () => {
     const api = new FakeTourApi();
-    const { tour, scheduled, highlights } = controller(api, { startAfterWorkingMs: 15000 });
+    const { tour, scheduled, highlights } = controller(api);
     await tour.load();
     endFirstConversationAskingForTheTour(tour);
     tour.noteAgentWorking(true);

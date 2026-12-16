@@ -1482,10 +1482,10 @@ switched off; the workspace's first conversation is still following its tree
 (`AgentManager.get_first_conversation_state`, below) and the tour has not finished
 (`tour_finished` is not set, or cannot be read); or `chat_id` names the first-run chat while
 its tree's step is not `done`. So the owner is offered them once the tour has finished or the
-first conversation has left its tree, whichever comes first. The first conversation's end is
-when the shell puts the onboarding checklist up, which offers the same things to try; an owner
-whose tour finished while the first-run chat sat unanswered is offered them in every other
-chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
+first conversation has left its tree, whichever comes first. From the first conversation's end
+the shell may put the onboarding checklist up (once a reply has run for 15 seconds without a
+break), which offers the same things to try; an owner whose tour finished while the first-run
+chat sat unanswered is offered them in every other chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
 tree of its own, and is held back only as every chat is. The route answers every suggestion
 that is offered and leaves it to the page to drop the ones it cannot carry out and to decide
 how many to draw.
@@ -1578,8 +1578,10 @@ shell `isWorking: true` while any page it holds says so and `false` once none do
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
-shell puts the onboarding checklist up (or begins its show-around tour) on the message, since the
-avatar's status is prompt only for a harness that reports its activity to mngr.
+shell counts the message as the agent's work, since the avatar's status is prompt only for a
+harness that reports its activity to mngr: on it the shell begins its show-around tour when
+one is due, and otherwise puts the onboarding checklist up once an agent has worked
+for 15 seconds without a break.
 
 ## Telling the shell the first conversation is under way
 
@@ -1605,14 +1607,15 @@ arrived, each time either changes, and again when a shell greets it. The root se
 chat page, since the root is loaded whichever chat is on screen. The shell keeps the root's
 word until its frame loads again or goes, and acts as the conversation ends when a reply is
 already under way, else with the next reply: it runs its show-around tour when the
-conversation asked for it, and otherwise puts the onboarding checklist up. A shell brings up
-neither until a root has spoken, so one that loads while an agent works does not take a
-conversation its root has yet to speak of for one that is over; a shell that frames no chat
-root (its chat window not shown since the shell's page loaded) hears nothing, and stops waiting
-after 10 seconds. With "Describe what you want to make" or "See what Studio can do" as the first
-pick the tree is done at that message, and the checklist or the tour comes up with its reply;
-with "Get ideas for what to make" it waits until an idea is picked, or anything but "More
-ideas" is said, at the list of ideas.
+conversation asked for it, and otherwise puts the onboarding checklist up once that reply has
+run for 15 seconds without a break. A shell brings up neither until a root has spoken, so one
+that loads while an agent works does not take a conversation its root has yet to speak of for
+one that is over; a shell that frames no chat root (its chat window not shown since the shell's
+page loaded) hears nothing, and stops waiting after 10 seconds. With "Describe what you want to
+make" or "See what Studio can do" as the first pick the tree is done at that message, and the
+tour comes up with its reply, the checklist 15 seconds into it; with "Get ideas for what to
+make" it waits until an idea is picked, or anything but "More ideas" is said, at the list of
+ideas.
 
 ## Chat names
 

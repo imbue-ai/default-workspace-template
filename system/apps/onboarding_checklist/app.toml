@@ -33,8 +33,9 @@ opens_at = "bottom_left"
 open_width = 260
 open_height = 220
 
-# The desktop opens the checklist as the agent first works and as the tour ends, by this message's type rather than
-# by the app's name. A checklist already open is reloaded as it is raised, so it shows the tour's item done at once.
+# The desktop opens the checklist once the agent has worked for a while and as the tour ends, by this message's type
+# rather than by the app's name. A checklist already open is reloaded as it is raised, so it shows the tour's item
+# done at once.
 [[message_handlers]]
 type = "onboarding:show-checklist"
 show = "/"
