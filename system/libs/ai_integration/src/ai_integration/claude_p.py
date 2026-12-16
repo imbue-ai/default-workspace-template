@@ -69,9 +69,12 @@ from ai_integration.account_index import (
     find_accounts_root,
     read_account_index,
 )
+from ai_integration.data_types import AIEffort
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 _MAX_THINKING_TOKENS = "MAX_THINKING_TOKENS"
+# The MAX_THINKING_TOKENS that turns claude's thinking off, which is AIEffort.OFF
+_NO_THINKING_TOKENS = "0"
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
 # depth (the session-hook fix only needs MAIN_CLAUDE_SESSION_ID unset).
 _MNGR_AGENT_VARS = ("MNGR_AGENT_STATE_DIR", "MNGR_AGENT_NAME", "MNGR_HOST_DIR")
@@ -287,6 +290,8 @@ def _child_env(
     # the account folder claude runs on, without the process env's Anthropic credentials;
     # None for $CLAUDE_CONFIG_DIR, else the default account
     account_dir: str | None = None,
+    # OFF turns thinking off; any other leaves MAX_THINKING_TOKENS as the environment has it
+    effort: AIEffort | None = None,
 ) -> dict[str, str]:
     """Build the child environment: a copy of os.environ minus the session var.
 
@@ -303,6 +308,8 @@ def _child_env(
     if strip_mngr_agent_vars:
         for var in _MNGR_AGENT_VARS:
             env.pop(var, None)
+    if effort is AIEffort.OFF:
+        env[_MAX_THINKING_TOKENS] = _NO_THINKING_TOKENS
     return env
 
 
@@ -318,6 +325,8 @@ def _build_argv(
     permission_mode: str | None,
     # flags placed before the prompt, e.g. ["--system-prompt-file", <path>]
     extra_flags: Sequence[str] = (),
+    # None for the model's default effort
+    effort: AIEffort | None = None,
 ) -> list[str]:
     """Assemble the ``claude -p`` argv. Pure, so flag emission is unit-testable.
 
@@ -332,6 +341,8 @@ def _build_argv(
     argv = ["claude", "-p", "--output-format", "json", *extra_flags]
     if model:
         argv += ["--model", model]
+    if effort is not None and effort is not AIEffort.OFF:
+        argv += ["--effort", effort.value]
     if system is not None:
         argv += ["--system-prompt", system]
     if append_system is not None:
@@ -350,6 +361,7 @@ def _completion_argv(
     system: str | None,
     model: str | None,
     extra_flags: Sequence[str] = (),
+    effort: AIEffort | None = None,
 ) -> list[str]:
     """The argv of one non-agentic completion."""
     return _build_argv(
@@ -360,6 +372,7 @@ def _completion_argv(
         tools="",
         permission_mode=None,
         extra_flags=extra_flags,
+        effort=effort,
     )
 
 
@@ -371,6 +384,7 @@ def _task_argv(
     model: str,
     permission_mode: str | None,
     extra_flags: Sequence[str] = (),
+    effort: AIEffort | None = None,
 ) -> list[str]:
     """The argv of one agentic task."""
     return _build_argv(
@@ -381,6 +395,7 @@ def _task_argv(
         tools=None,
         permission_mode=permission_mode,
         extra_flags=extra_flags,
+        effort=effort,
     )
 
 
@@ -531,7 +546,7 @@ def _api_key_settings(api_credentials: WorkspaceAICredentials) -> str:
     )
 
 
-def _end_process_group(process: subprocess.Popen[str]) -> None:
+def end_process_group(process: subprocess.Popen[str]) -> None:
     """Signal ``process``'s whole group with SIGTERM, then SIGKILL, collecting what it printed."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         # macOS answers EPERM for a group whose members have all exited.
@@ -570,7 +585,7 @@ def run_in_own_process_group(
         try:
             stdout, stderr = process.communicate(input_text, timeout=timeout_seconds)
         except BaseException:
-            _end_process_group(process)
+            end_process_group(process)
             raise
     return subprocess.CompletedProcess(list(argv), process.returncode, stdout, stderr)
 
@@ -621,13 +636,11 @@ def claude_p_completion(
     # send the prompt on stdin and the system prompt in a file, so neither is bounded by
     # the OS's limit on one argument's length
     is_prompt_text_outside_argv: bool = False,
-    # claude's MAX_THINKING_TOKENS (0 for no thinking); None leaves it as the environment has it
-    max_thinking_tokens: int | None = None,
+    # --effort, or OFF for thinking turned off; None for the model's default
+    effort: AIEffort | None = None,
 ) -> ClaudeResult:
     """One non-agentic completion. ``system`` is required (see module docstring)."""
-    env = _child_env(strip_mngr_agent_vars, account_dir=account_dir)
-    if max_thinking_tokens is not None:
-        env[_MAX_THINKING_TOKENS] = str(max_thinking_tokens)
+    env = _child_env(strip_mngr_agent_vars, account_dir=account_dir, effort=effort)
     # Isolated cwd: claude -p auto-discovers CLAUDE.md / .claude hooks from the
     # working directory, so a throwaway dir keeps that project context out of the
     # answer. Credentials come from the env, not the cwd, so auth is unaffected.
@@ -643,7 +656,11 @@ def claude_p_completion(
             is_prompt_text_outside_argv=is_prompt_text_outside_argv,
         )
         argv = _completion_argv(
-            placed.prompt, system=placed.system, model=model, extra_flags=placed.flags
+            placed.prompt,
+            system=placed.system,
+            model=model,
+            extra_flags=placed.flags,
+            effort=effort,
         )
         return _run_blocking(
             argv,
@@ -672,6 +689,8 @@ def claude_p_task(
     # send the prompt on stdin and the system texts in files, so none is bounded by the
     # OS's limit on one argument's length
     is_prompt_text_outside_argv: bool = False,
+    # --effort, or OFF for thinking turned off; None for the model's default
+    effort: AIEffort | None = None,
 ) -> ClaudeResult:
     """One agentic task: tools enabled, run in ``cwd`` (by default the current, repo, working dir).
 
@@ -679,7 +698,7 @@ def claude_p_task(
     prompt; pass ``system`` to replace it outright (rare -- you usually want the
     default agent here).
     """
-    env = _child_env(strip_mngr_agent_vars, account_dir=account_dir)
+    env = _child_env(strip_mngr_agent_vars, account_dir=account_dir, effort=effort)
     with tempfile.TemporaryDirectory(prefix="claude_p_files_") as files_dir:
         placed = _place_prompt_text(
             prompt,
@@ -706,6 +725,7 @@ def claude_p_task(
             model=model,
             permission_mode=permission_mode,
             extra_flags=(*settings_flags, *placed.flags),
+            effort=effort,
         )
         return _run_blocking(
             argv,

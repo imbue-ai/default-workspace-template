@@ -11,7 +11,7 @@ from ai_integration.codex_exec import (
     parse_codex_exec_output,
     read_codex_base_url,
 )
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError
 
 _SUCCESS_OUTPUT = """\
@@ -64,7 +64,7 @@ def test_argv_sets_the_reasoning_effort_after_the_model() -> None:
     argv = codex_exec_argv(
         model="gpt-6-luna",
         sandbox_mode=CodexSandboxMode.READ_ONLY,
-        reasoning_effort="low",
+        effort=AIEffort.LOW,
     )
 
     assert argv == [
@@ -87,6 +87,14 @@ def test_argv_sets_the_reasoning_effort_after_the_model() -> None:
     ]
 
 
+def test_argv_spells_effort_off_as_codexs_none() -> None:
+    argv = codex_exec_argv(
+        model="gpt-x", sandbox_mode=CodexSandboxMode.READ_ONLY, effort=AIEffort.OFF
+    )
+
+    assert argv[argv.index("-c") + 1] == 'model_reasoning_effort="none"'
+
+
 def test_argv_sets_no_reasoning_effort_unless_given() -> None:
     argv = codex_exec_argv(model="gpt-x", sandbox_mode=CodexSandboxMode.READ_ONLY)
 
@@ -99,7 +107,7 @@ def test_argv_names_the_endpoint_ahead_of_the_flag_that_drops_the_accounts_confi
     argv = codex_exec_argv(
         model="gpt-6-luna",
         sandbox_mode=CodexSandboxMode.READ_ONLY,
-        reasoning_effort="low",
+        effort=AIEffort.LOW,
         base_url="http://127.0.0.1:4000/v1",
     )
 

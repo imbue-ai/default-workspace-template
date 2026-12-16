@@ -27,6 +27,10 @@ class EmptySystemPromptError(AICallError, ValueError):
     """A completion was given no system prompt to frame it."""
 
 
+class UnknownEffortError(AICallError, ValueError):
+    """A call named an effort that is not one of ``AIEffort``'s values."""
+
+
 class ModelRequiredError(AICallError):
     """The call names no model and its provider has no default one."""
 

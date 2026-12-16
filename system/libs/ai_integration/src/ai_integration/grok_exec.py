@@ -10,7 +10,8 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.claude_p import run_in_own_process_group
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
+from ai_integration.effort import none_spelled_effort_value
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 
 # The sign-in of an account folder, which grok reads and refreshes in place through GROK_AUTH_PATH
@@ -95,7 +96,19 @@ class _GrokResult(BaseModel):
     model_usage: dict[str, object] = Field(default_factory=dict, alias="modelUsage")
 
 
-def grok_completion_argv(*, system_prompt_path: Path, model: str | None) -> list[str]:
+def _effort_arguments(effort: AIEffort | None) -> list[str]:
+    if effort is None:
+        return []
+    return ["--reasoning-effort", none_spelled_effort_value(effort)]
+
+
+def grok_completion_argv(
+    *,
+    system_prompt_path: Path,
+    model: str | None,
+    # None for the model's default effort
+    effort: AIEffort | None = None,
+) -> list[str]:
     """One model turn with no tools and ``system_prompt_path``'s text in place of grok's own prompt; the prompt goes on stdin."""
     return [
         "grok",
@@ -114,10 +127,16 @@ def grok_completion_argv(*, system_prompt_path: Path, model: str | None) -> list
         "--max-turns",
         "1",
         *(["--model", model] if model is not None else []),
+        *_effort_arguments(effort),
     ]
 
 
-def grok_task_argv(*, model: str | None) -> list[str]:
+def grok_task_argv(
+    *,
+    model: str | None,
+    # None for the model's default effort
+    effort: AIEffort | None = None,
+) -> list[str]:
     """A run with grok's default tools, each approved, in the working directory; the prompt goes on stdin."""
     return [
         "grok",
@@ -126,6 +145,7 @@ def grok_task_argv(*, model: str | None) -> list[str]:
         "json",
         "--always-approve",
         *(["--model", model] if model is not None else []),
+        *_effort_arguments(effort),
     ]
 
 
@@ -273,6 +293,7 @@ def grok_complete(
     model: str | None,
     account_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort | None = None,
 ) -> GrokRunOutcome:
     """One tool-less grok turn from an empty directory, ``system`` in place of grok's own prompt and leading the prompt."""
     with tempfile.TemporaryDirectory(prefix="grok_") as scratch:
@@ -282,7 +303,9 @@ def grok_complete(
         working_dir.mkdir()
         # grok 2.0.15 ignored a replaced system prompt on grok-4.7 over Cursor-managed inference, warning on stderr
         return run_grok(
-            grok_completion_argv(system_prompt_path=system_prompt_path, model=model),
+            grok_completion_argv(
+                system_prompt_path=system_prompt_path, model=model, effort=effort
+            ),
             prompt_text=f"{system}\n\n{prompt}",
             account_dir=account_dir,
             working_dir=working_dir,
@@ -298,10 +321,11 @@ def grok_run_task(
     account_dir: Path,
     working_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort | None = None,
 ) -> GrokRunOutcome:
     """One grok task with every tool approved in ``working_dir``, ``instructions`` leading the prompt."""
     return run_grok(
-        grok_task_argv(model=model),
+        grok_task_argv(model=model, effort=effort),
         prompt_text=f"{instructions}\n\n{prompt}" if instructions else prompt,
         account_dir=account_dir,
         working_dir=working_dir,

@@ -126,3 +126,54 @@ def write_grok_sign_in(account_dir: Path) -> Path:
     path.write_text(json.dumps({"cursor::session": {"key": "placeholder-token"}}))
     path.chmod(0o600)
     return path
+
+
+# Stands in for codex app-server on stdio: answers initialize, then model/list with the entries in STUB_CODEX_MODELS.
+# A stub for every codex subcommand starts with it, since it exits once it served app-server.
+STUB_CODEX_APP_SERVER: Final = """
+import json, os, sys
+if sys.argv[1:2] == ["app-server"]:
+    record = os.environ.get("STUB_CODEX_RECORD")
+    if record:
+        with open(record, "a", encoding="utf-8") as f:
+            f.write(json.dumps({
+                "codex_home": os.environ.get("CODEX_HOME"),
+                "has_openai_api_key": "OPENAI_API_KEY" in os.environ,
+            }) + "\\n")
+    models = json.loads(os.environ.get("STUB_CODEX_MODELS", "[]"))
+    error = os.environ.get("STUB_CODEX_MODEL_LIST_ERROR")
+    for line in sys.stdin:
+        message = json.loads(line)
+        if message.get("method") == "initialize":
+            print(json.dumps({"method": "remoteControl/status/changed", "params": {}}), flush=True)
+            print(json.dumps({"id": message["id"], "result": {}}), flush=True)
+        elif message.get("method") == "model/list":
+            answer = (
+                {"error": {"code": -32600, "message": error}}
+                if error
+                else {"result": {"data": models, "nextCursor": None}}
+            )
+            print(json.dumps({"id": message["id"], **answer}), flush=True)
+    sys.exit(0)
+"""
+
+
+def codex_model_entry(
+    model: str,
+    *,
+    efforts: Sequence[str] = ("low", "medium", "high"),
+    is_default: bool = False,
+) -> dict[str, object]:
+    """One ``model/list`` entry of ``model``, shaped as codex lists it."""
+    return {
+        "id": model,
+        "model": model,
+        "displayName": model,
+        "description": "",
+        "hidden": False,
+        "isDefault": is_default,
+        "defaultReasoningEffort": efforts[0],
+        "supportedReasoningEfforts": [
+            {"reasoningEffort": effort, "description": ""} for effort in efforts
+        ],
+    }

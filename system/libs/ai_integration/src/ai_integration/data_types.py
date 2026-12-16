@@ -16,6 +16,18 @@ class AIProvider(StrEnum):
     API_KEY = "api-key"
 
 
+class AIEffort(StrEnum):
+    """How hard the model thinks before it answers, cheapest first; a call runs at the nearest level its provider takes."""
+
+    OFF = "off"
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    XHIGH = "xhigh"
+    MAX = "max"
+
+
 class AIBilling(StrEnum):
     """How a call is paid for."""
 
@@ -99,6 +111,10 @@ class AIResult(BaseModel):
     )
     raw: dict[str, object] = Field(
         description="What the provider's CLI or API returned, verbatim"
+    )
+    effort: AIEffort | None = Field(
+        default=None,
+        description="The effort the call asked the model for, the one passed moved to the nearest level the provider and model take; None for the model's own default",
     )
 
     @model_validator(mode="after")

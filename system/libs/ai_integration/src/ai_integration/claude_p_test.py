@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from ai_integration import claude_p
+from ai_integration.data_types import AIEffort
 from ai_integration.testing import UNREADABLE_INDEX_CONTENTS, write_ai_accounts
 
 
@@ -747,7 +748,7 @@ def _completion_observed_by_claude(
     monkeypatch: pytest.MonkeyPatch,
     *,
     model: str | None = "claude-haiku-4-5",
-    max_thinking_tokens: int | None = None,
+    effort: AIEffort | None = None,
 ) -> dict[str, object]:
     """Run one completion on an account folder, the prompt on stdin; return what the stub claude saw."""
     _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
@@ -759,7 +760,7 @@ def _completion_observed_by_claude(
         account_dir=str(tmp_path / "account"),
         timeout_seconds=8,
         is_prompt_text_outside_argv=True,
-        max_thinking_tokens=max_thinking_tokens,
+        effort=effort,
     )
     return json.loads(result.text)
 
@@ -791,24 +792,67 @@ def test_completion_on_the_accounts_default_model_names_none(
     assert "--model" not in argv
 
 
-def test_completion_leaves_max_thinking_tokens_as_the_environment_has_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("effort", [None, AIEffort.LOW, AIEffort.MAX])
+def test_completion_leaves_thinking_as_the_environment_has_it_unless_effort_is_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, effort: AIEffort | None
 ) -> None:
     monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
 
-    observed = _completion_observed_by_claude(tmp_path, monkeypatch)
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch, effort=effort)
 
     assert observed["max_thinking_tokens"] == "31999"
 
 
-@pytest.mark.parametrize("allowance", [0, 20_000])
-def test_completion_sets_max_thinking_tokens_to_the_allowance(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allowance: int
+def test_completion_at_effort_off_turns_thinking_off_and_names_no_effort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("MAX_THINKING_TOKENS", "31999")
 
     observed = _completion_observed_by_claude(
-        tmp_path, monkeypatch, max_thinking_tokens=allowance
+        tmp_path, monkeypatch, effort=AIEffort.OFF
     )
 
-    assert observed["max_thinking_tokens"] == str(allowance)
+    assert observed["max_thinking_tokens"] == "0"
+    argv = observed["argv"]
+    assert isinstance(argv, list)
+    assert "--effort" not in argv
+
+
+@pytest.mark.parametrize("effort", [AIEffort.LOW, AIEffort.XHIGH, AIEffort.MAX])
+def test_completion_names_the_effort_to_claude(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, effort: AIEffort
+) -> None:
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch, effort=effort)
+
+    argv = observed["argv"]
+    assert isinstance(argv, list)
+    assert argv[argv.index("--effort") + 1] == effort.value
+
+
+def test_completion_naming_no_effort_leaves_the_models_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed = _completion_observed_by_claude(tmp_path, monkeypatch)
+
+    argv = observed["argv"]
+    assert isinstance(argv, list)
+    assert "--effort" not in argv
+
+
+@pytest.mark.parametrize(
+    ("effort", "thinking_tokens"), [(AIEffort.OFF, "0"), (AIEffort.HIGH, None)]
+)
+def test_task_runs_at_the_effort_asked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    effort: AIEffort,
+    thinking_tokens: str | None,
+) -> None:
+    _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
+    monkeypatch.delenv("MAX_THINKING_TOKENS", raising=False)
+
+    result = claude_p.claude_p_task("do work", timeout_seconds=8, effort=effort)
+
+    observed = json.loads(result.text)
+    assert observed["max_thinking_tokens"] == thinking_tokens
+    assert ("--effort" in observed["argv"]) is (effort is not AIEffort.OFF)

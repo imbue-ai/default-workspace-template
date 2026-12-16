@@ -3,7 +3,7 @@
 import contextlib
 import dataclasses
 import tempfile
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never
@@ -24,7 +24,26 @@ from ai_integration.codex_exec import (
     CodexSandboxMode,
     run_codex_exec,
 )
-from ai_integration.data_types import AIBilling, AIProvider, AIResult, AIUsage
+from ai_integration.codex_models import (
+    CODEX_MODEL_PROBE_TIMEOUT_SECONDS,
+    CodexAccountModel,
+    choose_small_codex_model,
+    codex_model_effort_levels,
+    read_codex_account_models,
+)
+from ai_integration.data_types import (
+    AIBilling,
+    AIEffort,
+    AIProvider,
+    AIResult,
+    AIUsage,
+)
+from ai_integration.effort import (
+    EFFORT_LEVELS_BY_ROUTE,
+    EffortRoute,
+    clamp_effort,
+    route_effort,
+)
 from ai_integration.errors import (
     EmptySystemPromptError,
     ModelRequiredError,
@@ -77,6 +96,8 @@ DEFAULT_PI_MODELS: Final[Mapping[str, str]] = MappingProxyType(
         "zai-coding-cn": "glm-5.3",
     }
 )
+# The effort a pi completion naming none runs at
+_PI_COMPLETION_EFFORT: Final = AIEffort.OFF
 
 
 def _default_api_model(provider: AIProvider) -> str:
@@ -98,6 +119,25 @@ def _default_api_model(provider: AIProvider) -> str:
             assert_never(unreachable)
 
 
+def _litellm_effort_route(provider: AIProvider) -> EffortRoute:
+    match provider:
+        case AIProvider.ANTHROPIC:
+            return EffortRoute.LITELLM_ANTHROPIC
+        case AIProvider.OPENAI:
+            return EffortRoute.LITELLM_OPENAI
+        case AIProvider.GOOGLE:
+            return EffortRoute.LITELLM_GEMINI
+        case (
+            AIProvider.GROK
+            | AIProvider.OPENCODE_GO
+            | AIProvider.OPENROUTER
+            | AIProvider.API_KEY
+        ):
+            raise ProviderCallError(f"{provider} is not called through litellm")
+        case _ as unreachable:
+            assert_never(unreachable)
+
+
 def _default_pi_model(provider_id: str) -> str:
     model = DEFAULT_PI_MODELS.get(provider_id)
     if model is None:
@@ -115,6 +155,104 @@ def _pi_provider_id(account: AIAccount, credential: AICredential) -> str:
     return credential.pi_provider_id
 
 
+def _codex_effort(
+    effort: AIEffort | None,
+    models: Sequence[CodexAccountModel],
+    model: str | None,
+) -> AIEffort | None:
+    """The level a codex run on ``model`` asking for ``effort`` runs at: the nearest that model takes, as the account lists it, else codex's."""
+    if effort is None:
+        return None
+    levels = (
+        codex_model_effort_levels(models, model)
+        or EFFORT_LEVELS_BY_ROUTE[EffortRoute.CODEX]
+    )
+    return clamp_effort(effort, levels)
+
+
+def _codex_account_models(
+    account: AIAccount, *, timeout_seconds: float
+) -> tuple[CodexAccountModel, ...]:
+    return read_codex_account_models(
+        account.account_dir,
+        timeout_seconds=min(CODEX_MODEL_PROBE_TIMEOUT_SECONDS, timeout_seconds),
+    )
+
+
+def _complete_on_codex(
+    prompt_text: str,
+    *,
+    model: str | None,
+    effort: AIEffort | None,
+    account: AIAccount,
+    credential: AICredential,
+    timeout_seconds: float,
+) -> AIResult:
+    with tempfile.TemporaryDirectory(prefix="codex_exec_completion_") as isolated_dir:
+        outcome = run_codex_exec(
+            prompt_text,
+            account_dir=account.account_dir,
+            model=model,
+            sandbox_mode=CodexSandboxMode.READ_ONLY,
+            working_dir=Path(isolated_dir),
+            timeout_seconds=timeout_seconds,
+            effort=effort,
+            base_url=credential.api_base,
+        )
+    return ai_result_from_codex(
+        outcome,
+        account=account,
+        model=model,
+        effort=effort,
+        billing=credential.billing,
+    )
+
+
+def _complete_on_chatgpt(
+    prompt_text: str,
+    *,
+    model: str | None,
+    effort: AIEffort | None,
+    account: AIAccount,
+    credential: AICredential,
+    timeout_seconds: float,
+) -> AIResult:
+    """A completion on ``model``, else on the account's newest small model, else on its default; a small model refused falls back to the default."""
+    models = (
+        _codex_account_models(account, timeout_seconds=timeout_seconds)
+        if model is None or effort is not None
+        else ()
+    )
+    small = choose_small_codex_model(models) if model is None else None
+    chosen = model if small is None else small.model
+    try:
+        return _complete_on_codex(
+            prompt_text,
+            model=chosen,
+            effort=_codex_effort(effort, models, chosen),
+            account=account,
+            credential=credential,
+            timeout_seconds=timeout_seconds,
+        )
+    except ProviderCallError as e:
+        if small is None or small.is_default:
+            raise
+        small_failure = e
+    try:
+        return _complete_on_codex(
+            prompt_text,
+            model=None,
+            effort=_codex_effort(effort, models, None),
+            account=account,
+            credential=credential,
+            timeout_seconds=timeout_seconds,
+        )
+    except ProviderCallError as e:
+        raise ProviderCallError(
+            f"{small.model}: {small_failure}; the account's default model: {e}"
+        ) from e
+
+
 def complete_on_account(
     prompt: str,
     *,
@@ -124,6 +262,7 @@ def complete_on_account(
     credential: AICredential,
     timeout_seconds: float,
     litellm_caller: LiteLLMCaller,
+    effort: AIEffort | None,
 ) -> AIResult:
     # pi runs its own coding-agent prompt in place of an empty one
     if not system.strip():
@@ -149,6 +288,10 @@ def complete_on_account(
                     api_key=credential.api_key,
                     api_base=litellm_api_base(account.provider, credential.api_base),
                     timeout_seconds=timeout_seconds,
+                    effort=effort,
+                    effort_levels=EFFORT_LEVELS_BY_ROUTE[
+                        _litellm_effort_route(account.provider)
+                    ],
                 )
             )
             return AIResult(
@@ -160,9 +303,11 @@ def complete_on_account(
                 billing=credential.billing,
                 cost_usd=reply.cost_usd,
                 raw=reply.raw,
+                effort=reply.effort,
             )
         case AICredentialKind.ANTHROPIC_SIGN_IN:
             chosen_model = model or DEFAULT_ANTHROPIC_MODEL
+            claude_effort = route_effort(effort, EffortRoute.CLAUDE)
             with _claude_failures_as_ai_errors():
                 result = claude_p_completion(
                     prompt,
@@ -172,51 +317,62 @@ def complete_on_account(
                     account_dir=str(account.account_dir),
                     timeout_seconds=timeout_seconds,
                     is_prompt_text_outside_argv=True,
+                    effort=claude_effort,
                 )
             return ai_result_from_claude(
-                result, account=account, model=chosen_model, billing=credential.billing
+                result,
+                account=account,
+                model=chosen_model,
+                effort=claude_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.OPENAI_SIGN_IN:
-            with tempfile.TemporaryDirectory(
-                prefix="codex_exec_completion_"
-            ) as isolated_dir:
-                outcome = run_codex_exec(
-                    f"{system}\n\n{prompt}",
-                    account_dir=account.account_dir,
-                    model=model,
-                    sandbox_mode=CodexSandboxMode.READ_ONLY,
-                    working_dir=Path(isolated_dir),
-                    timeout_seconds=timeout_seconds,
-                    base_url=credential.api_base,
-                )
-            return ai_result_from_codex(
-                outcome, account=account, model=model, billing=credential.billing
+            return _complete_on_chatgpt(
+                f"{system}\n\n{prompt}",
+                model=model,
+                effort=effort,
+                account=account,
+                credential=credential,
+                timeout_seconds=timeout_seconds,
             )
         case AICredentialKind.GOOGLE_SIGN_IN:
+            agy_effort = route_effort(effort, EffortRoute.AGY)
             agy_outcome = agy_complete(
                 prompt,
                 system=system,
                 model=model,
                 account_dir=account.account_dir,
                 timeout_seconds=timeout_seconds,
+                effort=agy_effort,
             )
             return ai_result_from_agy(
-                agy_outcome, account=account, model=model, billing=credential.billing
+                agy_outcome,
+                account=account,
+                model=model,
+                effort=agy_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.GROK_SIGN_IN:
+            grok_effort = route_effort(effort, EffortRoute.GROK)
             grok_outcome = grok_complete(
                 prompt,
                 system=system,
                 model=model,
                 account_dir=account.account_dir,
                 timeout_seconds=timeout_seconds,
+                effort=grok_effort,
             )
             return ai_result_from_grok(
-                grok_outcome, account=account, model=model, billing=credential.billing
+                grok_outcome,
+                account=account,
+                model=model,
+                effort=grok_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.PI_KEY:
             provider_id = _pi_provider_id(account, credential)
             chosen_model = model or _default_pi_model(provider_id)
+            pi_effort = route_effort(effort, EffortRoute.PI) or _PI_COMPLETION_EFFORT
             pi_outcome = pi_complete(
                 prompt,
                 system=system,
@@ -224,11 +380,13 @@ def complete_on_account(
                 model=chosen_model,
                 account_dir=account.account_dir,
                 timeout_seconds=timeout_seconds,
+                effort=pi_effort,
             )
             return ai_result_from_pi(
                 pi_outcome,
                 account=account,
                 model=chosen_model,
+                effort=pi_effort,
                 billing=credential.billing,
             )
         case _ as unreachable:
@@ -244,10 +402,12 @@ def run_task_on_account(
     credential: AICredential,
     working_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort | None,
 ) -> AIResult:
     match credential.kind:
         case AICredentialKind.ANTHROPIC_API_KEY | AICredentialKind.ANTHROPIC_SIGN_IN:
             chosen_model = model or DEFAULT_ANTHROPIC_MODEL
+            claude_effort = route_effort(effort, EffortRoute.CLAUDE)
             api_credentials = (
                 WorkspaceAICredentials(
                     api_key=credential.api_key.get_secret_value(),
@@ -268,11 +428,22 @@ def run_task_on_account(
                     cwd=str(working_dir),
                     timeout_seconds=timeout_seconds,
                     is_prompt_text_outside_argv=True,
+                    effort=claude_effort,
                 )
             return ai_result_from_claude(
-                result, account=account, model=chosen_model, billing=credential.billing
+                result,
+                account=account,
+                model=chosen_model,
+                effort=claude_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.OPENAI_API_KEY | AICredentialKind.OPENAI_SIGN_IN:
+            models = (
+                _codex_account_models(account, timeout_seconds=timeout_seconds)
+                if effort is not None
+                else ()
+            )
+            codex_effort = _codex_effort(effort, models, model)
             outcome = run_codex_exec(
                 f"{instructions}\n\n{prompt}" if instructions else prompt,
                 account_dir=account.account_dir,
@@ -280,12 +451,18 @@ def run_task_on_account(
                 sandbox_mode=CODEX_TASK_SANDBOX,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
+                effort=codex_effort,
                 base_url=credential.api_base,
             )
             return ai_result_from_codex(
-                outcome, account=account, model=model, billing=credential.billing
+                outcome,
+                account=account,
+                model=model,
+                effort=codex_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.GOOGLE_SIGN_IN | AICredentialKind.GOOGLE_API_KEY:
+            agy_effort = route_effort(effort, EffortRoute.AGY)
             agy_outcome = agy_run_task(
                 prompt,
                 instructions=instructions,
@@ -295,11 +472,17 @@ def run_task_on_account(
                 gemini_base_url=credential.api_base,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
+                effort=agy_effort,
             )
             return ai_result_from_agy(
-                agy_outcome, account=account, model=model, billing=credential.billing
+                agy_outcome,
+                account=account,
+                model=model,
+                effort=agy_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.GROK_SIGN_IN:
+            grok_effort = route_effort(effort, EffortRoute.GROK)
             grok_outcome = grok_run_task(
                 prompt,
                 instructions=instructions,
@@ -307,13 +490,19 @@ def run_task_on_account(
                 account_dir=account.account_dir,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
+                effort=grok_effort,
             )
             return ai_result_from_grok(
-                grok_outcome, account=account, model=model, billing=credential.billing
+                grok_outcome,
+                account=account,
+                model=model,
+                effort=grok_effort,
+                billing=credential.billing,
             )
         case AICredentialKind.PI_KEY:
             provider_id = _pi_provider_id(account, credential)
             chosen_model = model or _default_pi_model(provider_id)
+            pi_effort = route_effort(effort, EffortRoute.PI)
             pi_outcome = pi_run_task(
                 prompt,
                 instructions=instructions,
@@ -322,11 +511,13 @@ def run_task_on_account(
                 account_dir=account.account_dir,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
+                effort=pi_effort,
             )
             return ai_result_from_pi(
                 pi_outcome,
                 account=account,
                 model=chosen_model,
+                effort=pi_effort,
                 billing=credential.billing,
             )
         case _ as unreachable:
@@ -334,7 +525,12 @@ def run_task_on_account(
 
 
 def ai_result_from_claude(
-    result: ClaudeResult, *, account: AIAccount, model: str, billing: AIBilling
+    result: ClaudeResult,
+    *,
+    account: AIAccount,
+    model: str,
+    effort: AIEffort | None,
+    billing: AIBilling,
 ) -> AIResult:
     """The result of a ``claude -p`` run; its cost counts only when the call is billed per token."""
     return AIResult(
@@ -346,6 +542,7 @@ def ai_result_from_claude(
         billing=billing,
         cost_usd=result.cost_usd if billing is AIBilling.API_KEY else None,
         raw=result.raw,
+        effort=effort,
     )
 
 
@@ -354,6 +551,7 @@ def ai_result_from_codex(
     *,
     account: AIAccount,
     model: str | None,
+    effort: AIEffort | None,
     billing: AIBilling,
 ) -> AIResult:
     """The result of a ``codex exec`` run, which reports no cost."""
@@ -366,11 +564,17 @@ def ai_result_from_codex(
         billing=billing,
         cost_usd=None,
         raw={"events": outcome.events},
+        effort=effort,
     )
 
 
 def ai_result_from_pi(
-    outcome: PiRunOutcome, *, account: AIAccount, model: str, billing: AIBilling
+    outcome: PiRunOutcome,
+    *,
+    account: AIAccount,
+    model: str,
+    effort: AIEffort | None,
+    billing: AIBilling,
 ) -> AIResult:
     """The result of a ``pi`` run; its cost counts only when the call is billed per token."""
     return AIResult(
@@ -382,6 +586,7 @@ def ai_result_from_pi(
         billing=billing,
         cost_usd=outcome.cost_usd if billing is AIBilling.API_KEY else None,
         raw={"events": outcome.events},
+        effort=effort,
     )
 
 
@@ -390,6 +595,7 @@ def ai_result_from_agy(
     *,
     account: AIAccount,
     model: str | None,
+    effort: AIEffort | None,
     billing: AIBilling,
 ) -> AIResult:
     """The result of an ``agy`` run, which reports no cost."""
@@ -402,6 +608,7 @@ def ai_result_from_agy(
         billing=billing,
         cost_usd=None,
         raw=outcome.envelope,
+        effort=effort,
     )
 
 
@@ -410,6 +617,7 @@ def ai_result_from_grok(
     *,
     account: AIAccount,
     model: str | None,
+    effort: AIEffort | None,
     billing: AIBilling,
 ) -> AIResult:
     """The result of a ``grok -p`` run on a sign-in, which has no dollar cost; the model is the one grok reports when the call named none."""
@@ -422,6 +630,7 @@ def ai_result_from_grok(
         billing=billing,
         cost_usd=None,
         raw=outcome.envelope,
+        effort=effort,
     )
 
 

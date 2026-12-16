@@ -16,10 +16,12 @@ from ai_integration.ai_accounts import (
 from ai_integration.claude_p import ANTHROPIC_ENV_SNAPSHOT_PATH
 from ai_integration.data_types import (
     AIAccountListing,
+    AIEffort,
     AIProvider,
     AIProviderListing,
     AIResult,
 )
+from ai_integration.effort import parse_effort
 from ai_integration.errors import AccountAndProviderBothNamedError
 from ai_integration.litellm_call import call_litellm
 
@@ -35,8 +37,13 @@ def complete(
     account: str | None = None,
     provider: AIProvider | str | None = None,
     timeout_seconds: float = DEFAULT_COMPLETION_TIMEOUT_SECONDS,
+    effort: AIEffort | str | None = None,
 ) -> AIResult:
-    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in."""
+    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in.
+
+    ``effort`` runs at the nearest level the provider takes, reported as ``AIResult.effort``; None leaves the model's default.
+    """
+    asked_effort = parse_effort(effort)
     resolved = _resolve_call_account(account, provider)
     credential = read_ai_credential(
         resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
@@ -49,6 +56,7 @@ def complete(
         credential=credential,
         timeout_seconds=timeout_seconds,
         litellm_caller=call_litellm,
+        effort=asked_effort,
     )
 
 
@@ -61,8 +69,13 @@ def run_task(
     provider: AIProvider | str | None = None,
     cwd: Path | str | None = None,
     timeout_seconds: float = DEFAULT_TASK_TIMEOUT_SECONDS,
+    effort: AIEffort | str | None = None,
 ) -> AIResult:
-    """One agentic task with tools and file access in ``cwd``, on the named account, else the named provider's, else the default."""
+    """One agentic task with tools and file access in ``cwd``, on the named account, else the named provider's, else the default.
+
+    ``effort`` runs at the nearest level the provider takes, reported as ``AIResult.effort``; None leaves the model's default.
+    """
+    asked_effort = parse_effort(effort)
     resolved = _resolve_call_account(account, provider)
     credential = read_ai_credential(
         resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH
@@ -75,6 +88,7 @@ def run_task(
         credential=credential,
         working_dir=Path(cwd) if cwd is not None else Path.cwd(),
         timeout_seconds=timeout_seconds,
+        effort=asked_effort,
     )
 
 

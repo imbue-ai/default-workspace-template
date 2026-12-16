@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError
 from ai_integration.grok_exec import (
     grok_completion_argv,
@@ -50,6 +50,21 @@ def test_argv_names_the_model_only_when_given(is_task: bool) -> None:
 
     assert argv("grok-4.6")[-2:] == ["--model", "grok-4.6"]
     assert "--model" not in argv(None)
+
+
+@pytest.mark.parametrize("is_task", [False, True], ids=["completion", "task"])
+def test_argv_names_the_reasoning_effort_only_when_given(is_task: bool) -> None:
+    def argv(effort: AIEffort | None) -> list[str]:
+        if is_task:
+            return grok_task_argv(model=None, effort=effort)
+        return grok_completion_argv(
+            system_prompt_path=Path("/tmp/system-prompt.txt"),
+            model=None,
+            effort=effort,
+        )
+
+    assert argv(AIEffort.LOW)[-2:] == ["--reasoning-effort", "low"]
+    assert "--reasoning-effort" not in argv(None)
 
 
 def test_environment_runs_grok_on_its_home_and_the_accounts_sign_in_alone() -> None:
