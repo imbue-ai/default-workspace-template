@@ -1,0 +1,1 @@
+- Fixed: on a phone, tapping Send keeps the on-screen keyboard open. The tap moved the focus to the button, which closed the keyboard, and the composer opened it again once the message was away.

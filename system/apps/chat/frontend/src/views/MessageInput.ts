@@ -1975,6 +1975,12 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
         }
       }
 
+      /** A press on a send button leaves the focus in the box. Moving it to the button would close a phone's
+       *  on-screen keyboard, and the refocus after the send would open it again. */
+      function keepFocusOnPress(event: MouseEvent): void {
+        event.preventDefault();
+      }
+
       function refocusAfterSend(): void {
         requestAnimationFrame(focusMessageTextarea);
       }
@@ -3014,6 +3020,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                             extra: "message-input-send-button message-input-send-button--switch shrink-0",
                             ...hoverTooltipAttrs(`Switch this chat to ${switchTarget.label} and send`, "above"),
                             "aria-label": "Switch and send",
+                            onmousedown: keepFocusOnPress,
                             onclick: handleSubmit,
                           },
                           [
@@ -3046,6 +3053,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                               "above",
                             ),
                             "aria-label": "Send message",
+                            onmousedown: keepFocusOnPress,
                             onclick: handleSubmit,
                           },
                           isSendPendingAfterDictation

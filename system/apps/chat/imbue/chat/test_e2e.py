@@ -5205,6 +5205,29 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
     )
 
 
+@pytest.mark.timeout(60, func_only=False)
+def test_a_phone_send_leaves_the_focus_in_the_composer(e2e_server: RunningWorkspace, page: Page) -> None:
+    """On a phone, a tap on the send button sends without taking the focus from the composer: moving it to the button
+    would close the on-screen keyboard, only for the composer to raise it again once the message is away."""
+    messenger = e2e_server.chat_state.agent_manager._messenger
+    assert isinstance(messenger, RecordingMngrMessenger)
+    _open_phone_chat_root(page, e2e_server)
+    chat = page.frame_locator(f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]')
+    textarea = chat.locator(".message-input-textbox")
+    textarea.fill("Hello from the phone")
+    textarea.focus()
+    textarea.evaluate(
+        "(box) => { window.__focusLosses = 0; box.addEventListener('blur', () => { window.__focusLosses += 1; }); }"
+    )
+
+    chat.get_by_role("button", name="Send message").click()
+
+    wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, "Hello from the phone")], timeout=10.0)
+    expect(textarea).to_have_value("")
+    expect(textarea).to_be_focused()
+    assert textarea.evaluate("() => window.__focusLosses") == 0
+
+
 def _hold_chat_verb(page: Page, verb: str) -> list[Route]:
     """Keep every POST of ``verb`` from reaching the chat app; the list fills with them as they are sent."""
     held: list[Route] = []
