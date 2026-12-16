@@ -4607,6 +4607,14 @@ def test_resolve_chat_account_binding_names_the_account_a_chat_is_created_on_and
     assert agent_manager.resolve_chat_account_binding(ChatId("agent-7")) is None
 
 
+def test_a_chat_from_before_accounts_and_a_room_have_no_account_binding(agent_manager: AgentManager) -> None:
+    seed_agent_state(agent_manager, "agent-7", name="Chat-2", labels={"display_name": "Chat 2"})
+    seed_agent_state(agent_manager, "agent-8", name="Room-1", labels={"account": "acct-1"}, harness=HarnessType.ROOM)
+
+    assert agent_manager.resolve_chat_account_binding(ChatId("agent-7")) is None
+    assert agent_manager.resolve_chat_account_binding(ChatId("agent-8")) is None
+
+
 def _finished_rename(returncode: int, stderr: str, is_timed_out: bool = False) -> FinishedProcess:
     """A rename subprocess's result, as ``run_local_command_modern_version`` shapes it."""
     return FinishedProcess(
