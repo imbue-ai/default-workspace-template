@@ -1,7 +1,7 @@
 /**
  * The page's state: which view the path names, the latest answer for it, whether the workspace answered, the
- * graphs' spans and the longer histories behind them, the open stop details, the walk of the disk, and the Stop
- * question.
+ * graphs' spans and the longer histories behind them, the open stop details, the walk of the disk, the Stop
+ * question, and the Uninstall question.
  *
  * The page refreshes every few seconds on its own, so the header says nothing while that works and only speaks up
  * when a refresh fails. It polls only while it can be seen: a hidden or minimised window asks for nothing, and
@@ -9,12 +9,17 @@
  * its own, so the interval's refreshes never start a second chain.
  */
 
+import type { StartOutcome } from "@imbue/workspace-ui/src/app_contract";
+
 import {
+  fetchApps,
   fetchDisk,
   fetchHistory,
   fetchStats,
   startDiskScan,
   stopTarget,
+  type AppEntry,
+  type AppsResponse,
   type DiskResponse,
   type HistorySample,
   type LongSpan,
@@ -22,9 +27,9 @@ import {
   type StatsResponse,
   type StopTarget,
 } from "./api";
-import { STOP_WORDS } from "./format";
+import { STOP_WORDS, uninstallRequest } from "./format";
 
-export type View = "overview" | "cpu" | "memory" | "disk";
+export type View = "overview" | "cpu" | "memory" | "disk" | "apps";
 export type ChartKind = "cpu" | "memory";
 
 export const EVERY_MS = 5000;
@@ -32,8 +37,19 @@ export const SCANNING_EVERY_MS = 1500;
 /** How long a longer span's samples are reused before they are read again. */
 export const LONG_HISTORY_MAX_AGE_MS = 60_000;
 
-const VIEWS: Record<string, View> = { "/": "overview", "/cpu": "cpu", "/memory": "memory", "/disk": "disk" };
-export const VIEW_TITLES: Record<Exclude<View, "overview">, string> = { cpu: "CPU", memory: "Memory", disk: "Disk" };
+const VIEWS: Record<string, View> = {
+  "/": "overview",
+  "/cpu": "cpu",
+  "/memory": "memory",
+  "/disk": "disk",
+  "/apps": "apps",
+};
+export const VIEW_TITLES: Record<Exclude<View, "overview">, string> = {
+  cpu: "CPU",
+  memory: "Memory",
+  disk: "Disk",
+  apps: "Apps",
+};
 export const APP_TITLE = "System Monitor";
 
 export function viewOf(pathname: string): View {
@@ -56,21 +72,35 @@ export interface StopQuestion {
   isForced: boolean;
 }
 
+/** An Uninstall button's question while it is up: asked, or handing the removal to a chat. */
+export interface UninstallQuestion {
+  app: AppEntry;
+  phase: "asking" | "starting";
+}
+
 /** What the model needs of the page it runs in; the tests hand it their own. */
 export interface MonitorHost {
   isHidden: () => boolean;
   onVisibilityChange: (listener: () => void) => void;
+  /** Start a chat with ``text`` through the shell (its launcher's primary text action); the shell tells a
+   *  failure itself. */
+  startWithText: (text: string) => Promise<StartOutcome>;
 }
 
-export const DOCUMENT_HOST: MonitorHost = {
-  isHidden: () => document.hidden,
-  onVisibilityChange: (listener) => document.addEventListener("visibilitychange", listener),
-};
+/** The page's own document, with the shell's ``startWithText`` once the page is connected to it. */
+export function documentHost(startWithText: (text: string) => Promise<StartOutcome>): MonitorHost {
+  return {
+    isHidden: () => document.hidden,
+    onVisibilityChange: (listener) => document.addEventListener("visibilitychange", listener),
+    startWithText,
+  };
+}
 
 export class MonitorModel {
   readonly view: View;
   stats: StatsResponse | null = null;
   disk: DiskResponse | null = null;
+  apps: AppsResponse | null = null;
   isOffline = false;
   spans: Record<ChartKind, Span> = { cpu: "10m", memory: "10m" };
   /** Which stops' Details are open, by when they happened, so a refresh never closes one. */
@@ -78,6 +108,7 @@ export class MonitorModel {
   /** A walk asked for whose request has not come back yet. */
   isScanRequested = false;
   stopQuestion: StopQuestion | null = null;
+  uninstallQuestion: UninstallQuestion | null = null;
   private readonly longHistory: Partial<Record<LongSpan, { at: number; samples: HistorySample[] }>> = {};
   private timer: ReturnType<typeof setInterval> | null = null;
   private scanTimer: ReturnType<typeof setTimeout> | null = null;
@@ -85,7 +116,7 @@ export class MonitorModel {
   constructor(
     pathname: string,
     private readonly redraw: () => void,
-    private readonly host: MonitorHost = DOCUMENT_HOST,
+    private readonly host: MonitorHost,
   ) {
     this.view = viewOf(pathname);
   }
@@ -118,6 +149,8 @@ export class MonitorModel {
     try {
       if (this.view === "disk") {
         this.disk = await fetchDisk();
+      } else if (this.view === "apps") {
+        this.apps = await fetchApps();
       } else {
         this.stats = await fetchStats();
         await this.refreshLongHistory();
@@ -215,5 +248,26 @@ export class MonitorModel {
     }
     this.stopQuestion = null;
     await this.refresh();
+  }
+
+  askToUninstall(app: AppEntry): void {
+    this.uninstallQuestion = { app, phase: "asking" };
+  }
+
+  dismissUninstall(): void {
+    if (this.uninstallQuestion?.phase === "starting") return;
+    this.uninstallQuestion = null;
+  }
+
+  /** Hand the removal to a chat: the question stays up until the shell has the chat's window open, or has told why
+   *  it could not. The app leaves the list once the chat has removed it. */
+  async confirmUninstall(): Promise<void> {
+    const question = this.uninstallQuestion;
+    if (question === null || question.phase !== "asking") return;
+    question.phase = "starting";
+    this.redraw();
+    await this.host.startWithText(uninstallRequest(question.app));
+    this.uninstallQuestion = null;
+    this.redraw();
   }
 }

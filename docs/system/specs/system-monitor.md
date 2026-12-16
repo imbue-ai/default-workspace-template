@@ -48,7 +48,7 @@ Facts this design builds on, as of `main` at `2cf9763de7` (2026-10-20).
    A local docker workspace's volume has no quota of its own, so the figures are the laptop's whole disk.
    A cloud machine counts everything the workspace writes against a disk quota that statfs inside cannot see, and the quota or the disk can run out first: used is the quota's usage, free the smaller of the quota's room and the disk's own free space, and total their sum.
    It walks the disk only when the user asks ("See what's using the disk"), reporting when it ran.
-8. The page's views are real paths (`/`, `/cpu`, `/memory`, `/disk`) served by the same page, so the shell restores a window on the view it was on.
+8. The page's views are real paths (`/`, `/cpu`, `/memory`, `/disk`, `/apps`) served by the same page, so the shell restores a window on the view it was on.
    The manifest declares no launch paths: the shell keeps synthesizing `open` at `/`, and the views are reached inside the app, so the launcher does not gain three rows for one app.
 9. The app's own memory sampler thread goes away: both histories come from the sampler's files.
    When the sampler's files are missing or stale, the graphs say there are no readings yet instead of showing an empty line.
@@ -190,11 +190,12 @@ Memory: the 10-minute ring (120 samples) and the per-pid dictionaries, under 100
 
 | Route | Answers |
 |---|---|
-| `GET /`, `/cpu`, `/memory`, `/disk` | the page; its script picks the view from `location.pathname` |
+| `GET /`, `/cpu`, `/memory`, `/disk`, `/apps` | the page; its script picks the view from `location.pathname` |
 | `GET /api/stats` | the overview's reading (section 4.2), shared by every window, taken at most every 4 s |
 | `GET /api/history?span=1h\|24h` | both histories over the span from `history.jsonl`: 1-minute points for an hour, 5-minute means for a day |
 | `GET /api/disk` | the disk's figures, the backups summary, and the last on-demand breakdown with its state |
 | `POST /api/disk/scan` | starts a breakdown unless one is running; answers the state |
+| `GET /api/apps` | the user's apps (registry rows of the `user` priority), each with its memory from the overview reading's Apps row while it runs and its disk: its folder under `system/apps/` (named by its record) and its `data/.apps/<name>/`, from one `du` reused for a minute |
 | `POST /api/stop` | stops what one Stop button names (section 4.6): a chat's agent, a worker, a chat's code helpers or its tests and checks, an app's program, or a browser; 409 with `needs_force` for something in use not forced, 400 for a body that names nothing, else the refusal's status and reason |
 | `GET /_static/<basename>`, `/health`, `/api/schema` | as today |
 
@@ -227,12 +228,15 @@ Each view is drawn from the readings above.
 - **Overview.** Three tiles: CPU as `N% of C cores`, memory as `N% of T`, disk as `N% of T`; the CPU and memory tiles carry 10-minute sparklines, the disk tile a bar.
   Each tile opens its view.
   Then "What's using the workspace": the breakdown rows with CPU and memory columns (no disk column).
+  Under it, "Manage your apps" opens the Apps view.
   Then "Recent events": stops and stretches of the last 24 hours, newest first, each linking to its resource's view.
 - **CPU.** The headline, the usage bar, the process count; a chart with 10 min, 1 h and 24 h spans (10 min from the overview reading, longer from `/api/history`); "What's using the CPU", the groups sorted by share with the note that a chat's share includes what it runs; "Busy stretches" from the events.
   No per-core graphs (the sampler does not read them) and no load average (it does not exist under gVisor).
 - **Memory.** Everything the shipped page shows, with the 90% guard mark on the bar and the chart and the span switch: the headline, the warning note from 80% with its advice, the breakdown with the temporary-files tooltip, and the stops with their Details toggles.
 - **Disk.** The headline and bar from `disk_headroom` (decision 7); then "What's using the disk" with a "See what's using the disk" button that posts to `/api/disk/scan`, polls `/api/disk` while scanning, and then shows the rows with "as of" the scan's time and a button to run it again; then the Backups section.
   A row that lists nothing and holds nothing (Code helpers, Tests and checks, Your apps) is left out of every breakdown until something runs under it.
+- **Apps.** The apps the user built or installed, by display name, each with its icon, description, memory ("Not running" while stopped), disk, and Uninstall; the built-in apps are not listed.
+  Uninstall asks first, then hands the removal to a chat through the shell's `shell:start-with-text` ("Uninstall the <App> app (<name>)."), whose agent removes it with `app-install uninstall`; the app leaves the list once it is gone from the registry.
 
 Under 480 px the tiles stack, each a row with the number on the left and the sparkline on the right, and the breakdown hides its grey hints.
 The header carries no "updated N s ago": as today, it speaks only when a refresh fails.

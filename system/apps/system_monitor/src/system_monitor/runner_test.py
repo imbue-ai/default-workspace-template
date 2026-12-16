@@ -24,7 +24,7 @@ def client() -> FlaskClient:
     return runner.app.test_client()
 
 
-@pytest.mark.parametrize("path", ["/", "/cpu", "/memory", "/disk"])
+@pytest.mark.parametrize("path", ["/", "/cpu", "/memory", "/disk", "/apps"])
 def test_every_view_says_the_page_is_not_built_until_the_bundle_exists_and_then_serves_it(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
 ) -> None:
@@ -288,3 +288,35 @@ def test_a_page_of_another_origin_and_a_header_less_request_off_loopback_are_ref
         headers=CROSS_SITE_FETCH_HEADERS,
     )
     assert cross_site.status_code == 403
+
+
+def test_the_apps_endpoint_lists_the_users_apps_with_their_memory_and_disk(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "data/.state").mkdir(parents=True)
+    (tmp_path / "data/.state/apps.toml").write_text(
+        '[[apps]]\nname = "files"\nprogram = "files"\nsystem = true\n\n'
+        '[[apps]]\nname = "book-tracker"\ndisplay_name = "Book Tracker"\nprogram = "book-tracker"\npriority = "user"\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(runner, "supervised_pids", lambda: {"book-tracker": 7})
+    usage = [{"id": "apps", "items": [{"name": "Book Tracker", "bytes": 300}]}]
+    monkeypatch.setattr(runner, "SNAPSHOT", stats.SharedSnapshot(lambda: {"usage": usage}))
+    monkeypatch.setattr(runner, "APP_DISK", stats.SharedSnapshot(lambda: {"book-tracker": 4096}))
+
+    response = client.get("/api/apps")
+
+    assert response.get_json() == {
+        "apps": [
+            {
+                "name": "book-tracker",
+                "display_name": "Book Tracker",
+                "description": "",
+                "icon": "",
+                "is_running": True,
+                "memory_bytes": 300,
+                "disk_bytes": 4096,
+            }
+        ]
+    }
+    assert response.headers["Cache-Control"] == "no-store"

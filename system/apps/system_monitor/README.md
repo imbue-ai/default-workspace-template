@@ -29,6 +29,12 @@ seconds. The design is `docs/system/specs/system-monitor.md`.
   the venvs, and the rest of the machine's disk), as of when
   it ran; and the state of the backups (read from the backup service's events
   and settings, never by running restic), with a link to that service's README.
+- **Apps** (`/apps`, reached by "Manage your apps" under the overview's
+  breakdown): the apps the user built or installed, each with what it holds
+  in memory while it runs and what its folder and its saved data take on
+  disk (`apps.py`; one `du` reused for a minute), and an Uninstall button
+  that asks first, then starts a chat that removes the app. The built-in
+  apps are not listed.
 
 Moving between views is a plain navigation, so the shell reopens a window on
 the view it was on.

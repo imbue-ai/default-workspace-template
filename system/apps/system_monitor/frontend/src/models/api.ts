@@ -1,7 +1,7 @@
 /**
  * The System Monitor's API (system/apps/system_monitor/src/system_monitor/runner.py), whose shapes are
- * ``data_types.py``'s: the reading every view but the disk polls, the longer graph spans, the disk view's
- * figures, the walk of the disk, and the Stop buttons' request.
+ * ``data_types.py``'s: the reading the overview and the CPU and memory views poll, the longer graph spans, the disk
+ * view's figures, the walk of the disk, the Apps view's list, and the Stop buttons' request.
  */
 
 export interface CpuFigures {
@@ -124,6 +124,21 @@ export interface DiskResponse {
   scan: DiskScan;
 }
 
+/** One app the user built or installed, as the Apps view lists it. */
+export interface AppEntry {
+  name: string;
+  display_name: string;
+  description: string;
+  icon: string;
+  is_running: boolean;
+  memory_bytes: number | null;
+  disk_bytes: number | null;
+}
+
+export interface AppsResponse {
+  apps: AppEntry[];
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) throw new Error(String(response.status));
@@ -138,6 +153,11 @@ export function fetchStats(): Promise<StatsResponse> {
 /** The disk, the backups, and the walk's state; throws when the app cannot be reached or refuses. */
 export function fetchDisk(): Promise<DiskResponse> {
   return getJson<DiskResponse>("/api/disk");
+}
+
+/** The user's apps; throws when the app cannot be reached or refuses. */
+export function fetchApps(): Promise<AppsResponse> {
+  return getJson<AppsResponse>("/api/apps");
 }
 
 /** A longer span of both graphs; none on a refusal. */

@@ -1,0 +1,116 @@
+/**
+ * The Apps view: the apps the user built or installed, what each holds in memory and takes on disk, and an
+ * Uninstall button that hands the app's removal to a chat. The built-in apps are the workspace itself and are not
+ * listed.
+ *
+ * The Tailwind scanner reads utility names from the literals in this file: keep every utility name a contiguous
+ * literal.
+ */
+
+import m from "mithril";
+
+import { Button } from "@imbue/workspace-ui/src/components/Button";
+
+import type { AppEntry, AppsResponse } from "../models/api";
+import { size } from "../models/format";
+import { HINT_CLASS, section } from "./parts";
+
+export interface AppsViewAttrs {
+  apps: AppsResponse | null;
+  onUninstall: (app: AppEntry) => void;
+}
+
+const TABLE_CLASS = "w-full border-collapse type-body tabular-nums";
+const CELL_CLASS = "border-b border-border-subtle py-2 text-left align-middle";
+const HEAD_CLASS = "border-b border-border pb-1.5 text-left type-caption font-normal text-content-subtlest";
+const NUM_CLASS = "w-[88px] text-right whitespace-nowrap max-phone:w-16";
+
+function appIcon(app: AppEntry): m.Children {
+  if (app.icon === "") return m("span", { class: "inline-block size-7 shrink-0 rounded-md bg-surface-sunken" });
+  // An image, so the manifest's SVG is drawn and never run.
+  return m("img", {
+    class: "size-7 shrink-0",
+    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(app.icon)}`,
+    alt: "",
+  });
+}
+
+function appRow(app: AppEntry, onUninstall: (app: AppEntry) => void): m.Vnode {
+  return m("tr", { key: app.name, "data-app": app.name }, [
+    m(
+      "td",
+      { class: CELL_CLASS },
+      m("div", { class: "flex items-center gap-2.5" }, [
+        appIcon(app),
+        m("div", { class: "min-w-0" }, [
+          m("div", { class: "font-medium text-content" }, app.display_name),
+          app.description === ""
+            ? null
+            : m("div", { class: "truncate type-caption text-content-subtle max-phone:hidden" }, app.description),
+        ]),
+      ]),
+    ),
+    m(
+      "td",
+      { class: `${CELL_CLASS} ${NUM_CLASS} text-content-subtle`, "data-memory": "" },
+      app.memory_bytes === null ? "Not running" : size(app.memory_bytes),
+    ),
+    m(
+      "td",
+      { class: `${CELL_CLASS} ${NUM_CLASS} text-content-subtle`, "data-disk": "" },
+      app.disk_bytes === null ? "--" : size(app.disk_bytes),
+    ),
+    m(
+      "td",
+      { class: `${CELL_CLASS} w-px pl-3 text-right` },
+      m(
+        Button,
+        {
+          sm: true,
+          extra: "uninstall-button",
+          "aria-label": `Uninstall ${app.display_name}`,
+          onclick: () => onUninstall(app),
+        },
+        "Uninstall",
+      ),
+    ),
+  ]);
+}
+
+export const AppsView: m.Component<AppsViewAttrs> = {
+  view({ attrs: { apps, onUninstall } }) {
+    return m("div", { class: "view", "data-view": "apps" }, [
+      section({}, [
+        m(
+          "p",
+          { class: `mb-3 ${HINT_CLASS}` },
+          "The apps you built or installed. Memory is what a running app holds now; disk is its files and the data " +
+            "it saved. Built-in apps are not listed.",
+        ),
+        apps === null
+          ? null
+          : apps.apps.length === 0
+            ? m(
+                "p",
+                { class: "apps-empty type-body text-content-subtle" },
+                "You have not built or installed any apps.",
+              )
+            : m("table", { class: `apps-table ${TABLE_CLASS}` }, [
+                m(
+                  "thead",
+                  m("tr", [
+                    m("th", { class: HEAD_CLASS }, "App"),
+                    m("th", { class: `${HEAD_CLASS} ${NUM_CLASS}` }, "Memory"),
+                    m("th", { class: `${HEAD_CLASS} ${NUM_CLASS}` }, "Disk"),
+                    m("th", { class: HEAD_CLASS }, m("span", { class: "sr-only" }, "Actions")),
+                  ]),
+                ),
+                m(
+                  "tbody",
+                  apps.apps.map((app) => appRow(app, onUninstall)),
+                ),
+              ]),
+      ]),
+    ]);
+  },
+};

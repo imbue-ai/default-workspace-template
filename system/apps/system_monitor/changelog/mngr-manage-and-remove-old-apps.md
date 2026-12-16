@@ -1,0 +1,1 @@
+The System Monitor has an Apps view, opened from "Manage your apps" on the overview. It lists the apps you built or installed, with each one's memory while it runs and the disk its files and saved data use. Uninstall asks first, then starts a chat that removes the app, its shortcut and its search entry.

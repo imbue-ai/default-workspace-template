@@ -289,3 +289,23 @@ class HealthResponse(FrozenModel):
     """What the health probe answers."""
 
     status: str = Field(description="Always 'ok'")
+
+
+class AppEntry(FrozenModel):
+    """One app the user built or installed, as the Apps view lists it (``apps.list_apps``)."""
+
+    name: str = Field(description="The app's registered name, which its uninstall takes")
+    display_name: str = Field(description="The name the user knows it by")
+    description: str = Field(description="What it does, from its manifest; empty for none")
+    icon: str = Field(description="Its icon's SVG source; empty for none")
+    is_running: bool = Field(description="Whether its program is running now")
+    memory_bytes: int | None = Field(description="The memory it holds; null while it is not running")
+    disk_bytes: int | None = Field(
+        description="What its folder and its stored data take on disk; null when they could not be measured"
+    )
+
+
+class AppsResponse(FrozenModel):
+    """Everything the Apps view shows."""
+
+    apps: tuple[AppEntry, ...] = Field(description="The user's apps, by display name")
