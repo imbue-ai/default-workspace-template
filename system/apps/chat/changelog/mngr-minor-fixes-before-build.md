@@ -1,0 +1,1 @@
+- Fixed: a suggestion picked while the microphone is in use is now sent. A pick made while dictation was starting, listening or finishing was dropped with nothing to say why. It now ends the dictation as a press of Send does, and goes out after the words heard so far, on a line of its own.

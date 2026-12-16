@@ -55,6 +55,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 
 - `/` and the SPA catch-all: the desktop, built into
   `imbue/system_interface/static/`; `/assets/<path>` for its bundle.
+- On every response, `Origin-Agent-Cluster: ?1` (`documents.py`,
+  `attach_origin_isolation`): a browser that honors it draws the shell in a
+  process of its own, apart from the apps it frames, whose origins are the
+  same site. An app that runs the browser out of graphics memory then
+  degrades inside its own window and leaves the taskbar and window frames
+  alone. A browser decides this from the first document a tab loads on the
+  origin, so the desktop app's proxy and the share gateway send the header on
+  the pages they answer on the shell's origin too.
 - `/api/health`: `{"status", "is_frontend_built"}`, the probe the update
   apply and the preview flow poll.
 - `GET /api/schema`: the OpenAPI document of the shell's routes, built from its
