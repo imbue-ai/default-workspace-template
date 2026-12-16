@@ -7357,8 +7357,8 @@ class AgentManager:
 
     def settle_and_note_first_run_provider_step_shown(self) -> bool:
         """The first run's provider page reports itself on the owner's screen: the step is settled as
-        ``settle_first_run_provider_step`` settles it and, while still owed, noted shown, under one hold of the lock
-        so a provider connected in between cannot pass for one picked on the page. Answers whether it was noted."""
+        ``settle_first_run_provider_step`` settles it and, while still owed, noted shown. Answers whether it was
+        noted."""
         with self._lock:
             has_ended = self._end_unshown_first_run_provider_step_locked()
             is_noted = not has_ended and note_provider_step_shown(self._chat_files_root)
