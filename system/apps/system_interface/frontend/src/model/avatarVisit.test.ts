@@ -249,6 +249,15 @@ describe("AvatarVisit", () => {
     expect(h.draw()).toBeNull();
   });
 
+  it("stops watching once the show only raised a window already on screen, so putting it away and back is no visit", async () => {
+    const h = harness({ shown: ["w-checklist"] });
+    h.visit.expect(CHECKLIST_APPS, Promise.resolve(["w-checklist"]));
+    await settle();
+    h.desktop.shown = [];
+    h.visit.noteDesktop();
+    expect(h.arrive()).toBeNull();
+  });
+
   it("visits a minimized window the show brings on screen, as one that was not on it", () => {
     // Minimized, the window is not among those shown when the show is asked for; it comes as the show restores it.
     const h = harness({ shown: [] });
