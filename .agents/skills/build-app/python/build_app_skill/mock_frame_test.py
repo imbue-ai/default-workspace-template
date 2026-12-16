@@ -21,6 +21,7 @@ from agents_shared.testing import add_linked_worktree
 from app_registration import forward_port
 
 from build_app_skill import mock_frame, scaffold_flask_lib
+from build_app_skill.testing import manifest_without_internal
 
 _APP = "inbox-status"
 _URL = "http://localhost:8081"
@@ -202,13 +203,7 @@ def test_a_sketch_scaffolded_before_its_manifest_declared_it_internal_is_hidden_
     and taking the frame down registers it from that manifest again."""
     registry, lib_dir = _scaffolded_app(tmp_path, monkeypatch)
     manifest = lib_dir / "app.toml"
-    manifest.write_text(
-        "".join(
-            line
-            for line in manifest.read_text().splitlines(keepends=True)
-            if not line.startswith("internal =")
-        )
-    )
+    manifest.write_text(manifest_without_internal(manifest.read_text()))
     forward_port.register_manifest(registry, manifest, _URL)
     assert "internal" not in _row(registry)
     frames = _RecordingFrames()

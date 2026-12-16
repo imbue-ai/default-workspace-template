@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from build_app_skill import app_build, build_record, scaffold_flask_lib
+from build_app_skill.testing import manifest_without_internal
 
 _APP = "inbox-status"
 _WORKER = "build-inbox-status"
@@ -44,12 +45,7 @@ _MANIFEST = Path("system/apps/inbox_status/app.toml")
 _SCAFFOLDED_MANIFEST = scaffold_flask_lib._lib_manifest(
     _APP, "inbox_status", "inbox", "Inbox", None, []
 )
-# The same manifest with no ``internal`` line: what go-real leaves, and what an older scaffold wrote.
-_OPENABLE_MANIFEST = "".join(
-    line
-    for line in _SCAFFOLDED_MANIFEST.splitlines(keepends=True)
-    if not line.startswith("internal =")
-)
+_OPENABLE_MANIFEST = manifest_without_internal(_SCAFFOLDED_MANIFEST)
 
 
 def _git_env() -> dict[str, str]:
