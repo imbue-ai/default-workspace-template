@@ -6,4 +6,4 @@ Give a heading that opens a message 4px of room above it instead of the 20px a h
 
 Stop the backdrop behind the suggestions 2px short of the composer, so the composer's focus ring is no longer washed out and blurred under it.
 
-Set a quote in a message behind a 2px rule in the strong border colour, 4px from its text, which stays in the subtle colour.
+Set a quote in a message behind a 2px rule in the strong border colour, 6px from its text, which stays in the subtle colour.

@@ -210,7 +210,7 @@
 .markdown-content blockquote {
   margin-top: --spacing(3);
   margin-bottom: --spacing(3);
-  padding-left: --spacing(1);
+  padding-left: --spacing(1.5);
   border-left: 2px solid var(--color-border-strong);
   color: var(--color-content-subtle);
 }
