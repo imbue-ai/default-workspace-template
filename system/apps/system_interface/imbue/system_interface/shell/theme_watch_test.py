@@ -10,6 +10,7 @@ from workspace_themes.testing import write_standard_theme
 from workspace_themes.testing import write_test_theme
 
 from imbue.mngr.utils.polling import wait_for
+from imbue.system_interface.file_watch import MUTATION_EVENT_CLASSES
 from imbue.system_interface.shell.theme_watch import ThemeCatalogWatch
 
 
@@ -35,6 +36,20 @@ def test_a_check_tells_the_windows_only_when_the_catalog_changed(tmp_path: Path)
         watch.check_now()
 
         assert changes == [0]
+    finally:
+        watch.stop()
+
+
+def test_every_folder_is_watched_for_mutations_alone(tmp_path: Path) -> None:
+    """So a read under a watched folder wakes nothing."""
+    watch = _watch(tmp_path, [])
+    (tmp_path / "system" / "apps" / "chat").mkdir(parents=True)
+    watch.start()
+    try:
+        assert watch._observer is not None
+        filters = [emitter.watch.event_filter for emitter in watch._observer.emitters]
+        assert len(filters) > 1
+        assert set(filters) == {frozenset(MUTATION_EVENT_CLASSES)}
     finally:
         watch.stop()
 
