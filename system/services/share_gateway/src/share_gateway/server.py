@@ -41,8 +41,8 @@ from share_grants.grants import load_grants
 from share_grants.grants import upgrade_invites_in_file
 from werkzeug.datastructures import Headers
 
-from share_gateway.caddyfile import SHELL_SERVICE_NAME
 from share_gateway.caddyfile import RegisteredApp
+from share_gateway.caddyfile import SHELL_SERVICE_NAME
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
