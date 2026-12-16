@@ -23,7 +23,7 @@ from pathlib import Path
 
 import agent_oom_launch as wrapper
 import pytest
-from ai_integration import agy_exec
+from ai_integration.harnesses.antigravity import runner as agy_runner
 from ai_integration.testing import (
     write_agy_gemini_api_key,
     write_agy_gemini_base_url,
@@ -446,9 +446,9 @@ def _bind_agy_home(agent_home: Path, account_dir: Path, *, is_relative: bool) ->
     """Link ``agent_home``'s agy sign-in to the same path in ``account_dir``, as the
     chat binds an agy agent to its account. The link dangles while the account holds
     no sign-in."""
-    token = agent_home / agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH
+    token = agent_home / agy_runner.AGY_OAUTH_TOKEN_RELATIVE_PATH
     token.parent.mkdir(parents=True)
-    target = account_dir / agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH
+    target = account_dir / agy_runner.AGY_OAUTH_TOKEN_RELATIVE_PATH
     token.symlink_to(os.path.relpath(target, token.parent) if is_relative else target)
 
 
@@ -543,7 +543,7 @@ def test_a_launch_bound_to_an_account_not_on_a_usable_key_is_unchanged(
     never a failed launch), and for every harness but agy."""
     account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
     if key_file_bytes is not None:
-        (account_dir / agy_exec.AGY_GEMINI_API_KEY_FILENAME).write_bytes(key_file_bytes)
+        (account_dir / agy_runner.AGY_GEMINI_API_KEY_FILENAME).write_bytes(key_file_bytes)
     if has_sign_in:
         write_agy_sign_in(account_dir)
 
@@ -610,7 +610,7 @@ def test_agy_on_a_key_whose_endpoint_cannot_be_read_launches_with_a_warning(
     """An endpoint file that is there but unreadable is logged, never a failed launch."""
     account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
     write_agy_gemini_api_key(account_dir, "sk-proxy-key-9164")
-    (account_dir / agy_exec.AGY_GEMINI_BASE_URL_FILENAME).mkdir()
+    (account_dir / agy_runner.AGY_GEMINI_BASE_URL_FILENAME).mkdir()
     monkeypatch.setenv("HOME", str(agent_home))
     monkeypatch.delenv("GOOGLE_GEMINI_BASE_URL", raising=False)
 
@@ -629,17 +629,17 @@ def test_agy_on_a_key_whose_endpoint_cannot_be_read_launches_with_a_warning(
 def test_the_wrappers_gemini_api_key_constants_match_ai_integrations() -> None:
     """The wrapper runs under a plain python3 and cannot import ai_integration, so
     it keeps its own copies of the names agy's key launch depends on."""
-    assert wrapper._AGY_GEMINI_API_KEY_FILENAME == agy_exec.AGY_GEMINI_API_KEY_FILENAME
-    assert wrapper._GEMINI_API_KEY_ENV_VAR == agy_exec.GEMINI_API_KEY_ENV_VAR
+    assert wrapper._AGY_GEMINI_API_KEY_FILENAME == agy_runner.AGY_GEMINI_API_KEY_FILENAME
+    assert wrapper._GEMINI_API_KEY_ENV_VAR == agy_runner.GEMINI_API_KEY_ENV_VAR
     assert (
-        wrapper._AGY_GEMINI_BASE_URL_FILENAME == agy_exec.AGY_GEMINI_BASE_URL_FILENAME
+        wrapper._AGY_GEMINI_BASE_URL_FILENAME == agy_runner.AGY_GEMINI_BASE_URL_FILENAME
     )
-    assert wrapper._GEMINI_BASE_URL_ENV_VAR == agy_exec.GEMINI_BASE_URL_ENV_VAR
+    assert wrapper._GEMINI_BASE_URL_ENV_VAR == agy_runner.GEMINI_BASE_URL_ENV_VAR
     assert wrapper._AGY_GEMINI_KEY_SETTINGS == json.dumps(
-        dict(agy_exec.AGY_GEMINI_KEY_SETTINGS), separators=(",", ":")
+        dict(agy_runner.AGY_GEMINI_KEY_SETTINGS), separators=(",", ":")
     )
     assert wrapper._AGY_OAUTH_TOKEN_RELATIVE_PARTS == (
-        agy_exec.AGY_OAUTH_TOKEN_RELATIVE_PATH.parts
+        agy_runner.AGY_OAUTH_TOKEN_RELATIVE_PATH.parts
     )
 
 

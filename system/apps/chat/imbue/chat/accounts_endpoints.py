@@ -16,7 +16,7 @@ from typing import Final
 
 from ai_integration.account_index import NumberedAccount
 from ai_integration.account_index import numbered_provider
-from ai_integration.agy_exec import read_agy_gemini_api_key
+from ai_integration.harnesses.antigravity.runner import read_agy_gemini_api_key
 from flask import Flask
 from flask import Response
 from flask import request

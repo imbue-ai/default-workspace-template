@@ -6,9 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from ai_integration.claude_p import ClaudeCLIError
-from ai_integration.claude_p import ClaudeCLITimeoutError
-from ai_integration.claude_p import claude_p_completion
+from ai_integration.harnesses.claude.runner import ClaudeCLIError
+from ai_integration.harnesses.claude.runner import ClaudeCLITimeoutError
+from ai_integration.harnesses.claude.runner import claude_p_completion
 from loguru import logger as _loguru_logger
 
 from imbue.chat.harnesses.one_shot import OneShotCompletion

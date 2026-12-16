@@ -13,7 +13,6 @@ from ai_integration.ai_accounts import (
     resolve_anthropic_pin_account,
     resolve_provider_account,
 )
-from ai_integration.claude_p import ANTHROPIC_ENV_SNAPSHOT_PATH
 from ai_integration.data_types import (
     AIAccountListing,
     AIProvider,
@@ -21,6 +20,7 @@ from ai_integration.data_types import (
     AIResult,
 )
 from ai_integration.errors import AccountAndProviderBothNamedError
+from ai_integration.harnesses.claude.runner import ANTHROPIC_ENV_SNAPSHOT_PATH
 from ai_integration.litellm_call import call_litellm
 
 DEFAULT_COMPLETION_TIMEOUT_SECONDS: Final = 300.0

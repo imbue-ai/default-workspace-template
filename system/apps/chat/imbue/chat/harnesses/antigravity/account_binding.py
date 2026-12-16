@@ -14,13 +14,13 @@ import os
 from pathlib import Path
 from typing import Final
 
-from ai_integration.agy_exec import AGY_GEMINI_API_KEY_FILENAME
-from ai_integration.agy_exec import AGY_GEMINI_BASE_URL_FILENAME
-from ai_integration.agy_exec import AGY_GEMINI_KEY_SETTINGS
-from ai_integration.agy_exec import GEMINI_API_KEY_ENV_VAR
-from ai_integration.agy_exec import GEMINI_BASE_URL_ENV_VAR
-from ai_integration.agy_exec import read_agy_gemini_api_key
-from ai_integration.agy_exec import read_agy_gemini_base_url
+from ai_integration.harnesses.antigravity.runner import AGY_GEMINI_API_KEY_FILENAME
+from ai_integration.harnesses.antigravity.runner import AGY_GEMINI_BASE_URL_FILENAME
+from ai_integration.harnesses.antigravity.runner import AGY_GEMINI_KEY_SETTINGS
+from ai_integration.harnesses.antigravity.runner import GEMINI_API_KEY_ENV_VAR
+from ai_integration.harnesses.antigravity.runner import GEMINI_BASE_URL_ENV_VAR
+from ai_integration.harnesses.antigravity.runner import read_agy_gemini_api_key
+from ai_integration.harnesses.antigravity.runner import read_agy_gemini_base_url
 from loguru import logger
 
 from imbue.chat.harnesses.account_binding import CredentialLinkAccountBinding

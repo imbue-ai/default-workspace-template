@@ -22,16 +22,6 @@ from ai_integration.account_index import (
     read_account_index,
 )
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
-from ai_integration.agy_exec import (
-    AGY_OAUTH_TOKEN_RELATIVE_PATH,
-    read_agy_gemini_api_key,
-    read_agy_gemini_base_url,
-)
-from ai_integration.claude_p import (
-    read_workspace_ai_credentials,
-    write_anthropic_env_snapshot,
-)
-from ai_integration.codex_exec import CodexConfigError, read_codex_base_url
 from ai_integration.data_types import (
     AIAccountListing,
     AIBilling,
@@ -43,6 +33,16 @@ from ai_integration.errors import (
     NoUsableAccountError,
     UnsupportedProviderError,
 )
+from ai_integration.harnesses.antigravity.runner import (
+    AGY_OAUTH_TOKEN_RELATIVE_PATH,
+    read_agy_gemini_api_key,
+    read_agy_gemini_base_url,
+)
+from ai_integration.harnesses.claude.runner import (
+    read_workspace_ai_credentials,
+    write_anthropic_env_snapshot,
+)
+from ai_integration.harnesses.codex.runner import CodexConfigError, read_codex_base_url
 
 # The account types code can call; a Grok account is listed but never called.
 SUPPORTED_PROVIDER_BY_LANE: Final[Mapping[str, AIProvider]] = {

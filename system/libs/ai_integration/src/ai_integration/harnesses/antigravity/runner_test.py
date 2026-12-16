@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
-from ai_integration.agy_exec import (
+from ai_integration.data_types import AIUsage
+from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.harnesses.antigravity.runner import (
     AGY_GEMINI_API_KEY_FILENAME,
     agy_completion_argv,
     agy_environment,
@@ -18,8 +20,6 @@ from ai_integration.agy_exec import (
     read_agy_gemini_api_key,
     read_agy_gemini_base_url,
 )
-from ai_integration.data_types import AIUsage
-from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.testing import (
     write_agy_gemini_api_key,
     write_agy_gemini_base_url,

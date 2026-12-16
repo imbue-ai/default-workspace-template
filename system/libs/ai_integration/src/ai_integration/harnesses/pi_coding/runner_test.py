@@ -5,7 +5,7 @@ import pytest
 
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError
-from ai_integration.pi_exec import (
+from ai_integration.harnesses.pi_coding.runner import (
     parse_pi_json_output,
     pi_completion_argv,
     pi_environment,

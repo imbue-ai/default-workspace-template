@@ -13,12 +13,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from ai_integration.codex_exec import CodexConfigError
-from ai_integration.codex_exec import CodexSandboxMode
-from ai_integration.codex_exec import read_codex_base_url
-from ai_integration.codex_exec import run_codex_exec
 from ai_integration.errors import AICallError
 from ai_integration.errors import ProviderTimeoutError
+from ai_integration.harnesses.codex.runner import CodexConfigError
+from ai_integration.harnesses.codex.runner import CodexSandboxMode
+from ai_integration.harnesses.codex.runner import read_codex_base_url
+from ai_integration.harnesses.codex.runner import run_codex_exec
 from loguru import logger as _loguru_logger
 from pydantic import Field
 

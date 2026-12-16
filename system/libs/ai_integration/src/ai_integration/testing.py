@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Final
 
 from ai_integration.account_index import INDEX_VERSION
-from ai_integration.agy_exec import (
+from ai_integration.harnesses.antigravity.runner import (
     AGY_GEMINI_API_KEY_FILENAME,
     AGY_GEMINI_BASE_URL_FILENAME,
 )

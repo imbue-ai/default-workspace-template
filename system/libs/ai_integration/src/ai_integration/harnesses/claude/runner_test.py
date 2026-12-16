@@ -16,12 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from ai_integration import claude_p
+from ai_integration.harnesses.claude import runner
 from ai_integration.testing import UNREADABLE_INDEX_CONTENTS, write_ai_accounts
 
 
 def test_completion_argv_disables_tools_and_sets_system() -> None:
-    argv = claude_p._completion_argv(
+    argv = runner._completion_argv(
         "classify this",
         model="claude-haiku-4-5",
         system="You are a classifier.",
@@ -38,14 +38,14 @@ def test_completion_argv_disables_tools_and_sets_system() -> None:
 
 
 def test_completion_argv_does_not_persist_its_session() -> None:
-    argv = claude_p._completion_argv(
+    argv = runner._completion_argv(
         "classify this", model="claude-haiku-4-5", system="You are a classifier."
     )
     assert "--no-session-persistence" in argv
 
 
 def test_task_argv_keeps_tools_and_sets_permission_mode() -> None:
-    argv = claude_p._task_argv(
+    argv = runner._task_argv(
         "do work",
         model="claude-haiku-4-5",
         system=None,
@@ -60,7 +60,7 @@ def test_task_argv_keeps_tools_and_sets_permission_mode() -> None:
 
 
 def test_task_argv_does_not_persist_its_session() -> None:
-    argv = claude_p._task_argv(
+    argv = runner._task_argv(
         "do work",
         model="claude-haiku-4-5",
         system=None,
@@ -72,10 +72,10 @@ def test_task_argv_does_not_persist_its_session() -> None:
 
 def test_dash_leading_prompt_follows_the_option_terminator() -> None:
     prompt = "---\nname: some-skill\n---\nSummarize this skill."
-    completion = claude_p._completion_argv(
+    completion = runner._completion_argv(
         prompt, model="claude-haiku-4-5", system="You summarize."
     )
-    task = claude_p._task_argv(
+    task = runner._task_argv(
         prompt,
         model="claude-haiku-4-5",
         system=None,
@@ -109,21 +109,21 @@ def test_parse_result_rejects_non_object_payloads() -> None:
     # still possible external output; validation must surface it as ClaudeCLIError
     # rather than letting a non-object reach the field reads.
     for payload in ([1, 2, 3], "a string", 42, None):
-        with pytest.raises(claude_p.ClaudeCLIError, match="expected result shape"):
-            claude_p._parse_result(payload)
+        with pytest.raises(runner.ClaudeCLIError, match="expected result shape"):
+            runner._parse_result(payload)
 
 
 def test_parse_result_rejects_wrong_typed_fields() -> None:
     # A present-but-wrong-typed field is malformed output: a non-string result or
     # a non-numeric cost fails validation rather than being silently accepted.
-    with pytest.raises(claude_p.ClaudeCLIError, match="expected result shape"):
-        claude_p._parse_result(_success_payload(result=123))
-    with pytest.raises(claude_p.ClaudeCLIError, match="expected result shape"):
-        claude_p._parse_result(_success_payload(total_cost_usd="free"))
+    with pytest.raises(runner.ClaudeCLIError, match="expected result shape"):
+        runner._parse_result(_success_payload(result=123))
+    with pytest.raises(runner.ClaudeCLIError, match="expected result shape"):
+        runner._parse_result(_success_payload(total_cost_usd="free"))
 
 
 def test_parse_result_success_extracts_text_cost_and_usage() -> None:
-    result = claude_p._parse_result(_success_payload())
+    result = runner._parse_result(_success_payload())
     assert result.text == "the answer"
     assert result.cost_usd == 0.0123
     assert result.usage.input_tokens == 100
@@ -141,8 +141,8 @@ def test_parse_result_raises_on_error_arm() -> None:
         "total_cost_usd": 0.5,
         "usage": {"input_tokens": 1, "output_tokens": 1},
     }
-    with pytest.raises(claude_p.ClaudeCLIError, match="error_max_turns"):
-        claude_p._parse_result(payload)
+    with pytest.raises(runner.ClaudeCLIError, match="error_max_turns"):
+        runner._parse_result(payload)
 
 
 def test_parse_result_error_arm_tolerates_non_string_errors() -> None:
@@ -156,33 +156,33 @@ def test_parse_result_error_arm_tolerates_non_string_errors() -> None:
         "total_cost_usd": 0.5,
         "usage": {"input_tokens": 1, "output_tokens": 1},
     }
-    with pytest.raises(claude_p.ClaudeCLIError, match="and a string"):
-        claude_p._parse_result(payload)
+    with pytest.raises(runner.ClaudeCLIError, match="and a string"):
+        runner._parse_result(payload)
 
 
 def test_parse_result_raises_when_subtype_not_success() -> None:
     # is_error may be absent/false but a non-success subtype must still raise,
     # rather than be treated as an empty-text success.
-    with pytest.raises(claude_p.ClaudeCLIError):
-        claude_p._parse_result(_success_payload(subtype="error_during_execution"))
+    with pytest.raises(runner.ClaudeCLIError):
+        runner._parse_result(_success_payload(subtype="error_during_execution"))
 
 
 def test_parse_result_raises_on_missing_result_text() -> None:
     payload = _success_payload()
     del payload["result"]
-    with pytest.raises(claude_p.ClaudeCLIError, match="result"):
-        claude_p._parse_result(payload)
+    with pytest.raises(runner.ClaudeCLIError, match="result"):
+        runner._parse_result(payload)
 
 
 def test_parse_result_raises_on_missing_cost() -> None:
     payload = _success_payload()
     del payload["total_cost_usd"]
-    with pytest.raises(claude_p.ClaudeCLIError, match="total_cost_usd"):
-        claude_p._parse_result(payload)
+    with pytest.raises(runner.ClaudeCLIError, match="total_cost_usd"):
+        runner._parse_result(payload)
 
 
 def test_parse_result_defaults_cache_tokens_to_zero() -> None:
-    result = claude_p._parse_result(
+    result = runner._parse_result(
         _success_payload(usage={"input_tokens": 3, "output_tokens": 4})
     )
     assert result.usage.cache_read_tokens == 0
@@ -192,15 +192,15 @@ def test_parse_result_defaults_cache_tokens_to_zero() -> None:
 def test_parse_result_rejects_malformed_usage_tokens() -> None:
     # The usage block is validated too: a non-integer token count is malformed
     # output and raises rather than silently reading as some default.
-    with pytest.raises(claude_p.ClaudeCLIError, match="expected result shape"):
-        claude_p._parse_result(_success_payload(usage={"input_tokens": "lots"}))
+    with pytest.raises(runner.ClaudeCLIError, match="expected result shape"):
+        runner._parse_result(_success_payload(usage={"input_tokens": "lots"}))
 
 
 def test_child_env_unsets_session_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(claude_p._MAIN_CLAUDE_SESSION_ID, "main-session")
+    monkeypatch.setenv(runner._MAIN_CLAUDE_SESSION_ID, "main-session")
     monkeypatch.setenv("MNGR_AGENT_NAME", "lead")
-    env = claude_p._child_env()
-    assert claude_p._MAIN_CLAUDE_SESSION_ID not in env
+    env = runner._child_env()
+    assert runner._MAIN_CLAUDE_SESSION_ID not in env
     # Without the opt-in, the mngr identity vars are left in place.
     assert env.get("MNGR_AGENT_NAME") == "lead"
 
@@ -210,7 +210,7 @@ def test_child_env_strips_mngr_vars_when_requested(
 ) -> None:
     monkeypatch.setenv("MNGR_AGENT_NAME", "lead")
     monkeypatch.setenv("MNGR_AGENT_STATE_DIR", "/tmp/state")
-    env = claude_p._child_env(strip_mngr_agent_vars=True)
+    env = runner._child_env(strip_mngr_agent_vars=True)
     assert "MNGR_AGENT_NAME" not in env
     assert "MNGR_AGENT_STATE_DIR" not in env
     # The real environment is untouched (we only scrub the copy).
@@ -260,7 +260,7 @@ def test_default_account_is_not_read_from_home(
     _make_default_account(tmp_path)
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(tmp_path / "empty-accounts"))
 
-    assert "CLAUDE_CONFIG_DIR" not in claude_p._child_env()
+    assert "CLAUDE_CONFIG_DIR" not in runner._child_env()
 
 
 def test_child_env_keeps_the_agents_own_account(
@@ -271,7 +271,7 @@ def test_child_env_keeps_the_agents_own_account(
     _make_default_account(tmp_path)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/accounts/the-chats-own")
 
-    assert claude_p._child_env()["CLAUDE_CONFIG_DIR"] == "/accounts/the-chats-own"
+    assert runner._child_env()["CLAUDE_CONFIG_DIR"] == "/accounts/the-chats-own"
 
 
 @pytest.mark.parametrize(
@@ -307,7 +307,7 @@ def test_child_env_runs_on_the_default_claude_account(
         codex_account_ids=("acct-codex",),
     )
 
-    assert claude_p._child_env()["CLAUDE_CONFIG_DIR"] == str(accounts / expected)
+    assert runner._child_env()["CLAUDE_CONFIG_DIR"] == str(accounts / expected)
 
 
 def test_child_env_leaves_config_dir_unset_without_an_account(
@@ -317,7 +317,7 @@ def test_child_env_leaves_config_dir_unset_without_an_account(
     _use_accounts_under(tmp_path, monkeypatch)
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
 
-    assert "CLAUDE_CONFIG_DIR" not in claude_p._child_env()
+    assert "CLAUDE_CONFIG_DIR" not in runner._child_env()
 
 
 @pytest.mark.parametrize(
@@ -333,7 +333,7 @@ def test_child_env_leaves_config_dir_unset_for_an_index_it_cannot_read(
     accounts = _write_claude_accounts(tmp_path, ("a1",), mru="a1")
     (accounts / "index.json").write_bytes(contents)
 
-    assert "CLAUDE_CONFIG_DIR" not in claude_p._child_env()
+    assert "CLAUDE_CONFIG_DIR" not in runner._child_env()
 
 
 # Stands in for claude: reports the config dir it was given and whether its stdin is
@@ -346,7 +346,7 @@ print(json.dumps({"subtype": "success", "result": json.dumps(observed), "total_c
 """
 
 _SERVICE_CALL = """
-from ai_integration.claude_p import claude_p_completion
+from ai_integration.harnesses.claude.runner import claude_p_completion
 print(claude_p_completion("hello", system="Answer briefly.").text)
 """
 
@@ -454,7 +454,7 @@ def test_credentials_prefer_snapshot_over_settings(
         "ANTHROPIC_API_KEY=sk-pinned-key\nANTHROPIC_BASE_URL=https://pinned/\n"
     )
 
-    creds = claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path))
+    creds = runner.read_workspace_ai_credentials(_snapshot_path(tmp_path))
 
     assert creds.api_key == "sk-pinned-key"
     assert creds.base_url == "https://pinned/"
@@ -472,7 +472,7 @@ def test_a_snapshotted_key_never_takes_the_settings_base_url(
     snapshot.parent.mkdir(parents=True)
     snapshot.write_text("ANTHROPIC_API_KEY=sk-pinned-key\n")
 
-    creds = claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path))
+    creds = runner.read_workspace_ai_credentials(_snapshot_path(tmp_path))
 
     assert creds.api_key == "sk-pinned-key"
     assert creds.base_url is None
@@ -484,7 +484,7 @@ def test_credentials_fall_back_to_settings_without_snapshot(
     settings = _isolate_credential_sources(tmp_path, monkeypatch)
     settings.write_text('{"env": {"ANTHROPIC_API_KEY": "sk-settings-key"}}')
 
-    creds = claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path))
+    creds = runner.read_workspace_ai_credentials(_snapshot_path(tmp_path))
 
     assert creds.api_key == "sk-settings-key"
     assert creds.base_url is None
@@ -502,7 +502,7 @@ def test_credentials_read_default_claude_dir_without_config_dir_or_account(
         '{"env": {"ANTHROPIC_API_KEY": "sk-default-dir-key"}}'
     )
 
-    creds = claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path))
+    creds = runner.read_workspace_ai_credentials(_snapshot_path(tmp_path))
 
     assert creds.api_key == "sk-default-dir-key"
 
@@ -522,7 +522,7 @@ def test_credentials_read_the_default_account_when_config_dir_env_unset(
     )
 
     assert (
-        claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path)).api_key
+        runner.read_workspace_ai_credentials(_snapshot_path(tmp_path)).api_key
         == "sk-account-key"
     )
 
@@ -537,7 +537,7 @@ def test_credentials_never_take_oauth_token_from_snapshot(
     snapshot.write_text("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-handwritten\n")
 
     assert (
-        claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path)).oauth_token
+        runner.read_workspace_ai_credentials(_snapshot_path(tmp_path)).oauth_token
         is None
     )
 
@@ -552,7 +552,7 @@ def test_write_snapshot_captures_key_and_base_url_only(
         ' "CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-secret"}}'
     )
 
-    written = claude_p.write_anthropic_env_snapshot(_snapshot_path(tmp_path))
+    written = runner.write_anthropic_env_snapshot(_snapshot_path(tmp_path))
 
     snapshot = Path(written)
     assert written == _snapshot_path(tmp_path)
@@ -570,8 +570,8 @@ def test_write_snapshot_raises_without_a_key(
     settings = _isolate_credential_sources(tmp_path, monkeypatch)
     settings.write_text('{"env": {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-secret"}}')
 
-    with pytest.raises(claude_p.ClaudeCLIError, match="nothing to snapshot"):
-        claude_p.write_anthropic_env_snapshot(_snapshot_path(tmp_path))
+    with pytest.raises(runner.ClaudeCLIError, match="nothing to snapshot"):
+        runner.write_anthropic_env_snapshot(_snapshot_path(tmp_path))
     assert not (tmp_path / "data" / ".secrets" / "anthropic.env").exists()
 
 
@@ -579,7 +579,7 @@ def test_snapshot_path_is_the_workspace_secrets_dir_from_any_cwd() -> None:
     """The snapshot never resolves against the caller's cwd: run from a skill or app
     directory, a relative path would put the key in a file git sees, which Claude
     Code then diffs, key included, into the session transcript."""
-    path = claude_p.ANTHROPIC_ENV_SNAPSHOT_PATH
+    path = runner.ANTHROPIC_ENV_SNAPSHOT_PATH
     assert path == "/home/user/workspace/data/.secrets/anthropic.env"
 
 
@@ -588,7 +588,7 @@ def test_child_env_runs_on_the_named_account_over_claude_config_dir(
 ) -> None:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/accounts/chat")
 
-    env = claude_p._child_env(account_dir="/accounts/named")
+    env = runner._child_env(account_dir="/accounts/named")
 
     assert env["CLAUDE_CONFIG_DIR"] == "/accounts/named"
 
@@ -611,7 +611,7 @@ def test_child_env_for_a_named_account_drops_the_process_envs_credentials(
 ) -> None:
     _set_ambient_credentials(monkeypatch)
 
-    env = claude_p._child_env(account_dir="/accounts/named")
+    env = runner._child_env(account_dir="/accounts/named")
 
     assert not set(_AMBIENT_CREDENTIALS) & set(env)
     assert os.environ["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-ambient"
@@ -623,7 +623,7 @@ def test_child_env_without_a_named_account_keeps_the_process_envs_credentials(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     _set_ambient_credentials(monkeypatch)
 
-    env = claude_p._child_env()
+    env = runner._child_env()
 
     assert {name: env[name] for name in _AMBIENT_CREDENTIALS} == _AMBIENT_CREDENTIALS
 
@@ -636,12 +636,12 @@ def test_credentials_of_a_named_account_ignore_the_process_env(
     named_dir = tmp_path / "named"
     named_dir.mkdir()
 
-    named = claude_p.read_workspace_ai_credentials(
+    named = runner.read_workspace_ai_credentials(
         _snapshot_path(tmp_path), account_dir=str(named_dir)
     )
-    unnamed = claude_p.read_workspace_ai_credentials(_snapshot_path(tmp_path))
+    unnamed = runner.read_workspace_ai_credentials(_snapshot_path(tmp_path))
 
-    assert named == claude_p.WorkspaceAICredentials(
+    assert named == runner.WorkspaceAICredentials(
         api_key=None, base_url=None, oauth_token=None
     )
     assert unnamed.api_key == "sk-ant-ambient"
@@ -658,7 +658,7 @@ def test_write_snapshot_of_a_named_account_captures_its_key(
         '{"env": {"ANTHROPIC_API_KEY": "sk-named-key"}}'
     )
 
-    written = claude_p.write_anthropic_env_snapshot(
+    written = runner.write_anthropic_env_snapshot(
         _snapshot_path(tmp_path), account_dir=str(named_dir)
     )
 
@@ -676,7 +676,7 @@ def test_credentials_read_the_named_account_not_claude_config_dir(
         '{"env": {"ANTHROPIC_API_KEY": "sk-named-key"}}'
     )
 
-    creds = claude_p.read_workspace_ai_credentials(
+    creds = runner.read_workspace_ai_credentials(
         _snapshot_path(tmp_path), account_dir=str(named_dir)
     )
 
@@ -716,7 +716,7 @@ def test_task_runs_in_the_given_cwd(
     work_dir = tmp_path / "work"
     work_dir.mkdir()
 
-    result = claude_p.claude_p_task("do work", cwd=str(work_dir), timeout_seconds=8)
+    result = runner.claude_p_task("do work", cwd=str(work_dir), timeout_seconds=8)
 
     assert Path(json.loads(result.text)["cwd"]).resolve() == work_dir.resolve()
 
@@ -726,16 +726,16 @@ def test_a_claude_that_outlives_its_timeout_raises_a_timeout_error(
 ) -> None:
     _put_stub_claude_on_path(tmp_path, monkeypatch, _HANGING_STUB_CLAUDE)
 
-    with pytest.raises(claude_p.ClaudeCLITimeoutError, match="within 1s") as raised:
-        claude_p.claude_p_completion(
+    with pytest.raises(runner.ClaudeCLITimeoutError, match="within 1s") as raised:
+        runner.claude_p_completion(
             "hello", system="Answer briefly.", timeout_seconds=1.0
         )
 
-    assert isinstance(raised.value, claude_p.ClaudeCLIError)
+    assert isinstance(raised.value, runner.ClaudeCLIError)
 
 
 def test_completion_argv_names_no_model_for_the_accounts_default() -> None:
-    argv = claude_p._completion_argv(
+    argv = runner._completion_argv(
         "classify this", model=None, system="You are a classifier."
     )
 
@@ -751,7 +751,7 @@ def _completion_observed_by_claude(
 ) -> dict[str, object]:
     """Run one completion on an account folder, the prompt on stdin; return what the stub claude saw."""
     _put_stub_claude_on_path(tmp_path, monkeypatch, _STUB_CLAUDE_REPORTING_ITS_RUN)
-    result = claude_p.claude_p_completion(
+    result = runner.claude_p_completion(
         "hello",
         system="Answer briefly.",
         model=model,
