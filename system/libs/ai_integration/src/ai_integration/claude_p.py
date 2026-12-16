@@ -75,9 +75,10 @@ _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 _MAX_THINKING_TOKENS = "MAX_THINKING_TOKENS"
 # ``--tools ""`` removes claude's built-in tools only. An account signed in through
 # claude.ai also brings that account's connectors (mail, drive, calendar) as MCP tools,
-# and a headless run calls them unasked. A completion turns off both ways an MCP
-# server reaches it: the flag drops every configured server, the variable the
-# account's connectors.
+# which a headless run could call. A completion sets both switches: the flag drops
+# every MCP server not passed on the command line, the variable turns the claude.ai
+# connectors off. Either alone leaves the session with no MCP tools; both are set so
+# the completion stays tool-less if a claude release changes what one of them covers.
 _NO_CONFIGURED_MCP_SERVERS_FLAG = "--strict-mcp-config"
 _CLAUDEAI_MCP_SERVERS = "ENABLE_CLAUDEAI_MCP_SERVERS"
 # mngr identity vars its own subagent proxy strips; dropping them is defense in
