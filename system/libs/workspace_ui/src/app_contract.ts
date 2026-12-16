@@ -195,8 +195,8 @@ export const SHELL_AVATAR_FLIGHT_TAKEN = "shell:avatar-flight-taken";
  *  that does not know the message never answers) and keeps drawing the character itself. */
 export const AVATAR_FLIGHT_ANSWER_WAIT_MS = 1000;
 
-/** How long after a page asked the shell still takes its ``shell:avatar-flight``: half the page's wait, which leaves the
- *  answer time to reach the page while it still waits. */
+/** How long after a page asked the shell still takes its ``shell:avatar-flight``: half the page's wait, which leaves
+ *  the answer time to reach the page while it still waits. */
 export const AVATAR_FLIGHT_FRESH_MS = AVATAR_FLIGHT_ANSWER_WAIT_MS / 2;
 
 /** Whether a ``shell:avatar-flight`` that says it was asked at ``sentAt`` is still fresh at ``now``: a time, and no
