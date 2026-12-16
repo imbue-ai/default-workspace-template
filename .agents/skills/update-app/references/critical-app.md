@@ -402,6 +402,7 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
    joined by `|`:
 
    ```bash
+   : "${LEASED:?set LEASED to the apps you hold leases on, joined by |}"
    BASE=$(git merge-base HEAD "mngr/update-$SLUG")
    WORK_DIR=$(mngr ls --include "name == \"update-$SLUG\"" --format json \
        | python3 -c 'import sys, json; print(json.load(sys.stdin)["agents"][0]["work_dir"])')
