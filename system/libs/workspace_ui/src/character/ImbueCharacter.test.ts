@@ -4,7 +4,7 @@ import { drawnBody, drawnShadow, paintCount } from "../testing/canvas";
 import { mountView, unmountViews } from "../testing/mount";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readInk } from "./characterView";
+import { type Reach, readInk, SHADOW_REACH } from "./characterView";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter, type ImbueCharacterAttrs } from "./ImbueCharacter";
 
 /** A media query whose answer a test sets. */
@@ -41,6 +41,46 @@ function setReducedMotion(isReduced: boolean): (isNowReduced: boolean) => void {
     query.matches = isNowReduced;
     for (const listener of [...query.listeners]) listener();
   };
+}
+
+/** jsdom lays nothing out, so its ResizeObserver never reports; this one reports the width a test lays the character
+ *  out at, as the browser's would. Stub it before mounting. */
+function layOutAt(): (width: number) => void {
+  const watched: { observer: ResizeObserver; callback: ResizeObserverCallback; targets: Element[] }[] = [];
+  class ReportingResizeObserver {
+    private readonly targets: Element[] = [];
+    constructor(callback: ResizeObserverCallback) {
+      watched.push({ observer: this as unknown as ResizeObserver, callback, targets: this.targets });
+    }
+    observe(target: Element): void {
+      this.targets.push(target);
+    }
+    unobserve(): void {}
+    disconnect(): void {
+      this.targets.length = 0;
+    }
+  }
+  vi.stubGlobal("ResizeObserver", ReportingResizeObserver);
+  return (width) => {
+    for (const { observer, callback, targets } of watched) {
+      if (targets.length === 0) continue;
+      const entries = targets.map((target) => ({ target, contentRect: { width, height: width } }));
+      callback(entries as unknown as ResizeObserverEntry[], observer);
+    }
+  };
+}
+
+/** The backing store, in device pixels, a canvas covering `reach` needs at `pxPerRadius`. */
+function backingFor(reach: Reach, pxPerRadius: number): { width: number; height: number } {
+  return {
+    width: Math.ceil((reach.right - reach.left) * pxPerRadius),
+    height: Math.ceil((reach.bottom - reach.top) * pxPerRadius),
+  };
+}
+
+function backingOf(canvas: Element | null): { width: number; height: number } {
+  const { width, height } = canvas as HTMLCanvasElement;
+  return { width, height };
 }
 
 /** Let the rAF loop run: the polyfill schedules on timers, and the rig reads a
@@ -118,6 +158,18 @@ describe("the character", () => {
     const flat = render({ shadow: false });
     await runFrames(2);
     expect(flat.querySelector("[data-character-shadow]")).toBeNull();
+  });
+
+  it("sizes a shadow that comes after it was laid out", async () => {
+    const reportWidth = layOutAt();
+    let shadow = false;
+    const root = mountView(() => m(ImbueCharacter, { size: 100, mood: "idle", shadow }));
+    reportWidth(100);
+    shadow = true;
+    m.redraw.sync();
+    await runFrames(2);
+    // 100 CSS px across two radii, at one device pixel to a CSS pixel.
+    expect(backingOf(root.querySelector("[data-character-shadow]"))).toEqual(backingFor(SHADOW_REACH, 50));
   });
 
   it("stops animating when it goes away", async () => {

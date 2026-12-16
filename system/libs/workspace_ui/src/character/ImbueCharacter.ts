@@ -259,11 +259,14 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
         if (!reducedMotion.matches) run();
       }
       // A colour told, or the shadow come or gone, changes the ink where no transition may report it: a canvas
-      // just made has no colour to transition from.
-      if (vnode.attrs.color !== toldColor || (vnode.attrs.shadow !== false) !== hasShadow) {
+      // just made has no colour to transition from, nor a size.
+      const nextHasShadow = vnode.attrs.shadow !== false;
+      if (vnode.attrs.color !== toldColor || nextHasShadow !== hasShadow) {
+        const isShadowChanged = nextHasShadow !== hasShadow;
         toldColor = vnode.attrs.color;
-        hasShadow = vnode.attrs.shadow !== false;
+        hasShadow = nextHasShadow;
         refreshInk(root);
+        if (isShadowChanged) fit();
       }
     },
 
