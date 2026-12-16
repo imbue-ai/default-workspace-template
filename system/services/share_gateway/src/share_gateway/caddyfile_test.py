@@ -336,6 +336,38 @@ def test_caddyfile_hardens_every_response_including_the_error_path() -> None:
     assert rendered.count("Content-Security-Policy") == 1
 
 
+def _origin_isolation_block(matcher_name: str, indent: str) -> str:
+    return "\n".join(
+        f"{indent}{line}"
+        for line in (
+            f"@{matcher_name} host system_interface-aaaa1111.{_DOMAIN}",
+            f"header @{matcher_name} {{",
+            '    Origin-Agent-Cluster "?1"',
+            "    defer",
+            "}",
+        )
+    )
+
+
+def test_caddyfile_asks_for_the_shells_origin_to_be_isolated_including_on_the_error_path() -> None:
+    rendered = _render()
+
+    assert _origin_isolation_block("isolated_origin", "    ") in rendered
+    # handle_errors runs a handler chain of its own, and its 502 loading page can be the first document a tab
+    # loads on the shell's origin, which is the one a browser decides from.
+    error_block_start = rendered.index("handle_errors 502 {")
+    error_block_end = rendered.index("rewrite * /_auth/loading", error_block_start)
+    assert _origin_isolation_block("isolated_origin_error", "        ") in rendered[error_block_start:error_block_end]
+    # Only the shell's origin asks: the apps stay together.
+    assert rendered.count("Origin-Agent-Cluster") == 2
+
+
+def test_caddyfile_asks_for_no_isolation_while_the_shell_is_unregistered() -> None:
+    rendered = _render(apps_toml=_APPS_TOML.replace('name = "system_interface"', 'name = "not-the-shell"'))
+
+    assert "Origin-Agent-Cluster" not in rendered
+
+
 def test_caddyfile_writes_a_bounded_access_log_without_headers_or_query_strings() -> None:
     rendered = _render()
 

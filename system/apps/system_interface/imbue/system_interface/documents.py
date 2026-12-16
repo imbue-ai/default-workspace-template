@@ -4,6 +4,7 @@ import html
 import re
 from typing import Final
 
+from flask import Flask
 from flask import Response
 
 # Stamped on every document response so a caller can tell the real app from
@@ -12,6 +13,29 @@ from flask import Response
 FRONTEND_BUILT_HEADER: Final[str] = "X-Frontend-Built"
 
 BASE_PATH_META_NAME: Final[str] = "system-interface-base-path"
+
+ORIGIN_AGENT_CLUSTER_HEADER: Final[str] = "Origin-Agent-Cluster"
+_ORIGIN_KEYED_AGENT_CLUSTER: Final[str] = "?1"
+
+
+def attach_origin_isolation(application: Flask) -> None:
+    """Have every response of the shell ask the browser to keep the shell's origin in a process of its own.
+
+    The shell frames every app, and the apps' origins are the same site as its own, so by default a browser
+    draws them all in one process with one graphics memory budget: an app that exhausts it leaves the shell's
+    own taskbar and window frames undrawn. A browser that honors ``Origin-Agent-Cluster: ?1`` gives the shell's
+    origin a process, and so a budget, of its own, and each app's frame then gets its own budget too.
+
+    A browser settles this from the first document a tab loads on the origin and keeps it for the tab's life,
+    so the header goes on every response, not on the desktop document alone, and whatever else answers on
+    the shell's origin (the desktop app's proxy, the share gateway) sends it too.
+    """
+
+    def _stamp(response: Response) -> Response:
+        response.headers[ORIGIN_AGENT_CLUSTER_HEADER] = _ORIGIN_KEYED_AGENT_CLUSTER
+        return response
+
+    application.after_request(_stamp)
 
 
 def html_response(html_content: str, status_code: int = 200) -> Response:

@@ -252,6 +252,45 @@ def build_frame_ancestors_policy(workspace_domain: str, chrome_origin: str) -> s
     return " ".join(sources)
 
 
+# The service whose pages frame every other service's: the workspace's shell.
+_SHELL_SERVICE_NAME = "system_interface"
+
+
+def render_origin_isolation(
+    apps: Sequence[RegisteredApp],
+    workspace_domain: str,
+    # Unique per route list: a named matcher is defined once per list.
+    matcher_name: str,
+    indent: str,
+) -> str:
+    """The ``header`` block that has every response on the shell's origin ask for a process of its own.
+
+    The shell frames every app, and the apps' origins are the same site as its own, so by default a browser
+    draws them all in one process with one graphics memory budget: an app that exhausts it leaves the shell's
+    own taskbar and window frames undrawn. ``Origin-Agent-Cluster: ?1`` asks the browser to give the shell's
+    origin a process, and so a budget, of its own.
+
+    A browser settles this from the first document a tab loads on the origin, which can be one of caddy's own
+    answers (the loading page, a refusal of the auth step) rather than the shell's. So the header is set
+    here, for every response on that origin, and once per route list like the hardening headers. Deferred, so
+    the value the shell itself sends is replaced rather than sent twice: two values do not parse as the
+    header's one boolean. Nothing is rendered while the shell is not registered.
+    """
+    shell = next((app for app in apps if app.name == _SHELL_SERVICE_NAME), None)
+    if shell is None:
+        return ""
+    lines = [
+        "# The shell's origin asks browsers for a process of its own, apart from",
+        "# the apps it frames.",
+        f"@{matcher_name} host {shell.label}.{workspace_domain}",
+        f"header @{matcher_name} {{",
+        '    Origin-Agent-Cluster "?1"',
+        "    defer",
+        "}",
+    ]
+    return "".join(f"{indent}{line}\n" for line in lines) + "\n"
+
+
 # One year, the value scanners (and the browser preload lists) expect.
 _HSTS_MAX_AGE_SECONDS = 31_536_000
 
@@ -366,6 +405,8 @@ def render_caddyfile(
     web_client_access = render_web_client_access(workspace_domain, apps, auth_label, chrome_origin)
     compression = render_compression(indent="    ")
     error_hardening_headers = _render_hardening_headers(indent="        ")
+    site_origin_isolation = render_origin_isolation(apps, workspace_domain, "isolated_origin", indent="    ")
+    error_origin_isolation = render_origin_isolation(apps, workspace_domain, "isolated_origin_error", indent="        ")
 
     service_blocks = [render_service_route(app, workspace_domain) for app in sorted(apps, key=_name_of)]
 
@@ -442,6 +483,7 @@ https://*.{workspace_domain}:{https_port} {{
 
 {site_hardening_headers}
 
+{site_origin_isolation}\
     # Health probe, reachable at EVERY workspace origin (not just the auth
     # label) and never auth-gated, so the chrome can probe a workspace it has
     # any origin for. The gateway applies CORS for the chrome origin itself.
@@ -457,6 +499,7 @@ https://*.{workspace_domain}:{https_port} {{
     # and passes through as it does locally.
     handle_errors 502 {{
 {error_hardening_headers}
+{error_origin_isolation}\
         rewrite * /_auth/loading
         reverse_proxy {gateway_backend}
     }}
