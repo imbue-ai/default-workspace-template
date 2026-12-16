@@ -2,7 +2,6 @@
 
 import contextlib
 import dataclasses
-import tempfile
 from collections.abc import Generator, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -21,7 +20,7 @@ from ai_integration.claude_p import (
 from ai_integration.codex_exec import (
     CODEX_TASK_SANDBOX,
     CodexExecOutcome,
-    CodexSandboxMode,
+    run_codex_completion,
     run_codex_exec,
 )
 from ai_integration.data_types import AIBilling, AIProvider, AIResult, AIUsage
@@ -171,18 +170,14 @@ def complete_on_account(
                 result, account=account, model=chosen_model, billing=credential.billing
             )
         case AICredentialKind.OPENAI_SIGN_IN:
-            with tempfile.TemporaryDirectory(
-                prefix="codex_exec_completion_"
-            ) as isolated_dir:
-                outcome = run_codex_exec(
-                    f"{system}\n\n{prompt}",
-                    account_dir=account.account_dir,
-                    model=model,
-                    sandbox_mode=CodexSandboxMode.READ_ONLY,
-                    working_dir=Path(isolated_dir),
-                    timeout_seconds=timeout_seconds,
-                    base_url=credential.api_base,
-                )
+            outcome = run_codex_completion(
+                prompt,
+                system=system,
+                account_dir=account.account_dir,
+                model=model,
+                timeout_seconds=timeout_seconds,
+                base_url=credential.api_base,
+            )
             return ai_result_from_codex(
                 outcome, account=account, model=model, billing=credential.billing
             )
