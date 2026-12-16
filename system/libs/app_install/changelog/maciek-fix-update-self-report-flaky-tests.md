@@ -1,1 +1,0 @@
-The dev-repository and publishing end-to-end tests have a 60-second time limit instead of the suite's 10 seconds, as the linking tests do: each links, splits and pushes an app's history with real git, which runs several times slower in a busy workspace than on a laptop.
