@@ -10,6 +10,8 @@ workspace's venv is being rebuilt. It does not read the schedules itself: each t
 moment it next has work by the library's own schedule code (``Runner._record_next_due``), and this script skips the
 minutes before that moment. It runs the tick anyway when:
 
+- that moment is more than ``NEXT_DUE_CEILING`` ahead, which only a clock set back since the tick can make it;
+
 - something the tick reads is newer than that file: a definition under ``system/routines/`` or
   ``system/apps/*/routines/``, a directory that lists them, a routine's state, or the zone files the schedules'
   local time comes from;
@@ -26,6 +28,8 @@ import sys
 from collections.abc import Sequence
 
 NOTHING_TO_DO_EXIT_CODE = 3
+# The runner's own ceiling on how far ahead it records its next work (``routines.runner.NEXT_DUE_CEILING``).
+NEXT_DUE_CEILING = datetime.timedelta(minutes=15)
 ZONE_PATHS = ("/etc/timezone", "/etc/localtime")
 
 _STATE_DIR = "data/.state/routines"
@@ -68,8 +72,8 @@ def _watched_paths(repo_root: str, zone_paths: Sequence[str]) -> list[str]:
 
 
 def is_tick_needed(repo_root: str, now: datetime.datetime, zone_paths: Sequence[str] = ZONE_PATHS) -> bool:
-    """True unless the last tick's next due moment is still ahead, nothing it read has changed since, today's
-    housekeeping is done and no update pause is on file."""
+    """True unless the last tick's next due moment is still ahead, by no more than the ceiling, nothing it read has
+    changed since, today's housekeeping is done and no update pause is on file."""
     state_dir = os.path.join(repo_root, _STATE_DIR)
     if os.path.lexists(os.path.join(state_dir, _UPDATE_PAUSE_FILENAME)):
         return True
@@ -87,7 +91,10 @@ def is_tick_needed(repo_root: str, now: datetime.datetime, zone_paths: Sequence[
     written_ns = os.stat(next_due_path).st_mtime_ns
     record = _read_json(next_due_path)
     next_due = record.get("next_due") if isinstance(record, dict) else None
-    if not isinstance(next_due, str) or now >= datetime.datetime.fromisoformat(next_due):
+    if not isinstance(next_due, str):
+        return True
+    moment = datetime.datetime.fromisoformat(next_due)
+    if now >= moment or moment - now > NEXT_DUE_CEILING:
         return True
     return any(_modified_ns(path) > written_ns for path in _watched_paths(repo_root, zone_paths))
 

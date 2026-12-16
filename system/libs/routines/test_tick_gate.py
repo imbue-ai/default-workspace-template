@@ -94,6 +94,16 @@ def test_with_no_routine_on_the_tick_runs_again_after_the_ceiling(
     assert _is_needed(paths, clock, zone_file)
 
 
+def test_a_clock_set_back_past_the_ceiling_needs_the_tick(
+    runner: Runner, paths: RoutinesPaths, clock: FakeClock, zone_file: Path
+) -> None:
+    runner.tick()
+
+    clock.advance(-timedelta(minutes=1))
+
+    assert _is_needed(paths, clock, zone_file)
+
+
 def test_a_routine_on_needs_the_tick_from_its_due_moment(
     runner: Runner, paths: RoutinesPaths, states: FileStateStore, clock: FakeClock, zone_file: Path
 ) -> None:
