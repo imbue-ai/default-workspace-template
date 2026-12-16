@@ -221,7 +221,6 @@ def _write_house_and_record(paths: RoutinesPaths, next_due: str) -> None:
     paths.state_dir.mkdir(parents=True, exist_ok=True)
     paths.housekeeping_path.write_text(json.dumps({"date": today.strftime("%Y-%m-%d")}) + "\n")
     _set_back(paths.housekeeping_path)
-    _set_back(paths.state_dir)
     paths.next_due_path.write_text(json.dumps({"next_due": next_due}) + "\n")
 
 
