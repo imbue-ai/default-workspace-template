@@ -16,6 +16,8 @@ dependencies = [
     "onboarding-activity",
     # The scaffold's --start has supervisord pick up the new program and reads its state.
     "supervisord-client",
+    # go-real takes `internal` off the app's manifest, keeping the rest of it as written.
+    "tomlkit>=0.12",
     "workspace-layout",
     "workspace-scripts",
 ]

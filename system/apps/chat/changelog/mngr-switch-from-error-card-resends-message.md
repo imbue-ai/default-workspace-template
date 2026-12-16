@@ -1,0 +1,1 @@
+"Switch to another provider" on a failed turn's card (and "Sign in again", when the chat's own account is gone) now moves the chat as soon as an account is picked, so nothing has to be typed to get it going again. A rebind, or a switch off a signed-out account, happens at once; a handoff still asks first, and its dialog now says the new agent picks up where the chat stopped.
