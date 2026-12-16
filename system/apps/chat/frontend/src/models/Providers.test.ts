@@ -14,12 +14,14 @@ import m from "mithril";
 import { FIRST_RUN_EXIT_COVER_MS } from "@imbue/workspace-ui/src/embed";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
+  clearFlow,
   closeProviderChooser,
   finishFirstRunProviderStep,
   noteFirstRunProviderStepShown,
   getAccounts,
   getFlow,
   isProviderChooserOpen,
+  loadAccounts,
   loadAccountsWithRetry,
   onFirstRunProviderStepDoneElsewhere,
   openProviderChooser,
@@ -382,6 +384,57 @@ describe("the provider chooser's hooks", () => {
     closeProviderChooser();
     expect(onDismissed).not.toHaveBeenCalled();
     expect(onSignedIn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a chooser waiting on a first account, when one is signed in elsewhere", () => {
+  const NO_ACCOUNTS_BODY = { accounts: [], mru: null, default: null };
+
+  beforeEach(async () => {
+    mockRequest.mockReset();
+    clearFlow();
+    mockRequest.mockResolvedValueOnce(NO_ACCOUNTS_BODY);
+    await loadAccounts();
+  });
+
+  afterEach(() => {
+    closeProviderChooser();
+    clearFlow();
+  });
+
+  it("ends on that account, as its own sign-in would, rather than offering to sign it in again", async () => {
+    const onSignedIn = vi.fn();
+    const onDismissed = vi.fn();
+    openProviderChooser({ onSignedIn, onDismissed });
+    mockRequest.mockResolvedValueOnce(ACCOUNTS_BODY);
+
+    await loadAccounts();
+
+    expect(isProviderChooserOpen()).toBe(false);
+    expect(onSignedIn).toHaveBeenCalledWith("acct-1");
+    expect(onDismissed).not.toHaveBeenCalled();
+  });
+
+  it("stays open when it was opened to add a provider, not to pick one", async () => {
+    openProviderChooser();
+    mockRequest.mockResolvedValueOnce(ACCOUNTS_BODY);
+
+    await loadAccounts();
+
+    expect(isProviderChooserOpen()).toBe(true);
+  });
+
+  it("leaves a sign-in under way in the chooser to finish on its own account", async () => {
+    const onSignedIn = vi.fn();
+    openProviderChooser({ onSignedIn });
+    mockRequest.mockResolvedValueOnce({ flow_id: "flow-api-key", shape: "paste", url: null, code: null });
+    await startFlow("anthropic", "api_key");
+    mockRequest.mockResolvedValueOnce(ACCOUNTS_BODY);
+
+    await loadAccounts();
+
+    expect(isProviderChooserOpen()).toBe(true);
+    expect(onSignedIn).not.toHaveBeenCalled();
   });
 });
 

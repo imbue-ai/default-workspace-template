@@ -289,12 +289,24 @@ export async function loadAccounts(): Promise<void> {
     method: "GET",
     url: apiUrl("/api/accounts"),
   });
+  const hadNoAccount = accountsLoaded && accounts.length === 0;
   accounts = body.accounts;
   mru = body.mru;
   defaultAccountId = body.default;
   noteFirstRunProviderStep(body.is_first_run_provider_step_pending === true);
   accountsLoaded = true;
   markAccountsLoaded();
+  if (hadNoAccount) takeAccountSignedInElsewhere();
+}
+
+/** A chooser waiting on a first account ends on one signed in outside it (the first run's provider page, another chat,
+ *  another device), as its own sign-in would: listed beside "Sign in again", it read as asking for a sign-in still. A
+ *  sign-in under way or finished in the chooser itself is left to settle on its own account. */
+function takeAccountSignedInElsewhere(): void {
+  if (!chooserOpen || chooserOnSignedIn === null) return;
+  if (flow !== null && flow.status.state !== "failed") return;
+  const landed = getSelectedAccount();
+  if (landed !== null) pickAccount(landed.id);
 }
 
 /** Run `load` until it succeeds, waiting out a backoff delay after each failure. With

@@ -3258,6 +3258,30 @@ def test_a_new_chat_with_nothing_signed_in_offers_the_provider_chooser_over_the_
 
 
 @pytest.mark.timeout(120, func_only=False)
+def test_the_provider_chooser_over_a_new_chat_ends_on_an_account_signed_in_elsewhere(
+    tmp_path: Path, page: Page
+) -> None:
+    """A sign-in finished outside the chooser waiting on it (the first run's provider page, another chat, another
+    device) ends the chooser as its own would: it goes, and the chat waiting on an account starts on that one,
+    rather than listing it beside "Sign in again" with the chat still waiting."""
+    with _running_e2e_server(tmp_path, is_account_signed_in=False) as server:
+        chat_frame = _start_new_chat(page, server)
+        chooser = _chat_root(page).locator('[data-e2e="provider-chooser"]')
+        expect(chooser).to_be_visible(timeout=15000)
+        expect(chooser).not_to_contain_text("Loading providers", timeout=15000)
+        (awaiting,) = server.chat_state.agent_manager.get_provisional_chats()
+
+        account_id = _connect_account(server, "anthropic", "Anthropic")
+
+        expect(chooser).to_have_count(0, timeout=15000)
+        expect(chat_frame.locator(".message-input-no-provider")).to_have_count(0)
+        expect(chat_frame.locator(".message-input-textbox")).to_be_editable(timeout=15000)
+        provisional = server.chat_state.agent_manager.get_provisional_chat(awaiting.chat_id)
+        assert provisional is not None
+        assert provisional.account_id == account_id
+
+
+@pytest.mark.timeout(120, func_only=False)
 def test_the_new_chat_button_starts_on_a_signed_in_account_once_the_most_recent_one_is_removed(
     tmp_path: Path, page: Page
 ) -> None:
