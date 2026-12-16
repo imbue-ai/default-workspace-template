@@ -15,6 +15,8 @@ from oom_priority.agent_identity import WORKER_LABEL, is_label_true
 # Modal sandbox at /mngr), so the agent records are found through the agent environment's own.
 DEFAULT_MNGR_HOST_DIR = Path("/home/user/.mngr")
 APPS_REGISTRY = Path("data/.state/apps.toml")
+# The registry priority of the apps the user built or installed (a few built-in apps share it).
+USER_PRIORITY = "user"
 
 # Friendly names for the supervised programs that are not apps (an app's name comes from the
 # registry). A program named nowhere shows under its program name.
@@ -131,5 +133,5 @@ def user_apps(registry: Path = APPS_REGISTRY) -> dict[str, str]:
     return {
         str(row["program"]): display_name(row)
         for row in registry_rows(registry)
-        if row.get("priority") == "user" and row.get("program")
+        if row.get("priority") == USER_PRIORITY and row.get("program")
     }

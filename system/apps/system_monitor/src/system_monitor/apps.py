@@ -19,7 +19,6 @@ from app_manifest.records import load_record
 from system_monitor import disk, programs
 
 APPS_DIR: Final[Path] = Path("system/apps")
-USER_PRIORITY: Final[str] = "user"
 APPS_USAGE_ROW_ID: Final[str] = "apps"
 
 
@@ -39,7 +38,7 @@ def user_app_rows(
     rows = [
         row
         for row in registry_rows
-        if row.get("priority") == USER_PRIORITY
+        if row.get("priority") == programs.USER_PRIORITY
         and row.get("name")
         and package_of(repo_root, str(row["name"])) is not None
     ]
