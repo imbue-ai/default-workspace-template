@@ -856,6 +856,13 @@ start_arg__extend = ["--cpus=2", "--memory=4", "--disk=20"]
 # setup_system.sh below then re-installs it as part of the full toolchain. No
 # version-check disable is needed.
 setting__extend = ["providers.lima.is_enabled=true"]
+# Root's home is /home/user from the first agent on. The passwd edit below moves
+# it, but sshd reads a login's home once, when the connection authenticates, and
+# mngr provisions and starts the agent over the connection it opened before that
+# edit: without this line the tmux server, the services and every chat keep
+# HOME=/root while a later login gets /home/user. Every agent shell and
+# minds_start_services_agent.sh source the host env, so this is what they run with.
+host_env__extend = ["HOME=/home/user"]
 # Run the SAME setup as a Dockerfile-built workspace, directly in the VM as root.
 # These run after the project is synced to /home/user/workspace (agent-level provisioning,
 # post work_dir sync) and reuse the exact scripts the Dockerfile RUNs. There is
@@ -915,6 +922,13 @@ target_path = "/home/user/workspace/"
 # sandbox instead runs until the max-age timeout the connection block sets
 # (matching how the vultr/aws/imbue_cloud templates disable idle).
 idle_mode = "disabled"
+# Root's home is /home/user from the first agent on. The passwd edit below moves
+# it, but sshd reads a login's home once, when the connection authenticates, and
+# mngr provisions and starts the agent over the connection it opened before that
+# edit: without this line the tmux server, the services and every chat keep
+# HOME=/root while a later login gets /home/user. Every agent shell and
+# minds_start_services_agent.sh source the host env, so this is what they run with.
+host_env__extend = ["HOME=/home/user"]
 # Modal has no Dockerfile build (like lima): run the same setup a Dockerfile-built
 # workspace would, directly in the sandbox over SSH.
 extra_provision_command__extend = [
