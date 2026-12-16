@@ -26,20 +26,20 @@ Its examples are the bar to brainstorm against: suggest them where they fit the 
 | Fundraising | Investor CRM; Runway and burn; Founder weekly dashboard; Customer interview log |
 | Small business | Client follow-up tracker; Income, expenses and profit; Invoices and owed to me; Orders and stock |
 | Personal | [Examples](app-ideas/personal.md) |
-| Relationships | Friend check-ins with conversation starters; Gift ideas from things friends mention; Weekly check-in questions for couples; Reasons to reach out to your contacts |
-| Money | Budget and expense tracker; Subscription tracker; Trading journal; Savings goals and debt payoff |
+| Relationships | [Examples](app-ideas/relationships.md) |
+| Money | [Examples](app-ideas/money.md) |
 | Shopping | A 30-day wait list for purchases; Return deadlines from your receipts; Sizes that fit across brands; Deals only on things you need |
-| Health | Daily habit and mood check-in; Workout planner and log; Run and ride training log; Health appointments and medications |
+| Health | [Examples](app-ideas/health.md) |
 | Home & family | Family chore rotation; Family and school calendar; Pet care and vet tracker; Home maintenance binder |
-| Travel & events | Trip planner; Group trip planner; Event host planner; Gift tracker |
-| Job search | Job application tracker; Interview prep; Networking contacts; Resume checker |
+| Travel & events | [Examples](app-ideas/travel-and-events.md) |
+| Job search | [Examples](app-ideas/job-search.md) |
 | School | Assignment and exam tracker; Vocabulary flashcards; Lecture notes to review cards; Exam countdown and study hours |
-| Notes & archives | Resources library; Notes hub with archive; Document library; Project archive |
+| Notes & archives | [Examples](app-ideas/notes-and-archives.md) |
 | Writing | Notes to draft; Novel scene and character planner; Daily journal; Reading tracker |
 | Art & design | Client and booking tracker; Commission tracker; Creative brief from a client email; Portfolio site |
 | Film & video | Shoot planner and shot list; YouTube video pipeline; Editing clients and invoices |
 | Game dev | [Examples](app-ideas/game-dev.md) |
-| Books | Reading tracker with goals; Book club picks and notes; Quotes and highlights library |
+| Books | [Examples](app-ideas/books.md) |
 | Movies | Movie and TV watchlist; Movie night picker; Watched log with ratings |
 | Music | Song ideas bank; Practice log and setlist builder; Concert tracker |
 
