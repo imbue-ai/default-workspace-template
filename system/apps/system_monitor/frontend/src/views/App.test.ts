@@ -506,10 +506,13 @@ describe("the apps view", () => {
   });
 
   it("lists each of the user's apps with its memory and disk, and says when there are none", async () => {
-    apps = () => ({ apps: [bookTracker, sensorWatch] });
+    const tinyNotes: AppEntry = { ...bookTracker, name: "tiny-notes", memory_bytes: 0, disk_bytes: 100 * 1024 };
+    apps = () => ({ apps: [bookTracker, sensorWatch, tinyNotes] });
     const { root } = await openPage("/apps");
 
     expect(requests).toContain("GET /api/apps");
+    expect(text(root, "[data-app='tiny-notes'] [data-memory]")).toBe("0 MB");
+    expect(text(root, "[data-app='tiny-notes'] [data-disk]")).toBe("<1 MB");
     expect(text(root, "h1")).toBe("Apps");
     expect(text(root, "[data-app='book-tracker'] [data-memory]")).toBe("300 MB");
     expect(text(root, "[data-app='book-tracker'] [data-disk]")).toBe("2.0 GB");
