@@ -129,7 +129,6 @@ from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import SEED_CONTEXT_TAG
 from imbue.chat.harnesses.message_display import SecretResolutionVerdict
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
-from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.mock_transcript_reader_test import ListTranscriptReader
 from imbue.chat.harnesses.path_watch import SharedWatchObserver
 from imbue.chat.harnesses.pi_coding.model import PiInterruptToComposer
@@ -142,6 +141,7 @@ from imbue.chat.harnesses.session import SessionDeps
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.message_stamps import MessageStampStore
+from imbue.chat.mock_completion_test import ScriptedCompletion
 from imbue.chat.mock_recurring_chats_store_test import WriteLimitedRecurringChatsStore
 from imbue.chat.models import AgentFilesInterruptResponse
 from imbue.chat.models import AgentFilesUpgrade
@@ -1785,7 +1785,7 @@ def _client_with_chat_still_called_chat_n(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     agent_id: str,
-    completion: ScriptedOneShotCompletion,
+    completion: ScriptedCompletion,
     recurring_chats_store: InMemoryRecurringChatsStore | None = None,
     authors: AuthorStore | None = None,
 ) -> tuple[FlaskClient, RecordingMngrMessenger, list[tuple[ChatId, str]]]:
@@ -1813,7 +1813,7 @@ def _client_with_chat_still_called_chat_n(
         clear_automatic_title=manager.clear_automatic_title,
         has_placeholder_name=manager.has_placeholder_name,
         rename_placeholder_named_chat=lambda chat_id, name: (renames.append((chat_id, name)), True)[1],
-        build_one_shot_completion=lambda _harness: completion,
+        completion=completion,
         executor=InlineExecutor(),
     )
     client = create_application(
@@ -1826,7 +1826,7 @@ def test_a_message_sent_to_a_chat_still_called_chat_n_names_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent_id = "agent-00000000000000000000000000000731"
-    completion = ScriptedOneShotCompletion(["Five days in Rome"])
+    completion = ScriptedCompletion(["Five days in Rome"])
     client, _messenger, renames = _client_with_chat_still_called_chat_n(tmp_path, monkeypatch, agent_id, completion)
 
     response = client.post(f"/api/chats/{agent_id}/message", json={"message": "Help me plan 5 days in Rome"})
@@ -1840,7 +1840,7 @@ def test_a_dictated_message_names_its_chat_from_the_words_alone_and_reaches_the_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     agent_id = "agent-00000000000000000000000000000738"
-    completion = ScriptedOneShotCompletion(["Five days in Rome"])
+    completion = ScriptedCompletion(["Five days in Rome"])
     client, messenger, renames = _client_with_chat_still_called_chat_n(tmp_path, monkeypatch, agent_id, completion)
     dictated = (
         "Help me plan 5 days in Rome\n\n"
@@ -5754,10 +5754,10 @@ def test_a_turns_end_works_out_suggestions_the_route_reads_pending_and_then_read
     (projects_dir / "suggested-session.jsonl").write_text("".join(json.dumps(record) + "\n" for record in records))
     (agent_state_dir / "claude_session_id_history").write_text("suggested-session\n")
     state = state_of(app)
-    completion = ScriptedOneShotCompletion(['<suggestion recommended="true">Yes, add reminders</suggestion>'])
+    completion = ScriptedCompletion(['<suggestion recommended="true">Yes, add reminders</suggestion>'])
     answers_while_asked: list[dict[str, Any]] = []
     completion.on_call = lambda: answers_while_asked.append(client.get("/api/chats/agent-123/suggestions").get_json())
-    install_suggestion_generator(state, lambda _harness: completion, InlineExecutor())
+    install_suggestion_generator(state, completion, InlineExecutor())
     reply_event_id = client.get("/api/chats/agent-123/events").get_json()["events"][-1]["event_id"]
     pushes = state.broadcaster.register()
     assert state.suggestion_generator is not None
@@ -10753,7 +10753,7 @@ def test_a_late_answer_dropped_at_the_message_route_names_no_chat_and_records_no
         )
     )
     authors = AuthorStore(root=tmp_path / "authors")
-    completion = ScriptedOneShotCompletion(["GitHub access granted"])
+    completion = ScriptedCompletion(["GitHub access granted"])
     client, messenger, renames = _client_with_chat_still_called_chat_n(
         tmp_path, monkeypatch, agent_id, completion, recurring_chats_store=pointer_store, authors=authors
     )

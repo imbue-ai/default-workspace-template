@@ -1,9 +1,9 @@
 """Working out a chat's next-step suggestions when a turn ends in it.
 
-When an agent finishes a reply, the end of the conversation is sent to a mid-sized model on the
-account the chat runs on (the harness's ``OneShotCompletion``), outside the chat's transcript, and
-the replies it suggests are stored as the chat's set (``suggestions.py``) for every page of the chat
-to read. Every chat is treated alike, whether or not a page is showing it, so a chat's suggestions
+When an agent finishes a reply, the end of the conversation is sent through ai_integration's
+``complete()`` on the account the chat runs on, at medium effort and on Sonnet for an Anthropic
+account, outside the chat's transcript, and the replies it suggests are stored as the chat's set
+(``suggestions.py``) for every page of the chat to read. Every chat is treated alike, whether or not a page is showing it, so a chat's suggestions
 are there when its user comes back to it.
 
 A turn's end always settles the stored set: it is replaced when the model suggests something, and
@@ -26,6 +26,9 @@ from contextlib import contextmanager
 from typing import Any
 from typing import Final
 
+from ai_integration.ai import complete
+from ai_integration.data_types import AIEffort
+from ai_integration.errors import AICallError
 from loguru import logger as _loguru_logger
 from pydantic import Field
 from pydantic import PrivateAttr
@@ -34,14 +37,12 @@ from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import tagged_turns
 from imbue.chat.chat_settings import ChatSettings
+from imbue.chat.completion import Completion
 from imbue.chat.dictation_note import without_dictation_notes
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.harness_type import HarnessType
-from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
-from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.models import ChatAccountBinding
 from imbue.chat.models import ChatSnapshot
 from imbue.chat.primitives import ChatId
@@ -68,7 +69,10 @@ _CUT_MARK: Final[str] = "[...]\n"
 # How far back the transcript is read for those turns: a turn of work is mostly tool calls and their results.
 _TAIL_EVENT_COUNT: Final[int] = 300
 # Room to draft, critique and redraft before answering, as the prompt asks.
-SUGGESTION_THINKING_TOKEN_ALLOWANCE: Final[int] = 20_000
+SUGGESTION_EFFORT: Final[AIEffort] = AIEffort.MEDIUM
+# The Sonnet an Anthropic account is asked on, by an id both claude -p and litellm take; the pinned Claude Code's
+# `sonnet` alias resolves to it.
+SUGGESTION_ANTHROPIC_MODEL: Final[str] = "claude-sonnet-5-5"
 # How long one model may take over a set: that much thinking can outlast a minute.
 SUGGESTION_COMPLETION_TIMEOUT_SECONDS: Final[float] = 120.0
 
@@ -296,6 +300,12 @@ def reason_chat_gets_no_suggestions(snapshot: ChatSnapshot | None, settings: Cha
     return reason_chat_awaits_no_reply(snapshot)
 
 
+@pure
+def suggestion_model(binding: ChatAccountBinding) -> str | None:
+    """The model a chat's suggestions are asked of: Sonnet on an Anthropic account, else the one ai_integration picks."""
+    return SUGGESTION_ANTHROPIC_MODEL if binding.harness is HarnessType.CLAUDE else None
+
+
 def _log_generation_failure(chat_id: ChatId, future: Future[None]) -> None:
     """Log what ended a turn's settling that the settling itself did not handle; nothing else reads its future."""
     if future.cancelled():
@@ -325,8 +335,8 @@ class SuggestionGenerator(MutableModel):
     resolve_chat_account_binding: Callable[[ChatId], ChatAccountBinding | None] = Field(
         frozen=True, description="The harness and account a chat runs on"
     )
-    build_one_shot_completion: Callable[[HarnessType], OneShotCompletion | None] = Field(
-        frozen=True, description="The harness's way to ask one question outside the chat, if it has one"
+    completion: Completion = Field(
+        default=complete, frozen=True, description="Asks a model one question on a chat's account"
     )
     broadcast_suggestions_updated: Callable[[ChatId], None] = Field(
         frozen=True, description="Tells every page that a chat's stored set was replaced or removed"
@@ -422,7 +432,7 @@ class SuggestionGenerator(MutableModel):
         with self._marked_pending(chat_id, end.reply_event_id):
             try:
                 answer = ask()
-            except OneShotCompletionError as e:
+            except AICallError as e:
                 logger.warning("Failed to work out suggestions for chat {}: {}", chat_id, e)
                 answer = ""
         if self._is_answer_overtaken(chat_id, end.reply_event_id):
@@ -463,25 +473,23 @@ class SuggestionGenerator(MutableModel):
             logger.debug("Suggested no replies in chat {}: {}", chat_id, reason)
             return None
         binding = self.resolve_chat_account_binding(chat_id)
-        completion = None if binding is None else self.build_one_shot_completion(binding.harness)
-        if binding is None or completion is None:
-            logger.debug("Suggested no replies in chat {}: it has no account or harness to ask a model on", chat_id)
+        if binding is None:
+            logger.debug("Suggested no replies in chat {}: it has no account to ask a model on", chat_id)
             return None
         with self._lock:
             if self._asked_reply_event_id_by_chat.get(chat_id) == end.reply_event_id:
                 logger.debug("Suggested no replies in chat {}: its last reply was asked about once already", chat_id)
                 return None
             self._asked_reply_event_id_by_chat[chat_id] = end.reply_event_id
-        account_dir = binding.account_dir
         prompt = suggestion_generation_prompt(end)
-        return lambda: completion.complete(
-            account_dir,
-            system_prompt,
+        return lambda: self.completion(
             prompt,
-            model_tier=OneShotModelTier.MEDIUM,
-            thinking_token_allowance=SUGGESTION_THINKING_TOKEN_ALLOWANCE,
+            system=system_prompt,
+            model=suggestion_model(binding),
+            account=binding.account_dir.name,
+            effort=SUGGESTION_EFFORT,
             timeout_seconds=SUGGESTION_COMPLETION_TIMEOUT_SECONDS,
-        )
+        ).text
 
     def _is_answer_overtaken(self, chat_id: ChatId, reply_event_id: str) -> bool:
         """Whether the chat moved on while the model answered, so the answer is for a reply nobody is at any more:

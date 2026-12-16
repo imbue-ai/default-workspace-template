@@ -4,9 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from ai_integration.data_types import AIEffort
+from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderCallError
+from ai_integration.errors import ProviderTimeoutError
 
 from imbue.chat.agent_discovery import AgentInfo
-from imbue.chat.chat_naming import CHAT_NAMING_FILENAME
+from imbue.chat.chat_naming import CHAT_NAMING_SYSTEM_PROMPT
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_naming import ChatNamingState
 from imbue.chat.chat_naming import DaemonThreadExecutor
@@ -16,10 +20,7 @@ from imbue.chat.chat_naming import parse_generated_chat_name
 from imbue.chat.chat_naming import read_chat_naming_state
 from imbue.chat.chat_naming import shortened_chat_name
 from imbue.chat.harnesses.harness_type import HarnessType
-from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletionError
-from imbue.chat.harnesses.one_shot import OneShotModelTier
+from imbue.chat.mock_completion_test import ScriptedCompletion
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import ChatAccountBinding
@@ -48,14 +49,14 @@ class _NamingHarness:
         self,
         tmp_path: Path,
         display_name: str,
-        answers: list[str | OneShotCompletionError],
+        answers: list[str | AICallError],
         executor: Executor | None = None,
     ) -> None:
         self.agent_info: AgentInfo | None = _agent_info(display_name, tmp_path)
         self.binding: ChatAccountBinding | None = ChatAccountBinding(
             harness=HarnessType.CLAUDE, account_dir=tmp_path / "account"
         )
-        self.completion = ScriptedOneShotCompletion(answers)
+        self.completion = ScriptedCompletion(answers)
         self.renames: list[str] = []
         # The name the chat list shows over the chat's own, as the manager would hold it
         self.shown_title: str | None = None
@@ -76,7 +77,7 @@ class _NamingHarness:
             clear_automatic_title=self._clear_title,
             has_placeholder_name=lambda _chat_id: self.is_placeholder_named,
             rename_placeholder_named_chat=self._rename,
-            build_one_shot_completion=self._build_completion,
+            completion=self.completion,
             agent_wait_seconds=0.0,
             executor=executor if executor is not None else InlineExecutor(),
         )
@@ -102,9 +103,6 @@ class _NamingHarness:
         assert self.shown_title == name
         self.renames.append(name)
         return True
-
-    def _build_completion(self, harness: HarnessType) -> OneShotCompletion | None:
-        return self.completion if harness is HarnessType.CLAUDE else None
 
     def naming_state(self) -> ChatNamingState:
         return read_chat_naming_state(self.chat_files_root / _CHAT_ID)
@@ -190,13 +188,15 @@ def test_a_minted_chat_is_named_from_its_first_message_and_never_again(tmp_path:
     assert harness.naming_state().is_settled
 
 
-def test_a_name_is_asked_of_the_small_model_with_no_thinking_and_a_minute_to_answer(tmp_path: Path) -> None:
+def test_a_name_is_asked_on_the_chats_account_with_thinking_off_and_a_minute_to_answer(tmp_path: Path) -> None:
     harness = _NamingHarness(tmp_path, "Chat 3", ["Five days in Rome"])
 
     harness.namer.consider_message(_CHAT_ID, "Help me plan 5 days in Rome in May")
 
-    assert harness.completion.model_tiers == [OneShotModelTier.SMALL]
-    assert harness.completion.thinking_token_allowances == [None]
+    assert harness.completion.accounts == ["account"]
+    assert harness.completion.efforts == [AIEffort.OFF]
+    assert harness.completion.models == [None]
+    assert harness.completion.system_prompts == [CHAT_NAMING_SYSTEM_PROMPT]
     assert harness.completion.timeouts_seconds == [60.0]
 
 
@@ -212,9 +212,9 @@ def test_a_message_with_no_subject_leaves_the_minted_name_and_the_next_message_n
 
 
 def test_naming_stops_trying_after_the_attempt_limit(tmp_path: Path) -> None:
-    answers: list[str | OneShotCompletionError] = [
+    answers: list[str | AICallError] = [
         "NONE",
-        OneShotCompletionError("claude -p exited 1"),
+        ProviderCallError("claude -p exited 1"),
         "Rome trip: plan five days in May",
     ]
     harness = _NamingHarness(tmp_path, "Chat 3", answers)
@@ -253,15 +253,32 @@ def test_a_chat_named_while_its_name_is_generated_keeps_that_name_and_shows_no_o
     assert harness.naming_state().is_settled
 
 
-def test_a_harness_with_no_one_shot_completion_keeps_its_minted_name(tmp_path: Path) -> None:
-    harness = _NamingHarness(tmp_path, "Chat 3", [])
-    harness.binding = ChatAccountBinding(harness=HarnessType.CODEX, account_dir=tmp_path / "account")
+@pytest.mark.parametrize("chat_harness", [HarnessType.CODEX, HarnessType.GROK, HarnessType.PI_CODING])
+def test_a_chat_on_any_harness_is_named_on_its_own_account_with_thinking_off(
+    tmp_path: Path, chat_harness: HarnessType
+) -> None:
+    harness = _NamingHarness(tmp_path, "Chat 3", ["Five days in Rome"])
+    harness.binding = ChatAccountBinding(harness=chat_harness, account_dir=tmp_path / "accounts" / "acct-7")
+
+    harness.namer.consider_message(_CHAT_ID, "Help me plan 5 days in Rome")
+
+    assert harness.renames == ["Five days in Rome"]
+    assert (harness.completion.accounts, harness.completion.efforts) == (["acct-7"], [AIEffort.OFF])
+
+
+@pytest.mark.parametrize(
+    "error", [ProviderCallError("codex exec exited 1"), ProviderTimeoutError("did not finish within 60s")]
+)
+def test_a_failed_or_timed_out_call_costs_an_attempt_and_leaves_the_minted_name(
+    tmp_path: Path, error: AICallError
+) -> None:
+    harness = _NamingHarness(tmp_path, "Chat 3", [error])
 
     harness.namer.consider_message(_CHAT_ID, "Help me plan 5 days in Rome")
 
     assert harness.renames == []
     assert harness.shown_titles == []
-    assert not (harness.chat_files_root / _CHAT_ID / CHAT_NAMING_FILENAME).exists()
+    assert harness.naming_state() == ChatNamingState(attempt_count=1, is_settled=False)
 
 
 def test_a_chat_with_no_account_to_ask_on_is_not_named(tmp_path: Path) -> None:
