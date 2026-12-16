@@ -114,8 +114,8 @@ def _load_live_mngr_config(cg: ConcurrencyGroup) -> MngrContext:
 
 
 @contextmanager
-def _open_mngr_context() -> Generator[MngrContext]:
-    """A fresh mngr context for one in-process call, released when the call is over.
+def _mngr_context_on_new_group(load: Callable[[ConcurrencyGroup], MngrContext]) -> Generator[MngrContext]:
+    """The context ``load`` gives on a new concurrency group, released when the call is over.
 
     mngr caches provider instances per context for the life of the process, and a cached
     instance holds its context, so the context's instances are closed before it is dropped.
@@ -123,13 +123,20 @@ def _open_mngr_context() -> Generator[MngrContext]:
     cg = ConcurrencyGroup(name="chat-app")
     cg.__enter__()
     try:
-        mngr_ctx = _load_live_mngr_config(cg)
+        mngr_ctx = load(cg)
         try:
             yield mngr_ctx
         finally:
             close_provider_instances_for_context(mngr_ctx)
     finally:
         cg.__exit__(None, None, None)
+
+
+@contextmanager
+def _open_mngr_context() -> Generator[MngrContext]:
+    """A fresh mngr context for one in-process call, released when the call is over."""
+    with _mngr_context_on_new_group(_load_live_mngr_config) as mngr_ctx:
+        yield mngr_ctx
 
 
 class _SettingsFileStamp(FrozenModel):
@@ -213,22 +220,13 @@ def compact_stale_agents_if_enabled(
 ) -> list[str]:
     """Compact whichever of the named agents are stale, when the workspace's mngr config has proactive compaction on.
 
-    Returns the names compacted. mngr caches provider instances per context, so the call closes its
-    context's instances when it ends.
+    Returns the names compacted.
     """
-    cg = ConcurrencyGroup(name="chat-app")
-    cg.__enter__()
-    try:
-        mngr_ctx = sweep_config.context_on(cg)
-        try:
-            config = mngr_ctx.get_plugin_config("autocompact", AutoCompactPluginConfig)
-            if config.mode != ContextCompactionMode.PROACTIVE_TIMER:
-                return []
-            compacted = compact_by_name(mngr_ctx, [AgentName(name) for name in names])
-        finally:
-            close_provider_instances_for_context(mngr_ctx)
-    finally:
-        cg.__exit__(None, None, None)
+    with _mngr_context_on_new_group(sweep_config.context_on) as mngr_ctx:
+        config = mngr_ctx.get_plugin_config("autocompact", AutoCompactPluginConfig)
+        if config.mode != ContextCompactionMode.PROACTIVE_TIMER:
+            return []
+        compacted = compact_by_name(mngr_ctx, [AgentName(name) for name in names])
     return [str(name) for name in compacted]
 
 
