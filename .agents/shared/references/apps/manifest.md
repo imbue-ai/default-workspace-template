@@ -20,6 +20,7 @@ uv run --no-sync app-manifest validate-manifest system/apps/<package>/app.toml
 - What the app owns, and what only uses it
 - A pinned window (`[pin]`)
 - Window settings (`[window]`)
+- An app that listens (`uses_microphone`)
 - Renaming an app
 
 ## What the scaffold writes
@@ -227,6 +228,19 @@ Together they suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
 leave the table out for an app the user works in. Nothing removes the title
 bar: it is how the user moves and closes a window and sees which app it is.
+
+## An app that listens (`uses_microphone`)
+
+Set `uses_microphone = true` (default `false`) for an app whose pages use the
+microphone (`navigator.mediaDevices.getUserMedia` with `audio`): the shell
+hands the microphone only to the frames of an app that declares it, so a page
+of any other app is refused it. Open it with `getUserMedia` on the page itself,
+on a press of the user's, and show what the browser answered. When Imbue Studio
+in a browser has not been allowed the microphone for the workspace, the shell
+page script asks Studio for it, Studio asks the user in its own prompt, and on
+Allow it loads the workspace again with the microphone on. A Don't allow the
+user had Studio remember stands until they change it in the workspace's
+settings, and the browser may still ask, or block it, itself.
 
 ## Renaming an app
 

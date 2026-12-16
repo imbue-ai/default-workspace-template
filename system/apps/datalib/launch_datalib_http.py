@@ -73,8 +73,9 @@ FRAME_ANCESTORS: Final[str] = "http://localhost:* http://127.0.0.1:* https:"
 # The names datalib-http answers to besides the loopback ones (allowed_hosts.rs, ALLOWED_HOSTS_ENV).
 # The share gateway passes the visitor's Host on, and datalib-http answers 421 to a name it does not
 # know. Up to v0.62.0 it knows personal-imbue.com alone of these, so every tier's content domain is
-# listed. A datalib-http that answers any Host to a request carrying its token needs none of this:
-# remove it when the pin reaches one (imbue-ai/mngr-internal#3983).
+# listed. From v0.63.0 it answers any Host to a request carrying its token and needs none of this.
+# The list stays while a workspace can still run an older one: this file arrives with a template
+# update, the binary only when the skill's install script next runs (imbue-ai/mngr-internal#3983).
 ENV_ALLOWED_HOSTS: Final[str] = "DATALIB_ALLOWED_HOSTS"
 _SHARE_CONTENT_DOMAINS: Final[tuple[str, ...]] = (
     "imbue.space",

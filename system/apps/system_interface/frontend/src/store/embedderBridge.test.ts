@@ -137,6 +137,14 @@ describe("connectEmbedderToStore", () => {
     },
   );
 
+  it("keeps whether the chrome said it grants the microphone on request, off until it says so", () => {
+    expect(store.getGrantsMicrophoneOnRequest()).toBe(false);
+    embedderSays({ type: "minds:embedder-capabilities", canPopOut: false, grantsMicrophoneOnRequest: true });
+    expect(store.getGrantsMicrophoneOnRequest()).toBe(true);
+    embedderSays({ type: "minds:embedder-capabilities", canPopOut: false });
+    expect(store.getGrantsMicrophoneOnRequest()).toBe(false);
+  });
+
   it("lands the chrome's immersive changes in the store, an error as a notice, and drops a malformed one", () => {
     embedderSays({ type: "minds:immersive-changed", on: true, keyboardLocked: true });
     expect(store.getImmersive()).toEqual({ windowId: null, isKeyboardLocked: true });
