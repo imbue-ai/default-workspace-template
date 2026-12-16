@@ -1649,10 +1649,11 @@ call to the new model instead of breaking it:
 
 - Claude: `claude -p` with no tools and thinking off, on the `haiku` alias; the
   account's default model when it refuses that.
-- Codex: `codex exec`, read-only and ignoring the account's config, on the newest
-  "luna" model in the account's own model list (the sidecar a model probe keeps
-  in the account folder, probed once when there is none) at its lowest reasoning
-  effort; the account's default model when it offers no luna, or refuses it.
+- Codex: `codex exec` with every tool that acts off, the system prompt as its
+  instructions and the account's config ignored, on the newest "luna" model in
+  the account's own model list (the sidecar a model probe keeps in the account
+  folder, probed once when there is none) at its lowest reasoning effort; the
+  account's default model when it offers no luna, or refuses it.
 - Grok: `grok -p` with no tools, for one turn, on the account's default model
   (the one its chats start on), from a grok home that holds a copy of the
   account's `config.toml` and is removed with the call.

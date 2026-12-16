@@ -346,6 +346,7 @@ def run_codex_completion(
     account_dir: Path,
     model: str | None,
     timeout_seconds: float,
+    reasoning_effort: str | None = None,
     # None for codex's default endpoint
     base_url: str | None = None,
 ) -> CodexExecOutcome:
@@ -363,6 +364,7 @@ def run_codex_completion(
             sandbox_mode=CodexSandboxMode.READ_ONLY,
             working_dir=working_dir,
             timeout_seconds=timeout_seconds,
+            reasoning_effort=reasoning_effort,
             base_url=base_url,
             instructions_path=instructions_path,
             is_tool_less=True,
