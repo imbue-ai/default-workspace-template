@@ -1,6 +1,6 @@
 {
   "recipe:417361125162e32e": {
-    "image_id": "im-J0z6zA8Zt5Zt4WpByyKebX",
+    "image_id": "im-9CF7fFYjVFYMspKLrRHw86",
     "recipe": {
       "builder": {
         "modal": {
@@ -21,8 +21,8 @@
       "format": 2,
       "sandbox_init_cmd": "default-workspace-template-seed && bash /home/user/workspace/system/scripts/offload_sandbox_init.sh"
     },
-    "config_path": "offload-modal-system-interface.toml",
+    "config_path": "offload-modal.toml",
     "offload_version": "0.10.0",
-    "built_at": "2026-12-16T20:22:14Z"
+    "built_at": "2026-12-16T20:30:50Z"
   }
 }
