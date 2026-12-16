@@ -1,1 +1,0 @@
-- Dictation in a workspace Imbue Studio in a browser has not been allowed the microphone for says Imbue Studio asks first, instead of saying the page cannot listen here. The page's shell connection asks Studio, whose own prompt takes the answer and, on Allow, loads the workspace again with the microphone.

@@ -1,1 +1,0 @@
-The shared embed wrapper can tell Imbue Studio whether its title bar is wanted (`reportTitlebarWanted`, embed contract v25's `minds:titlebar-wanted`), and the phone interface plan and the desktop interface contracts describe the bar's chat control, the windows list's "Open something" row, and when the title bar is asked for.
