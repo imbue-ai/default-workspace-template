@@ -275,6 +275,21 @@
       "path": "system/apps/system_interface/frontend/src/views/themePictures.ts",
       "match": "fill=\"#0B292B\"",
       "reason": "The theme chooser's pictures are illustrations drawn in the app icons' palette (docs/system/app-icons.md), which is artwork and not a set of interface tokens: a dab of paint on the palette."
+    },
+    {
+      "path": "system/libs/workspace_ui/src/character/characterView.ts",
+      "match": "rgba(0, 0, 0, ${SHADOW_ALPHA})",
+      "reason": "The imbue character's floor shadow is drawn as coverage first (black at the pool's alphas), and the theme's shadow ink is then laid into it with source-in, so these stops are alphas, not a colour: the ink is the theme's --desk-avatar-shadow-color."
+    },
+    {
+      "path": "system/libs/workspace_ui/src/character/characterView.ts",
+      "match": "rgba(0, 0, 0, ${SHADOW_SHOULDER.alpha})",
+      "reason": "The imbue character's floor shadow is drawn as coverage first (black at the pool's alphas), and the theme's shadow ink is then laid into it with source-in, so these stops are alphas, not a colour: the ink is the theme's --desk-avatar-shadow-color."
+    },
+    {
+      "path": "system/libs/workspace_ui/src/character/characterView.ts",
+      "match": "\"rgba(0, 0, 0, 0)\"",
+      "reason": "The imbue character's floor shadow is drawn as coverage first (black at the pool's alphas), and the theme's shadow ink is then laid into it with source-in, so these stops are alphas, not a colour: the ink is the theme's --desk-avatar-shadow-color."
     }
   ],
   "notClasses": {
