@@ -8,15 +8,20 @@
  * avatar wearing the current mood. Neither is given a tile of the chrome's own. The avatar is held out of sight
  * while a page draws the agent's character itself, or the character flies here from a page
  * (``shell:avatar-hold``, ``shell:avatar-flight``): laid out where it is, so a flight can find it, but unseen and
- * out of reach.
+ * out of reach. While it visits a window (``model/avatarVisit.ts``) it is drawn there, spinning out and in
+ * (``avatarSpin.ts``), at rest and with no shadow on the floor, and what it says is drawn at its right
+ * (``AvatarSpeech``).
  */
 
 import m from "mithril";
 import { targetElementOf } from "@imbue/workspace-ui/src/context_menu_rows";
 import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import type { PixelRect } from "../geometry/frames";
+import type { AvatarSpin } from "../model/avatarVisit";
 import type { AvatarState, TaskbarEntry } from "../reducers/desktopState";
 import { entryStyleParts } from "./AvatarImage";
+import { AvatarSpeech } from "./AvatarSpeech";
+import { showAvatarSpin, stopAvatarSpin } from "./avatarSpin";
 import { rectStyle } from "./pixelStyle";
 
 /** The intrinsic size the glyph markup carries; the drawing fills the tile (``[&>svg]:size-full``). */
@@ -26,6 +31,16 @@ const FLOATING_GLYPH_MARKUP_SIZE = 32;
 export const FLOATING_CHARACTER_SELECTOR =
   '[data-floating-entries] [data-pinned-entry][data-entry-style="avatar"] [data-avatar-kind="character"]';
 
+/** The avatar's visit to a window as this redraw draws it. */
+export interface FloatingAvatarVisit {
+  /** Where the avatar is drawn at the window, or null while it is at home. */
+  readonly rect: PixelRect | null;
+  readonly spin: AvatarSpin | null;
+  /** Every line the visit says, and the one said now (null between lines). */
+  readonly lines: readonly string[];
+  readonly line: string | null;
+}
+
 export interface FloatingEntriesAttrs {
   readonly entries: readonly TaskbarEntry[];
   readonly avatar: AvatarState;
@@ -33,11 +48,20 @@ export interface FloatingEntriesAttrs {
   readonly isAvatarHeld: boolean;
   /** Raised as a page's character lands as the avatar, which the avatar answers with a landing. */
   readonly avatarLandingCount: number;
+  /** The avatar's visit to a window, or null with none under way. */
+  readonly avatarVisit: FloatingAvatarVisit | null;
   /** Where each entry's box is, in backdrop pixels (the drag's rectangle while one moves it). */
   readonly rectOf: (entry: TaskbarEntry) => PixelRect;
   readonly openMenuWindowId: string | null;
   readonly onClick: (windowId: string) => void;
   readonly onContextMenu: (windowId: string, x: number, y: number, target: Element) => void;
+}
+
+/** The bubble of the avatar's visit, while the avatar is drawn at the window. */
+function speechOf(attrs: FloatingEntriesAttrs): m.Children {
+  const visit = attrs.avatarVisit;
+  if (visit === null || visit.rect === null) return null;
+  return m(AvatarSpeech, { avatar: visit.rect, lines: visit.lines, line: visit.line });
 }
 
 export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
@@ -47,8 +71,10 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
       "div",
       { "data-floating-entries": "", class: "floating-entries pointer-events-none absolute inset-0 z-floating" },
       attrs.entries.map((entry) => {
-        const rect = attrs.rectOf(entry);
         const style = entry.look?.style ?? "plain";
+        const visit = style === "avatar" ? attrs.avatarVisit : null;
+        const awayRect = visit?.rect ?? null;
+        const rect = awayRect ?? attrs.rectOf(entry);
         const isMenuOpen = attrs.openMenuWindowId === entry.window.id;
         const parts = entryStyleParts(
           entry,
@@ -56,8 +82,11 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
           FLOATING_GLYPH_MARKUP_SIZE,
           "size-full",
           attrs.avatarLandingCount,
+          // Visiting, it is not shown at work: it has come to say something.
+          awayRect === null ? null : "idle",
         );
         const { isAvatar, tooltip } = parts;
+        const spin = isAvatar ? (visit?.spin ?? null) : null;
         return m(
           "button",
           {
@@ -73,6 +102,7 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
             "aria-pressed": entry.isFocused ? "true" : "false",
             "aria-label": tooltip,
             "data-held": isAvatar && attrs.isAvatarHeld ? "true" : undefined,
+            "data-avatar-away": awayRect === null ? undefined : "true",
             class:
               "floating-entry pointer-events-auto absolute flex cursor-pointer items-center justify-center " +
               "touch-none select-none focus-ring-gap " +
@@ -98,6 +128,9 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
             // Above for the avatar: it floats just over the taskbar, and the shared flip only fires
             // on viewport overflow, so the below placement would land the bubble on the bar.
             ...hoverTooltipAttrs(tooltip, isAvatar ? "above" : "below"),
+            oncreate: (created: m.VnodeDOM) => showAvatarSpin(created.dom as HTMLElement, spin),
+            onupdate: (updated: m.VnodeDOM) => showAvatarSpin(updated.dom as HTMLElement, spin),
+            onremove: (removed: m.VnodeDOM) => stopAvatarSpin(removed.dom),
             onclick: () => attrs.onClick(entry.window.id),
             oncontextmenu: (event: MouseEvent) => {
               event.preventDefault();
@@ -107,6 +140,7 @@ export const FloatingEntries: m.Component<FloatingEntriesAttrs> = {
           parts.image,
         );
       }),
+      speechOf(attrs),
     );
   },
 };

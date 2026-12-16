@@ -27,6 +27,11 @@ import { FOCUS_WATCH_INTERVAL_MS } from "../pages/livePages";
 import { initEmbedderRelay, resetEmbedderRelayForTesting } from "../relay";
 import { DesktopStore, LAUNCHER_SEND_BUDGET_MS } from "../store/DesktopStore";
 import { TourController } from "../model/tour";
+import type { AvatarVisit } from "../model/avatarVisit";
+import { avatarVisitOf } from "../store/avatarVisitOf";
+import { runTourAction } from "../store/tourActions";
+import { VISIT_MS } from "../model/avatarVisit";
+import { ONBOARDING_CHECKLIST_MESSAGE_TYPE } from "../model/tourCards";
 import { resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { FakeDesktopApi, FakeDesktopSocket, launchNotTaken, offerApps, settle } from "../testing/fakeShell";
 import { FakeTourApi } from "../testing/fakeTour";
@@ -64,6 +69,7 @@ let api: FakeDesktopApi;
 let socket: FakeDesktopSocket;
 let store: DesktopStore;
 let tour: TourController;
+let visit: AvatarVisit;
 /** Every link the store opened outside the workspace, by where it went. */
 let openedOutside: string[];
 /** What the App passed on, each time, of whether any page says an agent is working in it. */
@@ -146,6 +152,11 @@ async function mountApp(
   });
   await store.start(NO_LINK);
   socket.deliver().onAppsUpdated([appRecord("docs")]);
+  visit = avatarVisitOf(
+    store,
+    () => true,
+    () => m.redraw(),
+  );
   tour = new TourController({
     api: new FakeTourApi({ isSeen: true }),
     highlightChrome: () => undefined,
@@ -153,7 +164,9 @@ async function mountApp(
     isViewerOwner: () => true,
     redraw: () => m.redraw(),
   });
-  mountView(() => m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }));
+  mountView(() =>
+    m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+  );
 }
 
 beforeEach(async () => {
@@ -192,7 +205,7 @@ describe("the startup read", () => {
     api.refusal = refusal;
     void store.start(NO_LINK);
     mountView(() =>
-      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
     await settle();
     m.redraw.sync();
@@ -1915,7 +1928,7 @@ describe("the switch to the phone layout", () => {
       ];
       store = phoneStore();
       mountView(() =>
-        m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+        m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
       );
       await store.start(NO_LINK);
       m.redraw.sync();
@@ -1992,7 +2005,7 @@ describe("the switch to the phone layout", () => {
     store = phoneStore();
     const starting = store.start(NO_LINK);
     mountView(() =>
-      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
     expect(document.querySelector("[data-phone-layout]")).not.toBeNull();
     expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
@@ -2016,7 +2029,7 @@ describe("the switch to the phone layout", () => {
     store = phoneStore();
     await store.start(NO_LINK);
     mountView(() =>
-      m(App, { store, gestures, tour, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
     );
     expect(document.querySelector("[data-boot-notice]")).not.toBeNull();
     expect(document.querySelector("[data-phone-home-grid]")).toBeNull();
@@ -2232,6 +2245,236 @@ describe("the agent's character flown from a page into the floating avatar", () 
     m.redraw.sync();
     expect(askToFly({ left: 300, top: 400, width: 96, height: 96 })).toEqual([false]);
     expect(flier()).toBeNull();
+  });
+});
+
+describe("the avatar's visit to the onboarding checklist the agent's work puts up", () => {
+  const floatingBuddy = appRecord("buddy", {
+    pin: { path: "/", style: "avatar", scope: "linked", default_mode: "floating" },
+  });
+  const items = appRecord("items", {
+    window: { ...STANDARD_WINDOW_SETTINGS, fits_content_height: true },
+    message_handlers: [{ type: ONBOARDING_CHECKLIST_MESSAGE_TYPE, path: null, show: "/" }],
+  });
+  const CHECKLIST_FRAME = { x: 0.1, y: 0.4, width: 0.3, height: 0.3 };
+  const LINE_1 = "Here are a few tips on how to use Studio, while you wait!";
+
+  let animations: { element: Element; cancel: ReturnType<typeof vi.fn> }[];
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    );
+    animations = [];
+    Object.defineProperty(Element.prototype, "animate", {
+      value(this: Element) {
+        const animation = { element: this, cancel: vi.fn() };
+        animations.push(animation);
+        return animation;
+      },
+      configurable: true,
+    });
+    initEmbedderRelay();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    resetEmbedderRelayForTesting();
+    Reflect.deleteProperty(Element.prototype, "animate");
+    vi.unstubAllGlobals();
+  });
+
+  /** The agent's character floating over a desktop that holds the checklist's window (win-5) minimized. */
+  function desktopWithTheChecklistPutAway(): void {
+    socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy, items]);
+    socket.deliver().onDesktopsUpdated([
+      desktopRecord("home", {
+        windows: [
+          windowRecord("win-1", "docs", "/a"),
+          windowRecord("win-5", "items", "/"),
+          windowRecord("win-9", "buddy", "/", { is_pinned: true }),
+        ],
+      }),
+    ]);
+    socket.deliver().onAvatarSelectionChanged(IMBUE_CHARACTER_DESIGN_ID);
+    store.setBackdropSize({ width: 1000, height: 800 });
+    api.relayDeliveries = [{ app: "items", window_id: "win-5", has_no_desktop_window: false }];
+    m.redraw.sync();
+  }
+
+  /** The agent's work puts the checklist up: the shell's server shows win-5, whose layout reaches this client. */
+  async function introduceTheChecklist(): Promise<void> {
+    runTourAction(store, visit, "introduce-onboarding-checklist");
+    api.writeLayout("home", CLIENT, {
+      updated_at: null,
+      placements: [placementRecord("win-1"), placementRecord("win-5", { frame: CHECKLIST_FRAME })],
+    });
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-shell" });
+    await settle();
+    m.redraw.sync();
+  }
+
+  function checklistWindow(): HTMLElement {
+    return document.querySelector('[data-window-id="win-5"]') as HTMLElement;
+  }
+
+  function avatar(): HTMLElement {
+    return document.querySelector(FLOATING_CHARACTER_SELECTOR)?.closest("[data-pinned-entry]") as HTMLElement;
+  }
+
+  function speech(): HTMLElement | null {
+    return document.querySelector("[data-avatar-speech]");
+  }
+
+  /** The checklist's page says how tall it is, which starts the visit. */
+  function sayTheChecklistsHeight(): void {
+    store.noteWindowChromeHeight("win-5", 30);
+    store.noteContentHeight("win-5", 220, 280);
+    m.redraw.sync();
+  }
+
+  function advance(ms: number): void {
+    vi.advanceTimersByTime(ms);
+    m.redraw.sync();
+  }
+
+  /** The desktop drawn with no visit: the avatar at home and still, no bubble, the window drawn as usual. */
+  function expectNoVisitDrawn(homeLeft: string): void {
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(avatar().style.left).toBe(homeLeft);
+    expect(speech()).toBeNull();
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+    expect(visit.isActive()).toBe(false);
+  }
+
+  it("holds the window unseen until its page says its height, visits it, says both lines and goes home", async () => {
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+
+    // The window's first drawing is held, the avatar still at home.
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(animations).toHaveLength(0);
+
+    sayTheChecklistsHeight();
+    expect(animations.map((animation) => animation.element)).toContain(avatar());
+
+    advance(290);
+    const windowRect = store.windowRect("win-5");
+    expect(avatar().getAttribute("data-avatar-away")).toBe("true");
+    expect(avatar().style.left).toBe(`${windowRect.x - 16}px`);
+    expect(avatar().style.top).toBe(`${windowRect.y - 61}px`);
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
+
+    advance(40);
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+
+    advance(530);
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe(LINE_1);
+    expect(speech()?.getAttribute("role")).toBe("status");
+
+    advance(2300);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe("Enjoy!");
+
+    advance(VISIT_MS - 3160);
+    expectNoVisitDrawn(homeLeft);
+  });
+
+  it("starts the visit anyway when the page does not say its height within the hold's wait", async () => {
+    desktopWithTheChecklistPutAway();
+    await introduceTheChecklist();
+    advance(999);
+    expect(animations).toHaveLength(0);
+    advance(1);
+    expect(animations.map((animation) => animation.element)).toContain(avatar());
+  });
+
+  it("slides the window in alone when the avatar is docked in the taskbar", async () => {
+    desktopWithTheChecklistPutAway();
+    socket
+      .deliver()
+      .onAppsUpdated([
+        appRecord("docs"),
+        appRecord("buddy", { pin: { path: "/", style: "avatar", scope: "linked", default_mode: "bar" } }),
+        items,
+      ]);
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    expect(checklistWindow().getAttribute("data-window-arrival")).toBe("sliding");
+    expect(speech()).toBeNull();
+    expect(animations).toHaveLength(0);
+    advance(320);
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    expect(visit.isActive()).toBe(false);
+  });
+
+  it("does nothing where the person asks for less motion", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: query.includes("reduce"),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    unmountViews();
+    visit = avatarVisitOf(
+      store,
+      () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      () => m.redraw(),
+    );
+    mountView(() =>
+      m(App, { store, gestures, tour, visit, notePagesAgentWorking, host: "127.0.0.1:8000", protocol: "http:" }),
+    );
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+    expect(checklistWindow().hasAttribute("data-window-arrival")).toBe(false);
+    sayTheChecklistsHeight();
+    advance(VISIT_MS);
+    expectNoVisitDrawn(homeLeft);
+    expect(animations).toHaveLength(0);
+  });
+
+  it.each<[string, () => Promise<void> | void]>([
+    ["the tour starts", () => tour.start()],
+    [
+      "a press starts",
+      () => (gestureListener as GestureListener).onPressStart({ kind: "shortcut", app: "docs", launch: "open" }),
+    ],
+    ["the window is minimized", () => store.minimizeWindow("win-5")],
+    [
+      "the window is closed",
+      async () => {
+        await store.closeWindow("win-5");
+      },
+    ],
+  ])("ends at once, the avatar home with nothing left to run, when %s", async (_, interrupt) => {
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    advance(1000);
+    expect(speech()?.getAttribute("data-avatar-speech")).toBe(LINE_1);
+
+    await interrupt();
+    await settle();
+    m.redraw.sync();
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(avatar().style.left).toBe(homeLeft);
+    expect(speech()).toBeNull();
+    expect(animations.every((animation) => animation.cancel.mock.calls.length === 1)).toBe(true);
+    expect(visit.isActive()).toBe(false);
+
+    const startedBefore = animations.length;
+    advance(VISIT_MS);
+    expect(animations).toHaveLength(startedBefore);
+    expect(avatar().style.left).toBe(homeLeft);
   });
 });
 

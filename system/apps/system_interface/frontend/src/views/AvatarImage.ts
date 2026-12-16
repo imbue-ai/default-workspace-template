@@ -95,13 +95,15 @@ export interface EntryStyleParts {
   readonly image: m.Children;
 }
 
-/** ``landingCount`` is raised as a page's character lands as the avatar (the floating entry's alone). */
+/** ``landingCount`` is raised as a page's character lands as the avatar, and ``shownMood`` is drawn in place of the
+ *  avatar's own mood while it visits a window (the floating entry's alone). */
 export function entryStyleParts(
   entry: TaskbarEntry,
   avatar: AvatarState,
   glyphSize: number,
   imageClass: string,
   landingCount = 0,
+  shownMood: AvatarMood | null = null,
 ): EntryStyleParts {
   const isAvatar = entry.look?.style === "avatar";
   // The entry stands for the app, not for whichever page its window is on (the chat's window is titled after the
@@ -118,7 +120,7 @@ export function entryStyleParts(
       ? m(AvatarImage, {
           design: avatar.design,
           defaultDesign: avatar.defaultDesign,
-          mood: avatar.status.mood,
+          mood: shownMood ?? avatar.status.mood,
           isAttending: isUserAtWindow(entry),
           landingCount,
           class: imageClass,

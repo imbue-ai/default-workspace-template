@@ -76,7 +76,7 @@ const FADE_OUT_FALLBACK_MS = 80;
 const CONTROL_RING_GAP_PX = 1;
 
 /** Whether the page's reader welcomes motion: where they do not, or cannot be asked, nothing travels. */
-function isMotionWelcome(): boolean {
+export function isMotionWelcome(): boolean {
   return typeof window.matchMedia === "function" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
@@ -380,7 +380,12 @@ function subjectKey(tour: TourController): string {
 
 /** The bubble under the box's words: the surface, its outline, and the tail at what the box is about, which is away
  *  while the bubble travels. ``place`` gives the bubble the box's size, which the bubble takes on its way. */
-function bubbleView(arrow: TourPlacement["arrow"], size: Size, isSized: boolean, isArrived: boolean): m.Children {
+export function bubbleView(
+  arrow: TourPlacement["arrow"],
+  size: Size,
+  isSized: boolean,
+  isArrived: boolean,
+): m.Children {
   const tail = arrow === null ? null : tourTail(arrow.side, arrow.offset, size);
   return m(
     "div",

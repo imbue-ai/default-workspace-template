@@ -40,6 +40,7 @@ function render(overrides: Partial<FloatingEntriesAttrs> = {}): HTMLElement {
     entries: [pinnedEntry()],
     isAvatarHeld: false,
     avatarLandingCount: 0,
+    avatarVisit: null,
     rectOf: () => ({ x: 500, y: 400, width: 56, height: 56 }),
     openMenuWindowId: null,
     onClick: vi.fn(),
@@ -197,5 +198,76 @@ describe("the avatar held out of sight", () => {
     ) as HTMLElement;
     expect(avatar.classList.contains("invisible")).toBe(false);
     expect(avatar.getAttribute("data-held")).toBeNull();
+  });
+});
+
+describe("the avatar visiting a window", () => {
+  const avatarLook = {
+    mode: "floating",
+    style: "avatar",
+    declaredStyle: "avatar",
+    position: { x: 0.5, y: 0.5 },
+    isWindowShown: true,
+  } as const;
+  const notes = appRecord("notes", { pin: { path: "/", style: "plain", scope: "linked", default_mode: "floating" } });
+  const AWAY = { x: 40, y: 120, width: 56, height: 56 };
+  const LINES = ["Hello there", "Enjoy!"] as const;
+
+  function visiting(visit: Partial<NonNullable<FloatingEntriesAttrs["avatarVisit"]>>): HTMLElement {
+    return render({
+      avatar: avatarStateRecord({ status: { mood: "working", is_stale: false } }),
+      entries: [
+        pinnedEntry({ look: avatarLook }),
+        pinnedEntry({ window: windowRecord("win-8", "notes", "/", { is_pinned: true }), app: notes }),
+      ],
+      avatarVisit: { rect: AWAY, spin: null, lines: LINES, line: LINES[0], ...visit },
+    });
+  }
+
+  it("is drawn at the window, at rest, with its bubble beside it, while the plain entries stay home", () => {
+    const layer = visiting({});
+    const avatar = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
+    expect(avatar.getAttribute("data-avatar-away")).toBe("true");
+    expect(avatar.style.left).toBe("40px");
+    expect(avatar.style.top).toBe("120px");
+    // The agent is still at work, which the entry still says; the drawing is at rest, come to say something.
+    expect(avatar.getAttribute("data-mood")).toBe("working");
+    expect((avatar.querySelector("img") as HTMLImageElement).getAttribute("src")).toContain("mood=idle");
+    const other = layer.querySelector('[data-pinned-entry="notes"]') as HTMLElement;
+    expect(other.style.left).toBe("500px");
+    expect(other.getAttribute("data-avatar-away")).toBeNull();
+    const speech = layer.querySelector("[data-avatar-speech]") as HTMLElement;
+    expect(speech.getAttribute("data-avatar-speech")).toBe(LINES[0]);
+    expect(speech.style.left).toBe(`${40 + 56 + 9}px`);
+  });
+
+  it("is drawn at home, at work and with no bubble, while it has yet to set off or is back", () => {
+    const layer = visiting({ rect: null, line: null });
+    const avatar = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
+    expect(avatar.getAttribute("data-avatar-away")).toBeNull();
+    expect(avatar.style.left).toBe("500px");
+    expect((avatar.querySelector("img") as HTMLImageElement).getAttribute("src")).toContain("mood=working");
+    expect(layer.querySelector("[data-avatar-speech]")).toBeNull();
+  });
+
+  it("spins the avatar's box alone, and stops its spin when the box is taken down", () => {
+    const animations: { element: Element; cancel: ReturnType<typeof vi.fn> }[] = [];
+    Object.defineProperty(Element.prototype, "animate", {
+      value(this: Element) {
+        const animation = { element: this, cancel: vi.fn() };
+        animations.push(animation);
+        return animation;
+      },
+      configurable: true,
+    });
+    try {
+      const layer = visiting({ spin: { kind: "out", step: 0 } });
+      const avatar = layer.querySelector('[data-pinned-entry="buddy"]') as HTMLElement;
+      expect(animations.map((animation) => animation.element)).toEqual([avatar]);
+      unmountViews();
+      expect(animations[0].cancel).toHaveBeenCalledOnce();
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "animate");
+    }
   });
 });

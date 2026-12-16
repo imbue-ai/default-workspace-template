@@ -3713,6 +3713,26 @@ describe("a window whose app fits it to its page's height", () => {
     expect([after.x, after.width]).toEqual([before.x, before.width]);
   });
 
+  it("is sized once its page has said its height and its chrome has been measured, either first", async () => {
+    const chromeFirst = await storeWithWindows();
+    expect(chromeFirst.isWindowSized("win-2")).toBe(false);
+    chromeFirst.noteWindowChromeHeight("win-2", CHROME);
+    expect(chromeFirst.isWindowSized("win-2")).toBe(false);
+    chromeFirst.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(chromeFirst.isWindowSized("win-2")).toBe(true);
+
+    const contentFirst = await storeWithWindows();
+    contentFirst.noteContentHeight("win-2", 250, CONTENT_WIDTH);
+    expect(contentFirst.isWindowSized("win-2")).toBe(false);
+    contentFirst.noteWindowChromeHeight("win-2", CHROME);
+    expect(contentFirst.isWindowSized("win-2")).toBe(true);
+  });
+
+  it("leaves a window whose app does not fit it to its page sized from the start", async () => {
+    const store = await storeWithWindows();
+    expect(store.isWindowSized("win-1")).toBe(true);
+  });
+
   it("is drawn so without being saved: its frame stays as it was, and a save waiting meanwhile lands on time", async () => {
     const store = await storeWithFittedWindow();
     const moved = { x: 0.5, y: 0.1, width: 0.4, height: 0.4 };

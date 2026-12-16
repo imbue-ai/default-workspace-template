@@ -322,7 +322,7 @@ export class TourController {
         const dueAtEnd = this.startDue(this.record);
         if (dueAtEnd === "checklist") {
           // What was due when this was scheduled may have been the tour, which waits for nothing.
-          if (isChecklistWait) this.offerChecklist();
+          if (isChecklistWait) this.offerChecklist({}, "introduce-onboarding-checklist");
           else this.considerStart();
         } else if (dueAtEnd === "tour") this.begin("auto");
       },
@@ -341,12 +341,14 @@ export class TourController {
     return this.isTourAskedByFirstConversation && !record.isSeen ? "tour" : "checklist";
   }
 
-  /** Record ``change`` and that the checklist has been put on screen, then put it there once the write has
-   *  settled, so a checklist that reads its items as it opens reads the record's word on the tour. */
-  private offerChecklist(change: Partial<TourRecord> = {}): void {
-    void this.persist({ ...change, isChecklistOffered: true }).then(() =>
-      this.deps.performAction?.("show-onboarding-checklist"),
-    );
+  /** Record ``change`` and that the checklist has been put on screen, then put it there with ``action`` once the
+   *  write has settled, so a checklist that reads its items as it opens reads the record's word on the tour. The
+   *  agent's work introduces it (the avatar visits it as it comes up); the tour's end only shows it. */
+  private offerChecklist(
+    change: Partial<TourRecord>,
+    action: "show-onboarding-checklist" | "introduce-onboarding-checklist",
+  ): void {
+    void this.persist({ ...change, isChecklistOffered: true }).then(() => this.deps.performAction?.(action));
   }
 
   /** Start from the first card, whether or not the tour has run before; ``trigger`` says what asked. */
@@ -454,6 +456,6 @@ export class TourController {
     }
     this.deps.redraw();
     // The tour's end: its item on the checklist is done, and the checklist comes up beside the last card.
-    if (isLastCardArriving) this.offerChecklist({ isSeen: true, isFinished: true });
+    if (isLastCardArriving) this.offerChecklist({ isSeen: true, isFinished: true }, "show-onboarding-checklist");
   }
 }
