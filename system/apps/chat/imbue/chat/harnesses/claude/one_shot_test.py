@@ -55,7 +55,7 @@ def test_complete_sends_the_prompt_on_stdin_and_the_instructions_in_a_file_with_
     assert (tmp_path / "stdin.txt").read_text() == "Plan Rome"
     argv = log_path.read_text()
     assert argv.startswith("-p --output-format json --system-prompt-file ")
-    assert argv.endswith(" --model haiku --tools  --strict-mcp-config --no-session-persistence\n")
+    assert argv.endswith(" --model haiku --tools  --no-session-persistence\n")
 
 
 def test_complete_runs_on_the_chats_account_not_the_servers_credentials(
