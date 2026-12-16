@@ -1,1 +1,0 @@
-`uv.lock` and the root project record `ty` 1.0.0 (was 0.0.87) for every project's type-check ratchet. The root type check's tests expect ty 1.0's names for the diagnostics they plant: `import-not-found` and `invalid-explicit-return`.

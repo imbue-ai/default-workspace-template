@@ -1,1 +1,0 @@
-Set the "Last message" line under a finished chat like a tool chip at rest: a 16px clock glyph, then the text in the caption type instead of the small mono face. The "Done in ..." mark above it is set the same way, with a check glyph, so the two lines match; the mono face is left to code and other literals.

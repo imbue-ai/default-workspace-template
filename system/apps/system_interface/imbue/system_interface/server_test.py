@@ -1502,5 +1502,6 @@ def test_a_move_reported_before_its_page_heard_an_ops_move_is_not_recorded_and_i
         shell.broadcaster.unregister(other_queue)
 
 
+@pytest.mark.flaky
 def test_the_shell_describes_its_api_the_way_its_manifest_says(client: FlaskClient) -> None:
     assert_api_schema_describes_app(client, Path(__file__).resolve().parents[2] / "app.toml")

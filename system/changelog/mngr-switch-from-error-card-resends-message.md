@@ -1,1 +1,0 @@
-The chat-agent-split plan (`docs/system/blueprint/chat-agent-split/plan-chat-agent-split.md`) now says that "Switch to another provider" on a failed turn's card carries the switch out at once rather than arming it for the next send.

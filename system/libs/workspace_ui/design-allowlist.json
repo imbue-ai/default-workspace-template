@@ -202,6 +202,16 @@
       "reason": "The first-run provider page's title is Caslon Ionic at 28/34 by decision, the size and leading of the titles on Imbue Studio's own first-run pages; the scale has no display-serif step."
     },
     {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "line-height: 0;",
+      "reason": "A suggestion's number has no line of its own: it sits on its label's baseline, so the pill keeps the label's height whatever the number's face. Zero is no step of the type scale."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "z-index: -1;",
+      "reason": "The backdrop behind a piece of the suggestion strip is drawn under that piece's own words, inside the piece's own stacking context (isolation: isolate), so it never leaves the piece. The layer scale orders whole surfaces, not what is inside one."
+    },
+    {
       "path": "system/apps/chat/frontend/src/models/participantFixture.ts",
       "match": "color: \"#000\"",
       "reason": "Fixture data for a participant's own colour."
