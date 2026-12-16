@@ -1,15 +1,15 @@
 /**
- * The imbue character: one filled SVG path, no outline, no face -- the way the
- * imbue mark is drawn. The character is the motion.
+ * The imbue character: one filled shape, no outline, no face -- the way the
+ * imbue mark is drawn, painted on a canvas with its shadow on another. The
+ * character is the motion.
  *
  * Every other avatar design is a picture the shell serves
  * (`docs/system/avatar-designs.md`); this one is a rig running in the page that
  * shows it, which is the whole reason it can be poked.
  *
- * Mithril renders this once. After that the rig's own loop owns the path and
- * the transforms, and a redraw only happens when something changes at human
- * speed: the mood, the size, whether the user is here, a jump or a landing
- * asked for.
+ * Mithril renders this once. After that the rig's own loop owns the drawing,
+ * and a redraw only happens when something changes at human speed: the mood,
+ * the size, whether the user is here, a jump or a landing asked for.
  */
 
 import m from "mithril";
@@ -283,7 +283,10 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       const color = vnode.attrs.color ?? `var(--desk-avatar-color, ${CHARACTER_COLOR})`;
       const shadowInk = `var(--desk-avatar-shadow-color, ${SHADOW_INK})`;
       // A theme's stylesheet arriving changes the ink without a redraw; the canvases' transition on their colour is
-      // what reports it.
+      // what reports it, once the stylesheet has applied. `onThemeChanged` fires before then, and nothing reports a
+      // change of the workspace colour. The edge (`shape-rendering`) is read along with the colour, but its own
+      // change fires no transition, so a theme that hardened the edges without changing the colour would show them only
+      // from its next change of colour (both one-bit themes change it).
       const onInkChange = (event: TransitionEvent & { redraw?: boolean }): void => {
         event.redraw = false;
         const canvas = event.currentTarget as HTMLElement;

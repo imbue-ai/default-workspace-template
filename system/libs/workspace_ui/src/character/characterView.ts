@@ -98,14 +98,40 @@ function sizeBacking(canvas: HTMLCanvasElement, width: number, height: number): 
   if (canvas.height !== height) canvas.height = height;
 }
 
-/** Every pixel either fully in or fully out, at the half-covered line, which is where an aliased fill would put it. */
-function hardenEdges(context: CanvasRenderingContext2D): void {
+/**
+ * Every pixel of the body either fully in or fully out, at the half-covered line, which is where an aliased fill would
+ * put it. Only the box the outline's points span (anchors and handles, which bound its curves) is read back, through
+ * the transform the body was drawn with.
+ */
+function hardenEdges(context: CanvasRenderingContext2D, frame: BlobFrame): void {
+  const drawn = context.getTransform();
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const anchor of frame.anchors) {
+    for (const [x, y] of [
+      [anchor.x, anchor.y],
+      [anchor.inX, anchor.inY],
+      [anchor.outX, anchor.outY],
+    ]) {
+      const point = drawn.transformPoint({ x, y });
+      left = Math.min(left, point.x);
+      top = Math.min(top, point.y);
+      right = Math.max(right, point.x);
+      bottom = Math.max(bottom, point.y);
+    }
+  }
   const { width, height } = context.canvas;
-  if (width === 0 || height === 0) return;
-  const image = context.getImageData(0, 0, width, height);
+  const x0 = Math.max(0, Math.floor(left) - 1);
+  const y0 = Math.max(0, Math.floor(top) - 1);
+  const x1 = Math.min(width, Math.ceil(right) + 1);
+  const y1 = Math.min(height, Math.ceil(bottom) + 1);
+  if (x1 <= x0 || y1 <= y0) return;
+  const image = context.getImageData(x0, y0, x1 - x0, y1 - y0);
   const pixels = image.data;
   for (let i = 3; i < pixels.length; i += 4) pixels[i] = pixels[i] >= 128 ? 255 : 0;
-  context.putImageData(image, 0, 0);
+  context.putImageData(image, x0, y0);
 }
 
 /**
@@ -170,7 +196,7 @@ export class CharacterPainter {
     context.rotate(frame.tilt);
     context.fillStyle = this.ink.body;
     context.fill(new Path2D(frame.d));
-    if (this.ink.isCrisp) hardenEdges(context);
+    if (this.ink.isCrisp) hardenEdges(context, frame);
   }
 
   private paintShadow(canvas: HTMLCanvasElement, frame: BlobFrame): void {
