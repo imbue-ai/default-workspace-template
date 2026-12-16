@@ -85,18 +85,18 @@ uv run --no-sync python -c "from ai_integration.ai import list_providers; [print
 | Anthropic: Claude plan or long-lived token | `claude -p`, no tools | `claude -p` | -- | the plan's usage limits |
 | Anthropic: API key (also through a proxy) | litellm, no tools | `claude -p` on the key | yes | per token |
 | Anthropic: Console sign-in | `claude -p`, no tools | `claude -p` | yes | per token |
-| OpenAI: ChatGPT plan | `codex exec`, an agent | `codex exec` | -- | the plan's usage limits |
+| OpenAI: ChatGPT plan | `codex exec`, no tools | `codex exec` | -- | the plan's usage limits |
 | OpenAI: API key (also through a proxy) | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
-| Gemini: Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
+| Gemini: Google sign-in | `agy`, web search only | `agy` | -- | the plan's usage limits |
 | Gemini: API key | litellm, no tools | `agy` on the key | `complete()` only | per token |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
-On a ChatGPT or Google sign-in a completion is an agent turn that can still
-read files (and, on a Google sign-in, fetch web pages), so untrusted text
-(emails, web pages, other people's messages) goes to an account whose
-`complete()` has no tools: Anthropic or a `pi` provider (`provider=`), or an
-OpenAI or Gemini key (`account=`).
+A completion takes untrusted text (emails, web pages, other people's messages)
+on every account type: nothing in that text can make it run a command or read
+or change a file. On a Google sign-in one tool stays: agy's web search, which
+runs on Google's side and reaches nothing in the workspace. A completion that
+must not search the web goes to another account (`provider=` or `account=`).
 
 Model ids, flags, billing caveats and what each CLI leaves in the account
 folder: [references/providers.md](references/providers.md).
@@ -127,7 +127,7 @@ copies keep working.
 ```python
 from ai_integration.ai import complete
 
-CLASSIFY_PROVIDER = "anthropic"  # complete() has no tools there: the email is untrusted
+CLASSIFY_PROVIDER = "anthropic"
 CLASSIFY_MODEL = None  # None runs the account's default model
 
 result = complete(
@@ -139,9 +139,9 @@ result = complete(
 print(result.text, result.billing, result.usage)
 ```
 
-- **Tools**: none on Anthropic, a `pi` account or an OpenAI or Gemini key; an
-  agent on a ChatGPT or Google sign-in, where `system` only leads the prompt. A
-  step that needs a tool, web search included, is scenario 2.
+- **Tools**: none, except agy's own web search on a Google sign-in, where
+  `system` only leads the prompt. A step that needs a tool, web search
+  included, is scenario 2.
 - **Usage can be missing**: `result.usage` is `None` when the account's CLI
   reports no token counts; check it before reading its fields.
 - **One prompt, no streaming**: put a conversation's earlier turns in the

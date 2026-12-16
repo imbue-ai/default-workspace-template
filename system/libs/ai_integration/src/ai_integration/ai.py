@@ -36,7 +36,7 @@ def complete(
     provider: AIProvider | str | None = None,
     timeout_seconds: float = DEFAULT_COMPLETION_TIMEOUT_SECONDS,
 ) -> AIResult:
-    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except on a ChatGPT or Google sign-in."""
+    """One completion, on the named account, else the named provider's, else the workspace's default; tool-less except for agy's web search on a Google sign-in."""
     resolved = _resolve_call_account(account, provider)
     credential = read_ai_credential(
         resolved, anthropic_snapshot_path=ANTHROPIC_ENV_SNAPSHOT_PATH

@@ -31,8 +31,8 @@ no-op when the lead's already did. A clone whose boundary predates the
 template's history rewrite stays shallow after the fetch: the lead's bridge
 is what gives it a merge base, and nothing more is asked of you.
 
-CLEANUP: remove this section and the guarded fetch in the worker guide's Step
-1 once no supported workspace predates the bake fix.
+CLEANUP: remove this section once no supported workspace predates the bake
+fix (the fetch itself goes with `older-workspaces.md`'s CLEANUP).
 
 ## Cron entries from before routines
 
