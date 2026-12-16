@@ -20,12 +20,11 @@
 # next agent-context commit instead.
 #
 # The routines tick is the one code-owned cron entry that goes through it
-# (an entry `routines migrate-cron` leaves with cron is pointed at it too),
-# once tick_gate.py has not answered that the tick has nothing to do:
+# (an entry `routines migrate-cron` leaves with cron is pointed at it too), on
+# the minutes tick_gate.py does not skip. Its entry sets the host dir first:
 #
 #   MNGR_HOST_DIR=/home/user/.mngr
-#   PATH=/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-#   * * * * * root { python3 /home/user/workspace/system/libs/routines/tick_gate.py /home/user/workspace; [ $? -eq 3 ] || /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick; } >> /var/log/supervisor/routines-tick.log 2>&1
+#   * * * * * root { <gate>; [ $? -eq 3 ] || /home/user/workspace/system/libs/routines/with_agent_env.sh uv run --no-sync routines tick; } >> ...
 #
 # The host dir is not the same path on every host (a container keeps it at
 # /home/user/.mngr; other providers put it elsewhere), and the env files that
