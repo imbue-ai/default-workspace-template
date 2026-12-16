@@ -1,7 +1,7 @@
 /**
  * The phone's selectors over states the reducers build: where a load lands, how the windows sheet orders every
- * desktop's windows (what this phone showed first, the pinned window once), which window a home tile shows, and
- * what the pill says, and where the bar's chat control goes back to.
+ * desktop's windows (what this phone showed first, the pinned window once), which window a home tile shows, what
+ * the pill says, and where the bar's chat control goes back to.
  */
 import { describe, expect, it } from "vitest";
 import type { Desktop } from "../model/records";
