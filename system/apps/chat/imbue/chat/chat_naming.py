@@ -1,8 +1,9 @@
 """Naming a new chat from its first message with a short title ("Simple map app"), set once.
 
-A chat is minted as "Chat N". Its first message is sent, with thinking off, to the model
-ai_integration's ``complete()`` picks on the account the chat runs on, outside the chat's
-transcript, and the answer replaces the minted name through the ordinary rename. The name is
+A chat is minted as "Chat N". Its first message is sent, with thinking off, through
+ai_integration's ``complete()`` on the account the chat runs on (on Haiku for a Claude chat, else on
+the model ``complete()`` picks), outside the chat's transcript, and the answer replaces the minted
+name through the ordinary rename. The name is
 set once and never follows the chat as its topic drifts, so it stays where the user learned it. A chat whose
 opening message has no clear subject ("hi") keeps its minted name and is tried again on its
 next message, up to ``MAX_NAMING_ATTEMPTS`` messages. A seeded chat wearing an older Mind app's
@@ -36,6 +37,8 @@ from pydantic import ValidationError
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.completion import Completion
+from imbue.chat.completion import complete_on_model_or_default
+from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import ChatAccountBinding
@@ -64,6 +67,8 @@ _MAX_NAME_NUMBER: Final[int] = 9
 _MAX_PROMPT_CHARACTERS: Final[int] = 3000
 # How long one model may take over a name.
 _COMPLETION_TIMEOUT_SECONDS: Final[float] = 60.0
+# The Haiku a Claude chat's name is asked of, an id both claude -p and litellm take
+CHAT_NAMING_ANTHROPIC_MODEL: Final[str] = "claude-haiku-5-5"
 # How long a chat created with its first message may take to come up before naming gives up on it.
 _AGENT_WAIT_SECONDS: Final[float] = 600.0
 _AGENT_POLL_SECONDS: Final[float] = 2.0
@@ -146,6 +151,12 @@ class ChatNamingState(FrozenModel):
     is_settled: bool = Field(
         default=False, description="The chat has its name (this one or another) and is never named again"
     )
+
+
+@pure
+def naming_model(binding: ChatAccountBinding) -> str | None:
+    """The model a chat's name is asked of: Haiku for a Claude chat, else None for the one ai_integration picks."""
+    return CHAT_NAMING_ANTHROPIC_MODEL if binding.harness is HarnessType.CLAUDE else None
 
 
 @pure
@@ -255,7 +266,7 @@ class DaemonThreadExecutor(Executor):
         ObservableThread(
             target=_set_result_of_call,
             args=(future, fn, args, kwargs),
-            name="chat-one-shot",
+            name="chat-completion",
             on_failure=future.set_exception,
         ).start()
         return future
@@ -344,9 +355,11 @@ class ChatNamer(MutableModel):
             return
 
         try:
-            answer = self.completion(
+            answer = complete_on_model_or_default(
+                self.completion,
                 chat_naming_prompt(message),
                 system=CHAT_NAMING_SYSTEM_PROMPT,
+                model=naming_model(binding),
                 account=binding.account_dir.name,
                 effort=AIEffort.OFF,
                 timeout_seconds=_COMPLETION_TIMEOUT_SECONDS,

@@ -6,10 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ai_integration.codex_models import codex_model_options_path
+from ai_integration.codex_models import write_codex_model_entries
 from ai_integration.data_types import AIEffort
 from ai_integration.errors import AICallError
 from ai_integration.errors import ProviderCallError
 from ai_integration.errors import ProviderTimeoutError
+from ai_integration.testing import codex_model_entry
 
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.chat_seed import SeedRole
@@ -38,6 +41,7 @@ from imbue.chat.suggestion_generation import parse_generated_suggestions
 from imbue.chat.suggestion_generation import read_conversation_end
 from imbue.chat.suggestion_generation import reason_chat_gets_no_suggestions
 from imbue.chat.suggestion_generation import suggestion_generation_prompt
+from imbue.chat.suggestion_generation import suggestion_model
 from imbue.chat.suggestion_store import ChatSuggestionStore
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
@@ -448,7 +452,7 @@ def test_a_turns_end_stores_the_replies_a_mid_sized_model_suggests_and_tells_the
 
 
 @pytest.mark.parametrize("chat_harness", [HarnessType.CODEX, HarnessType.ANTIGRAVITY, HarnessType.PI_CODING])
-def test_a_chat_on_another_harness_is_asked_at_medium_effort_on_the_model_its_account_picks(
+def test_a_chat_with_no_model_of_its_own_is_asked_at_medium_effort_on_the_model_its_account_picks(
     tmp_path: Path, chat_harness: HarnessType
 ) -> None:
     harness = _GenerationHarness(tmp_path, [_TWO_SUGGESTIONS])
@@ -459,6 +463,40 @@ def test_a_chat_on_another_harness_is_asked_at_medium_effort_on_the_model_its_ac
     assert harness.completion.accounts == ["acct-3"]
     assert harness.completion.efforts == [AIEffort.MEDIUM]
     assert harness.completion.models == [None]
+    stored = harness.stored()
+    assert stored is not None and stored.source is SuggestionSource.GENERATED
+
+
+def test_a_codex_chats_suggestions_are_asked_of_the_newest_terra_model_its_account_lists(tmp_path: Path) -> None:
+    binding = ChatAccountBinding(harness=HarnessType.CODEX, account_dir=tmp_path / "accounts" / "acct-3")
+    write_codex_model_entries(
+        codex_model_options_path(binding.account_dir),
+        (
+            codex_model_entry("gpt-6.2-sol", is_default=True),
+            codex_model_entry("gpt-5.6-terra"),
+            codex_model_entry("gpt-6.1-terra"),
+            codex_model_entry("gpt-6-luna"),
+        ),
+    )
+
+    assert suggestion_model(binding) == "gpt-6.1-terra"
+
+
+def test_a_codex_chat_whose_account_lists_no_terra_model_has_none_of_its_own(tmp_path: Path) -> None:
+    binding = ChatAccountBinding(harness=HarnessType.CODEX, account_dir=tmp_path / "accounts" / "acct-3")
+    write_codex_model_entries(
+        codex_model_options_path(binding.account_dir), (codex_model_entry("gpt-6.2-sol", is_default=True),)
+    )
+
+    assert suggestion_model(binding) is None
+
+
+def test_a_claude_chat_whose_account_refuses_sonnet_is_asked_on_the_model_its_account_picks(tmp_path: Path) -> None:
+    harness = _GenerationHarness(tmp_path, [ProviderCallError("model not available"), _TWO_SUGGESTIONS])
+
+    harness.end_turn()
+
+    assert harness.completion.models == [SUGGESTION_ANTHROPIC_MODEL, None]
     stored = harness.stored()
     assert stored is not None and stored.source is SuggestionSource.GENERATED
 
@@ -518,7 +556,10 @@ def test_an_answer_with_no_suggestions_tells_the_pages_nothing_when_no_set_was_s
 
 
 def test_a_failed_call_leaves_no_set_and_is_not_tried_again_for_the_same_reply(tmp_path: Path) -> None:
-    harness = _GenerationHarness(tmp_path, [ProviderCallError("claude -p exited 1"), _TWO_SUGGESTIONS])
+    harness = _GenerationHarness(
+        tmp_path,
+        [ProviderCallError("claude -p exited 1"), ProviderCallError("claude -p exited 1"), _TWO_SUGGESTIONS],
+    )
     harness.store_a_set_after("a0")
 
     harness.end_turn()
@@ -526,7 +567,7 @@ def test_a_failed_call_leaves_no_set_and_is_not_tried_again_for_the_same_reply(t
 
     assert harness.stored() is None
     assert harness.pushed_chat_ids == [_CHAT_ID]
-    assert len(harness.completion.prompts) == 1
+    assert harness.completion.models == [SUGGESTION_ANTHROPIC_MODEL, None]
 
 
 def test_the_next_reply_is_asked_about_after_a_failed_call(tmp_path: Path) -> None:

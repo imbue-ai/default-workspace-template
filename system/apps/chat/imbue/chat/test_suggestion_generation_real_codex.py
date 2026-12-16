@@ -2,7 +2,7 @@
 turn's end.
 
 Only the model is a stand-in: the real binary runs with a loopback ``StandInOpenAiResponsesApi`` as its model
-provider. So this pins what the call depends on the binary for: that it takes the model the library picks on a
+provider. So this pins what the call depends on the binary for: that it takes the model the chat names on a
 ChatGPT sign-in and the reasoning effort the chat asks for, prints only events on stdout under ``--json``, ends once it
 has answered, and hands back the model's text alone.
 """
@@ -36,14 +36,14 @@ from imbue.chat.testing import skip_unless_pinned_codex
 pytestmark = [pytest.mark.real_codex]
 
 _STAND_IN_API_KEY: Final[str] = "sk-stand-in-codex-suggestions"
-_SMALL_MODEL: Final[str] = "gpt-6-luna"
+_MID_SIZED_MODEL: Final[str] = "gpt-6.1-terra"
 _REPLY: Final[str] = "Plant Watering is built and open beside this chat. Do you want a reminder each morning?"
 _ANSWER: Final[str] = (
     '<suggestion recommended="true">Yes, remind me each morning</suggestion>\n<suggestion>No reminders</suggestion>'
 )
 
 
-def test_the_suggestion_prompt_reaches_the_small_model_at_the_chats_effort_and_its_answer_reads_back_as_suggestions(
+def test_the_suggestion_prompt_reaches_the_mid_sized_model_at_the_chats_effort_and_its_answer_reads_back_as_suggestions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     skip_unless_pinned_codex()
@@ -57,7 +57,8 @@ def test_the_suggestion_prompt_reaches_the_small_model_at_the_chats_effort_and_i
         codex_model_options_path(binding.account_dir),
         (
             codex_model_entry("gpt-6.2-sol", efforts=("low", "medium", "high", "xhigh"), is_default=True),
-            codex_model_entry(_SMALL_MODEL, efforts=("low", "medium", "high")),
+            codex_model_entry("gpt-6-luna", efforts=("low", "medium", "high")),
+            codex_model_entry(_MID_SIZED_MODEL, efforts=("low", "medium", "high", "xhigh")),
         ),
     )
     prompt = suggestion_generation_prompt(
@@ -85,10 +86,10 @@ def test_the_suggestion_prompt_reaches_the_small_model_at_the_chats_effort_and_i
         "No reminders",
     ]
     turns = api.response_requests()
-    assert len(turns) == 1, f"expected one turn, on the small model, saw {len(turns)}"
+    assert len(turns) == 1, f"expected one turn, on the mid-sized model, saw {len(turns)}"
     asked = turns[0]["body"]
-    assert asked["model"] == _SMALL_MODEL
+    assert asked["model"] == _MID_SIZED_MODEL
     assert asked["reasoning"]["effort"] == SUGGESTION_EFFORT.value
     assert "Your task is to come up with reasonable" in json.dumps(asked["input"])
     assert _REPLY in json.dumps(asked["input"])
-    assert (result.model, result.effort) == (_SMALL_MODEL, SUGGESTION_EFFORT)
+    assert (result.model, result.effort) == (_MID_SIZED_MODEL, SUGGESTION_EFFORT)

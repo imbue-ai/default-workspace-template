@@ -1,8 +1,8 @@
 """Working out a chat's next-step suggestions when a turn ends in it.
 
 When an agent finishes a reply, the end of the conversation is sent through ai_integration's
-``complete()`` on the account the chat runs on, at medium effort and on Sonnet for an Anthropic
-account, outside the chat's transcript, and the replies it suggests are stored as the chat's set
+``complete()`` on the account the chat runs on, at medium effort (on Sonnet for a Claude chat, on the
+newest terra model for a Codex chat), outside the chat's transcript, and the replies it suggests are stored as the chat's set
 (``suggestions.py``) for every page of the chat to read. Every chat is treated alike, whether or not a page is showing it, so a chat's suggestions
 are there when its user comes back to it.
 
@@ -27,6 +27,10 @@ from typing import Any
 from typing import Final
 
 from ai_integration.ai import complete
+from ai_integration.codex_models import codex_model_options_path
+from ai_integration.codex_models import newest_codex_model_in
+from ai_integration.codex_models import parse_codex_account_models
+from ai_integration.codex_models import read_codex_model_entries
 from ai_integration.data_types import AIEffort
 from ai_integration.errors import AICallError
 from loguru import logger as _loguru_logger
@@ -38,6 +42,7 @@ from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_seed import tagged_turns
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.completion import Completion
+from imbue.chat.completion import complete_on_model_or_default
 from imbue.chat.dictation_note import without_dictation_notes
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.first_run_tree import fixed_suggestions
@@ -70,9 +75,10 @@ _CUT_MARK: Final[str] = "[...]\n"
 _TAIL_EVENT_COUNT: Final[int] = 300
 # Room to draft, critique and redraft before answering, as the prompt asks.
 SUGGESTION_EFFORT: Final[AIEffort] = AIEffort.MEDIUM
-# The Sonnet an Anthropic account is asked on, by an id both claude -p and litellm take; the pinned Claude Code's
-# `sonnet` alias resolves to it.
+# The Sonnet a Claude chat's suggestions are asked of, an id both claude -p and litellm take
 SUGGESTION_ANTHROPIC_MODEL: Final[str] = "claude-sonnet-5-5"
+# OpenAI's mid-sized family, a step above its smallest, e.g. gpt-6.1-terra
+SUGGESTION_OPENAI_FAMILIES: Final[frozenset[str]] = frozenset({"terra"})
 # How long one model may take over a set: that much thinking can outlast a minute.
 SUGGESTION_COMPLETION_TIMEOUT_SECONDS: Final[float] = 120.0
 
@@ -300,10 +306,16 @@ def reason_chat_gets_no_suggestions(snapshot: ChatSnapshot | None, settings: Cha
     return reason_chat_awaits_no_reply(snapshot)
 
 
-@pure
 def suggestion_model(binding: ChatAccountBinding) -> str | None:
-    """The model a chat's suggestions are asked of: Sonnet on an Anthropic account, else the one ai_integration picks."""
-    return SUGGESTION_ANTHROPIC_MODEL if binding.harness is HarnessType.CLAUDE else None
+    """The model a chat's suggestions are asked of: Sonnet for a Claude chat, the newest terra model in a Codex
+    chat's kept model list, else None for the one ai_integration picks."""
+    if binding.harness is HarnessType.CLAUDE:
+        return SUGGESTION_ANTHROPIC_MODEL
+    if binding.harness is not HarnessType.CODEX:
+        return None
+    kept = read_codex_model_entries(codex_model_options_path(binding.account_dir))
+    mid_sized = newest_codex_model_in(parse_codex_account_models(kept), SUGGESTION_OPENAI_FAMILIES)
+    return None if mid_sized is None else mid_sized.model
 
 
 def _log_generation_failure(chat_id: ChatId, future: Future[None]) -> None:
@@ -482,7 +494,8 @@ class SuggestionGenerator(MutableModel):
                 return None
             self._asked_reply_event_id_by_chat[chat_id] = end.reply_event_id
         prompt = suggestion_generation_prompt(end)
-        return lambda: self.completion(
+        return lambda: complete_on_model_or_default(
+            self.completion,
             prompt,
             system=system_prompt,
             model=suggestion_model(binding),

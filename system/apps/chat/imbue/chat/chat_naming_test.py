@@ -10,6 +10,7 @@ from ai_integration.errors import ProviderCallError
 from ai_integration.errors import ProviderTimeoutError
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.chat_naming import CHAT_NAMING_ANTHROPIC_MODEL
 from imbue.chat.chat_naming import CHAT_NAMING_SYSTEM_PROMPT
 from imbue.chat.chat_naming import ChatNamer
 from imbue.chat.chat_naming import ChatNamingState
@@ -188,14 +189,16 @@ def test_a_minted_chat_is_named_from_its_first_message_and_never_again(tmp_path:
     assert harness.naming_state().is_settled
 
 
-def test_a_name_is_asked_on_the_chats_account_with_thinking_off_and_a_minute_to_answer(tmp_path: Path) -> None:
+def test_a_claude_chats_name_is_asked_of_haiku_on_its_account_with_thinking_off_and_a_minute_to_answer(
+    tmp_path: Path,
+) -> None:
     harness = _NamingHarness(tmp_path, "Chat 3", ["Five days in Rome"])
 
     harness.namer.consider_message(_CHAT_ID, "Help me plan 5 days in Rome in May")
 
     assert harness.completion.accounts == ["account"]
     assert harness.completion.efforts == [AIEffort.OFF]
-    assert harness.completion.models == [None]
+    assert harness.completion.models == [CHAT_NAMING_ANTHROPIC_MODEL]
     assert harness.completion.system_prompts == [CHAT_NAMING_SYSTEM_PROMPT]
     assert harness.completion.timeouts_seconds == [60.0]
 
@@ -214,7 +217,7 @@ def test_a_message_with_no_subject_leaves_the_minted_name_and_the_next_message_n
 def test_naming_stops_trying_after_the_attempt_limit(tmp_path: Path) -> None:
     answers: list[str | AICallError] = [
         "NONE",
-        ProviderCallError("claude -p exited 1"),
+        ProviderTimeoutError("claude -p did not finish within 60s"),
         "Rome trip: plan five days in May",
     ]
     harness = _NamingHarness(tmp_path, "Chat 3", answers)
@@ -264,15 +267,29 @@ def test_a_chat_on_any_harness_is_named_on_its_own_account_with_thinking_off(
 
     assert harness.renames == ["Five days in Rome"]
     assert (harness.completion.accounts, harness.completion.efforts) == (["acct-7"], [AIEffort.OFF])
+    assert harness.completion.models == [None]
+
+
+def test_a_claude_chat_whose_account_refuses_haiku_is_named_on_the_model_its_account_picks(tmp_path: Path) -> None:
+    harness = _NamingHarness(tmp_path, "Chat 3", [ProviderCallError("model not available"), "Five days in Rome"])
+
+    harness.namer.consider_message(_CHAT_ID, "Help me plan 5 days in Rome")
+
+    assert harness.renames == ["Five days in Rome"]
+    assert harness.completion.models == [CHAT_NAMING_ANTHROPIC_MODEL, None]
 
 
 @pytest.mark.parametrize(
-    "error", [ProviderCallError("codex exec exited 1"), ProviderTimeoutError("did not finish within 60s")]
+    "errors",
+    [
+        [ProviderCallError("claude -p exited 1"), ProviderCallError("claude -p exited 1")],
+        [ProviderTimeoutError("did not finish within 60s")],
+    ],
 )
 def test_a_failed_or_timed_out_call_costs_an_attempt_and_leaves_the_minted_name(
-    tmp_path: Path, error: AICallError
+    tmp_path: Path, errors: list[str | AICallError]
 ) -> None:
-    harness = _NamingHarness(tmp_path, "Chat 3", [error])
+    harness = _NamingHarness(tmp_path, "Chat 3", errors)
 
     harness.namer.consider_message(_CHAT_ID, "Help me plan 5 days in Rome")
 
