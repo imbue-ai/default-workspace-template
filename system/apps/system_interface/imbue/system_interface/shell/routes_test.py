@@ -15,6 +15,7 @@ from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.registry import RegistryRow
 from app_manifest.testing import write_app_manifest
+from app_manifest.testing import write_installed_app_record
 from app_manifest.testing import write_repo_file
 from disk_headroom.full import DISK_FULL_HTTP_STATUS
 from disk_headroom.full import DISK_FULL_MESSAGE
@@ -585,6 +586,30 @@ def test_an_onboarding_item_and_a_user_built_app_are_each_written_once_when_firs
         "done_item_ids": ["new_chat", "build_app"],
         "built_app_names": ["todo-list"],
         "owner_arrival": "never_written",
+    }
+
+
+def test_an_installed_app_does_building_an_app_and_is_not_written_as_an_app_the_user_built(
+    app: Flask, tmp_path: Path
+) -> None:
+    """Section 6: an app installed from someone else's repository does the ``build_app`` item once a person can
+    open it, and is never a ``user_app_built``."""
+    shell = _shell(app)
+    write_repo_file(tmp_path / "repo", "pyproject.toml", '[project]\nname = "workspace"\nversion = "0.1.0"\n')
+    write_app_manifest(tmp_path / "repo", "notes", 'name = "notes"\ndisplay_name = "Notes"\nicon = "icon.svg"\n', True)
+    write_installed_app_record(tmp_path / "repo", "notes", "notes")
+    shell.record_onboarding_facts()
+    assert _events_of(app, "checklist_item_done", "user_app_built") == []
+
+    write_two_app_registry(tmp_path, registry_row_toml("notes", "http://localhost:8123"))
+    shell.inventory.reload_registry()
+
+    assert _events_of(app, "checklist_item_done", "user_app_built") == [_item_done("build_app")]
+    assert json.loads((tmp_path / "state" / ONBOARDING_FACTS_FILENAME).read_text()) == {
+        "version": 1,
+        "done_item_ids": ["build_app"],
+        "built_app_names": [],
+        "owner_arrival": "undecided",
     }
 
 

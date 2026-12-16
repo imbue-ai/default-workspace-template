@@ -1,0 +1,1 @@
+The checklist's "Build an app" is checked once the workspace holds an app installed from someone else's repository (a published app added from the Showcase or by its link), as it is for an app built in the workspace. The app counts from the moment it can be opened.
