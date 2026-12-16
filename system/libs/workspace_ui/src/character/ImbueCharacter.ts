@@ -97,7 +97,7 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
   let stop: (() => void) | null = null;
   let isShown = true;
   let magnification = 1;
-  /** The box's width in CSS pixels, as last laid out. */
+  /** The box's width in CSS pixels, as last laid out; 0 until it is first laid out. */
   let boxPx = 0;
   let shownMood: CharacterMood | null = null;
   let wasAttending = false;
@@ -211,12 +211,11 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
 
       painter = new CharacterPainter(canvasesOf(root), R);
       painter.setInk(readInk(canvasesOf(root)));
-      boxPx = root.getBoundingClientRect().width;
-      painter.fit(boxPx * magnification, window.devicePixelRatio);
-      resizeObserver = new ResizeObserver(() => {
-        // The layout width, not the drawn one: a transform that scales it (a flight, the chat's welcome) is the
-        // compositor's to apply to the canvases as they are.
-        const width = root.offsetWidth;
+      // Sized by what the observer reports, which comes before the first frame is shown, and is the laid-out width
+      // rather than the drawn one: a transform that scales it (a flight, the chat's welcome) is the compositor's to
+      // apply to the canvases as they are.
+      resizeObserver = new ResizeObserver((entries) => {
+        const width = entries[entries.length - 1].contentRect.width;
         if (width === boxPx) return;
         boxPx = width;
         fit();
@@ -225,7 +224,6 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       watchPixelRatio();
       reducedMotion.addEventListener("change", run);
       run();
-      repaint();
     },
 
     onupdate(vnode) {
