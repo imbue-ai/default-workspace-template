@@ -203,7 +203,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   finishes sooner brings up nothing, and the next one waits again from the
   start, so a workspace whose replies are all quick gets the checklist only
   from its desktop shortcut, the launcher or the tour's end. The page's
-  `checklist_wait_ms` query parameter sets another wait for that visit.
+  `checklist_wait_ms` query parameter sets another wait for that page load.
   The agent's avatar introduces the checklist the work puts up
   (`frontend/src/model/avatarVisit.ts`): the page draws the window unseen
   until its page has said how tall it is (at most a second), then slides it
@@ -213,11 +213,10 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   introduced the same way; one already on screen is not. A press on a
   window's frame, a shortcut or a pinned entry, the tour, a page holding or
   flying the avatar, or the window leaving the screen ends the visit at
-  once, the avatar home; when the
-  avatar cannot visit (in the taskbar, an image design, or no room beside the
-  window) the window slides in alone, and with reduced motion asked for
-  nothing of it happens. The
-  tour's own begin below waits for nothing.
+  once, the avatar home; when the avatar cannot visit (in the taskbar, an
+  image design, or no room beside the window) the window slides in alone,
+  and with reduced motion asked for nothing of it happens. The tour's own
+  begin below waits for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
   the tour has never run; only an older build's welcome offered that pick, so
