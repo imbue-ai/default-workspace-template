@@ -34,6 +34,7 @@ from imbue.chat.models import HeldSend
 from imbue.chat.models import ModelPick
 from imbue.chat.models import SummaryOutcome
 from imbue.chat.primitives import ChatId
+from imbue.chat.primitives import CreateTemplate
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
@@ -69,7 +70,12 @@ class ChatAgentEntry(FrozenModel):
     lane: str = Field(description="The lane the agent was created on")
     account_id: str = Field(description="The account the agent was bound to")
     harness: HarnessType = Field(description="The harness the agent runs")
-    started_at: datetime = Field(description="When the agent became the chat's active agent")
+    started_at: datetime = Field(
+        description=(
+            "When the agent became the chat's active agent; for an agent created to begin a recurrence, when it "
+            "took that recurrence's opening message"
+        )
+    )
     ended_at: datetime | None = Field(default=None, description="When the agent was archived; None while active")
     archived_name: str | None = Field(default=None, description="The agent's archival mngr name, once archived")
     final_event_count: int | None = Field(
@@ -234,6 +240,21 @@ class ChatHandoffRecord(ChatTransitionRecord):
             "successor starts as a new chat would"
         ),
     )
+    successor_create_template: CreateTemplate = Field(
+        default=CreateTemplate.CHAT,
+        description="The role template the successor is built from: the retiring agent's own (``worker`` for a worker)",
+    )
+    successor_labels: tuple[str, ...] = Field(
+        default=(),
+        description="``KEY=VALUE`` labels of the retiring agent the successor carries over (a worker's launch labels)",
+    )
+    successor_work_dir: str | None = Field(
+        default=None,
+        description=(
+            "Where the successor runs, in place: the retiring worker's own worktree; None for the shared work dir "
+            "every chat runs in"
+        ),
+    )
 
     @property
     def transition_id(self) -> str:
@@ -282,6 +303,13 @@ class ChatRebindRecord(ChatTransitionRecord):
         description=(
             "Whether the model pick has reached the restarted agent, so a resume or a retry does not apply it twice; "
             "the agent keeps it through any later restart, as it keeps every model setting"
+        ),
+    )
+    is_note_delivered: bool = Field(
+        default=False,
+        description=(
+            "Whether the restarted agent has been told it moved (``account_switch_note``), so a resume does not "
+            "tell it twice"
         ),
     )
 

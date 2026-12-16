@@ -93,11 +93,24 @@ def test_terminal_tool_step_emits_matched_call_and_result() -> None:
     assert call["tool_name"] == "run_command"
     assert call["header_label"] == "Tool: Bash"
     assert call["caption_label"] == "Running python3 showcase.py"
+    assert call["action_verb"] == "ran"
+    assert call["action_target"] == "python3 showcase.py"
+    assert call["action_note"] == "Script execution"
     # call and result share the tool_call_id so the frontend pairs them
     assert events[1]["tool_call_id"] == call["tool_call_id"] == "c1:16:toolcall"
     assert events[1]["output_chars"] == len("hello output")
     assert "output" not in events[1]
     assert events[1]["is_error"] is False
+
+
+def test_read_file_tool_step_emits_normalized_header_and_past_tense_action() -> None:
+    step = _named_tool_step(name="read_file", args='{"Path":"/home/user/workspace/main.py"}', result="print(1)")
+    call = parse_step(step)[0]["tool_calls"][0]
+    assert call["header_label"] == "Tool: Read"
+    assert call["caption_label"] == "Reading main.py"
+    assert call["action_verb"] == "read"
+    assert call["action_target"] == "main.py"
+    assert "action_note" not in call
 
 
 def test_running_tool_step_emits_only_the_call() -> None:
@@ -117,6 +130,17 @@ def test_error_message_step_becomes_flagged_assistant_message() -> None:
     assert events[0]["type"] == "assistant_message"
     assert events[0]["text"] == "quota exceeded"
     assert events[0]["is_api_error"] is True
+
+
+def test_an_exhausted_quota_is_a_usage_limit() -> None:
+    """agy's own wording for a model whose quota ran out, from its binary."""
+    error_text = "You have exhausted your quota on this model."
+    events = parse_step(_step(idx=9, step_type_name="ERROR_MESSAGE", status_name="ERROR", error_text=error_text))
+    assert (events[0]["is_api_error"], events[0]["api_error_kind"], events[0]["is_auth_error"]) == (
+        True,
+        "usage_limit",
+        False,
+    )
 
 
 def test_conversation_history_step_is_skipped() -> None:

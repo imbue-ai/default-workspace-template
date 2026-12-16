@@ -34,6 +34,10 @@ its branch (`mngr/$NAME`), and the local runtime path
   after a failure; leave it. See
   `.agents/shared/references/lead-proxy/dead-worker-recovery.md` for the manual
   salvage fallback when restart isn't viable.
+- If a worker stops on its account's usage limit, or the chat app tells you
+  this chat moved to another account and names workers still on the old one,
+  move each with `create_worker.py switch-account --name <name>`. Never move a
+  worker's session files or edit its env by hand.
 - If `launch` refuses a taken name, destroy that worker
   (`create_worker.py destroy --name <name>`) if it is finished with, or pick
   another name.
@@ -126,11 +130,11 @@ BODY_EOF
 ## 2. Launch the worker
 
 `.agents/skills/launch-task/scripts/create_worker.py launch` runs the worker lifecycle: `mngr create`,
-the runtime-dir push, and the task message. Run it in the foreground so a
+which copies the runtime dir in, and the task message. Run it in the foreground so a
 failed launch surfaces immediately.
 
 **Commit any pending changes first.** The worker is created from your committed
-HEAD (`mngr create` refuses a dirty tree), so uncommitted work never reaches it.
+HEAD and is given nothing uncommitted, so uncommitted work never reaches it.
 Commit -- never stash (stashed work gets lost during multi-agent coordination)
 -- then launch. Files the user left unsaved (a draft, a note) are pending
 changes too: commit them unchanged, in a commit of their own, which keeps them
@@ -145,9 +149,11 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch \
     --task-file data/.tasks/launch-task/$NAME/task.md
 ```
 
-`launch` stamps this task file's own path as `task_file` and your agent name
-as `lead_agent` into its frontmatter before sending it, and labels the worker
-`lead_agent=<you>` and `runtime_dir=<the runtime dir>`, so the worker knows
+`launch` stamps this task file's own path as `task_file`, your chat's id as
+`lead_agent` and your own agent id as `lead_agent_id` into its frontmatter before
+sending it (and, once the worker has it, the worker's own chat id as
+`worker_chat_id`), and labels the worker with the same `lead_agent` and
+`lead_agent_id` and `runtime_dir=<the runtime dir>`, so the worker knows
 exactly where its task file is and who to report to, and a later `destroy`
 knows where its runtime dir lives. The same steps apply when you are yourself
 a worker: your worker's runtime dir and report land in your worktree, and

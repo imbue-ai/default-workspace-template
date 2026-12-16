@@ -41,6 +41,7 @@ def pytest_ignore_collect(collection_path: Path) -> bool | None:
 
 # The phone the plan's e2e sizes name (an iPhone 15 in portrait), with touch.
 _PHONE_VIEWPORT: Final[ViewportSize] = {"width": 393, "height": 852}
+_DESKTOP_WINDOW_VIEWPORT: Final[ViewportSize] = {"width": 900, "height": 700}
 
 
 @pytest.fixture(scope="session")
@@ -94,6 +95,16 @@ def phone_context(module_browser: Browser) -> Iterator[BrowserContext]:
     context = module_browser.new_context(
         viewport=_PHONE_VIEWPORT, has_touch=True, is_mobile=True
     )
+    try:
+        yield context
+    finally:
+        context.close()
+
+
+@pytest.fixture
+def desktop_context(module_browser: Browser) -> Iterator[BrowserContext]:
+    """A browser context the size of a window on a desktop."""
+    context = module_browser.new_context(viewport=_DESKTOP_WINDOW_VIEWPORT)
     try:
         yield context
     finally:

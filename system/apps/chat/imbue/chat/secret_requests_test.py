@@ -25,6 +25,7 @@ _WITH_SECRETS = Path(__file__).resolve().parents[4] / "scripts" / "with_secrets.
 # Every shell-significant character at once, plus a newline and trailing whitespace.
 _AWKWARD_VALUE = "it's $HOME `x` \\ a=b#c\nline two  "
 _CHAT = "agent-00000000000000000000000000000001"
+_OTHER_CHAT = "agent-00000000000000000000000000000002"
 
 
 def _store(tmp_path: Path) -> SecretRequestStore:

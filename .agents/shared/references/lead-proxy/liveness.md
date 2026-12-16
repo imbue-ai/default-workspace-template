@@ -33,8 +33,8 @@ the diagnosis above: a dead worker is recovered before anything is surfaced.
 That check never fires while the worker is waiting on something that will wake
 it:
 
-- **A live worker of its own.** An agent labelled `lead_agent=<worker>` in
-  state RUNNING or WAITING with no pending shed counts as the worker being
+- **A live worker of its own.** An agent whose `lead_agent` label names the
+  worker's chat, in state RUNNING or WAITING with no pending shed counts as the worker being
   busy, so an intermediate lead waiting on its own worker is never mistaken for
   a dead one.
 - **A background command of its own.** A command the worker started through
@@ -42,3 +42,21 @@ it:
   worker's chat busy until its report reaches the worker, so a worker that
   ended its turn to wait on its tests is not idle. A worker needs no `sleep` to
   stay clear of the check.
+- **Its task, still on the way.** `launch` stamps `task_sent_to` into the task
+  file once the worker has its task. Until that names the worker's chat, the
+  worker is never idle, so an `await` armed while `launch` is still provisioning
+  it waits instead of reading the not-yet-started agent as dead.
+
+## A worker stopped by its account's usage limit
+
+A worker whose last message is a usage-limit notice is not dead: its account is.
+Move it to your own account, which the chat app does in place or onto a new
+agent of the same chat, and the worker carries on:
+
+```bash
+uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py switch-account --name <WORKER_NAME>
+```
+
+Re-arm the poll afterwards. Never move a worker's session files or edit its
+`env` by hand: the chat app would keep reading its conversation from the old
+account and stop showing it.

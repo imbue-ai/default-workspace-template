@@ -10,7 +10,8 @@
 
 This holds for every update. When something of theirs does not work on the
 landed tree (a user program not RUNNING after the restart, per `supervisorctl
-status`; a user app that fails its health route; a user skill that no longer
+status`, which includes each one the apply's output says it could not start
+again; a user app that fails its health route; a user skill that no longer
 imports; a consumer the report names that the update broke; an app the
 report's **App follow-ups** name, below):
 
@@ -149,9 +150,10 @@ when a finding's class or wording is unclear.
 Before composing the results message, collect every finding the worker
 labelled a `submit-upstream-changes` candidate, plus any other defect in
 built-in code you hit this pass: a failing built-in test, a built-in test the
-worker's Validation names as flaky, a step of this skill that broke and had
-to be worked around. A step that broke counts whatever you believe caused it;
-leave it out only when you can name the workspace's own commit that did.
+worker's Validation names as flaky (unless `report-built-in-issues.md`, below,
+leaves it out), a step of this skill that broke and had to be worked around.
+A step that broke counts whatever you believe caused it; leave it out only
+when you can name the workspace's own commit that did.
 Escalate them together as AGENTS.md's "Updates" section describes: read
 `data/.tasks/update-self/skill-at-target/.agents/shared/references/report-built-in-issues.md`
 and send one report as it says, or use `submit-upstream-changes` for a

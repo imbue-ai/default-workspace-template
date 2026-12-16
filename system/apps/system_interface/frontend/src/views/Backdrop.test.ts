@@ -36,6 +36,8 @@ function render(overrides: Partial<BackdropAttrs> = {}): HTMLElement {
     selectedShortcutKey: null,
     openMenuWindowId: null,
     floatingEntries: [],
+    isAvatarHeld: false,
+    avatarLandingCount: 0,
     openEntryMenuWindowId: null,
     sizeMenuTrigger: () => ({}),
     onEntryClick: vi.fn(),
@@ -126,6 +128,26 @@ describe("the stage while viewing", () => {
     await store.stopViewing();
     expect(stageOf(render()).hasAttribute("inert")).toBe(false);
   });
+
+  it("draws a fullscreen window's always-shown Exit fullscreen button on the viewer's own desktop alone", async () => {
+    store.setThemeMetrics(METRICS, { isPhone: false, isTouch: true });
+    store.toggleFullscreen("win-2");
+    const touchExitOf = (root: HTMLElement, windowId: string): Element | null =>
+      root.querySelector(
+        `[data-window-id="${windowId}"][data-window-state="FULLSCREEN"] [data-fullscreen-touch-exit]`,
+      );
+    expect(touchExitOf(render(), "win-2")).not.toBeNull();
+    unmountViews();
+
+    api.writeLayout("alice", api.ownerLayoutClientId, {
+      updated_at: "2026-10-29T00:00:01Z",
+      placements: [placementRecord("win-a", { state: "FULLSCREEN" })],
+    });
+    await store.switchDesktop("alice");
+    const viewed = render();
+    expect(viewed.querySelector('[data-window-id="win-a"][data-window-state="FULLSCREEN"]')).not.toBeNull();
+    expect(viewed.querySelector("[data-fullscreen-touch-exit]")).toBeNull();
+  });
 });
 
 describe("Share in a window's title bar", () => {
@@ -160,7 +182,7 @@ describe("Share in a window's title bar", () => {
   it("is not drawn on a window whose app the shell no longer lists", () => {
     socket.deliver().onAppsUpdated([]);
     const root = render({ isAppShareOffered: true });
-    expect(root.querySelector('[data-window-id="win-2"] [data-window-control="refresh"]')).not.toBeNull();
+    expect(root.querySelector('[data-window-id="win-2"] [data-window-control="close"]')).not.toBeNull();
     expect(shareOf(root, "win-2")).toBeNull();
   });
 });

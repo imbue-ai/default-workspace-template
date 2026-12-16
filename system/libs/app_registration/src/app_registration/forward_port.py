@@ -26,7 +26,7 @@ and copies its static fields onto the row: ``display_name``, ``description``, ``
 ``default_shortcut`` (one table or an array of them, as ``default_shortcuts``: each one's launch and mode), ``seeds_shortcuts``,
 ``launch_paths`` (id, label, path, the names of the params, and ``method``, ``presets``, ``text_param``,
 ``draft_param``, ``mention_param``, and ``app_params`` when given), ``pin`` (path, and style, scope, and
-default_mode when given), ``window`` (each of title_bar and can_maximize the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``message_handlers`` (type, and path or show with showing and
+default_mode when given), ``window`` (each of its keys the manifest wrote), ``window_closed_path``, ``suggestion_settings_path``, ``cloud_connections_path``, ``chat_message_path``, ``first_run_provider_step_path``, ``message_handlers`` (type, and path or show with showing and
 reload_when_raised), ``keybindings`` (id, label, and default_chords), and ``theming_mode`` (the ``[theming]``
 table's mode, when the manifest has one); the icon is read from the file the manifest names, relative to the manifest.
 Every manifest field is authoritative on every call, so a re-registration with a changed manifest updates the row.
@@ -115,6 +115,15 @@ MAX_SERVICE_NAME_LENGTH = 32
 # hides the app entirely, so the rule is applied here at registration time; a
 # drift test in forward_port_test.py keeps the two copies identical.
 MAX_DISPLAY_NAME_LENGTH = 64
+
+# Cap on an app's description, mirroring ``app_manifest.primitives.AppDescription``
+# (this script is stdlib-only and cannot import the library). The same trap as the
+# display name above, and one that has already been fallen into: a description that
+# grows past the cap registers here without complaint, then fails validation on read,
+# so the shell skips the row and the app stops existing -- no launcher tile, no way to
+# open a window -- with only a log line to say why. A drift test in
+# forward_port_test.py keeps the two copies identical.
+MAX_APP_DESCRIPTION_LENGTH = 200
 
 # Service-name rule: lowercase alphanumeric/underscore runs separated by
 # single hyphens (no uppercase, no leading/trailing/consecutive hyphens).
@@ -205,6 +214,7 @@ _MANIFEST_STRING_KEYS = (
     "suggestion_settings_path",
     "cloud_connections_path",
     "chat_message_path",
+    "first_run_provider_step_path",
 )
 _MANIFEST_BOOL_KEYS = (
     "critical",
@@ -253,6 +263,7 @@ _MANIFEST_OWNED_KEYS = (
     "suggestion_settings_path",
     "cloud_connections_path",
     "chat_message_path",
+    "first_run_provider_step_path",
     "message_handlers",
     "keybindings",
     "theming_mode",
@@ -261,11 +272,15 @@ _MANIFEST_OWNED_KEYS = (
 # The optional keys of a manifest's ``[pin]`` table, each a string when present; ``path`` is
 # required. The row carries only what the manifest wrote, and the reader fills the defaults.
 _PIN_OPTIONAL_STRING_KEYS = ("style", "scope", "default_mode")
-# The keys of a manifest's ``[window]`` table, each optional, with the type each must have and its name in an error.
+# The keys of a manifest's ``[window]`` table, each optional, with the type each must have and how an error names it.
 # The row carries only what the manifest wrote, and the reader fills the defaults.
 _WINDOW_KEY_TYPES: tuple[tuple[str, type, str], ...] = (
-    ("title_bar", str, "string"),
-    ("can_maximize", bool, "boolean"),
+    ("title_bar", str, "a string"),
+    ("can_maximize", bool, "a boolean"),
+    ("fits_content_height", bool, "a boolean"),
+    ("opens_at", str, "a string"),
+    ("open_width", int, "an integer"),
+    ("open_height", int, "an integer"),
 )
 # The optional string keys of a launch path entry, copied when the manifest wrote them; the reader fills the defaults.
 _LAUNCH_PATH_OPTIONAL_STRING_KEYS = (
@@ -421,6 +436,20 @@ def validate_display_name(value: str) -> str | None:
         return "display_name must not be empty"
     if len(value) > MAX_DISPLAY_NAME_LENGTH:
         return f"display_name must be at most {MAX_DISPLAY_NAME_LENGTH} characters, got {len(value)}"
+    return None
+
+
+def validate_description(value: str) -> str | None:
+    """Return an error message when ``value`` cannot be a row's description."""
+    if not value.strip():
+        return "description must not be empty"
+    if "\n" in value or "\r" in value:
+        return "description must be a single line"
+    if len(value) > MAX_APP_DESCRIPTION_LENGTH:
+        return (
+            f"description must be at most {MAX_APP_DESCRIPTION_LENGTH} characters, "
+            f"got {len(value)}"
+        )
     return None
 
 
@@ -645,6 +674,11 @@ def _read_manifest(
             if not isinstance(raw[key], str):
                 return {}, None, f"manifest {str(path)!r}: {key} must be a string"
             fields[key] = raw[key]
+    description = fields.get("description")
+    if isinstance(description, str):
+        description_error = validate_description(description)
+        if description_error is not None:
+            return {}, None, f"manifest {str(path)!r}: {description_error}"
     for key in _MANIFEST_BOOL_KEYS:
         if key in raw:
             if not isinstance(raw[key], bool):
@@ -778,12 +812,14 @@ def _copied_window(
     if not isinstance(window, dict):
         return None, f"manifest {str(path)!r}: window must be a table"
     copied: dict[str, object] = {}
-    for key, key_type, type_word in _WINDOW_KEY_TYPES:
+    for key, key_type, type_phrase in _WINDOW_KEY_TYPES:
         if key in window:
-            if not isinstance(window[key], key_type):
+            # A TOML boolean reads as a ``bool``, which Python counts as an ``int`` too.
+            is_misread_boolean = key_type is not bool and isinstance(window[key], bool)
+            if not isinstance(window[key], key_type) or is_misread_boolean:
                 return (
                     None,
-                    f"manifest {str(path)!r}: window.{key} must be a {type_word}",
+                    f"manifest {str(path)!r}: window.{key} must be {type_phrase}",
                 )
             copied[key] = window[key]
     return copied, None
@@ -976,6 +1012,7 @@ def _upsert(
     display_name: str | None = None,
     manifest_fields: dict[str, object] | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     """Register ``name`` at ``url``, optionally setting its icon markup.
 
@@ -998,7 +1035,8 @@ def _upsert(
     ``display_name`` is what users read instead of the raw service name, for a
     row with no manifest to carry one, and is authoritative the same way.
     ``theming_mode`` is the ``[theming]`` mode of the app such a row serves (a
-    preview of it), authoritative the same way.
+    preview of it), and ``title_bar`` the title bar its windows wear (a
+    preview frame's), are authoritative the same way.
 
     ``manifest_fields`` (a ``--manifest`` registration) is authoritative for
     every manifest-owned key the same way: each is set to the manifest's value
@@ -1011,6 +1049,7 @@ def _upsert(
         program=program,
         display_name=display_name,
         theming_mode=theming_mode,
+        title_bar=title_bar,
     )
 
     # Update an existing entry's URL in place, minting a label only if one was
@@ -1055,6 +1094,7 @@ def _manifest_owned_values(
     program: str | None,
     display_name: str | None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> dict[str, object]:
     """The manifest-owned keys a registration sets, from the manifest or from the plain flags."""
     if manifest_fields is not None:
@@ -1076,6 +1116,8 @@ def _manifest_owned_values(
         values["display_name"] = display_name
     if theming_mode is not None:
         values["theming_mode"] = theming_mode
+    if title_bar is not None:
+        values["window"] = {"title_bar": title_bar}
     return values
 
 
@@ -1117,6 +1159,7 @@ def register(
     display_name: str | None = None,
     manifest_fields: dict[str, object] | None = None,
     theming_mode: str | None = None,
+    title_bar: str | None = None,
 ) -> None:
     """Register ``name`` at ``url`` in the registry at ``path``; raises RegistrationError when refused.
 
@@ -1170,6 +1213,7 @@ def register(
             display_name=display_name,
             manifest_fields=manifest_fields,
             theming_mode=theming_mode,
+            title_bar=title_bar,
         )
 
 
@@ -1249,7 +1293,7 @@ def main() -> None:
             "Path to the app's app.toml. Its name, icon, and static fields (display_name, "
             "critical, priority, program, internal, system, launcher_rank, default_shortcut, "
             "launch_paths with their text_param, pin, window, window_closed_path, suggestion_settings_path, "
-            "cloud_connections_path, chat_message_path, "
+            "cloud_connections_path, chat_message_path, first_run_provider_step_path, "
             "message_handlers, keybindings) are copied "
             "onto the row on every call."
         ),

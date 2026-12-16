@@ -20,6 +20,7 @@ uv run --no-sync app-manifest validate-manifest system/apps/<package>/app.toml
 - What the app owns, and what only uses it
 - A pinned window (`[pin]`)
 - Window settings (`[window]`)
+- An app that listens (`uses_microphone`)
 - Renaming an app
 
 ## What the scaffold writes
@@ -33,6 +34,10 @@ uv run --no-sync app-manifest validate-manifest system/apps/<package>/app.toml
 - `priority = "user"`: the app is shed before any built-in under memory
   pressure.
 - `program`: its supervisord program.
+- `internal = true`: the app is on no launcher, desktop or share surface. A
+  new app is a UI sketch until it goes real, and `build-app`'s `go-real`
+  deletes this line as the real app takes the sketch's place: leave it to
+  that.
 - `stop_when_no_windows = true`: see the next section.
 - A `[preview]` table: how `update-app`'s `preview_app.py` boots a throwaway
   instance of the app, on a free port over a scratch copy of its data.
@@ -193,15 +198,49 @@ do with them. Each key is optional and stands on its own:
   and, under the standard theme, no rule under it; the window may be smaller
   than a standard one. Paint the page's body in the surface colour
   (`bg-surface`, or `var(--color-surface)`) so the bar runs on into it.
+  `"preview"` is a preview frame's bar, which the frame's registration gives
+  it; an app does not declare it.
 - `can_maximize = false` (default `true`): no maximize control, and no way to
   maximize, snap, or go fullscreen, for the user or for you: `workspace-layout
   maximize` and `place --state` are refused for such a window (`place --frame`
   still applies).
+- `fits_content_height = true` (default `false`): the page sets its window's
+  height. Once the page has rendered, call `reportContentHeight(element)` on
+  the connection `connectToShell` returns (`/_static/app_contract.js`; a
+  scaffolded app's shell page script holds one), naming the element that holds
+  all of the page's content: the shell draws the window as tall as that
+  element, the title bar added on top and the window's bottom edge kept where
+  it is, and follows the element as it grows or shrinks. Name an element whose
+  height is its content's, never one sized to the window (a `height: 100%`
+  body, a full-height flex column): its height would follow the window's, so
+  the window would never shrink to its content. Margins around the element are
+  not counted. The user may still resize the window: a height they set is kept
+  until the content changes. `workspace-layout place --frame` still moves such
+  a window, but it is drawn at its page's height, the frame's bottom edge kept,
+  unless the user has resized it.
+- `opens_at = "bottom_left"` (default `"cascade"`), `open_width` and
+  `open_height` (whole CSS pixels, default the cascade's size): where and at
+  what size a window of the app first opens for a client that has not placed
+  it. `bottom_left` is the backdrop's bottom-left corner, a small inset from
+  its edges; each key stands on its own, and a size is held to the backdrop's.
 
-Both together suit a compact companion that sits beside the user's work (a
+Together they suit a compact companion that sits beside the user's work (a
 checklist, a status panel); declare them only when the user asked for one, and
 leave the table out for an app the user works in. Nothing removes the title
 bar: it is how the user moves and closes a window and sees which app it is.
+
+## An app that listens (`uses_microphone`)
+
+Set `uses_microphone = true` (default `false`) for an app whose pages use the
+microphone (`navigator.mediaDevices.getUserMedia` with `audio`): the shell
+hands the microphone only to the frames of an app that declares it, so a page
+of any other app is refused it. Open it with `getUserMedia` on the page itself,
+on a press of the user's, and show what the browser answered. When Imbue Studio
+in a browser has not been allowed the microphone for the workspace, the shell
+page script asks Studio for it, Studio asks the user in its own prompt, and on
+Allow it loads the workspace again with the microphone on. A Don't allow the
+user had Studio remember stands until they change it in the workspace's
+settings, and the browser may still ask, or block it, itself.
 
 ## Renaming an app
 

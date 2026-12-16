@@ -33,6 +33,7 @@
 
 import { switchKnobClass, switchTrackClass } from "@imbue/workspace-ui/src/components/Switch";
 import m from "mithril";
+import { tourTargetAttrs } from "@imbue/workspace-ui/src/app_contract";
 import { apiUrl } from "@imbue/workspace-ui/src/base-path";
 import { getChatById, getProvisionalChat, setLaunchChoice } from "../models/Chats";
 import type { ProvisionalChat } from "../models/Chats";
@@ -109,6 +110,9 @@ import {
   type MenuRow,
 } from "@imbue/workspace-ui/src/components/menu";
 import { slidersGlyph } from "../glyphs";
+import { postJson } from "@imbue/workspace-ui/src/models/http";
+import { describeMenuStopFailure } from "./composer-failures";
+import { raiseFailureNotice } from "./MessageInput";
 import { accountRow, emptyAccountRowState } from "./accountRow";
 import { capitalizeEffort, modelPickLabel } from "./model-pick-label";
 import * as css from "./modelProviderMenuStyles";
@@ -151,6 +155,10 @@ function effortFillColor(fraction: number): string {
   return `color-mix(in oklab, var(--color-content-success) ${Math.round(40 + 60 * fraction)}%, var(--color-surface-success))`;
 }
 
+/** What the menu opens from, in every one of its states, is marked as the control the show-around tour's providers
+ *  card points at. */
+const MODEL_PICKER_TOUR_TARGET = tourTargetAttrs("model-picker");
+
 /** The chip with no provider signed in: it says so, and a press opens the provider chooser with ``intent``. */
 function notConnectedChip(intent: ProviderChooserIntent = {}): m.Vnode {
   return m(
@@ -158,16 +166,21 @@ function notConnectedChip(intent: ProviderChooserIntent = {}): m.Vnode {
     {
       type: "button",
       class: `model-selector-not-connected ${css.TRIGGER}`,
+      ...MODEL_PICKER_TOUR_TARGET,
       ...hoverTooltipAttrs("Connect a model provider", "above"),
       onclick: () => openProviderChooser(intent),
     },
-    "Not connected",
+    "Add a provider",
   );
 }
 
 /** The chip while what the row would say has not arrived: it keeps the row from reading empty. */
 function loadingChip(): m.Vnode {
-  return m("span", { class: `model-selector-loading ${css.PROVISIONAL_CHIP}` }, "Loading…");
+  return m(
+    "span",
+    { class: `model-selector-loading ${css.PROVISIONAL_CHIP}`, ...MODEL_PICKER_TOUR_TARGET },
+    "Loading…",
+  );
 }
 
 /** The chip for a chat with no agent yet that cannot take a launch choice (a failed create, or no account to run
@@ -184,6 +197,7 @@ function provisionalChip(chatId: string): m.Vnode {
     {
       type: "button",
       class: `model-selector-provisional ${css.TRIGGER}`,
+      ...MODEL_PICKER_TOUR_TARGET,
       ...hoverTooltipAttrs(`This chat starts on ${account.label}; press for a chat room instead`, "above"),
       onclick: () => openProviderChooser(intent),
     },
@@ -780,15 +794,16 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
    *  start brings back. No confirmation -- it is one message away from undone. The agent list
    *  catches up through the observe stream. */
   function stopAgent(targetChatId: string): void {
-    void fetch(apiUrl(`/api/chats/${encodeURIComponent(targetChatId)}/stop`), { method: "POST" })
-      .then(async (response) => {
-        if (response.ok) return;
-        const data = (await response.json().catch(() => ({}))) as { detail?: string };
-        alert(`Failed to stop the agent: ${data.detail ?? `HTTP ${response.status}`}`);
-      })
-      .catch((e: Error) => {
-        alert(`Failed to stop the agent: ${e.message}`);
+    const stop = (): Promise<void> => postJson(apiUrl(`/api/chats/${encodeURIComponent(targetChatId)}/stop`), {});
+    stop().catch((error: unknown) => {
+      // Told on the composer's notice. A stop is safe to repeat, so Try again is offered even when nothing
+      // answered and the first one may have run.
+      raiseFailureNotice(targetChatId, {
+        describe: describeMenuStopFailure,
+        error,
+        retry: stop,
       });
+    });
   }
 
   /** A row of the submenu that is still fetching its contents. */
@@ -911,6 +926,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
       {
         type: "button",
         class: `model-selector-trigger model-selector-provisional ${css.TRIGGER}`,
+        ...MODEL_PICKER_TOUR_TARGET,
         ...menu.triggerAttrs(),
         ...hoverTooltipAttrs(`This chat starts on ${account.label}. Change model or provider`, "above"),
       },
@@ -1160,6 +1176,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
           type: "button",
           // A stable hook for the composer's own styles and for tests.
           class: `model-selector-trigger ${css.TRIGGER}`,
+          ...MODEL_PICKER_TOUR_TARGET,
           ...menu.triggerAttrs(),
           ...hoverTooltipAttrs("Change model or provider", "above"),
         },
@@ -1195,6 +1212,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
               pressed: menu.isOpen(),
               extra: "composer-settings-button",
               "data-composer-settings": "",
+              ...MODEL_PICKER_TOUR_TARGET,
               "aria-label": "Chat settings",
               ...menu.triggerAttrs(),
             },

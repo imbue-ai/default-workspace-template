@@ -165,7 +165,9 @@ belong in tested code rather than agent prose:
     it acts only when the marker's recorded process is dead and the marker has
     gone a grace period without an update, and silently exits 0 in every
     normal state. ``--no-restart`` is the boot path (nothing is running yet,
-    so disk state is the whole job). Bare ``recover`` is the explicit
+    so disk state is the whole job); it leaves the programs the apply found
+    running for the next pass, which starts any left stopped once supervisord
+    answers, even with no marker left. Bare ``recover`` is the explicit
     agent-driven rollback. Exit codes: 0 rolled back (or nothing to do) /
     1 the tree restore failed, marker kept for the next pass / 3 the tree is
     rolled back but the pre-apply state or health could not be put back
@@ -248,8 +250,10 @@ from update_self_skill.update_apply_contract import (
     STARTED_BY_VALUES,
     RunStatus,
     StoppedAgent,
+    describe_run,
     dispatched_started_by,
     read_run_status,
+    recurrence_id_from_environ,
     run_status_path,
     write_run_status,
 )
@@ -261,9 +265,11 @@ from update_self_skill.update_chat_pause import (
     list_agents,
     merge_stopped,
     pause,
+    pause_routines,
     read_background_runners,
     read_main_chat_id,
     resume,
+    resume_routines,
     run_command,
     select_pause_targets,
     send_note,
@@ -283,7 +289,7 @@ from update_self_skill.update_history_bridge import (
     bridge_history,
     drop_history_bridge,
 )
-from update_self_skill.update_layout import FRONTEND_BUNDLES, PROVISIONER_SCRIPT
+from update_self_skill.update_layout import PROVISIONER_SCRIPT
 from update_self_skill.update_machine import (
     DOORWAY_CONFIG_PATH,
     MachineGateway,
@@ -976,6 +982,7 @@ def _cmd_restart_self(args: argparse.Namespace) -> int:
             HttpClient(),
             Runner(),
             is_agent_upgrade_on(repo_root),
+            recurrence_id_from_environ(),
         )
     if not args.reason or args.restart_report is None:
         print(
@@ -1131,26 +1138,6 @@ def _cmd_update_machine(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parse_worker_bundles(values: list[str] | None) -> dict[str, str] | None:
-    """``--worker-bundle APP=PATH`` occurrences as a mapping; None when none were given."""
-    if not values:
-        return None
-    apps = {bundle.app for bundle in FRONTEND_BUNDLES}
-    bundles: dict[str, str] = {}
-    for value in values:
-        app, separator, path = value.partition("=")
-        if separator == "" or app not in apps or path == "":
-            raise SystemExit(
-                f"error: --worker-bundle takes APP=PATH with APP one of {sorted(apps)}, got {value!r}"
-            )
-        if app in bundles:
-            raise SystemExit(
-                f"error: --worker-bundle names {app} twice ({bundles[app]!r} and {path!r})"
-            )
-        bundles[app] = path
-    return bundles
-
-
 def _cmd_apply(args: argparse.Namespace) -> int:
     if args.target_ref is not None and args.keep_rollback_point:
         raise SystemExit(
@@ -1192,7 +1179,7 @@ def _cmd_apply(args: argparse.Namespace) -> int:
         args.merge_ref,
         repo_root,
         ff_only=args.ff_only,
-        worker_bundles=_parse_worker_bundles(args.worker_bundle),
+        worker_tree=None if args.worker_tree is None else Path(args.worker_tree),
         target_ref=args.target_ref,
         runner=Runner(),
         http=HttpClient(),
@@ -1226,16 +1213,16 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # (re-taking its lease, resuming after an override) or a lead's that ended before its resume:
     # nothing else could ever resume them.
     earlier = read_run_status(repo_root)
+    recurrence_id = recurrence_id_from_environ()
+    is_earlier_another_run = earlier is not None and not earlier.is_run_of(
+        chat_agent_name, recurrence_id
+    )
     still_paused = (
         [entry for entry in earlier.stopped_agents if not entry.is_resume_done]
         if earlier is not None
         else []
     )
-    if (
-        still_paused
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_paused and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_paused)} chat(s) or agent(s) {earlier.chat_agent_name} paused and "
             "did not bring back; this run's resume-chats brings them back."
@@ -1243,11 +1230,7 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
     # Apps an earlier start stopped and did not bring back carry over for the same reason the
     # chats do, and more sharply: nothing else ever starts them.
     still_stopped = list(earlier.stopped_programs) if earlier is not None else []
-    if (
-        still_stopped
-        and earlier is not None
-        and earlier.chat_agent_name != chat_agent_name
-    ):
+    if still_stopped and earlier is not None and is_earlier_another_run:
         print(
             f"Carried over {len(still_stopped)} app(s) {earlier.chat_agent_name} stopped and did "
             "not start again; this run's resume-apps starts them."
@@ -1259,7 +1242,9 @@ def _cmd_run_status_start(args: argparse.Namespace) -> int:
             started_at=now(),
             updated_at=0.0,
             started_by=args.started_by
-            or dispatched_started_by(repo_root, chat_agent_name, lead.chat_id),
+            or dispatched_started_by(
+                repo_root, chat_agent_name, lead.chat_id, recurrence_id
+            ),
             stopped_agents=still_paused,
             stopped_programs=still_stopped,
         ),
@@ -1278,12 +1263,15 @@ def _record_run_verdict(
     detail: str = "",
     resulting_ref: str = "",
     in_place_compatible_ref: str = "",
+    recurrence_id: str | None = None,
 ) -> None:
     """Record the run's one terminal verdict onto ``recorder``'s record."""
     now = time.time
     # A verdict with no record of its own start still deserves one: the app
     # can at least report how the run ended, and the env names the agent.
-    status = _run_status_for_recorder(repo_root, recorder, now)
+    status = _run_status_for_recorder(
+        repo_root, recorder, now, recurrence_id=recurrence_id
+    )
     status.verdict = verdict
     status.detail = detail
     status.resulting_ref = resulting_ref
@@ -1298,32 +1286,63 @@ def _record_run_verdict(
 
 
 def _cmd_run_status_verdict(args: argparse.Namespace) -> int:
+    repo_root = _repo_root(args).resolve()
+    # A recorder outside the run that names its recurrence is closing out that run alone: a
+    # record of another recurrence is a run started since, which a fresh record would replace.
+    current = read_run_status(repo_root)
+    if (
+        args.recurrence_id
+        and current is not None
+        and current.recurrence_id not in (None, args.recurrence_id)
+    ):
+        print(
+            f"error: {run_status_path(repo_root)} records "
+            f"{describe_run(current.chat_agent_name, current.recurrence_id)}, another run than "
+            f"{args.recurrence_id}'s; recorded nothing.",
+            file=sys.stderr,
+        )
+        return 1
     _record_run_verdict(
-        _repo_root(args).resolve(),
+        repo_root,
         args.chat or os.environ.get(ENV_DRI_AGENT, ""),
         args.verdict,
         detail=args.detail,
         resulting_ref=args.resulting_ref,
         in_place_compatible_ref=args.in_place_compatible_ref,
+        recurrence_id=args.recurrence_id,
     )
     print(f"Recorded the {args.verdict} verdict.")
     return 0
 
 
 def _run_status_for_recorder(
-    repo_root: Path, recorder: str, now: Callable[[], float]
+    repo_root: Path,
+    recorder: str,
+    now: Callable[[], float],
+    *,
+    recurrence_id: str | None = None,
 ) -> RunStatus:
-    """The current run record if it is ``recorder``'s, else a fresh one under that name.
+    """The current run record if it is ``recorder``'s run, else a fresh one under that name.
 
-    The app matches a record to a workspace's row by chat name, so writing
-    this pass's facts onto another pass's record would file them under a run
-    the app is not watching.
+    ``recurrence_id`` is the run's recurrence, for a recorder outside it; by default, this
+    process's own.
+
+    The app matches a record to a workspace's row by its recurrence id, or by chat name when
+    it has none, so writing this pass's facts onto another pass's record would file them under
+    a run the app is not watching.
     """
     status = read_run_status(repo_root)
-    if status is not None and recorder and status.chat_agent_name != recorder:
+    recurrence_id = recurrence_id or recurrence_id_from_environ()
+    if (
+        status is not None
+        and recorder
+        and not status.is_run_of(recorder, recurrence_id)
+    ):
+        recorded = describe_run(status.chat_agent_name, status.recurrence_id)
+        writer = describe_run(recorder, recurrence_id)
         sys.stderr.write(
-            f"warning: {run_status_path(repo_root)} records {status.chat_agent_name or '<unnamed>'}, "
-            f"not {recorder}; recording under {recorder} instead.\n"
+            f"warning: {run_status_path(repo_root)} records {recorded}, "
+            f"not {writer}; recording under {writer} instead.\n"
         )
         status = None
     if status is None:
@@ -1386,6 +1405,16 @@ def _cmd_run_status_stop_chats(args: argparse.Namespace) -> int:
         return 1
     recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     status = _run_status_for_recorder(repo_root, recorder, now)
+    routine_problems: list[str] = []
+    if not args.agent:
+        # The apply's pause holds the routines too, and they go first: a routine's run waiting on its chat is then
+        # stopped as paused, not failed by the chat stopping under it. Their pause belongs to this run, whose record
+        # says so.
+        write_run_status(status, repo_root, now)
+        routines = pause_routines(run_command, repo_root)
+        for line in routines.lines:
+            print(line)
+        routine_problems = routines.problems
     try:
         targets = select_pause_targets(
             list_agents(run_command),
@@ -1395,23 +1424,29 @@ def _cmd_run_status_stop_chats(args: argparse.Namespace) -> int:
             read_main_chat_id(repo_root),
         )
     except (AgentListingError, UnknownAgentError, MainChatPauseError) as e:
-        print(f"error: {e}; nothing was paused.", file=sys.stderr)
+        print(f"error: {e}; no chat was paused.", file=sys.stderr)
+        _print_problems(routine_problems)
         return 1
     if not targets:
         if args.agent:
             print("Nothing to pause: every agent named is already stopped.")
         else:
             print("Nothing to pause: no other chat or background agent is busy.")
-        return 0
+        _print_problems(routine_problems)
+        return 1 if routine_problems else 0
 
     def record(stopped: StoppedAgent) -> None:
         merge_stopped(status.stopped_agents, stopped)
         write_run_status(status, repo_root, now)
 
-    problems = pause(targets, run_command, stop_runner, record)
+    problems = [*routine_problems, *pause(targets, run_command, stop_runner, record)]
+    _print_problems(problems)
+    return 1 if problems else 0
+
+
+def _print_problems(problems: list[str]) -> None:
     for problem in problems:
         print(f"error: {problem}", file=sys.stderr)
-    return 1 if problems else 0
 
 
 def _cmd_run_status_started_by(args: argparse.Namespace) -> int:
@@ -1422,6 +1457,7 @@ def _cmd_run_status_started_by(args: argparse.Namespace) -> int:
             repo_root,
             args.chat or lead.agent_name,
             args.chat_id or lead.chat_id,
+            recurrence_id_from_environ(),
         )
         or "unknown"
     )
@@ -1478,29 +1514,34 @@ def _cmd_run_status_resume_chats(args: argparse.Namespace) -> int:
     now = time.time
     recorder = args.chat or os.environ.get(ENV_DRI_AGENT, "")
     status = _run_status_for_recorder(repo_root, recorder, now)
+    problems: list[str] = []
     if not status.stopped_agents:
         print("Nothing to resume: this run's record names no paused chat or agent.")
-        return 0
     # An agent left stopped as idle goes through the resume, which names it for the results message.
-    if all(entry.is_restarted and entry.is_told for entry in status.stopped_agents):
+    elif all(entry.is_restarted and entry.is_told for entry in status.stopped_agents):
         print(
             "Nothing to resume: every paused chat is running again and has been told."
         )
-        return 0
+    else:
 
-    def save() -> None:
-        write_run_status(status, repo_root, now)
+        def save() -> None:
+            write_run_status(status, repo_root, now)
 
-    problems = resume(
-        status.stopped_agents,
-        run_command,
-        lambda chat_id, note: send_note(repo_root, run_command, chat_id, note),
-        landed_ref=args.landed or None,
-        wip_commit=args.wip_commit,
-        save=save,
-    )
-    for problem in problems:
-        print(f"error: {problem}", file=sys.stderr)
+        problems = resume(
+            status.stopped_agents,
+            run_command,
+            lambda chat_id, note: send_note(repo_root, run_command, chat_id, note),
+            landed_ref=args.landed or None,
+            wip_commit=args.wip_commit,
+            save=save,
+        )
+    # The routines run again after the chats are back, so a routine's run the pause stopped finds its chat at work
+    # again and waits on that turn rather than starting another.
+    routines = resume_routines(run_command, repo_root)
+    for line in routines.lines:
+        print(line)
+    problems = [*problems, *routines.problems]
+    _print_problems(problems)
     return 1 if problems else 0
 
 
@@ -1791,16 +1832,12 @@ def build_parser() -> argparse.ArgumentParser:
         "(the careful flow for a critical app).",
     )
     apply_parser.add_argument(
-        "--worker-bundle",
-        action="append",
+        "--worker-tree",
         default=None,
-        metavar="APP=PATH",
-        help="An app's already-built static/ bundle from the worker (the artifact "
-        "the worker validated): system_interface=<path>, chat=<path>, "
-        "getting_started=<path>, files=<path>, routines=<path>, style_guide=<path>, onboarding_checklist=<path>, "
-        "system_monitor=<path>, or screen=<path>, once per app. "
-        "Installed as-is only when every "
-        "app's is given and verified; a live build is the fallback.",
+        metavar="PATH",
+        help="The worker's checkout, whose already-built bundles (the artifacts "
+        "the worker validated) are installed as-is when every app's is there and "
+        "verified against the merged source; a live build is the fallback.",
     )
     apply_parser.add_argument(
         "--target-ref",
@@ -1928,6 +1965,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="The ref the workspace is on now (success verdicts).",
     )
     verdict_parser.add_argument(
+        "--recurrence-id",
+        default=None,
+        help="The recurrence of the run this verdict is for, from a recorder outside it (the "
+        "template's update dispatcher): a record of another recurrence is left as it is and the "
+        "command exits 1, and a record with no recurrence id is matched by --chat.",
+    )
+    verdict_parser.add_argument(
         "--in-place-compatible-ref",
         default="",
         help="On REFUSED/NEEDS_RECREATION: the newest ref that could still be "
@@ -1979,9 +2023,10 @@ def build_parser() -> argparse.ArgumentParser:
     resume_parser.set_defaults(func=_cmd_run_status_resume)
     stop_chats_parser = run_status_sub.add_parser(
         "stop-chats",
-        help="Pause the other chats and background agents that are busy (or the ones "
-        "named), recording each so resume-chats brings it back. A busy main chat is only "
-        "interrupted: the chat app starts it again as soon as it stops.",
+        help="Pause the workspace's routines and the other chats and background agents "
+        "that are busy (or only the agents named), recording each so resume-chats brings it "
+        "back. A busy main chat is only interrupted: the chat app starts it again as soon as "
+        "it stops.",
         parents=[common],
     )
     stop_chats_parser.add_argument(
@@ -1991,7 +2036,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Pause this chat or background agent whatever it is doing (to free memory); "
         "repeatable, and refused for the main chat. One idle when paused stays stopped "
-        "through the resume. Without it, every busy one is paused.",
+        "through the resume. Without it, the routines and every busy one are paused.",
     )
     stop_chats_parser.add_argument(
         "--chat",
@@ -2002,7 +2047,8 @@ def build_parser() -> argparse.ArgumentParser:
     resume_chats_parser = run_status_sub.add_parser(
         "resume-chats",
         help="Start every agent stop-chats paused again and send each chat concerned the "
-        "resume note, leaving one that was idle when paused stopped; safe to re-run.",
+        "resume note, leaving one that was idle when paused stopped, then let the routines "
+        "run again; safe to re-run.",
         parents=[common],
     )
     resume_chats_parser.add_argument(

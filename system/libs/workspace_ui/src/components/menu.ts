@@ -12,7 +12,8 @@
  * - The one exception is a menu opened from a HOVER TRIGGER (`hoverTriggerAttrs`): a control
  *   that already does something on its click and offers the menu as the slower way in. That
  *   menu opens and closes on the pointer exactly as a submenu does, and lays no sheet, so the
- *   chrome its trigger sits in stays hoverable. A press outside and Escape still close it.
+ *   chrome its trigger sits in stays hoverable. A press outside and Escape still close it. A
+ *   tap on a touchscreen opens it too, unless the caller leaves a tap to the click (`opensOnTap`).
  * - A row may open one SUBMENU. It opens on hover (after a short intent delay) or on keyboard
  *   focus, and closes when the pointer leaves the menu-and-submenu pair -- unless the caller
  *   says it is holding unfinished work (`holdsSubmenuOpen`), in which case only a click or
@@ -354,6 +355,15 @@ export interface MenuOptions {
   redraw?: () => void;
 }
 
+export interface HoverTriggerOptions {
+  /** Whether a tap on a touchscreen opens the menu as well, beside whatever the control's click does. True when
+   *  unset, which suits a menu with no other way in: nothing rests on a touchscreen, and a browser reports a tap
+   *  as a pointer arriving that never leaves. False leaves a tap to the click alone: the control then answers only
+   *  a pointer that can rest on it (a mouse, a pen), told apart per event, so a mouse beside a touchscreen still
+   *  opens the menu. */
+  opensOnTap?: boolean;
+}
+
 export interface Menu {
   isOpen(): boolean;
   /** Whether `key`'s submenu is the open one. */
@@ -379,7 +389,7 @@ export interface Menu {
    *  card alike, exactly as a submenu does; a press outside, Escape, and `close` still take it
    *  down. `onBeforeOpen` runs when the delay elapses, before the menu opens, for a caller
    *  that must say what the menu is about to be about. */
-  hoverTriggerAttrs(onBeforeOpen?: () => void): m.Attributes;
+  hoverTriggerAttrs(onBeforeOpen?: () => void, hoverOptions?: HoverTriggerOptions): m.Attributes;
   /** The open menu -- sheet, card and submenu -- portalled to <body>; null when closed. For a
    *  caller rendering inside a mounted mithril tree. */
   view(rows: readonly MenuRow[]): m.Children;
@@ -424,6 +434,8 @@ export function createMenu(options: MenuOptions): Menu {
   // pointer leaving the trigger-and-card pair the way a submenu does, and lays no sheet under
   // itself, so the chrome the trigger sits in stays hoverable on the way past.
   let hoverTrigger: HTMLElement | null = null;
+  // The trigger a rest is counting down on, and the count.
+  let pendingHoverTrigger: HTMLElement | null = null;
   let triggerHoverTimer: number | null = null;
   let hoverLeaveTimer: number | null = null;
 
@@ -447,6 +459,7 @@ export function createMenu(options: MenuOptions): Menu {
       window.clearTimeout(triggerHoverTimer);
       triggerHoverTimer = null;
     }
+    pendingHoverTrigger = null;
   }
 
   function cancelHoverLeave(): void {
@@ -456,10 +469,13 @@ export function createMenu(options: MenuOptions): Menu {
     }
   }
 
-  /** The pointer has left a hover-opened menu's trigger or its card: it closes once the same
-   *  grace a submenu gets runs out, so the seam between the two boxes does not read as leaving. */
-  function scheduleHoverClose(): void {
+  /** The pointer has left a hover-opened menu's trigger or its card for `destination`: it closes once the same
+   *  grace a submenu gets runs out, so the seam between the two boxes does not read as leaving. A card left
+   *  straight for the trigger is not left at all, and only the leave can say so: a browser sends a move's pointer
+   *  events before its mouse events, so a trigger listening for pointer events has heard its enter by then. */
+  function scheduleHoverClose(destination: EventTarget | null): void {
     if (hoverTrigger === null) return;
+    if (destination instanceof Node && hoverTrigger.contains(destination)) return;
     cancelHoverLeave();
     hoverLeaveTimer = window.setTimeout(() => {
       hoverLeaveTimer = null;
@@ -901,9 +917,9 @@ export function createMenu(options: MenuOptions): Menu {
           cancelStackLeave();
           cancelHoverLeave();
         },
-        onmouseleave: () => {
+        onmouseleave: (event: MouseEvent) => {
           handleStackLeave();
-          scheduleHoverClose();
+          scheduleHoverClose(event.relatedTarget);
         },
         // A right-click on the card is handled here, like one on the sheet: the page's element menu
         // yields to it rather than describing one of this menu's own rows, and the browser's own stays away.
@@ -972,9 +988,9 @@ export function createMenu(options: MenuOptions): Menu {
           cancelHoverLeave();
           clearSafeApex();
         },
-        onmouseleave: () => {
+        onmouseleave: (event: MouseEvent) => {
           handleStackLeave();
-          scheduleHoverClose();
+          scheduleHoverClose(event.relatedTarget);
         },
         oncontextmenu: (event: MouseEvent) => {
           event.preventDefault();
@@ -1053,27 +1069,45 @@ export function createMenu(options: MenuOptions): Menu {
         },
       };
     },
-    hoverTriggerAttrs(onBeforeOpen?: () => void): m.Attributes {
+    hoverTriggerAttrs(onBeforeOpen?: () => void, hoverOptions: HoverTriggerOptions = {}): m.Attributes {
+      const onEnter = (event: MouseEvent): void => {
+        const element = event.currentTarget as HTMLElement;
+        cancelHoverLeave();
+        if (hoverTrigger === element) return;
+        cancelTriggerHover();
+        pendingHoverTrigger = element;
+        triggerHoverTimer = window.setTimeout(() => {
+          triggerHoverTimer = null;
+          pendingHoverTrigger = null;
+          onBeforeOpen?.();
+          open(element, element);
+        }, SUBMENU_HOVER_DELAY_MS);
+      };
+      const onLeave = (event: MouseEvent): void => {
+        // Its own count only: one menu serves triggers on mouse events and triggers on pointer events, and a browser
+        // sends a move's pointer events first, so the trigger the pointer went to may already be counting.
+        if (pendingHoverTrigger === event.currentTarget) cancelTriggerHover();
+        scheduleHoverClose(event.relatedTarget);
+      };
+      // A browser follows a tap with mouse events (an enter, and no leave), while a pointer event names the kind of
+      // pointer it came from: the mouse events are what opens on a tap, the pointer events what can refuse one.
+      const hoverAttrs: m.Attributes =
+        hoverOptions.opensOnTap === false
+          ? {
+              onpointerenter: (event: PointerEvent) => {
+                if (event.pointerType !== "touch") onEnter(event);
+              },
+              onpointerleave: (event: PointerEvent) => {
+                if (event.pointerType !== "touch") onLeave(event);
+              },
+            }
+          : { onmouseenter: onEnter, onmouseleave: onLeave };
       return {
         [MENU_PART_ATTR]: "trigger",
         "aria-haspopup": options.role === "dialog" ? "dialog" : "menu",
         // No `aria-expanded`: one menu serves many hover triggers, and these attributes are
         // built before it is known which of them the open menu belongs to.
-        onmouseenter: (event: MouseEvent) => {
-          const element = event.currentTarget as HTMLElement;
-          cancelHoverLeave();
-          if (hoverTrigger === element) return;
-          cancelTriggerHover();
-          triggerHoverTimer = window.setTimeout(() => {
-            triggerHoverTimer = null;
-            onBeforeOpen?.();
-            open(element, element);
-          }, SUBMENU_HOVER_DELAY_MS);
-        },
-        onmouseleave: () => {
-          cancelTriggerHover();
-          scheduleHoverClose();
-        },
+        ...hoverAttrs,
         // A press before the pointer has rested is the user acting on the trigger, not resting on it: the open it
         // started would land after the press had already moved or replaced the trigger.
         onpointerdown: () => cancelTriggerHover(),

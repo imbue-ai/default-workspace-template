@@ -17,18 +17,15 @@ dependencies = [
 [dependency-groups]
 dev = [
     # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 [project.scripts]
 workspace-layout = "workspace_layout.cli:main"
 
 [build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/workspace_layout"]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
 
 # Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
 [tool.ty]

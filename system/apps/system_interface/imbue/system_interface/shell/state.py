@@ -2,6 +2,7 @@
 
 import os
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable
 from collections.abc import Mapping
@@ -13,23 +14,34 @@ from pathlib import Path
 from typing import Final
 from typing import assert_never
 
+from app_manifest.errors import AppManifestError
 from app_manifest.manifest import LaunchPathMethod
 from app_manifest.manifest import LocationScope
+from app_manifest.manifest import WindowSettings
 from app_manifest.primitives import AppName
 from app_manifest.primitives import LaunchPathId
 from app_manifest.registry import RegistryLaunchPath
 from app_manifest.registry import RegistryRow
+from app_manifest.user_apps import user_built_app_names
 from loguru import logger
+from onboarding_activity.items import OnboardingItem
+from onboarding_activity.items import done_marker
+from onboarding_activity.items import is_item_done
+from onboarding_activity.markers import MarkerUnreadableError
+from onboarding_activity.markers import marker_dir
 from pydantic import Field
 from pydantic import PrivateAttr
 from pydantic import field_validator
 from watchdog.observers.api import BaseObserver
+from workspace_layout.ops import FirstChatSuggestionReport
 from workspace_layout.ops import OpRequester
+from workspace_layout.ops import ProviderActivityReport
 from workspace_layout.ops import requester_spelling
 from workspace_layout.primitives import ClientId
 from workspace_layout.primitives import DesktopId
 from workspace_layout.primitives import IfPresent
 from workspace_layout.primitives import ParticipantKey
+from workspace_layout.primitives import ProviderActivityKind
 from workspace_layout.primitives import ShowOutcome
 from workspace_layout.primitives import UserId
 from workspace_layout.primitives import WindowId
@@ -51,10 +63,12 @@ from workspace_themes.contract import WORKSPACE_COLOR_STATE_PATH
 from workspace_themes.interfaces import ThemeCatalogLoaderInterface
 
 from imbue.app_sdk.identity import RequestIdentity
+from imbue.app_sdk.identity import is_owner_participant
 from imbue.app_sdk.identity import participant_key_of
 from imbue.app_sdk.identity import visiting_user_id
 from imbue.imbue_common.model_update import to_update
 from imbue.imbue_common.mutable_model import MutableModel
+from imbue.imbue_common.pure import pure
 from imbue.system_interface.avatar.catalog import AvatarCatalogStore
 from imbue.system_interface.avatar.catalog import DEFAULT_AVATAR_CATALOG_DIRECTORY
 from imbue.system_interface.avatar.selection import AvatarSelectionStore
@@ -62,6 +76,7 @@ from imbue.system_interface.avatar.status import AvatarStatusReader
 from imbue.system_interface.avatar.status import agent_events_path_from_environment
 from imbue.system_interface.avatar.status import background_tasks_root_from_environment
 from imbue.system_interface.file_watch import start_file_watch
+from imbue.system_interface.file_watch import start_tree_watch
 from imbue.system_interface.file_watch import stop_file_watch
 from imbue.system_interface.profiles import DEFAULT_SHARE_ENV_PATH
 from imbue.system_interface.profiles import ProfileResolver
@@ -77,21 +92,30 @@ from imbue.system_interface.shell.clients import ClientStore
 from imbue.system_interface.shell.clients import client_id_of_browser
 from imbue.system_interface.shell.clients import client_id_of_participant
 from imbue.system_interface.shell.clients import entries_wire_json
+from imbue.system_interface.shell.clients import is_owner_client
 from imbue.system_interface.shell.close_hints import WindowClosedHintPost
 from imbue.system_interface.shell.close_hints import post_window_closed_hint
 from imbue.system_interface.shell.close_hints import window_closed_hint
 from imbue.system_interface.shell.data_types import AppInventoryEntry
 from imbue.system_interface.shell.data_types import BrowserArrivalOutcome
+from imbue.system_interface.shell.data_types import ChecklistItemClickedReport
 from imbue.system_interface.shell.data_types import ClientArrivalOutcome
 from imbue.system_interface.shell.data_types import ClientDesktopView
 from imbue.system_interface.shell.data_types import ClientReportOutcome
 from imbue.system_interface.shell.data_types import ClientStateReport
 from imbue.system_interface.shell.data_types import DesktopDeleteOutcome
+from imbue.system_interface.shell.data_types import GettingStartedActionReport
 from imbue.system_interface.shell.data_types import LaunchOutcome
 from imbue.system_interface.shell.data_types import LaunchRequest
+from imbue.system_interface.shell.data_types import OnboardingActivity
 from imbue.system_interface.shell.data_types import PlacementsEditOutcome
 from imbue.system_interface.shell.data_types import PlacementsSaveRequest
+from imbue.system_interface.shell.data_types import ShortcutNames
 from imbue.system_interface.shell.data_types import ShownWindow
+from imbue.system_interface.shell.data_types import TourCardShownReport
+from imbue.system_interface.shell.data_types import TourEndedReport
+from imbue.system_interface.shell.data_types import TourPausedReport
+from imbue.system_interface.shell.data_types import TourStartedReport
 from imbue.system_interface.shell.data_types import UserRecord
 from imbue.system_interface.shell.data_types import WindowInputReport
 from imbue.system_interface.shell.data_types import WindowOpenOutcome
@@ -112,6 +136,8 @@ from imbue.system_interface.shell.desktop_document import pinned_window
 from imbue.system_interface.shell.desktop_document import placement_of
 from imbue.system_interface.shell.desktop_document import require_window
 from imbue.system_interface.shell.desktop_document import seed_desktop_shortcuts
+from imbue.system_interface.shell.desktop_document import shortcut_targets_on
+from imbue.system_interface.shell.desktop_document import with_declared_windows_placed
 from imbue.system_interface.shell.desktop_document import with_pinned_windows_placed
 from imbue.system_interface.shell.desktop_document import with_window_placed_on_open
 from imbue.system_interface.shell.desktop_document import with_window_raised
@@ -124,18 +150,25 @@ from imbue.system_interface.shell.desktops import next_glyph_index
 from imbue.system_interface.shell.desktops import resolve_active_desktop
 from imbue.system_interface.shell.desktops import slugify_desktop_name
 from imbue.system_interface.shell.desktops import validated_desktop_glyph
+from imbue.system_interface.shell.errors import APP_UNAVAILABLE_SENTENCE
 from imbue.system_interface.shell.errors import DesktopNotFoundError
 from imbue.system_interface.shell.errors import DesktopValueError
 from imbue.system_interface.shell.errors import InvalidShellValueError
 from imbue.system_interface.shell.errors import LaunchUnavailableError
+from imbue.system_interface.shell.errors import LaunchedNotOpenedError
 from imbue.system_interface.shell.errors import PinnedWindowError
+from imbue.system_interface.shell.errors import RefusalKind
 from imbue.system_interface.shell.errors import ShellStateError
+from imbue.system_interface.shell.errors import WINDOW_GONE_SENTENCE
 from imbue.system_interface.shell.errors import WindowNotFoundError
 from imbue.system_interface.shell.inventory import AppInventory
 from imbue.system_interface.shell.inventory import DEFAULT_SHARE_DOMAIN_PATH
 from imbue.system_interface.shell.launches import LaunchPoster
 from imbue.system_interface.shell.launches import post_launch
 from imbue.system_interface.shell.launches import resolve_launch_destination
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
+from imbue.system_interface.shell.onboarding_facts import OnboardingFactsStore
+from imbue.system_interface.shell.onboarding_facts import OwnerArrival
 from imbue.system_interface.shell.ownership import desktop_owner_of
 from imbue.system_interface.shell.ownership import is_desktop_owned_by
 from imbue.system_interface.shell.ownership import visitor_desktop_owners
@@ -220,6 +253,9 @@ class ShellState(MutableModel):
     )
     avatar_selection: AvatarSelectionStore = Field(frozen=True, description="avatar_selection.json")
     tour: TourStore = Field(frozen=True, description="tour.json: whether the show-around tour has run")
+    onboarding_facts: OnboardingFactsStore = Field(
+        frozen=True, description="onboarding_facts.json: the onboarding facts already written to the activity log"
+    )
     resource_gauge: ResourceGaugeMonitor = Field(
         frozen=True, description="The tray's resource gauge: its readings, its settings, and the warnings it raises"
     )
@@ -256,6 +292,8 @@ class ShellState(MutableModel):
     _theme_watch: ThemeCatalogWatch | None = PrivateAttr(default=None)
     _workspace_color: WorkspaceColorKeeper | None = PrivateAttr(default=None)
     _snapshot_watch: BaseObserver | None = PrivateAttr(default=None)
+    _marker_watch: BaseObserver | None = PrivateAttr(default=None)
+    _onboarding_facts_lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _prune_thread: threading.Thread | None = PrivateAttr(default=None)
 
     @field_validator("wallpaper_files_directory")
@@ -297,6 +335,16 @@ class ShellState(MutableModel):
             logger.warning("Could not prepare the profile snapshot directory: {}", e)
         else:
             self._snapshot_watch = start_file_watch(snapshot_path, self.broadcast_keybindings_changed)
+        # A marker is set by whoever notices its fact (this shell, the chat app, a skill's script), so the watch
+        # is how the shell learns that an onboarding item became done.
+        marker_directory = marker_dir(os.environ)
+        try:
+            marker_directory.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            logger.warning("Could not prepare the onboarding marker directory: {}", e)
+        else:
+            self._marker_watch = start_tree_watch(marker_directory, self.record_onboarding_facts)
+        self.record_onboarding_facts()
 
     def stop(self) -> None:
         self.update_notice.stop()
@@ -316,6 +364,9 @@ class ShellState(MutableModel):
         if self._snapshot_watch is not None:
             stop_file_watch(self._snapshot_watch)
             self._snapshot_watch = None
+        if self._marker_watch is not None:
+            stop_file_watch(self._marker_watch)
+            self._marker_watch = None
 
     def adopt_visitor_desktops(self) -> None:
         """Give each desktop ``users.json`` says was made for a visitor, and which carries no owner, that visitor's
@@ -395,9 +446,35 @@ class ShellState(MutableModel):
         the state lock and read ``rows`` under it."""
         shortcuts_outcome = self.desktops.reconcile_shortcuts_with(rows)
         pinned_outcome = self.desktops.ensure_pinned_windows(pinned_apps(rows), datetime.now(timezone.utc))
+        self._record_shortcut_names(pinned_outcome.desktops)
         if shortcuts_outcome.is_written or pinned_outcome.is_written:
             self.broadcaster.broadcast_desktops_updated(self.desktop_views(pinned_outcome.desktops))
         return pinned_outcome.desktops
+
+    def _record_shortcut_names(self, desktops: Sequence[Desktop]) -> None:
+        """Keep what each shortcut's app and launch path are called while the app is registered, so a window still
+        showing a shortcut whose app has left the app list can name it. A record that cannot be written is logged:
+        the names are a courtesy, and the next reconcile records them again."""
+        entry_by_name = {str(entry.row.name): entry for entry in self.inventory.entries()}
+        known: list[ShortcutNames] = []
+        targets = shortcut_targets_on(desktops)
+        for target in targets:
+            entry = entry_by_name.get(str(target.app))
+            label = (
+                None
+                if entry is None
+                else next((path.label for path in effective_launch_paths(entry.row) if path.id == target.launch), None)
+            )
+            if entry is not None and label is not None:
+                known.append(
+                    ShortcutNames(
+                        app=target.app, launch=target.launch, app_display_name=entry.display_name, launch_label=label
+                    )
+                )
+        try:
+            self.desktops.record_shortcut_names(known, targets)
+        except ShellStateError as e:
+            logger.warning("Could not record the names of the desktops' shortcuts: {}", e)
 
     def create_desktop(self, name: str, color: str | None, glyph: int | None, identity: RequestIdentity) -> Desktop:
         """Register a desktop born with its seeded shortcuts and one pinned window per pinned app, owned by the
@@ -438,7 +515,11 @@ class ShellState(MutableModel):
         """The inventory entry of a registered app; raises DesktopValueError (a 400) for any other name."""
         entry = self.inventory.entry(app)
         if entry is None:
-            raise DesktopValueError(f"No registered app named {app!r}")
+            raise DesktopValueError(
+                f"No registered app named {app!r}",
+                user_facing_message=APP_UNAVAILABLE_SENTENCE,
+                kind=RefusalKind.APP_UNAVAILABLE,
+            )
         return entry
 
     def is_window_maximizable(self, window: Window) -> bool:
@@ -455,7 +536,13 @@ class ShellState(MutableModel):
             (candidate for candidate in effective_launch_paths(entry.row) if candidate.id == launch), None
         )
         if launch_path is None:
-            raise DesktopValueError(f"App {str(entry.row.name)!r} declares no launch path {str(launch)!r}")
+            # The label of a launch path the app no longer declares is only the frontend's to know; it words the
+            # refusal with it, and this sentence is for any other reader.
+            raise DesktopValueError(
+                f"App {str(entry.row.name)!r} declares no launch path {str(launch)!r}",
+                user_facing_message=f"{entry.display_name} no longer offers that, so nothing was changed.",
+                kind=RefusalKind.LAUNCH_PATH_GONE,
+            )
         return launch_path
 
     def launch_destination(
@@ -480,6 +567,28 @@ class ShellState(MutableModel):
         return resolve_launch_destination(
             entry, launch_path, params, client_id, desktop_id, window_path, self.launch_poster
         )
+
+    def bring_up_stopped_app(self, app: AppName) -> None:
+        """Start a stoppable app that is stopped and wait for it to answer, so a window opened on it next loads the
+        app and not the loading page its parked port answers with (the stop-when-no-windows spec, section 5.6).
+        Nothing for an app that is running or that the workspace cannot start, nor when the lifecycle manager does
+        not own the live workspace's apps (a preview's). An app that does not come up in time is left as the wake
+        left it, started and not answering yet or still stopped: a window opened on it reloads until the app
+        answers, as a window of any stopped app does."""
+        entry = self.inventory.entry(str(app))
+        if entry is None or entry.is_running or not self.lifecycle.is_enabled:
+            return
+        if stoppable_program_of(entry, self.inventory.entries()) is None:
+            return
+        started_at = time.monotonic()
+        is_up = self.lifecycle.wake_and_wait(entry)
+        waited_seconds = time.monotonic() - started_at
+        if is_up:
+            logger.info("Brought up {} before a window of it was shown, in {:.1f}s", app, waited_seconds)
+        else:
+            logger.warning(
+                "Gave up waiting for {} to answer before a window of it was shown, after {:.1f}s", app, waited_seconds
+            )
 
     def _client_desktop_view(self, desktop: Desktop, client_id: ClientId) -> ClientDesktopView:
         """The desktop as one client sees it: its layout, and the windows at the client's own paths."""
@@ -546,13 +655,68 @@ class ShellState(MutableModel):
         window there (the ``new`` and ``focus`` targets, as ``open_window`` does), point the named window at it (the
         ``window`` target, as the op route's ``navigate`` does), or put it on screen by the ``show`` op's rule and,
         when the target names a window, lay the shown window out beside it (the ``show`` target; the multiplayer
-        spec, section 9.2)."""
+        spec, section 9.2).
+
+        Once the page is resolved the app has acted on the launch (a POST launch may have started a chat), so a
+        state write that fails after that does not fail the launch: a window that shows the page is answered as
+        the client should see it, with the write's kind as ``unsaved``; with no such window the launch raises
+        LaunchedNotOpenedError rather than inviting a second launch."""
         desktop = self.get_desktop(desktop_id)
         entry = self.require_app_entry(str(request.app))
         launch_path = self.require_launch_path(entry, request.launch)
+        aimed: Window | None = None
+        window_path: WindowPath | None = None
+        if request.target.kind is LaunchTargetKind.WINDOW:
+            aimed = self._launch_target_window(desktop, request)
+            window_path = aimed.path if request.target.sends_window_path else None
+        beside = (
+            require_window(desktop, request.target.beside)
+            if request.target.kind is LaunchTargetKind.SHOW and request.target.beside is not None
+            else None
+        )
+        path = self.launch_destination(entry, launch_path, request.params, request.client_id, desktop.id, window_path)
+        windows_before = {window.id for window in desktop.windows}
+        try:
+            return self._land_launch(desktop, request, path, aimed, beside)
+        except ShellStateError as e:
+            logger.opt(exception=e).warning(
+                "{} took a launch, but the shell could not record its window", entry.row.name
+            )
+            window = self._window_showing_launch(desktop.id, request, path, aimed, windows_before)
+            if window is None:
+                raise _launched_not_opened(entry, launch_path, e) from e
+            is_new = window.id not in windows_before
+            if is_new:
+                self.broadcast_desktops_updated()
+            return LaunchOutcome(window=window, path=path, is_new=is_new, unsaved=e.kind)
+
+    def _launch_target_window(self, desktop: Desktop, request: LaunchRequest) -> Window:
+        """The window a ``window`` target names, as the requesting client sees it; refused as gone when the desktop has
+        no such window or it shows another app."""
+        assert request.target.window_id is not None, "a window target names its window"
+        window = find_window(desktop, request.target.window_id)
+        if window is None:
+            raise WindowNotFoundError(
+                str(request.target.window_id),
+                user_facing_message=WINDOW_GONE_SENTENCE,
+                kind=RefusalKind.WINDOW_GONE,
+                is_routine=True,
+            )
+        if window.app != request.app:
+            raise DesktopValueError(
+                f"Window {str(window.id)} shows {str(window.app)!r}, not {str(request.app)!r}",
+                user_facing_message=WINDOW_GONE_SENTENCE,
+                kind=RefusalKind.WINDOW_GONE,
+                is_routine=True,
+            )
+        return effective_window(window, self.read_window_paths(desktop, request.client_id).get(window.id))
+
+    def _land_launch(
+        self, desktop: Desktop, request: LaunchRequest, path: WindowPath, aimed: Window | None, beside: Window | None
+    ) -> LaunchOutcome:
+        """Put the launched page on screen for the target, writing the shell's state for it."""
         match request.target.kind:
             case LaunchTargetKind.NEW | LaunchTargetKind.FOCUS:
-                path = self.launch_destination(entry, launch_path, request.params, request.client_id, desktop.id, None)
                 if_present = IfPresent.NEW if request.target.kind is LaunchTargetKind.NEW else IfPresent.FOCUS
                 opened = self.open_window(
                     desktop.id,
@@ -567,22 +731,10 @@ class ShellState(MutableModel):
                 )
                 return LaunchOutcome(window=opened.window, path=path, is_new=opened.is_new)
             case LaunchTargetKind.WINDOW:
-                assert request.target.window_id is not None, "a window target names its window"
-                window = require_window(desktop, request.target.window_id)
-                if window.app != request.app:
-                    raise DesktopValueError(
-                        f"Window {str(window.id)} shows {str(window.app)!r}, not {str(request.app)!r}"
-                    )
-                seen = effective_window(window, self.read_window_paths(desktop, request.client_id).get(window.id))
-                window_path = seen.path if request.target.sends_window_path else None
-                path = self.launch_destination(
-                    entry, launch_path, request.params, request.client_id, desktop.id, window_path
-                )
-                navigated = self.report_window_location(desktop.id, window.id, request.client_id, path, seen.title)
+                assert aimed is not None, "a window target's window is found before the launch"
+                navigated = self.report_window_location(desktop.id, aimed.id, request.client_id, path, aimed.title)
                 return LaunchOutcome(window=navigated, path=path, is_new=False)
             case LaunchTargetKind.SHOW:
-                beside = require_window(desktop, request.target.beside) if request.target.beside is not None else None
-                path = self.launch_destination(entry, launch_path, request.params, request.client_id, desktop.id, None)
                 shown = self.show_window(
                     request.client_id,
                     desktop,
@@ -617,6 +769,45 @@ class ShellState(MutableModel):
             case _ as unreachable:
                 assert_never(unreachable)
 
+    def _window_showing_launch(
+        self,
+        desktop_id: DesktopId,
+        request: LaunchRequest,
+        path: WindowPath,
+        aimed: Window | None,
+        windows_before: AbstractSet[WindowId],
+    ) -> Window | None:
+        """After a state write failed partway through landing a launch, the window that shows its page, as the client
+        should see it (at ``path``, whatever was or was not written), or None when no window was put there."""
+        desktop = self.get_desktop(desktop_id)
+        window: Window | None
+        match request.target.kind:
+            case LaunchTargetKind.WINDOW:
+                window = aimed
+            case LaunchTargetKind.NEW:
+                window = next(
+                    (
+                        candidate
+                        for candidate in desktop.windows
+                        if candidate.id not in windows_before
+                        and (candidate.app, candidate.path) == (request.app, path)
+                    ),
+                    None,
+                )
+            case LaunchTargetKind.FOCUS:
+                window = find_window_at(desktop, request.app, path)
+            case LaunchTargetKind.SHOW:
+                # The writes before the failed one changed nothing the rule reads, but the opened window itself.
+                window = choose_show_target(
+                    self._client_desktop_view(desktop, request.client_id), [], request.app, path, set(), set()
+                ).window
+            case _ as unreachable:
+                assert_never(unreachable)
+        if window is None:
+            return None
+        seen = effective_window(window, self.read_window_paths(desktop, request.client_id).get(window.id))
+        return seen.model_copy_update(to_update(seen.field_ref().path, path))
+
     def get_desktop(self, desktop_id: str) -> Desktop:
         for desktop in self.list_desktops():
             if desktop.id == desktop_id:
@@ -632,7 +823,7 @@ class ShellState(MutableModel):
         if self._workspace_color is None:
             host_directory = host_directory_of(os.environ)
             self._workspace_color = WorkspaceColorKeeper(
-                state_path=self.repo_root / WORKSPACE_COLOR_STATE_PATH,
+                state_path=_workspace_color_path(self.repo_root),
                 on_changed=self.broadcast_themes_changed,
                 list_agents=lambda: read_agent_records(host_directory),
             )
@@ -660,7 +851,11 @@ class ShellState(MutableModel):
             for window_id, stored in paths.items():
                 by_window.setdefault(window_id, {})[client_id] = stored.path
         theme_by_desktop_id = self.desktops.read_theme_choices().theme_by_desktop_id
-        return [desktop_view(desktop, by_window, theme_by_desktop_id.get(desktop.id)) for desktop in desktops]
+        names_by_target = self.desktops.read_shortcut_names()
+        return [
+            desktop_view(desktop, by_window, theme_by_desktop_id.get(desktop.id), names_by_target)
+            for desktop in desktops
+        ]
 
     def desktop_view(self, desktop: Desktop) -> DesktopView:
         (view,) = self.desktop_views((desktop,))
@@ -675,10 +870,26 @@ class ShellState(MutableModel):
 
     def read_desktop_layout(self, desktop: Desktop, client_id: ClientId) -> DesktopLayout:
         """The client's layout of the desktop as it reads: its own file with stale placements dropped, else empty,
-        and every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
-        section 4.3)."""
+        every pinned window it has never placed at the pinned frame for its backdrop (pinned-taskbar-entries plan
+        section 4.3), and every other window it has never placed at its ``open_frame`` for its backdrop, when its
+        app declares one."""
         stored = self.placements.read_layout(str(desktop.id), client_id, {window.id for window in desktop.windows})
-        return with_pinned_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+        return self._with_unplaced_windows_placed(stored, desktop, self._reported_backdrop(client_id))
+
+    def _with_unplaced_windows_placed(
+        self, layout: DesktopLayout, desktop: Desktop, backdrop: BackdropSize | None
+    ) -> DesktopLayout:
+        with_pinned = with_pinned_windows_placed(layout, desktop, backdrop)
+        return with_declared_windows_placed(with_pinned, desktop, backdrop, self._window_settings_by_app(desktop))
+
+    def _window_settings_by_app(self, desktop: Desktop) -> dict[AppName, WindowSettings]:
+        """The ``[window]`` settings of each registered app with a window on the desktop."""
+        settings_by_app: dict[AppName, WindowSettings] = {}
+        for window in desktop.windows:
+            entry = self.inventory.entry(str(window.app))
+            if entry is not None:
+                settings_by_app[window.app] = entry.row.window
+        return settings_by_app
 
     def _reported_backdrop(self, client_id: ClientId) -> BackdropSize | None:
         """The backdrop size the client's desktop layout last reported; None before it has."""
@@ -707,14 +918,14 @@ class ShellState(MutableModel):
     def _edit_placements(
         self, desktop: Desktop, client_id: ClientId, transform: Callable[[DesktopLayout], DesktopLayout]
     ) -> PlacementsEditOutcome:
-        # The edit starts from the layout as the client reads it, pinned windows placed, so an op's first restore of
-        # a pinned window lands where a click's would.
+        # The edit starts from the layout as the client reads it, so an op's first restore of a window the client
+        # never placed lands where a click's would.
         backdrop = self._reported_backdrop(client_id)
         return self.placements.edit_layout(
             desktop.id,
             client_id,
             {window.id for window in desktop.windows},
-            lambda current: transform(with_pinned_windows_placed(current, desktop, backdrop)),
+            lambda current: transform(self._with_unplaced_windows_placed(current, desktop, backdrop)),
             datetime.now(timezone.utc),
         )
 
@@ -760,7 +971,7 @@ class ShellState(MutableModel):
         asked for minimized, in which case it is left as placed (desktop plan section 4.1). Every answer is recorded
         in the client-activity log as a ``window_opened``, with ``requester`` (an op's, None for a client's own)."""
         desktop = self.get_desktop(desktop_id)
-        self.require_app_entry(str(request.app))
+        settings = self.require_app_entry(str(request.app)).row.window
         is_minimized = request.minimized
         if request.if_present is IfPresent.FOCUS:
             existing = find_window_at(desktop, request.app, request.path)
@@ -772,10 +983,11 @@ class ShellState(MutableModel):
                 self._record_window_opened(request.client_id, desktop.id, existing, is_new=False, requester=requester)
                 return WindowOpenOutcome(window=existing, is_new=False)
         opened_on, window = self._append_window(desktop, request.app, request.path)
+        backdrop = self._reported_backdrop(request.client_id)
         placed = self._edit_placements(
             opened_on,
             request.client_id,
-            lambda layout: with_window_placed_on_open(layout, window.id, is_minimized),
+            lambda layout: with_window_placed_on_open(layout, window.id, is_minimized, settings, backdrop),
         )
         # The window is announced before the placement that arranges it, so no client reads the placement as one of
         # a window its desktop does not hold.
@@ -818,9 +1030,208 @@ class ShellState(MutableModel):
                 window_id=str(window.id),
                 is_new=is_new,
                 requester=requester_spelling(requester),
+                is_owner=self._is_owner_client(client_id),
             )
         except OSError as e:
             logger.opt(exception=e).warning("Failed to record the open of window {} of {}", window.id, window.app)
+
+    def is_known_client(self, client_id: str) -> bool:
+        """Whether the shell has a record of the client or a window of it connected."""
+        return self.clients.get_client(client_id) is not None or client_id in self.broadcaster.connected_client_ids()
+
+    def _logged_client_id(self, client_id: ClientId | None) -> str:
+        """The client as an event names it: its id when the shell knows the client, else empty. A caller's word for
+        a client the shell has never seen is not written."""
+        if client_id is None or not self.is_known_client(str(client_id)):
+            return ""
+        return str(client_id)
+
+    def _is_owner_client(self, client_id: str) -> bool | None:
+        """Whether the client an event names is the owner's, as it last arrived; None for an event that names no
+        client, or one the shell has no record of."""
+        record = self.clients.get_client(client_id) if client_id else None
+        return None if record is None else is_owner_client(record)
+
+    def _record_windows_closed(
+        self,
+        client_id: ClientId | None,
+        desktop_id: DesktopId,
+        windows: Sequence[Window],
+        requester: OpRequester | None,
+    ) -> None:
+        """Append each close to the client-activity log; a failed append is logged and never fails the close."""
+        logged_client_id = self._logged_client_id(client_id)
+        is_owner = self._is_owner_client(logged_client_id)
+        for window in windows:
+            try:
+                self.activity.append_window_closed(
+                    client_id=logged_client_id,
+                    desktop_id=str(desktop_id),
+                    app=str(window.app),
+                    window_id=str(window.id),
+                    requester=requester_spelling(requester),
+                    is_owner=is_owner,
+                )
+            except OSError as e:
+                logger.opt(exception=e).warning("Failed to record the close of window {} of {}", window.id, window.app)
+
+    def record_onboarding_activity(self, report: OnboardingActivity) -> None:
+        """Record what a shell page reported of the onboarding surfaces in the client-activity log. A report is
+        dropped, with a warning, when the shell does not know the client it names, or when the app a page's report
+        names is not registered; a failed append is logged and never fails the report."""
+        client_id = str(report.client_id)
+        if not self.is_known_client(client_id):
+            logger.warning("Dropped a {} report from unknown client {!r}", report.kind, client_id)
+            return
+        if isinstance(report, ChecklistItemClickedReport | GettingStartedActionReport):
+            if self.inventory.entry(str(report.app)) is None:
+                logger.warning("Dropped a {} report from unregistered app {!r}", report.kind, report.app)
+                return
+        try:
+            match report:
+                case TourStartedReport():
+                    self.activity.append_tour_started(client_id, report.trigger, report.card_id)
+                case TourCardShownReport():
+                    self.activity.append_tour_card_shown(
+                        client_id, report.card_id, report.card_index, report.card_count
+                    )
+                case TourPausedReport():
+                    self.activity.append_tour_paused(client_id, report.card_id, report.resume_card_id)
+                case TourEndedReport():
+                    self.activity.append_tour_ended(
+                        client_id, report.outcome, report.card_id, report.card_index, report.card_count
+                    )
+                case ChecklistItemClickedReport():
+                    self.activity.append_checklist_item_clicked(
+                        client_id, str(report.app), report.item_id, report.is_done
+                    )
+                case GettingStartedActionReport():
+                    self.activity.append_getting_started_action(
+                        client_id, str(report.app), report.action_kind, report.action_key
+                    )
+                case _ as unreachable:
+                    assert_never(unreachable)
+        except OSError as e:
+            logger.opt(exception=e).warning("Failed to record a {} report of client {}", report.kind, client_id)
+
+    def record_onboarding_facts(self) -> None:
+        """Write to the client-activity log each onboarding fact that has become true since the shell last looked:
+        a ``user_app_built`` for each app the user built that the registry now holds, and a ``checklist_item_done``
+        for each onboarding item that is now done, by the rule the checklist itself reads
+        (``onboarding_activity.items``). Each is written once per workspace (``onboarding_facts.json``). Called
+        wherever a fact may have changed: as the shell starts, on a change of the registry or of the marker
+        directory, and as a client arrives. A fact that cannot be read is left for the next look, and nothing here
+        fails its caller."""
+        with self._onboarding_facts_lock:
+            recorded = self.onboarding_facts.read()
+            try:
+                built_app_names: tuple[AppName, ...] | None = user_built_app_names(
+                    self.repo_root, self.inventory.registry_path
+                )
+            except AppManifestError as e:
+                logger.warning("Could not read which apps the user built: {}", e)
+                built_app_names = None
+            new_app_names = [name for name in built_app_names or () if str(name) not in recorded.built_app_names]
+            new_item_ids = [
+                item
+                for item in OnboardingItem
+                if item.value not in recorded.done_item_ids and self._is_item_done(item, built_app_names)
+            ]
+            if not new_app_names and not new_item_ids:
+                return
+            try:
+                for name in new_app_names:
+                    self.activity.append_user_app_built(name)
+                for item in new_item_ids:
+                    self.activity.append_checklist_item_done(item)
+                self.onboarding_facts.write(
+                    recorded.model_copy_update(
+                        to_update(
+                            recorded.field_ref().built_app_names,
+                            (*recorded.built_app_names, *(str(name) for name in new_app_names)),
+                        ),
+                        to_update(
+                            recorded.field_ref().done_item_ids,
+                            (*recorded.done_item_ids, *(item.value for item in new_item_ids)),
+                        ),
+                    )
+                )
+            except (OSError, ShellStateError) as e:
+                logger.opt(exception=e).warning("Failed to record the onboarding facts that became true")
+
+    def _is_item_done(self, item: OnboardingItem, built_app_names: Sequence[AppName] | None) -> bool:
+        """Whether the onboarding item is done; False, for the next look to settle, when that cannot be read."""
+        if done_marker(item) is None and built_app_names is None:
+            return False
+        try:
+            return is_item_done(item, bool(built_app_names))
+        except MarkerUnreadableError as e:
+            logger.warning("Could not read whether the onboarding item {} is done: {}", item.value, e)
+            return False
+
+    def _record_owner_arrival(self, client_id: ClientId, identity: RequestIdentity) -> None:
+        """Write the owner's first arrival to the client-activity log as an ``owner_arrived``, once per workspace
+        (``onboarding_facts.json``), and only in a workspace whose first boot left ``log_owner_arrival``; in any
+        other, the owner's first arrival settles that none is ever written. An arrival of anyone else, and every
+        later one of the owner's, writes nothing. A failed write is logged and never fails the arrival."""
+        if not is_owner_participant(identity):
+            return
+        with self._onboarding_facts_lock:
+            recorded = self.onboarding_facts.read()
+            if recorded.owner_arrival != OwnerArrival.UNDECIDED:
+                return
+            is_logged = (self.state_directory / LOG_OWNER_ARRIVAL_FILENAME).exists()
+            try:
+                if is_logged:
+                    self.activity.append_owner_arrived(str(client_id))
+                self.onboarding_facts.write(
+                    recorded.model_copy_update(
+                        to_update(
+                            recorded.field_ref().owner_arrival,
+                            OwnerArrival.WRITTEN if is_logged else OwnerArrival.NEVER_WRITTEN,
+                        )
+                    )
+                )
+            except (OSError, ShellStateError) as e:
+                logger.opt(exception=e).warning("Failed to record the owner's first arrival")
+
+    def record_provider_activity(self, report: ProviderActivityReport) -> None:
+        """Record what the chat app reported of the workspace's AI provider accounts in the client-activity log,
+        naming the client only when the shell knows it; a failed append is logged and never fails the report."""
+        client_id = self._logged_client_id(report.client_id)
+        try:
+            match report.kind:
+                case ProviderActivityKind.PROVIDER_CONNECTED:
+                    self.activity.append_provider_connected(
+                        report.account_lane(),
+                        report.is_new_account,
+                        report.account_count,
+                        report.account_seq,
+                        report.credential_kind,
+                    )
+                case ProviderActivityKind.PROVIDER_DISCONNECTED:
+                    self.activity.append_provider_disconnected(
+                        report.account_lane(), report.account_count, report.account_seq, report.credential_kind
+                    )
+                case ProviderActivityKind.PROVIDER_STEP_SHOWN:
+                    self.activity.append_provider_step_shown(client_id, report.account_count)
+                case ProviderActivityKind.PROVIDER_STEP_DONE:
+                    self.activity.append_provider_step_done(client_id, report.account_count)
+                case _ as unreachable:
+                    assert_never(unreachable)
+        except OSError as e:
+            logger.opt(exception=e).warning("Failed to record a {} report", report.kind)
+
+    def record_first_chat_suggestion(self, report: FirstChatSuggestionReport) -> None:
+        """Record what the chat app reported of a suggestion picked in the workspace's first conversation in the
+        client-activity log, naming the client only when the shell knows it; a failed append is logged and never
+        fails the report."""
+        try:
+            self.activity.append_first_chat_suggestion_clicked(
+                self._logged_client_id(report.client_id), report.suggestion_id, report.is_owner
+            )
+        except OSError as e:
+            logger.opt(exception=e).warning("Failed to record a first-chat suggestion report")
 
     def record_window_input(self, client_id: ClientId, reports: Sequence[WindowInputReport]) -> None:
         """Record a heartbeat's input reports in the client-activity log as ``window_input`` events (the
@@ -840,6 +1251,7 @@ class ShellState(MutableModel):
             )
             return
         window_by_id = {window.id: (desktop, window) for desktop in desktops for window in desktop.windows}
+        is_owner = self._is_owner_client(str(client_id))
         active_desktop_id = ""
         if any(report.window_id not in window_by_id for report in reports):
             active_desktop = resolve_active_desktop(self.clients.get_client(str(client_id)), desktops)
@@ -863,6 +1275,7 @@ class ShellState(MutableModel):
                     app=app,
                     window_id=str(report.window_id),
                     kind=report.kind,
+                    is_owner=is_owner,
                     now=now,
                 )
             except OSError as e:
@@ -886,13 +1299,17 @@ class ShellState(MutableModel):
         for desktop in self.list_desktops():
             for window in desktop.windows:
                 if window.app == app and not window.is_pinned:
-                    self.close_window(desktop.id, window.id)
+                    self.close_window(desktop.id, window.id, None, None)
         self.lifecycle.stop_app(app)
 
-    def close_window(self, desktop_id: str, window_id: WindowId) -> bool:
+    def close_window(
+        self, desktop_id: str, window_id: WindowId, client_id: ClientId | None, requester: OpRequester | None
+    ) -> bool:
         """Close a window for everyone: off the desktop and out of every client's layout of it, and its app told;
         False when the desktop did not hold it (idempotent). Raises PinnedWindowError (a 409) for a pinned window,
-        which is never closed."""
+        which is never closed. The close is recorded in the client-activity log as a ``window_closed``, with
+        ``client_id`` (the client that asked, None when no client did) and ``requester`` (an op's, None for a
+        client's own)."""
         desktop = self.get_desktop(desktop_id)
         closing = find_window(desktop, window_id)
         if closing is None:
@@ -907,6 +1324,7 @@ class ShellState(MutableModel):
         self.broadcast_desktops_updated()
         self._broadcast_placements_written(rewritten)
         logger.info("Closed window {} on desktop {} ({} layout(s) rewritten)", window_id, desktop_id, len(rewritten))
+        self._record_windows_closed(client_id, desktop.id, (closing,), requester)
         self._hint_windows_closed(desktop.id, (closing,))
         self.lifecycle.wake_soon()
         return True
@@ -953,7 +1371,8 @@ class ShellState(MutableModel):
 
     def delete_desktop(self, desktop_id: str) -> DesktopDeleteOutcome:
         """Delete a desktop with its windows and every client's layout of it, and move the clients on it to the
-        first remaining desktop. Raises LastDesktopError for the last one."""
+        first remaining desktop. Raises LastDesktopError for the last one. Each window that goes with it is recorded
+        in the client-activity log as a ``window_closed`` with no client."""
         outcome = self.desktops.delete_desktop(desktop_id)
         self.placements.delete_desktop_layouts(desktop_id)
         self.clients.drop_windows([window.id for window in outcome.deleted.windows])
@@ -962,6 +1381,7 @@ class ShellState(MutableModel):
                 self.set_client_active_desktop(client.id, outcome.fallback_desktop_id)
         self.broadcast_desktops_updated()
         logger.info("Deleted desktop {} (fallback {})", desktop_id, outcome.fallback_desktop_id)
+        self._record_windows_closed(None, outcome.deleted.id, outcome.deleted.windows, None)
         self._hint_windows_closed(outcome.deleted.id, outcome.deleted.windows)
         self.lifecycle.wake_soon()
         return outcome
@@ -1037,6 +1457,8 @@ class ShellState(MutableModel):
                 client_id, user_id, participant_key_of(identity), outcome.desktop_id, now
             )
         self.lifecycle.mark_visited()
+        self._record_owner_arrival(client_id, identity)
+        self.record_onboarding_facts()
         if outcome.created_desktop is not None:
             self.broadcast_desktops_updated()
         # A client that already had a record may have other windows open on the desktop it was moved off.
@@ -1184,6 +1606,35 @@ class ShellState(MutableModel):
         return outcome
 
 
+@pure
+def _launched_not_opened(
+    entry: AppInventoryEntry, launch_path: RegistryLaunchPath, error: ShellStateError
+) -> LaunchedNotOpenedError:
+    """The refusal of a launch the app took when no window could be written to show it, a full disk named as such.
+    It says what of the launch did happen only where the person sent something (a message, or text put into the
+    app); any other launch it names by its label as not opened."""
+    name = entry.display_name
+    is_out_of_space = error.kind is RefusalKind.OUT_OF_SPACE
+    why = (
+        ", but this workspace is out of space, so its window couldn't be opened."
+        if is_out_of_space
+        else ", but its window couldn't be opened."
+    )
+    if launch_path.text_param is not None:
+        message = f"Your message was sent to {name}{why}"
+    elif launch_path.draft_param is not None:
+        message = f"Your text was put into {name}{why}"
+    elif is_out_of_space:
+        message = f"Couldn't open \u201c{launch_path.label}\u201d, because this workspace is out of space."
+    else:
+        message = f"Couldn't open \u201c{launch_path.label}\u201d."
+    return LaunchedNotOpenedError(
+        f"{entry.row.name} took the launch, but its window could not be recorded: {error}",
+        user_facing_message=message,
+        kind=RefusalKind.LAUNCHED_NOT_OPENED_OUT_OF_SPACE if is_out_of_space else RefusalKind.LAUNCHED_NOT_OPENED,
+    )
+
+
 def _count_windows_by_app(desktops: DesktopStore) -> Counter[str]:
     """How many windows across every desktop show each app (minimized, pinned, and pulled-out ones included), in
     one read of the desktops; what the lifecycle manager's no-window rule counts."""
@@ -1199,6 +1650,11 @@ def _under_repo_root(directory: Path, repo_root: Path) -> Path:
     serve route reading one configured directory read two different places.
     """
     return directory if directory.is_absolute() else repo_root.resolve() / directory
+
+
+def _workspace_color_path(repo_root: Path) -> Path:
+    """Where the shell keeps the workspace colour."""
+    return _under_repo_root(Path(WORKSPACE_COLOR_STATE_PATH), repo_root)
 
 
 def build_shell_state(
@@ -1286,9 +1742,13 @@ def build_shell_state(
         share_identities=share_identities,
         agent_grants=agent_grants,
         broadcaster=broadcaster,
-        avatar_catalog=AvatarCatalogStore(directory=_under_repo_root(avatar_catalog_directory, repo_root)),
+        avatar_catalog=AvatarCatalogStore(
+            directory=_under_repo_root(avatar_catalog_directory, repo_root),
+            workspace_color_path=_workspace_color_path(repo_root),
+        ),
         avatar_selection=AvatarSelectionStore(state_directory=state_directory),
         tour=TourStore(state_directory=state_directory),
+        onboarding_facts=OnboardingFactsStore(state_directory=state_directory),
         resource_gauge=ResourceGaugeMonitor(
             settings_store=ResourceGaugeSettingsStore(state_directory=state_directory),
             delivery_store=DeliveryStore(state_directory=state_directory),
@@ -1311,4 +1771,5 @@ def build_shell_state(
         launch_poster=launch_poster if launch_poster is not None else post_launch,
     )
     resolved_inventory.add_registry_change_listener(shell.reconcile_desktops_with_registry)
+    resolved_inventory.add_registry_change_listener(shell.record_onboarding_facts)
     return shell

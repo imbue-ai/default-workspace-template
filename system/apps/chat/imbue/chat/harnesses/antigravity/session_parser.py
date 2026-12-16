@@ -21,9 +21,13 @@ from typing import Any
 from typing import Final
 
 from imbue.chat.harnesses.antigravity.agy_transcript import DecodedStep
+from imbue.chat.harnesses.antigravity.tool_labels import action_note
+from imbue.chat.harnesses.antigravity.tool_labels import action_parts
 from imbue.chat.harnesses.antigravity.tool_labels import shell_command
 from imbue.chat.harnesses.antigravity.tool_labels import tool_labels
 from imbue.chat.harnesses.auth_errors import is_auth_error_text
+from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
+from imbue.chat.harnesses.events import failed_turn_text
 from imbue.chat.harnesses.message_display import stamp_user_message_display
 from imbue.chat.harnesses.tool_output import classify_tool_call_display
 from imbue.chat.harnesses.tool_output import error_snippet
@@ -43,6 +47,9 @@ _UNKNOWN_MODEL: Final[str] = "unknown"
 # Only an explicit human turn becomes a user bubble; USER_IMPLICIT / SYSTEM inputs are
 # framework-injected context (history, checkpoints), not a turn.
 _HUMAN_SOURCE: Final[str] = "USER_EXPLICIT"
+
+# agy's wording for a model whose quota ran out, from the strings in its binary.
+_USAGE_LIMIT_ERROR_RE: Final[re.Pattern[str]] = re.compile(r"exhausted your quota|usage limit reached", re.IGNORECASE)
 
 # agy wraps the human prompt as ``<USER_REQUEST>\n...\n</USER_REQUEST>`` followed by
 # ``<ADDITIONAL_METADATA>`` / ``<USER_SETTINGS_CHANGE>`` trailers we strip.
@@ -98,11 +105,13 @@ def _assistant_message(
         "is_auth_error": False,
         # The API-error trio the cross-harness contract requires (Response.ts types them as
         # required). Defaulted here so EVERY assistant event carries them; the error-step path
-        # below flips ``is_api_error``. agy's store does not distinguish an error's kind or
-        # whether the provider was at fault, so those stay None/False rather than guessed.
+        # below flips ``is_api_error`` and names a usage limit when agy's text says so. agy's
+        # store names no other kind, nor whether the provider was at fault, so those stay
+        # None/False rather than guessed.
         "is_api_error": False,
         "api_error_kind": None,
         "is_provider_fault": False,
+        "api_error_message": None,
     }
     # agy records readable reasoning; only the FLAG is resident (the payload-free wire
     # contract) -- the text itself is served by the detail endpoint's row re-query.
@@ -115,14 +124,21 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     call = step.tool_call
     assert call is not None
     call_event_id = _event_id(step, "toolcall")
-    header_label, caption_label = tool_labels(call.name, call.args, call.tool_action)
+    header_label, caption_label = tool_labels(call.name, call.args, call.tool_action, call.tool_summary)
+    action_verb, action_target = action_parts(call.name, call.args)
     tool_call: dict[str, Any] = {
         "tool_call_id": call_event_id,
         "tool_name": call.name,
         "input_chars": len(call.args),
         "header_label": header_label,
         "caption_label": caption_label,
+        "action_verb": action_verb,
     }
+    if action_target:
+        tool_call["action_target"] = action_target
+    note = action_note(call.name, call.args, call.tool_summary)
+    if note:
+        tool_call["action_note"] = note
     # The render decision ships with the call, exactly as it does for claude/codex/pi: a PURE
     # tk lifecycle call is a hidden structural marker rather than work, and a latchkey POST
     # renders as the permission card (recognised from the INPUT, so the card appears while the
@@ -194,12 +210,14 @@ def parse_step(step: DecodedStep) -> list[dict[str, Any]]:
         if not step.is_terminal or not step.error_text:
             return []
         event = _assistant_message(step, text=step.error_text, tool_calls=[], suffix="error")
+        # Which error it is decides what the user can do about it. An auth failure is one they
+        # can fix by signing in, and it is what the dead-account notice keys on; a spent plan
+        # is one they can leave for another provider; everything else is just a failed turn.
         event["is_api_error"] = True
-        # Which error it is decides what the user can do about it. An auth failure is the one
-        # they can fix, and it is what the dead-account notice keys on; everything else is
-        # just a failed turn. agy passes the provider's own words through, so the shared
-        # vocabulary reads them.
         event["is_auth_error"] = is_auth_error_text(step.error_text)
+        event.update(failed_turn_text(step.error_text, is_api_error=True).model_dump())
+        if not event["is_auth_error"] and _USAGE_LIMIT_ERROR_RE.search(step.error_text):
+            event["api_error_kind"] = USAGE_LIMIT_KIND
         return [event]
     return []
 

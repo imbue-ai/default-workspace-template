@@ -10,10 +10,13 @@ const { mockRequest } = vi.hoisted(() => ({ mockRequest: vi.fn() }));
 vi.mock("mithril", () => ({ default: { request: mockRequest, redraw: vi.fn() } }));
 vi.mock("@imbue/workspace-ui/src/base-path", () => ({ apiUrl: (path: string) => path }));
 
+import m from "mithril";
+import { FIRST_RUN_EXIT_COVER_MS } from "@imbue/workspace-ui/src/embed";
 import { RECONNECT_BASE_MS } from "@imbue/workspace-ui/src/models/backoff";
 import {
   closeProviderChooser,
   finishFirstRunProviderStep,
+  noteFirstRunProviderStepShown,
   getAccounts,
   getFlow,
   isProviderChooserOpen,
@@ -382,6 +385,28 @@ describe("the provider chooser's hooks", () => {
   });
 });
 
+describe("the first run's provider step, told to the backend", () => {
+  beforeEach(() => {
+    mockRequest.mockReset();
+    mockRequest.mockResolvedValue({});
+    localStorage.clear();
+  });
+
+  it("names the client the shell framed the page in, shown and left, and no client when the page was told none", async () => {
+    await noteFirstRunProviderStepShown("client 1");
+    await finishFirstRunProviderStep("client 1");
+    await noteFirstRunProviderStepShown("");
+    await finishFirstRunProviderStep("");
+
+    expect(mockRequest.mock.calls.map(([options]) => options)).toEqual([
+      { method: "POST", url: "/api/first-run/provider-step/shown?client_id=client%201" },
+      { method: "POST", url: "/api/first-run/provider-step/done?client_id=client%201" },
+      { method: "POST", url: "/api/first-run/provider-step/shown" },
+      { method: "POST", url: "/api/first-run/provider-step/done" },
+    ]);
+  });
+});
+
 describe("the first run's provider step, across frames", () => {
   beforeEach(() => {
     mockRequest.mockReset();
@@ -395,7 +420,7 @@ describe("the first run's provider step, across frames", () => {
     expect(onDone).not.toHaveBeenCalled();
 
     mockRequest.mockResolvedValueOnce({});
-    await finishFirstRunProviderStep();
+    await finishFirstRunProviderStep("");
     const written = localStorage.getItem("first-run-provider-step-done");
     expect(written).not.toBeNull();
 
@@ -403,5 +428,138 @@ describe("the first run's provider step, across frames", () => {
     // here as the browser raises it in a sibling frame.
     window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: written }));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("whether the first run's provider page still covers a page under it", () => {
+  // A fresh module per test: the step and the page's exit are module state.
+  let providers: typeof import("./Providers");
+
+  /** Read the accounts with the provider step owed or not, as the page does when they change. */
+  async function readAccounts(isStepPending: boolean): Promise<void> {
+    mockRequest.mockResolvedValueOnce({ ...ACCOUNTS_BODY, is_first_run_provider_step_pending: isStepPending });
+    await providers.loadAccounts();
+  }
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    mockRequest.mockReset();
+    vi.mocked(m.redraw).mockClear();
+    sessionStorage.clear();
+    vi.resetModules();
+    providers = await import("./Providers");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is up while the step is owed, and down at once when it ends with no chrome washing the exit", async () => {
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+
+    await readAccounts(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("stays up for the chrome's cover time when the step ends under a chrome that washes the exit", async () => {
+    providers.noteFirstRunExitWashed(true);
+    await readAccounts(true);
+
+    await readAccounts(false);
+    expect(providers.isFirstRunProviderStepPending()).toBe(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+
+    vi.advanceTimersByTime(FIRST_RUN_EXIT_COVER_MS - 1);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+    expect(m.redraw).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+    expect(m.redraw).toHaveBeenCalledTimes(1);
+  });
+
+  it("comes down at once under a chrome that took back its word on washing the exit", async () => {
+    providers.noteFirstRunExitWashed(true);
+    providers.noteFirstRunExitWashed(false);
+    await readAccounts(true);
+
+    await readAccounts(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("was never up for a page loaded after the step ended", async () => {
+    providers.noteFirstRunExitWashed(true);
+
+    await readAccounts(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("comes down as soon as another frame says the owner left it, ahead of this page's next read of the accounts", async () => {
+    await readAccounts(true);
+    providers.followFirstRunProviderStepElsewhere();
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "chat:rail-width", newValue: "300" }));
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+    expect(m.redraw).toHaveBeenCalled();
+  });
+
+  it("counts the chrome's cover time from that frame's word, not from the read that agrees with it later", async () => {
+    providers.noteFirstRunExitWashed(true);
+    await readAccounts(true);
+    providers.followFirstRunProviderStepElsewhere();
+
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+    vi.advanceTimersByTime(FIRST_RUN_EXIT_COVER_MS - 1);
+    await readAccounts(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
+
+    vi.advanceTimersByTime(1);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("takes the step's end as final: a read sent before it ended does not put the page back up", async () => {
+    await readAccounts(true);
+    await readAccounts(false);
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderStepPending()).toBe(false);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("takes another frame's word on the step's end as final too", async () => {
+    await readAccounts(true);
+    providers.followFirstRunProviderStepElsewhere();
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("takes another frame's word on the step's end as final when it comes ahead of this page's first read of the accounts", async () => {
+    providers.followFirstRunProviderStepElsewhere();
+    window.dispatchEvent(new StorageEvent("storage", { key: "first-run-provider-step-done", newValue: "1" }));
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(false);
+  });
+
+  it("takes the owner's leaving the page as final in the frame they left it in", async () => {
+    await readAccounts(true);
+    mockRequest.mockResolvedValueOnce({});
+    await providers.finishFirstRunProviderStep("");
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderStepPending()).toBe(false);
+  });
+
+  it("is up when a read finds the step owed after one that did not, as for a first run seeded after the page loaded", async () => {
+    await readAccounts(false);
+
+    await readAccounts(true);
+    expect(providers.isFirstRunProviderPageUp()).toBe(true);
   });
 });

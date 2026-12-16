@@ -48,3 +48,7 @@ class AppRecordNotFoundError(AppManifestError, KeyError):
     def __str__(self) -> str:
         # A KeyError's own text is the repr of its argument, which would put the message in quotes.
         return str(self.args[0]) if self.args else ""
+
+
+class FrontendPreparationError(AppManifestError):
+    """The npm workspace could not be installed or built: npm or git failed, or a package manifest cannot be read."""

@@ -6,6 +6,7 @@ from typing import Final
 from loguru import logger
 
 from routines.data_types import RoutineState
+from routines.data_types import UpdatePause
 from routines.errors import StateRemovalError
 from routines.interfaces import StateStoreInterface
 from routines.locks import waited_lock
@@ -69,3 +70,23 @@ class FileStateStore(StateStoreInterface):
             shutil.rmtree(directory)
         except OSError as e:
             raise StateRemovalError(f"Could not remove all of the state of {routine_id} under {directory}: {e}") from e
+
+    def read_update_pause(self) -> UpdatePause | None:
+        path = self.paths.update_pause_path
+        if not path.is_file():
+            return None
+        try:
+            return UpdatePause.model_validate_json(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            logger.warning("Reading no pause for the update: {} cannot be read ({})", path, e)
+            return None
+
+    def write_update_pause(self, pause: UpdatePause) -> None:
+        path = self.paths.update_pause_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(pause.model_dump(mode="json"), indent=2) + "\n", encoding="utf-8")
+        temporary.replace(path)
+
+    def clear_update_pause(self) -> None:
+        self.paths.update_pause_path.unlink(missing_ok=True)

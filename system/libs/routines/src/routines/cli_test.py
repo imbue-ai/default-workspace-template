@@ -23,12 +23,14 @@ from routines.migrate import LEGACY_ENV_WRAPPER_PATH
 from routines.migrate import LIVE_CRON_DIR_ENV
 from routines.mock_http_server_test import FakeHttpServer
 from routines.paths import REPO_ROOT_ENV
+from routines.paths import RESULT_FILENAME
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.primitives import RunId
 from routines.primitives import RunOutcome
 from routines.primitives import RunTrigger
 from routines.primitives import RunWarning
+from routines.run_results import take_failure_report
 from routines.runner import ROUTINE_ID_ENV
 from routines.runner import RUN_DIR_ENV
 from routines.runner import RUN_ID_ENV
@@ -48,6 +50,21 @@ def _commit_subjects(paths: RoutinesPaths) -> list[str]:
         ["git", "log", "--format=%s"], cwd=paths.repo_root, capture_output=True, text=True, check=True
     )
     return log.stdout.splitlines()
+
+
+DIGEST_RECURRENCES_PATH = "/api/recurring-chats/routine:digest/recurrences"
+STARTED_ON_C1: dict[str, object] = {
+    "outcome": "started",
+    "chat_id": "c1",
+    "agent_id": "agent-next",
+    "recurrence": 42,
+    "recurrence_id": "recurrence-agent-next",
+    "is_chat_created": False,
+    "is_busy_replaced": False,
+    "opening_event_id": "c1:switch:41",
+    "name": "digest",
+    "display_name": "Digest",
+}
 
 
 def _invoke(paths: RoutinesPaths, *args: str, environ: dict[str, str] | None = None) -> Result:
@@ -286,6 +303,50 @@ def test_run_with_wait_runs_in_process_and_reports_the_outcome(git_paths: Routin
     assert runs[0]["run_id"] == receipt["run_id"]
 
 
+def test_a_run_a_chats_agent_starts_is_recorded_as_that_chats_and_a_scheduled_one_never_is(
+    git_paths: RoutinesPaths,
+) -> None:
+    """The chat is named as the chat app names it on every agent it creates: MINDS_CHAT_ID."""
+    _add_command_routine(git_paths, "true")
+    states = FileStateStore(paths=git_paths)
+
+    detached = _invoke(git_paths, "run", "x", environ={"MINDS_CHAT_ID": "fix-chat"})
+    assert detached.exit_code == 0, detached.output
+    assert wait_for_last_run(states, RoutineId("x"), 30).requesting_chat_id == "fix-chat"
+    waited = _invoke(git_paths, "run", "x", "--wait", environ={"MINDS_CHAT_ID": "caretaker-chat"})
+    assert waited.exit_code == 0, waited.output
+    last_run = states.read(RoutineId("x")).last_run
+    assert last_run is not None and last_run.requesting_chat_id == "caretaker-chat"
+    # The tick's run is the schedule's even when an agent's shell ran the tick.
+    scheduled = _invoke(
+        git_paths, "run", "x", "--wait", "--trigger", "scheduled", environ={"MINDS_CHAT_ID": "caretaker-chat"}
+    )
+    assert scheduled.exit_code == 0, scheduled.output
+    unattributed = _invoke(git_paths, "run", "x", "--wait", environ={"MINDS_CHAT_ID": ""})
+    assert unattributed.exit_code == 0, unattributed.output
+
+    runs = json.loads(_invoke(git_paths, "runs", "x", "--format", "json").output)
+    assert [run["requesting_chat_id"] for run in runs] == [None, None, "caretaker-chat", "fix-chat"]
+    assert "from chat caretaker-chat" in _invoke(git_paths, "runs", "x").output
+
+
+def test_fix_brief_prints_what_the_fix_button_sends_with_the_failed_runs_output(git_paths: RoutinesPaths) -> None:
+    _add_command_routine(git_paths, "sh", "-c", "echo no such table: inbox >&2; exit 3")
+    assert _invoke(git_paths, "run", "x", "--wait").exit_code == 1
+
+    result = _invoke(git_paths, "fix-brief", "x")
+
+    assert result.exit_code == 0, result.output
+    # The same brief, from the same place, as the Routines app's Fix button opens its chat on.
+    assert result.output.startswith('/assist The routine "X" is not working and I would like it fixed.')
+    assert "- Routine id: `x`" in result.output
+    assert "## Last run's output\n\n```\nno such table: inbox\n```" in result.output
+
+    unknown = _invoke(git_paths, "fix-brief", "nothing")
+    assert unknown.exit_code == 1
+    assert "nothing" in unknown.output
+
+
 def test_a_failed_run_with_wait_exits_one(git_paths: RoutinesPaths) -> None:
     _add_command_routine(git_paths, "sh", "-c", "exit 2")
     assert _invoke(git_paths, "run", "x", "--wait").exit_code == 1
@@ -424,26 +485,64 @@ def test_wake_refuses_a_timeout_that_is_not_a_duration_in_the_commands_words(git
     assert "error: 'soon' is not a duration" in result.output
 
 
-def test_a_wake_inside_a_run_wakes_the_routines_chat_and_leaves_its_result_for_the_run(
-    git_paths: RoutinesPaths, http_server: FakeHttpServer
+def test_report_failure_fails_the_command_run_it_is_in_else_its_routine_chats_wake_and_refuses_elsewhere(
+    git_paths: RoutinesPaths, tmp_path: Path
 ) -> None:
-    """What the Caretaker's check runs: the chat is woken through the chat app the registry names, and the
-    agent's answer and the chat go into the run directory's result.json for the runner to record."""
-    routine_id = RoutineId("digest")
+    """The chat is named as the chat app names it on every agent it creates: MINDS_CHAT_ID."""
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    FileStateStore(paths=git_paths).update(
+        RoutineId("digest"), lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
+    )
+
+    # A command run's report goes to its result file, even when it also runs in a routine's chat.
+    in_run = _invoke(
+        git_paths,
+        "report-failure",
+        "The feed refused the fetch.",
+        environ={RUN_DIR_ENV: str(run_dir), "MINDS_CHAT_ID": "c1"},
+    )
+    assert in_run.exit_code == 0, in_run.output
+    assert RunResult.model_validate_json((run_dir / RESULT_FILENAME).read_text()) == RunResult(
+        summary="The feed refused the fetch.", outcome=RunOutcome.FAILED
+    )
+    assert take_failure_report(git_paths, RoutineId("digest")) is None
+
+    in_chat = _invoke(git_paths, "report-failure", "The Gmail sign-in has expired.", environ={"MINDS_CHAT_ID": "c1"})
+    assert in_chat.exit_code == 0, in_chat.output
+    report = take_failure_report(git_paths, RoutineId("digest"))
+    assert report is not None and report.summary == "The Gmail sign-in has expired."
+
+    elsewhere = _invoke(git_paths, "report-failure", "Something failed.", environ={"MINDS_CHAT_ID": "c-ordinary"})
+    assert elsewhere.exit_code == 1
+    assert "error: There is no routine run to report on" in elsewhere.output
+
+
+def _serve_the_digest_chat(git_paths: RoutinesPaths, http_server: FakeHttpServer) -> None:
+    """The chat app the registry names, where the digest's state names the chat c1, listed idle, whose recurrence
+    the agent answers after the event that opens it."""
     registry = git_paths.repo_root / "data" / ".state" / "apps.toml"
     registry.parent.mkdir(parents=True)
     registry.write_text(f'[[apps]]\nname = "chat"\nurl = "{http_server.url}"\n')
     FileStateStore(paths=git_paths).update(
-        routine_id, lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
+        RoutineId("digest"), lambda state: state.model_copy_update(to_update(state.field_ref().chat_id, "c1"))
     )
     http_server.answer("GET", "/api/chats", (200, {"chats": [{"chat_id": "c1", "status": "idle"}]}))
-    http_server.answer("POST", "/api/chats/c1/message", (200, {}))
-    http_server.answer("GET", "/api/chats/c1/events?limit=1", (200, {"events": [{"event_id": "e1"}]}))
     http_server.answer(
         "GET",
-        "/api/chats/c1/events?after=e1&limit=200",
+        "/api/chats/c1/events?after=c1%3Aswitch%3A41&limit=200",
         (200, {"events": [{"event_id": "e2", "type": "assistant_message", "text": "Done: 3 summarized.\nMore."}]}),
     )
+
+
+def test_a_wake_inside_a_run_starts_a_recurrence_of_the_routines_chat_and_leaves_its_result_for_the_run(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """What the Caretaker's check runs: one call of newRecurrence through the chat app the registry names, no
+    /clear, and the agent's answer and the chat in the run directory's result.json for the runner to record."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer("POST", DIGEST_RECURRENCES_PATH, (200, STARTED_ON_C1))
+    routine_id = RoutineId("digest")
     run_id = RunId.generate()
     run_dir = git_paths.run_dir(routine_id, run_id)
     run_dir.mkdir(parents=True)
@@ -457,7 +556,37 @@ def test_a_wake_inside_a_run_wakes_the_routines_chat_and_leaves_its_result_for_t
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "succeeded: Done: 3 summarized.\n"
-    sent = [request.body["message"] for request in http_server.requests if request.method == "POST" and request.body]
-    assert sent == ["/clear", "/digest"]
+    posts = [request for request in http_server.requests if request.method == "POST"]
+    assert [request.path for request in posts] == [DIGEST_RECURRENCES_PATH]
+    assert posts[0].body is not None and posts[0].body["opening_message"] == "/digest"
+    assert "/clear" not in json.dumps([request.body for request in http_server.requests])
     written = RunResult.model_validate_json((run_dir / "result.json").read_text())
     assert written == RunResult(summary="Done: 3 summarized.", chat_id="c1", outcome=RunOutcome.SUCCEEDED)
+
+
+def test_each_wake_calls_with_an_id_of_its_own_inside_one_run_or_outside_any_and_keeps_it_for_its_repeats(
+    git_paths: RoutinesPaths, http_server: FakeHttpServer
+) -> None:
+    """Two wakes inside one command run are two calls, not a repeat of one; a wake asks again under its own id."""
+    _serve_the_digest_chat(git_paths, http_server)
+    http_server.answer(
+        "POST", DIGEST_RECURRENCES_PATH, (503, {"detail": "agent list not known yet"}), (200, STARTED_ON_C1)
+    )
+    run_id = RunId.generate()
+    inside_a_run = {RUN_ID_ENV: str(run_id), ROUTINE_ID_ENV: "nightly-check"}
+
+    results = [
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest", "--routine", "digest", environ=inside_a_run),
+        _invoke(git_paths, "wake", "digest"),
+        _invoke(git_paths, "wake", "digest"),
+    ]
+
+    assert [result.exit_code for result in results] == [0, 0, 0, 0], [result.output for result in results]
+    request_ids = [
+        request.body["request_id"] for request in http_server.requests if request.method == "POST" and request.body
+    ]
+    assert len(request_ids) == 5
+    assert request_ids[0] == request_ids[1], "the first wake's repeat after the 503 keeps its id"
+    assert len(set(request_ids[1:])) == 4
+    assert str(run_id) not in request_ids

@@ -4,9 +4,11 @@ import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { PARTS } from "@imbue/workspace-ui/src/themes/parts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { ThemeChrome } from "../model/themes";
+import { refusedWith } from "../testing/failures";
 import { appRecord, themeCatalog, themeRecord } from "../testing/records";
-import { ThemeGallery, galleryStateOf } from "./ThemeGallery";
+import { ThemeGallery, galleryFailure, galleryStateOf } from "./ThemeGallery";
 
 beforeEach(() => {
   // jsdom has no matchMedia, which the workspace character asks about reduced motion.
@@ -75,7 +77,9 @@ describe("ThemeGallery", () => {
 
   it("draws its windows as standard ones, whatever window the first app declares", () => {
     const state = galleryStateOf(themeCatalog(BROKEN), "broken", [
-      appRecord("checklist", { window: { title_bar: "compact", can_maximize: false } }),
+      appRecord("checklist", {
+        window: { ...STANDARD_WINDOW_SETTINGS, title_bar: "compact", can_maximize: false },
+      }),
       appRecord("files"),
     ]);
     if (state === null) throw new Error("the catalog has the broken theme");
@@ -124,7 +128,9 @@ describe("ThemeGallery", () => {
       "ghost-inverse",
       "inverse",
       "primary",
+      "primary-inverse",
       "secondary",
+      "secondary-inverse",
     ]);
   });
 
@@ -143,5 +149,16 @@ describe("ThemeGallery", () => {
     } finally {
       document.documentElement.style.removeProperty("--term-background");
     }
+  });
+});
+
+describe("galleryFailure", () => {
+  it("names what failed, and keeps the reason, or a fetch's own words, behind See details", () => {
+    expect(galleryFailure(refusedWith(500, { detail: "themes directory unreadable" }))).toEqual({
+      message: "The theme gallery couldn't load.",
+      details: "HTTP 500\nthemes directory unreadable",
+      isHelpOwed: true,
+    });
+    expect(galleryFailure(new TypeError("Failed to fetch")).message).not.toContain("Failed to fetch");
   });
 });

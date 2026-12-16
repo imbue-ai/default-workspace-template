@@ -1,1 +1,0 @@
-The chat send-failure spec (`docs/specs/chat-send-failure-system.md`) counts grok among the harnesses mngr types into a terminal: its sends can come back unconfirmed and take the chat's single resend, and a held block mngr did not deliver is typed again only with a newer message or a shoulder tap.

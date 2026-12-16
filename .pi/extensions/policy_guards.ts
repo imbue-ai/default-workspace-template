@@ -68,9 +68,14 @@ function note(message: string): void {
 }
 
 function describeFailure(result: SpawnSyncReturns<string>): string {
-  if (result.error) return String(result.error);
+  const outcome = result.status ?? result.signal;
+  const error = result.error;
+  // A child can close stdin early and still report its failure in stderr.
+  if (error && (outcome == null || !("code" in error) || error.code !== "EPIPE")) {
+    return String(error);
+  }
   const stderr = typeof result.stderr === "string" ? result.stderr.trim() : "";
-  return `exited ${result.status ?? result.signal}${stderr ? `: ${stderr}` : ""}`;
+  return `exited ${outcome}${stderr ? `: ${stderr}` : ""}`;
 }
 
 /** The reason to refuse the call, from the first guard that refuses it, else null.

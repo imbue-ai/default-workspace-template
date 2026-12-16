@@ -15,6 +15,7 @@
 import type { ShellHandshake } from "@imbue/workspace-ui/src/app_contract";
 import { getBasePath } from "@imbue/workspace-ui/src/base-path";
 import type { ChatPageEmbedApi } from "../embedApi";
+import type { FailureLines } from "../views/failure-lines";
 import { handHandshakeDown } from "./relay";
 import type { TranscriptPrefetch } from "./transcriptPrefetch";
 
@@ -136,7 +137,8 @@ export class InnerFramePool {
     const held: HeldFrame = { frame, lastShownAt: Date.now(), isLoaded: false };
     frame.addEventListener("load", () => {
       held.isLoaded = true;
-      // Before the handshake, which a page that has an agent working answers by saying so again.
+      // Before the handshake, which a page that has an agent working, or holds the avatar out of sight,
+      // answers by saying so again.
       if (frame.contentWindow !== null) this.onPageGone(frame.contentWindow);
       this.api(chatId)?.setCompact(this.isCompact);
       this.introduce(chatId);
@@ -155,6 +157,14 @@ export class InnerFramePool {
     return true;
   }
 
+  /** Tell ``failure`` in the notice over ``chatId``'s composer; false when its page is not loaded. */
+  tellFailure(chatId: string, failure: FailureLines): boolean {
+    const api = this.api(chatId);
+    if (api === null) return false;
+    api.tellFailure(failure);
+    return true;
+  }
+
   /** Hand ``hint`` to the live composer of ``chatId``'s page as its placeholder, focused; false when the page is not
    *  loaded yet (the caller then stores the hint where the page's composer reads it on mount). */
   hintComposer(chatId: string, hint: string): boolean {
@@ -164,7 +174,16 @@ export class InnerFramePool {
     return true;
   }
 
-  /** Hand the keyboard to the shown chat's composer; false when no loaded chat is shown. */
+  /** Attach ``files`` to what the shown chat's composer holds; false when no loaded chat is shown. */
+  attachToShown(files: readonly File[]): boolean {
+    if (this.shownChatId === null) return false;
+    const api = this.api(this.shownChatId);
+    if (api === null) return false;
+    api.attachFiles(files);
+    return true;
+  }
+
+  /** Hand the keyboard to the shown chat's page (``ChatPageEmbedApi.focus``); false when no loaded chat is shown. */
   focusShown(): boolean {
     if (this.shownChatId === null) return false;
     const api = this.api(this.shownChatId);

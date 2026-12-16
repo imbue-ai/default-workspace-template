@@ -55,7 +55,19 @@ needs a directory put on `sys.path`, and each stub says which. See
   conversation, resending anything queued for it and rewriting its
   mngr-written files with the workspace's mngr unless
   `system/config/updates.toml` turns that off, with
-  `mngr start --restart` as the backoff), `rename_chat.py` (rename the
+  `mngr start --restart` as the backoff; `--recurrence-key KEY` starts the
+  next recurrence of the recurring chat under that key through the chat app's
+  `POST /api/recurring-chats/<key>/recurrences`, with no backoff: `--name`,
+  `--label`, `--template` (`chat` when absent) and the message are the recipe
+  and the opening message, and `--interrupt`, `--account`, `--adopt-chat` and
+  `--request-id` (minted once when absent) the call's terms. It prints the
+  route's answer as one JSON line and exits 0 for `started`, 9 for `refused`,
+  and 1 for `failed` or `invalid`; it also exits 1, printing nothing, for a key
+  it cannot accept, any other argument error, or a call left with no answer.
+  It exits 2 when the chat app cannot take the call (it cannot be reached or
+  has no such route), and the caller gives the update a chat of its own. A request whose connection
+  dropped is repeated with the same request id, and from then on the script
+  never exits 2), `rename_chat.py` (rename the
   chat under one title to another through the chat app's rename route, for an
   app whose display name changed; the `build-app` skill runs it),
   `workspace_bare_scripts/room_agent.py` (the `room` agent type's process: it
@@ -101,6 +113,11 @@ needs a directory put on `sys.path`, and each stub says which. See
   with the directory cron reads its drop-ins from.
 - The changelog gate: `workspace_scripts/check_changelog_entries.py`. A changelog
   consolidation branch owes no entry.
+- The ledger starter check: `workspace_scripts/check_ledger_starter.py` fails when
+  the shipped `docs/VERSION_HISTORY.md` differs from update-self's
+  `VERSION_HISTORY_STARTER`. Only the template's CI runs it (the
+  `ENFORCE_LEDGER_STARTER` repository variable): a workspace's ledger holds its
+  own entries.
 
 Cohesive machinery lives in packages instead: the routines runner and its
 cron env wrapper in `system/libs/routines/`, the Caretaker check in

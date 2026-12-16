@@ -1,1 +1,0 @@
-The "Starting ..." page a stopped app answers with while it starts, and its "could not start" page, scale their text with the window's width, so they show whole in a small window rather than scrolling.

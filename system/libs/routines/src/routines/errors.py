@@ -37,6 +37,10 @@ class RoutineNotFoundError(RoutinesError, KeyError):
         return f"There is no routine called {self.routine_id!r}."
 
 
+class NoRunToReportOnError(RoutinesError, RuntimeError):
+    """A failure reported from outside any routine run and any routine's chat."""
+
+
 class RoutineExistsError(RoutinesError, ValueError):
     """A definition by that id already exists."""
 
@@ -62,6 +66,14 @@ class RunInFlightError(RoutinesError, RuntimeError):
     """A run of the routine is already going."""
 
 
+class RoutinesPausedError(RoutinesError, RuntimeError):
+    """Routines are paused while the workspace's update applies, so no run may start."""
+
+
+class UpdateNotInFlightError(RoutinesError, RuntimeError):
+    """A pause for the workspace's update was asked for while no update run is under way."""
+
+
 class DefinitionCommitError(RoutinesError, RuntimeError):
     """A definition was written but could not be committed."""
 
@@ -74,8 +86,14 @@ class ChatAppError(RoutinesError, RuntimeError):
     """The chat app could not be reached, or refused."""
 
 
-class ChatCreateError(RoutinesError, RuntimeError):
-    """The routine's chat could not be created."""
+class ChatAppNoAnswerError(ChatAppError):
+    """The chat app gave no answer: it could not be reached, the connection dropped, or it could not take the call
+    yet."""
+
+
+class ChatAppNoRouteError(ChatAppNoAnswerError):
+    """The chat app answered 404 for a route of the recurring chats: one older than the route, which an update is
+    replacing, or one that will never have it."""
 
 
 class RunNotFoundError(RoutinesError, KeyError):

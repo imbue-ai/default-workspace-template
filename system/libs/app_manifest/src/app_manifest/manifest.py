@@ -152,11 +152,19 @@ class EntryMode(LowerCaseStrEnum):
 
 
 class TitleBarStyle(LowerCaseStrEnum):
-    """The title bar the shell draws over an app's windows: the standard one, or a compact one for a small panel
-    that sits beside the work."""
+    """The title bar the shell draws over an app's windows: the standard one, a compact one for a small panel
+    that sits beside the work, or a preview frame's, in the frame's own pale warning colour."""
 
     STANDARD = auto()
     COMPACT = auto()
+    PREVIEW = auto()
+
+
+class WindowOpensAt(LowerCaseStrEnum):
+    """Where the shell puts a window of the app that a client has not placed yet."""
+
+    CASCADE = auto()
+    BOTTOM_LEFT = auto()
 
 
 class WindowSettings(FrozenModel):
@@ -165,13 +173,40 @@ class WindowSettings(FrozenModel):
 
     title_bar: TitleBarStyle = Field(
         default=TitleBarStyle.STANDARD,
-        description="The title bar over the app's windows: the standard one, or a compact one (the icon and title at "
-        "the left, the window controls, no rule under it) that also lets a window be smaller",
+        description="The title bar over the app's windows: the standard one, a compact one (the icon and title at "
+        "the left, the window controls, no rule under it) that also lets a window be smaller, or a preview frame's "
+        "(the standard one in the frame's pale warning colour, with a dashed outline for the icon)",
     )
     can_maximize: bool = Field(
         default=True,
         description="Whether a person may maximize, snap, or make fullscreen the app's windows; they move and "
         "resize either way",
+    )
+    fits_content_height: bool = Field(
+        default=False,
+        description="Whether the app's pages set the height of their windows: a page that says how tall its content "
+        "is (shell:content-height) has its window drawn so the page is that tall under the title bar, the window's "
+        "bottom edge kept where it is, until a person sets the window's height (a resize, or a size picked from the "
+        "size menu), which is kept until the page's content changes",
+    )
+    opens_at: WindowOpensAt = Field(
+        default=WindowOpensAt.CASCADE,
+        description="Where a window of the app first shows for a client that has not placed it: along the "
+        "cascade, or in the backdrop's bottom-left corner",
+    )
+    open_width: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="The width in CSS pixels a window of the app first shows at, at most the backdrop's; absent, "
+        "the cascade's",
+    )
+    open_height: int | None = Field(
+        default=None,
+        ge=1,
+        strict=True,
+        description="The height in CSS pixels a window of the app first shows at, at most the backdrop's; absent, "
+        "the cascade's",
     )
 
 
@@ -242,7 +277,8 @@ class LaunchPath(FrozenModel):
     text_param: LaunchParamName | None = Field(
         default=None,
         description="The declared param the launcher fills with typed text; a launch path with one is a free-text "
-        "row of the launcher (launcher-and-getting-started plan section 3.1)",
+        "row of the launcher (launcher-and-getting-started plan section 3.1), unless it declares app_params too, when "
+        "it is the param an ask from a page of that app fills with the ask's text",
     )
     draft_param: LaunchParamName | None = Field(
         default=None,
@@ -257,7 +293,8 @@ class LaunchPath(FrozenModel):
     app_params: AppParams | None = Field(
         default=None,
         description="The declared params the shell fills with the name and display name of the app whose window's "
-        '"Chat about this app" button was pressed (the multiplayer spec, section 9.2); never a launcher row',
+        '"Chat about this app" button was pressed (the multiplayer spec, section 9.2), or that a page asked an agent '
+        "about, the ask's text then going in text_param; never a launcher row",
     )
 
     @model_validator(mode="after")
@@ -281,15 +318,21 @@ class LaunchPath(FrozenModel):
                 raise InvalidManifestValueError(
                     f"{field_name} {str(chosen)!r} is not one of the launch path's params {param_names}"
                 )
+        # An app_params path may also name a text_param: the param an ask about the app carries its text in.
         chosen_fields = (
-            self.text_param,
+            self.text_param if self.app_params is None else None,
             self.draft_param,
             self.mention_param,
             self.app_params,
         )
         if sum(chosen is not None for chosen in chosen_fields) > 1:
             raise InvalidManifestValueError(
-                "a launch path declares at most one of text_param, draft_param, mention_param, and app_params"
+                "a launch path declares at most one of text_param, draft_param, mention_param, and app_params, "
+                "though app_params may come with a text_param"
+            )
+        if self.app_params is not None and self.text_param in (self.app_params.name, self.app_params.display_name):
+            raise InvalidManifestValueError(
+                f"text_param {str(self.text_param)!r} is also one of app_params; an ask's text needs its own param"
             )
         for preset_name in self.presets:
             if preset_name in param_names:
@@ -864,6 +907,12 @@ class AppManifest(FrozenModel):
         "chats, with the placeholder {chat_id} for the chat, for the app that holds the chats; the shell's "
         "workspace route passes the owner's message there",
     )
+    first_run_provider_step_path: LaunchPathValue | None = Field(
+        default=None,
+        description="The path under the app's origin that answers (GET) whether the workspace still owes its "
+        "owner the first run's provider page, for the app that serves that page; the shell asks there as it "
+        "serves its own page, and covers the desktop with the app's page from the start while it is owed",
+    )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),
         description="The messages the app takes, each posted by the shell to a route under the app's origin",
@@ -1006,7 +1055,6 @@ class AppManifest(FrozenModel):
         if len(set(shortcut_launch_ids)) != len(shortcut_launch_ids):
             raise InvalidManifestValueError(f"default_shortcut launches must be unique, got {shortcut_launch_ids}")
         return self
-
 
     def _check_ports(self, service_roles: Sequence[str]) -> None:
         """Raises InvalidManifestValueError for two ports of one name, a port named as a service is (both follow

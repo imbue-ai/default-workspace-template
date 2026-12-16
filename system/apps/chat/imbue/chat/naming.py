@@ -77,6 +77,22 @@ def first_free_numbered_name(word: str, taken_names: Iterable[str]) -> str:
 
 
 @pure
+def first_free_title(title: str, taken_names: Iterable[str]) -> str:
+    """``title`` when no taken name collides with it, else the first free "<title> N" from 2: "Updates 2".
+
+    For a chat a program creates under a fixed title, which must not fail because a chat already holds it. Names
+    collide as they do for :func:`first_free_numbered_name`.
+    """
+    taken_keys = {_canonical_name_key(name) for name in taken_names}
+    if _canonical_name_key(title) not in taken_keys:
+        return title
+    n = 2
+    while _canonical_name_key(f"{title} {n}") in taken_keys:
+        n += 1
+    return f"{title} {n}"
+
+
+@pure
 def is_minted_chat_name(name: str) -> bool:
     """Whether ``name`` is exactly a name :func:`first_free_numbered_name` mints ("Chat 3", not "chat 3" or "Chat 3 notes")."""
     return _MINTED_NAME_PATTERN.fullmatch(name) is not None

@@ -1,20 +1,25 @@
 /**
- * The layer the pills of the strip above the composer float in while they are shown: over the end of the
- * transcript, directly above the footer that holds the strip's line (``views/ChatSuggestions.ts``).
+ * The layer the chat's strip of suggestions floats in: its line and, while they are shown, its pills, over the end
+ * of the transcript, directly above the composer (``views/ChatSuggestions.ts`` draws what it holds).
  *
  * It is the last thing in the transcript's scroll element and sticks to that element's bottom edge. So the
  * transcript keeps its full height and scrolls underneath, the layer's own height is the room at the transcript's
- * end that lets the last reply be scrolled clear of the pills, and a wheel or a finger on a pill scrolls the
+ * end that lets the last reply be scrolled clear of the strip, and a wheel or a finger on a pill scrolls the
  * transcript. The scroll engine is told which element it is (``views/transcript-scroll-engine.ts``).
  *
- * The layer takes no clicks, only its pills do: the space beside and between them belongs to the transcript
- * underneath (``style.css``'s ``suggestion-layer``). A list taller than the layer's share of the transcript's
- * height scrolls inside it. The layer is always drawn, with nothing in it and no height while no pills are shown.
+ * The layer takes no clicks, only its strip does: the space beside it belongs to the transcript underneath, which
+ * shows there and, blurred, behind the strip (``style.css``'s ``suggestion-layer``). A list of pills taller than
+ * the layer's share of the transcript's height scrolls inside it. The layer is always drawn, with nothing in it and
+ * no height while the chat has no strip.
+ *
+ * The strip sits at the left, and its pills' words start where the composer's own text does
+ * (``views/suggestion-alignment.ts``).
  */
 
 import m from "mithril";
-import { openStrip } from "./ChatSuggestions";
-import { SUGGESTION_PLACEMENT_WORDS, suggestionPills } from "./SuggestionStrip";
+import { ChatSuggestions } from "./ChatSuggestions";
+import { followComposerText } from "./suggestion-alignment";
+import type { ComposerTextFollower } from "./suggestion-alignment";
 
 export interface SuggestionLayerAttrs {
   chatId: string;
@@ -22,48 +27,36 @@ export interface SuggestionLayerAttrs {
   onElement?: (element: HTMLElement | null) => void;
 }
 
-// Pushed to the scroll element's end and stuck to its bottom edge, at most 60% of its height.
-const LAYER_CLASS = "suggestion-layer sticky bottom-0 z-floating mt-auto flex max-h-[60%] w-full flex-col";
-
-// The transcript's own column, so the pills line up with a person's bubbles.
-const GROUP_CLASS = "suggestion-layer-strip mx-auto flex min-h-0 w-full max-w-(--width-message-column) flex-col";
-
-// The pills alone rise in. The padding keeps a focused pill's outline, and the last one's shadow, inside what
-// scrolls, and sets the pills off from the line under the layer.
-const SCROLL_CLASS = "suggestion-layer-scroll suggestion-rise min-h-0 overflow-y-auto pt-1 pb-1.5 pl-1";
+// Pushed to the scroll element's end and stuck to its bottom edge, at most 60% of its height. It clips the pills'
+// rise, which starts them a little low: let out, that would lengthen the transcript's scroll for the rise, and a
+// transcript kept at its end would go up and back down. Only up and down: what is drawn behind the strip reaches a
+// little past its sides.
+const LAYER_CLASS =
+  "suggestion-layer sticky bottom-0 z-floating mt-auto flex max-h-[60%] w-full flex-col overflow-y-clip";
 
 export function SuggestionLayer(): m.Component<SuggestionLayerAttrs> {
+  let follower: ComposerTextFollower | null = null;
+
   return {
     oncreate(vnode) {
-      vnode.attrs.onElement?.(vnode.dom as HTMLElement);
+      const layer = vnode.dom as HTMLElement;
+      follower = followComposerText(layer);
+      follower.afterDraw();
+      vnode.attrs.onElement?.(layer);
+    },
+
+    onupdate() {
+      follower?.afterDraw();
     },
 
     onremove(vnode) {
+      follower?.stop();
+      follower = null;
       vnode.attrs.onElement?.(null);
     },
 
     view({ attrs }) {
-      const strip = openStrip(attrs.chatId);
-      return m(
-        "div",
-        { class: LAYER_CLASS },
-        strip === null
-          ? []
-          : [
-              m(
-                "div",
-                {
-                  // Another set's pills rise in rather than changing in place.
-                  key: `${strip.placement}:${strip.setKey}`,
-                  class: GROUP_CLASS,
-                  "data-placement": strip.placement,
-                  role: "group",
-                  "aria-label": SUGGESTION_PLACEMENT_WORDS[strip.placement].label,
-                },
-                m("div", { class: SCROLL_CLASS }, suggestionPills(strip.suggestions, strip.onPick)),
-              ),
-            ],
-      );
+      return m("div", { class: LAYER_CLASS }, m(ChatSuggestions, { chatId: attrs.chatId }));
     },
   };
 }

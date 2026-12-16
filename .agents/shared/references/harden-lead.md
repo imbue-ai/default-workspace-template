@@ -18,7 +18,10 @@ per creation, the checks before a merge, catching a stale pass up) and
 - The task file
 - Launching the worker
 - Polling and proxying
+- Before a merge: records the user already has
 - Merge, then go live by type
+- Telling the user what changed
+- Putting an applied pass back
 
 ## Names and paths
 
@@ -116,6 +119,11 @@ The body is your skill's template, filled in:
   scans the wrong region of your transcript.
 - Tell the worker to invoke the `harden-worker` skill.
 - Fill in the real content; do not leave a placeholder.
+- **A crystallize pass on an app** carries, under a heading `## Requirements
+  that changed after the build started`, each `change` recorded in
+  `data/.state/hardening/app/<package>.changed-requirements.json` (`<package>`
+  is the app's name with underscores for hyphens), or "none" when that file
+  does not exist. The worker decides the app's structure from them.
 
 ## Launching the worker
 
@@ -143,15 +151,29 @@ to a harden lead:
 - **The names it asks for** are in "Names and paths" above: the worker, its
   branch and the reports dir.
 - **You own the poll for as long as the worker runs**, even if you reached
-  your skill from another one and moved on to other work: without it, gate
-  reports never reach the user and the worker deadlocks. Re-arm it after every
-  gate and every milestone. End your turn once it is armed, unless work that
-  is already yours remains: later steps of a skill that invoked yours
-  (`fetch-process-show` goes on to build its surfaces), or something else the
-  user asked for.
+  your skill from another one and moved on to other work: without it, a
+  question the worker asks is never answered and its finished work is never
+  applied. Re-arm it after every gate and every milestone. End your turn once
+  it is armed, unless work that is already yours remains: later steps of a
+  skill that invoked yours, or something else the user asked for.
 - **A worker stopped on `stuck` stays** until the user overrides the failure,
   which resumes it, or a later pass over the same creations supersedes this
   one (`.agents/shared/references/harden-contention/supersede.md`).
+
+## Before a merge: records the user already has
+
+Before any merge from the worker's branch, a milestone's included, after the
+checks in `harden-contention.md` ("Before merge: lease, freshness,
+conflicts"), read two lines of the report:
+
+- **`Retention:` names a limit**: look at that store as it is now. The merge
+  is held when applying the limit would remove records the store holds.
+- **`Removes existing records:` names anything**: the merge is held.
+
+For a held merge, ask the user first, in one line saying what would go, and
+merge only on their yes. On a no, send the worker their answer with
+`create_worker.py reply` and re-arm the poll: it changes its work and reports
+again.
 
 ## Merge, then go live by type
 
@@ -178,6 +200,10 @@ live for each creation in the pass, by its type:
   ```bash
   uv run --no-sync .agents/skills/build-app/python/build_app_skill/mock_frame.py refresh --app <app-name>
   ```
+
+  Once a pass whose task carried the app's changed requirements is live,
+  delete `data/.state/hardening/app/<package>.changed-requirements.json`: the
+  pass has taken them into account.
 - **service**: it has no window, so restart its programs (`supervisorctl
   restart <program>`): the one named after the package (`host_backup` runs as
   `host-backup`) and any `<program>-<role>` ones. `oom_priority`'s programs are
@@ -186,6 +212,70 @@ live for each creation in the pass, by its type:
   reaches. A service with no program of its own (the Caretaker's check, which a
   routine runs) has nothing to restart: its next run reads the merged code.
 
+Then record what the pass covered, straight after the merge and before any
+other commit, with your skill's operation:
+
+```bash
+uv run --no-sync app-manifest mark-hardened $CREATIONS --operation <operation>
+```
+
+It writes a marker for each creation under `data/.state/hardening/` naming
+your `HEAD` (nothing to commit): these creations count as hardened until one
+of them changes again, and `uv run --no-sync app-manifest harden-status` lists
+the ones that have. A shared script or reference keeps no marker and is
+skipped.
+
 If this pass superseded another and its task body named branches under
 `## Carried work`, delete each one now that your branch holds its commits, as
 step 5 of `.agents/shared/references/harden-contention/supersede.md` says.
+
+Once every creation in the pass is live, tell the user what changed, as the
+next section says.
+
+## Telling the user what changed
+
+A finished pass is applied without the user approving it. Tell them in one
+line what they can now do, in their terms (`user-facing-language.md`), and
+never ask them to approve it. What else the line carries comes from the
+`done` body's `User will notice:` and `Decisions made:` lines:
+
+- **`User will notice:` names a change**: say what is different, and end the
+  line with an offer to put it back ("I can put any of that back").
+- **A change marked "not asked for"**: name it as one they did not ask for.
+  The offer to put it back covers it too.
+- **`Decisions made:` lists a choice**: name each choice and the alternative
+  on offer, in the user's terms. A summary such as "it is tested now" does not
+  carry them. Never offer an alternative that would delete records the user
+  has nowhere else.
+- **`User will notice: nothing`, and no decisions**: say only that the thing
+  is now tested and sturdier, with no offer to put anything back.
+
+> Your roadmap sync is tested now and keeps working when Linear is slow.
+> Nothing else about it changed.
+
+> The digest is something I can re-run now. It skips emails with no text,
+> which you didn't ask for, and keeps the last 90 days of digests. I can put
+> either back the way it was.
+
+> Your hours report is tested now. I had it start each week on Monday; say if
+> you'd rather it start on Sunday.
+
+## Putting an applied pass back
+
+When the user wants a pass you applied put back, revert its merge, then go
+live by type again so that what runs is what is on disk:
+
+```bash
+git revert -m 1 <MERGE_COMMIT>
+```
+
+A pass you merged in parts (a milestone, then `done`) has one merge commit per
+part: revert them newest first. Bring the venv up to date as after the merge
+when a revert changed a `pyproject.toml` or `uv.lock`.
+
+The revert puts back the code, not the user's stored data. If the pass already
+changed or removed records, say what stays as it is now.
+
+If later work built on the pass and a revert conflicts, `git revert --abort`.
+Tell the user it cannot be put back cleanly because later changes rely on it,
+and offer to change the part they do not want instead.

@@ -91,7 +91,8 @@ class RegistryLaunchPath(FrozenModel):
     )
     text_param: LaunchParamName | None = Field(
         default=None,
-        description="The param the launcher fills with typed text; absent means the path takes none",
+        description="The param the launcher fills with typed text, or, on a path with app_params, the one an ask "
+        "about the app fills with its text; absent means the path takes none",
     )
     draft_param: LaunchParamName | None = Field(
         default=None,
@@ -104,7 +105,7 @@ class RegistryLaunchPath(FrozenModel):
     app_params: AppParams | None = Field(
         default=None,
         description="The params the shell fills with an app's name and display name when its window's \"Chat about "
-        'this app" button is pressed; absent means the path is about no app',
+        'this app" button is pressed, or when a page of it asks an agent; absent means the path is about no app',
     )
 
 
@@ -201,6 +202,11 @@ class RegistryRow(FrozenModel):
         default=None,
         description="Where the app takes a message for one of the workspace's chats, with {chat_id} for the chat; "
         "absent on every app but the one that holds the chats",
+    )
+    first_run_provider_step_path: LaunchPathValue | None = Field(
+        default=None,
+        description="Where the app answers whether the first run's provider page is still owed; absent on every "
+        "app but the one that serves that page",
     )
     message_handlers: tuple[MessageHandler, ...] = Field(
         default=(),

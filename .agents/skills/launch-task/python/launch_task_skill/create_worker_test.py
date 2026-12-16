@@ -12,6 +12,7 @@ sleeper so the poll loop runs without real time.
 from __future__ import annotations
 
 import argparse
+import functools
 import io
 import json
 import os
@@ -28,6 +29,7 @@ import pytest
 from chat_background_tasks import markers
 from chat_background_tasks.markers import TaskSource
 from chat_background_tasks.testing import runner_task
+from imbue.mngr.errors import DuplicateAgentNameError
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority.ledger import append_shed_record
 
@@ -64,12 +66,17 @@ class _RecordingRunner(create_worker_mod.Runner):
 
     calls: list[_RecordedCall] = field(default_factory=list)
     _responses: dict[tuple[str, ...], Any] = field(default_factory=dict)
+    # What the chat app's own agent list holds; None for a chat app that cannot say.
+    chat_app_agents: tuple[Mapping[str, object], ...] | None = None
 
     def respond(self, prefix: tuple[str, ...], result: Any) -> None:
         self._responses[prefix] = result
 
     def send_message(self, chat_id: str, text: str) -> int:
         return int(self.run([_SEND, chat_id, text]).returncode)
+
+    def tracked_agents(self) -> tuple[Mapping[str, object], ...] | None:
+        return self.chat_app_agents
 
     def run(self, argv: Sequence[str], **kwargs):
         argv_list = list(argv)
@@ -198,12 +205,39 @@ def _write_task(task: Path, source_artifacts_dir: str | None) -> None:
 
 
 def _task_message_argv(task: Path) -> list[str]:
-    return [_SEND, _WORKER_ID, task.read_text()]
+    """The task message launch sent: the task file as it stood before the stamp that
+    records the send."""
+    sent = "".join(
+        line
+        for line in task.read_text().splitlines(keepends=True)
+        if not line.startswith(f"{create_worker_mod._TASK_SENT_TO_FIELD}:")
+    )
+    return [_SEND, _WORKER_ID, sent]
 
 
-def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
-    """The `mngr create` argv launch builds: the OOM band, the lead edge and the
-    runtime dir as labels, and the jsonl format that names the worker's id."""
+def _copy_in(source: Path, destination: str | None = None) -> str:
+    """The provisioning command that copies ``source`` into the worker's worktree, landing
+    at the repo-relative ``destination`` (``source`` as given when no repo root resolved)."""
+    landing = str(source) if destination is None else destination
+    return f"mkdir -p {landing}/ && cp -a {source}/. {landing}/"
+
+
+def _copied_in(create_argv: Sequence[str]) -> list[str]:
+    """The provisioning commands of a ``mngr create`` argv, in order."""
+    return [
+        create_argv[i + 1]
+        for i in range(len(create_argv) - 1)
+        if create_argv[i] == "--extra-provision-command"
+    ]
+
+
+def _create_argv(
+    runtime: Path, lead: str = "lead", launching_agent_id: str | None = None
+) -> list[str]:
+    """The `mngr create` argv launch builds: the OOM band, the lead edge (and,
+    run inside an agent, the agent that launched it) and the runtime dir as
+    labels, the jsonl format that names the worker's id, and the command that
+    copies the runtime dir in."""
     return [
         "mngr",
         "create",
@@ -214,10 +248,18 @@ def _create_argv(runtime: Path, lead: str = "lead") -> list[str]:
         "agent_created=true",
         "--format",
         "jsonl",
+        "--exclude-unclean",
         "--label",
         f"lead_agent={lead}",
+        *(
+            ()
+            if launching_agent_id is None
+            else ("--label", f"lead_agent_id={launching_agent_id}")
+        ),
         "--label",
         f"runtime_dir={runtime}",
+        "--extra-provision-command",
+        _copy_in(runtime),
     ]
 
 
@@ -243,19 +285,13 @@ def test_happy_path_no_artifacts(
     assert argvs == [
         ["git", "rev-parse", "--show-toplevel"],
         *_CLEAN_CHECK_ARGVS,
-        ["mngr", "list", "--format", "jsonl", "--on-error", "continue"],
         _create_argv(runtime),
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
         _task_message_argv(task),
     ]
-    # The worker's id is read back from the create and stamped for ``reply``.
-    assert f"worker_agent_id: {_WORKER_ID}" in task.read_text()
+    # The worker's id is read back from the create and stamped for ``reply``, and
+    # once the task reached it, stamped again as the agent ``await`` may read idle.
+    assert f"worker_chat_id: {_WORKER_ID}" in task.read_text()
+    assert f"task_sent_to: {_WORKER_ID}" in task.read_text()
 
 
 def test_launch_sends_no_task_when_the_create_reports_no_id(
@@ -277,7 +313,7 @@ def test_launch_sends_no_task_when_the_create_reports_no_id(
 
     assert rc == 2
     assert runner.calls[-1].argv == _create_argv(runtime)
-    assert "worker_agent_id" not in task.read_text()
+    assert "worker_chat_id" not in task.read_text()
     assert "destroy --name demo-worker" in capsys.readouterr().err
 
 
@@ -299,7 +335,7 @@ def test_branch_passthrough_checks_out_existing_branch(tmp_path: Path) -> None:
 
     assert rc == 0
     create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
-    assert create_argv[-2:] == ["--branch", "mngr/update-my-slug"]
+    assert create_argv[create_argv.index("--branch") + 1] == "mngr/update-my-slug"
     assert_mngr_argv_valid(create_argv)
 
 
@@ -591,8 +627,8 @@ def test_launch_sync_publishes_the_branch_mngr_reports(tmp_path: Path) -> None:
     assert json.loads(result_json.read_text())["branch"] == "mngr/harden-my-slug"
 
 
-def test_source_artifacts_dir_synced_after_runtime(tmp_path: Path) -> None:
-    """A frontmatter ``source_artifacts_dir`` is synced right after the runtime dir."""
+def test_source_artifacts_dir_copied_in_after_runtime(tmp_path: Path) -> None:
+    """A frontmatter ``source_artifacts_dir`` is copied in right after the runtime dir."""
     runtime, task, artifacts = _make_layout(tmp_path)
     _write_task(task, str(artifacts))
     runner = _RecordingRunner()
@@ -606,23 +642,9 @@ def test_source_artifacts_dir_synced_after_runtime(tmp_path: Path) -> None:
     )
 
     assert rc == 0
-    rsync_calls = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "rsync"]]
-    assert rsync_calls == [
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
-        [
-            "mngr",
-            "rsync",
-            f"{artifacts}/",
-            f"demo-worker:{artifacts}/",
-            "--uncommitted-changes=clobber",
-        ],
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime), _copy_in(artifacts)]
+    assert not any(c.argv[:2] == ["mngr", "rsync"] for c in runner.calls)
 
 
 def test_emitted_mngr_argv_accepted_by_live_cli(
@@ -634,8 +656,8 @@ def test_emitted_mngr_argv_accepted_by_live_cli(
     Rather than re-asserting a hand-written expected argv (which mirrors the
     production assumption and so can never catch a divergence when a new mngr
     changes its CLI), we take exactly what ``launch`` hands the runner and
-    confront it with ``imbue.mngr.main.cli``. It exercises the broadest argv set
-    (create + two rsyncs + message) by declaring a ``source_artifacts_dir``.
+    confront it with ``imbue.mngr.main.cli``. It exercises the broadest argv (a
+    create that copies two directories in) by declaring a ``source_artifacts_dir``.
     """
     runtime, task, artifacts = _make_layout(tmp_path)
     _write_task(task, str(artifacts))
@@ -652,35 +674,80 @@ def test_emitted_mngr_argv_accepted_by_live_cli(
 
     assert rc == 0
     mngr_calls = [c.argv for c in runner.calls if c.argv[:1] == ["mngr"]]
-    # Vacuity guard: the mngr half of the lifecycle is the pre-launch listing,
-    # create and two rsyncs (the task message goes through the chat messenger,
-    # not mngr), so we know the loop below actually validates four real
-    # invocations rather than passing on an empty list. This counts steps; it
-    # deliberately does NOT pin the subcommand names (that would re-introduce the
-    # hand-mirrored expectation this test exists to replace) --
-    # assert_mngr_argv_valid is what confronts each argv with the live CLI.
-    assert len(mngr_calls) == 4
-    # Vacuity guard for the two argv details this launch newly depends on: the
-    # lead label and the clobber sync mode have to be *in* what we validate,
-    # or the loop below would prove nothing about either.
+    # Vacuity guard: the mngr half of the lifecycle is the one create (the task
+    # message goes through the chat messenger, not mngr), so we know the loop
+    # below actually validates a real invocation rather than passing on an
+    # empty list. This counts steps; it deliberately does NOT pin the
+    # subcommand names (that would re-introduce the hand-mirrored expectation
+    # this test exists to replace) -- assert_mngr_argv_valid is what confronts
+    # each argv with the live CLI.
+    assert len(mngr_calls) == 1
+    # Vacuity guard for the argv details this launch depends on: the lead label,
+    # the flag that keeps uncommitted files out of the worker and both copy
+    # commands have to be *in* what we validate, or the loop below would prove
+    # nothing about them.
     flat = [word for argv in mngr_calls for word in argv]
     assert "lead_agent=agent-real0000000000000000000000000lead" in flat
-    assert "--uncommitted-changes=clobber" in flat
+    assert "--exclude-unclean" in flat
+    assert flat.count("--extra-provision-command") == 2
     for argv in mngr_calls:
         assert_mngr_argv_valid(argv)
 
 
-def test_relative_runtime_dir_is_prefixed_for_local_source(
+def test_the_copy_commands_land_each_directory_in_the_worker_worktree(
+    tmp_path: Path,
+) -> None:
+    """The commands launch hands ``mngr create`` are run the way mngr runs them, from the
+    worker's new worktree: each directory arrives at its repo-relative path, whatever
+    characters its name holds, and nothing lands outside the worktree."""
+    lead = tmp_path / "lead checkout"
+    worker = tmp_path / "worker"
+    worker.mkdir()
+    runtime = lead / "data" / ".tasks" / "launch-task" / "it's a demo"
+    (runtime / "reports").mkdir(parents=True)
+    task = runtime / "task.md"
+    artifacts = lead / "data" / ".tasks" / "fetch-process-show" / "demo"
+    (artifacts / "samples").mkdir(parents=True)
+    (artifacts / "samples" / ".hidden.json").write_text("{}")
+    _write_task(task, str(artifacts))
+    runner = _RecordingRunner()
+    runner.respond(("git", "rev-parse"), _toplevel_result(lead))
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    for command in _copied_in(create_argv):
+        subprocess.run(["sh", "-c", command], cwd=worker, check=True)
+    copied = sorted(
+        str(path.relative_to(worker)) for path in worker.rglob("*") if path.is_file()
+    )
+    assert copied == [
+        "data/.tasks/fetch-process-show/demo/samples/.hidden.json",
+        "data/.tasks/launch-task/it's a demo/task.md",
+    ]
+    assert (worker / "data/.tasks/launch-task/it's a demo/reports").is_dir()
+    assert (
+        worker / "data/.tasks/launch-task/it's a demo/task.md"
+    ).read_text() == task.read_text()
+
+
+def test_relative_runtime_dir_is_copied_from_its_absolute_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A repo-relative runtime dir is ``./``-prefixed as the local rsync source.
+    """A repo-relative runtime dir is copied from its absolute path in the lead's checkout.
 
     This is the real launch contract (the skill passes repo-relative paths from
-    the repo root). ``mngr rsync`` reads a bare ``data/foo/`` as an agent name
-    and fails, so the source must be ``./``-prefixed -- while the agent
-    destination stays repo-relative so mngr resolves it against the worker's
-    workdir rather than the lead's. The absolute-path tests above don't exercise
-    this because absolute paths are already recognized as local.
+    the repo root). mngr runs the copy from the worker's worktree, where a
+    relative source would name the worker's own, still empty, copy of the
+    directory -- while the destination stays repo-relative so it lands in that
+    worktree rather than back in the lead's.
     """
     runtime, task, _ = _make_layout(tmp_path)
     monkeypatch.chdir(tmp_path)
@@ -697,16 +764,8 @@ def test_relative_runtime_dir_is_prefixed_for_local_source(
     )
 
     assert rc == 0
-    rsync_calls = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "rsync"]]
-    assert rsync_calls == [
-        [
-            "mngr",
-            "rsync",
-            f"./{rel_runtime}/",
-            f"demo-worker:{rel_runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime, str(rel_runtime))]
 
 
 def test_source_artifacts_dir_missing_is_fatal(
@@ -805,9 +864,7 @@ def test_launch_proceeds_when_report_path_is_clear(tmp_path: Path) -> None:
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
-        ["mngr", "list"],
         ["mngr", "create"],
-        ["mngr", "rsync"],
         [_SEND, _WORKER_ID],
     ]
 
@@ -818,9 +875,9 @@ def test_launch_refuses_dirty_worktree(
     """A dirty working tree aborts before any mngr call, with a commit-first
     message that names stashing as the wrong move.
 
-    The worker branches from committed HEAD, so uncommitted changes never reach
-    it; ``mngr create`` also refuses a dirty tree. Catching it here turns an
-    opaque ``mngr create`` failure into an actionable one.
+    The worker branches from committed HEAD and is given nothing uncommitted,
+    so a lead that meant it to build on such a change has to hear so before the
+    worker starts without it.
     """
     runtime, task, _ = _make_layout(tmp_path)
     runner = _RecordingRunner()
@@ -973,7 +1030,7 @@ def test_invalid_frontmatter_yaml_raises(tmp_path: Path) -> None:
 
 def test_malformed_frontmatter_does_not_abort_launch(tmp_path: Path) -> None:
     """A task file with no/broken frontmatter launches normally with no artifacts
-    sync -- frontmatter schema validation is the worker's job, not launch's."""
+    copy -- frontmatter schema validation is the worker's job, not launch's."""
     runtime, task, _ = _make_layout(tmp_path)
     task.write_text("no frontmatter here, just a body\n")
     runner = _RecordingRunner()
@@ -987,16 +1044,8 @@ def test_malformed_frontmatter_does_not_abort_launch(tmp_path: Path) -> None:
     )
 
     assert rc == 0
-    rsync_calls = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "rsync"]]
-    assert rsync_calls == [
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
-    ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [_copy_in(runtime)]
 
 
 def test_lead_agent_stamped_from_env_over_literal(
@@ -1021,9 +1070,11 @@ def test_lead_agent_stamped_from_env_over_literal(
     body = task.read_text()
     assert "lead_agent: agent-real0000000000000000000000000lead" in body
     assert "$MNGR_AGENT_ID" not in body
-    assert _create_argv(runtime, "agent-real0000000000000000000000000lead") in [
-        c.argv for c in runner.calls
-    ]
+    assert _create_argv(
+        runtime,
+        "agent-real0000000000000000000000000lead",
+        "agent-real0000000000000000000000000lead",
+    ) in [c.argv for c in runner.calls]
 
 
 def test_lead_work_dir_stamped_from_env_beside_the_lead_agent(
@@ -1135,13 +1186,12 @@ def test_unresolved_lead_agent_without_env_is_fatal(
     )
 
     assert rc == 2
-    # Only the preflight probes ran (cleanliness, name free) -- no worker was
-    # provisioned.
+    # Only the preflight probes ran (the repo root, cleanliness) -- no worker
+    # was provisioned.
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
-        ["mngr", "list"],
     ]
     assert "lead_agent is unresolved" in capsys.readouterr().err
 
@@ -1441,12 +1491,11 @@ def test_mngr_failure_is_fatal(tmp_path: Path) -> None:
     )
     assert rc == 2
     # Nothing past the create runs but the listing that looks for a record the
-    # failed create left behind: no sync, no task message.
+    # failed create left behind: no task message.
     assert [c.argv[:2] for c in runner.calls] == [
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
-        ["mngr", "list"],
         ["mngr", "create"],
         ["mngr", "list"],
     ]
@@ -1515,15 +1564,7 @@ def test_common_transcript_flushed_before_message_send(
     assert argvs == [
         ["git", "rev-parse", "--show-toplevel"],
         *_CLEAN_CHECK_ARGVS,
-        ["mngr", "list", "--format", "jsonl", "--on-error", "continue"],
         _create_argv(runtime),
-        [
-            "mngr",
-            "rsync",
-            f"{runtime}/",
-            f"demo-worker:{runtime}/",
-            "--uncommitted-changes=clobber",
-        ],
         [expected_script, "--single-pass"],
         _task_message_argv(task),
     ]
@@ -1657,6 +1698,13 @@ def _write_await_task(task_file: Path, report_path: Path) -> None:
     )
 
 
+def _task_file_sent_to(tmp_path: Path, worker: str) -> Path:
+    """A task file as ``launch`` leaves it once the task reached ``worker``'s agent."""
+    task_file = tmp_path / "task.md"
+    task_file.write_text(f"---\ntask_sent_to: {_agent_id(worker)}\n---\n\nbody\n")
+    return task_file
+
+
 def test_await_returns_report_immediately_when_present(tmp_path: Path) -> None:
     """A report already on disk is printed at once, before any sleep."""
     report = (
@@ -1712,6 +1760,119 @@ def test_await_polls_until_report_appears(tmp_path: Path) -> None:
     assert "name: question" in out.getvalue()
 
 
+def test_await_looks_for_the_report_between_polls_without_checking_the_worker_more_often(
+    tmp_path: Path,
+) -> None:
+    """A report that lands just after a poll is handed over at the next look for it, not a whole poll later,
+    while the worker's own state (an ``mngr list`` each time) is still read once a poll."""
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    sleeps: list[float] = []
+    idle_checks: list[str] = []
+
+    def _sleeper_that_creates_report(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == 7:
+            report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+
+    def _never_idle(worker_name: str) -> bool:
+        idle_checks.append(worker_name)
+        return False
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        report_check_interval_seconds=1,
+        sleeper=_sleeper_that_creates_report,
+        clock=lambda: 0.0,
+        out=io.StringIO(),
+        worker_name="demo",
+        idle_check=_never_idle,
+    )
+
+    assert rc == 0
+    # Five looks fill the first poll's wait; the report is seen at the second look of the next.
+    assert sleeps == [1] * 7
+    assert idle_checks == ["demo", "demo"]
+
+
+def test_await_ends_quietly_once_its_caller_says_to_stop_and_leaves_a_report_on_hand_unread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = (
+        tmp_path / "data" / ".tasks" / "launch-task" / "demo" / "reports" / "report.md"
+    )
+    report.parent.mkdir(parents=True)
+    asked: list[int] = []
+
+    def _stop_at_the_third_poll() -> bool:
+        asked.append(len(asked))
+        return len(asked) == 3
+
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=lambda seconds: None,
+        clock=lambda: 0.0,
+        out=io.StringIO(),
+        should_stop=_stop_at_the_third_poll,
+    )
+
+    assert rc == create_worker_mod.AWAIT_STOPPED_RC
+    assert len(asked) == 3
+    assert capsys.readouterr().err == ""
+
+    report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+    out = io.StringIO()
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=lambda seconds: None,
+        clock=lambda: 0.0,
+        out=out,
+        should_stop=lambda: True,
+    )
+
+    assert rc == create_worker_mod.AWAIT_STOPPED_RC
+    assert out.getvalue() == ""
+    assert report.is_file()
+
+
+def test_a_report_an_await_handed_over_is_found_by_its_type_and_name(
+    tmp_path: Path,
+) -> None:
+    task_file = tmp_path / "task.md"
+    task_file.write_text(
+        "---\nfinish_report_path: reports/report.md\n---\n\nBuild it.\n"
+    )
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir()
+    report.write_text("---\ntype: status\nname: done\n---\n\nbuilt\n")
+
+    def handed_over(name: str) -> bool:
+        return create_worker_mod.consumed_report_exists(
+            task_file, "status", name, tmp_path
+        )
+
+    assert not handed_over("done")
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=5,
+        poll_interval_seconds=1,
+        out=io.StringIO(),
+    )
+    assert rc == 0
+    assert handed_over("done")
+    # A name that only ends or begins the same way is another report.
+    assert not handed_over("done-after-change-1")
+    assert not handed_over("one")
+
+
 def test_await_times_out_when_report_never_appears(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1731,7 +1892,7 @@ def test_await_times_out_when_report_never_appears(
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     assert "timed out" in capsys.readouterr().err
 
@@ -1970,7 +2131,7 @@ def test_a_relaunch_after_an_awaited_gate_is_not_blocked_by_that_report(
     [("RUNNING", False), ("WAITING", False), ("STOPPED", True), ("DONE", True)],
 )
 def test_a_worker_is_idle_only_once_its_own_children_are_finished(
-    child_state: str, expected_idle: bool
+    child_state: str, expected_idle: bool, tmp_path: Path
 ) -> None:
     """A worker that has ended its turn is idle only if no agent labelled with
     it as lead is still live. RUNNING is obviously live; WAITING is too -- a
@@ -1988,13 +2149,16 @@ def test_a_worker_is_idle_only_once_its_own_children_are_finished(
     )
 
     is_idle = create_worker_mod._worker_is_idle(
-        worker, runner, pending_shed_check=lambda _name: False
+        worker,
+        _task_file_sent_to(tmp_path, worker),
+        runner,
+        pending_shed_check=lambda _name: False,
     )
 
     assert is_idle is expected_idle
 
 
-def test_a_shed_child_does_not_hold_its_parent_open() -> None:
+def test_a_shed_child_does_not_hold_its_parent_open(tmp_path: Path) -> None:
     """A child shed by the OOM daemon keeps a live-looking state forever without
     doing any work, so it must not keep its parent counted as busy -- otherwise
     the lead waits out the full timeout on a dispatch that will never move."""
@@ -2017,7 +2181,10 @@ def test_a_shed_child_does_not_hold_its_parent_open() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=_child_was_shed
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=_child_was_shed,
         )
         is True
     )
@@ -2044,14 +2211,24 @@ def test_the_default_shed_check_reads_the_real_ledger(
     )
 
     # Nothing in the ledger yet: the live child keeps its parent busy.
-    assert create_worker_mod._worker_is_idle(worker, runner) is False
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker, _task_file_sent_to(tmp_path, worker), runner
+        )
+        is False
+    )
 
     append_shed_record(pid=8271, comm="claude", agent_name=child, is_worker=True)
 
-    assert create_worker_mod._worker_is_idle(worker, runner) is True
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker, _task_file_sent_to(tmp_path, worker), runner
+        )
+        is True
+    )
 
 
-def test_a_child_of_another_lead_does_not_keep_this_worker_busy() -> None:
+def test_a_child_of_another_lead_does_not_keep_this_worker_busy(tmp_path: Path) -> None:
     """Only agents labelled with *this* worker as their lead count: a sibling
     dispatch running under someone else is irrelevant to this poll."""
     worker = _unique("worker")
@@ -2068,13 +2245,16 @@ def test_a_child_of_another_lead_does_not_keep_this_worker_busy() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is True
     )
 
 
-def test_a_running_worker_is_never_idle_even_with_no_children() -> None:
+def test_a_running_worker_is_never_idle_even_with_no_children(tmp_path: Path) -> None:
     """The worker's own state is still the first question: mid-turn is not idle."""
     worker = _unique("worker")
     runner = _RecordingRunner()
@@ -2082,13 +2262,125 @@ def test_a_running_worker_is_never_idle_even_with_no_children() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is False
     )
 
 
-def test_the_idle_check_costs_exactly_one_mngr_list() -> None:
+@pytest.mark.parametrize(
+    "task_frontmatter",
+    ["lead_agent: lead", "task_sent_to: agent-an-earlier-launch"],
+    ids=["task not sent yet", "task sent to an earlier agent of the same name"],
+)
+@pytest.mark.parametrize("state", ["STOPPED", "WAITING"])
+def test_a_worker_its_launch_has_not_sent_the_task_to_is_not_idle(
+    task_frontmatter: str, state: str, tmp_path: Path
+) -> None:
+    """``mngr create`` lists the agent while it is still provisioning (STOPPED), and
+    it waits for its first message once started (WAITING): neither has done any
+    work, so neither is a worker that went idle without reporting."""
+    worker = _unique("worker")
+    task_file = tmp_path / "task.md"
+    task_file.write_text(f"---\n{task_frontmatter}\n---\n\nbody\n")
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, state)))
+
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker,
+            task_file,
+            runner,
+            pending_shed_check=lambda _name: False,
+            chat_busy_check=lambda _chat_id: False,
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize("task_file_state", ["removed", "broken frontmatter"])
+def test_a_task_file_the_poll_cannot_read_answers_not_idle(
+    task_file_state: str, tmp_path: Path
+) -> None:
+    """A task file moved away or broken by hand mid-wait is no evidence that the
+    worker went idle: the poll answers not idle and the timeout stays the backstop,
+    rather than the ``await`` dying with a traceback."""
+    worker = _unique("worker")
+    task_file = _task_file_sent_to(tmp_path, worker)
+    if task_file_state == "removed":
+        task_file.unlink()
+    else:
+        task_file.write_text("---\ntask_sent_to: [unclosed\n---\n\nbody\n")
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, "WAITING")))
+
+    assert (
+        create_worker_mod._worker_is_idle(
+            worker,
+            task_file,
+            runner,
+            pending_shed_check=lambda _name: False,
+            chat_busy_check=lambda _chat_id: False,
+        )
+        is False
+    )
+
+
+def test_an_await_armed_while_the_launch_still_runs_waits_for_the_report(
+    tmp_path: Path,
+) -> None:
+    """A lead whose harness returns from a long ``launch`` before it ends can arm
+    ``await`` at once. The worker is listed, and reads STOPPED, for the whole of its
+    provisioning, longer than the idle threshold's polls; ``await`` keeps waiting
+    and returns the report the worker sends once ``launch`` has sent it its task."""
+    worker = _unique("worker")
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    task_file = tmp_path / "task.md"
+    _write_await_task(task_file, report)
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(_agent_record(worker, "STOPPED")))
+    polls_while_provisioning = create_worker_mod._IDLE_POLLS_BEFORE_GIVING_UP + 2
+    sleeps: list[float] = []
+
+    def _launch_finishes_then_the_worker_reports(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) == polls_while_provisioning:
+            create_worker_mod._stamp_frontmatter_field(
+                task_file, create_worker_mod._TASK_SENT_TO_FIELD, _agent_id(worker)
+            )
+            runner.respond(("mngr", "list"), _listing(_agent_record(worker, "RUNNING")))
+        if len(sleeps) == polls_while_provisioning + 2:
+            report.write_text(
+                "---\ntype: gate\nname: outline-approval\n---\n\noutline\n"
+            )
+
+    out = io.StringIO()
+    rc = create_worker_mod.await_report(
+        report_path=report,
+        timeout_seconds=1800,
+        poll_interval_seconds=5,
+        sleeper=_launch_finishes_then_the_worker_reports,
+        clock=lambda: 0.0,
+        out=out,
+        worker_name=worker,
+        pending_shed_check=lambda _name: False,
+        idle_check=functools.partial(
+            create_worker_mod._worker_is_idle,
+            task_file=task_file,
+            runner=runner,
+            chat_busy_check=lambda _chat_id: False,
+        ),
+    )
+
+    assert rc == 0
+    assert "outline" in out.getvalue()
+
+
+def test_the_idle_check_costs_exactly_one_mngr_list(tmp_path: Path) -> None:
     """Both questions -- the worker's own state and its children's -- are
     answered from a single listing, so poll cost does not grow with depth."""
     worker = _unique("worker")
@@ -2102,7 +2394,10 @@ def test_the_idle_check_costs_exactly_one_mngr_list() -> None:
     )
 
     create_worker_mod._worker_is_idle(
-        worker, runner, pending_shed_check=lambda _name: False
+        worker,
+        _task_file_sent_to(tmp_path, worker),
+        runner,
+        pending_shed_check=lambda _name: False,
     )
 
     assert [c.argv for c in runner.calls] == [
@@ -2110,7 +2405,7 @@ def test_the_idle_check_costs_exactly_one_mngr_list() -> None:
     ]
 
 
-def test_an_unreadable_listing_answers_not_idle() -> None:
+def test_an_unreadable_listing_answers_not_idle(tmp_path: Path) -> None:
     """A failed ``mngr list`` must never end a healthy await: a non-zero exit is
     no evidence at all, even when partial output happens to look conclusive, so
     the worker stays counted as busy and the timeout remains the backstop."""
@@ -2125,13 +2420,16 @@ def test_an_unreadable_listing_answers_not_idle() -> None:
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is False
     )
 
 
-def test_a_worker_whose_own_chat_is_busy_is_not_idle() -> None:
+def test_a_worker_whose_own_chat_is_busy_is_not_idle(tmp_path: Path) -> None:
     """A worker that ended its turn to wait on a background command of its own
     reads WAITING, but the command's completion starts its next turn. A worker
     is its own chat, so the busy question is asked about its own agent id."""
@@ -2147,6 +2445,7 @@ def test_a_worker_whose_own_chat_is_busy_is_not_idle() -> None:
     assert (
         create_worker_mod._worker_is_idle(
             worker,
+            _task_file_sent_to(tmp_path, worker),
             runner,
             pending_shed_check=lambda _name: False,
             chat_busy_check=_busy,
@@ -2176,7 +2475,10 @@ def test_the_default_busy_check_reads_the_worker_markers(
 
     def _is_idle() -> bool:
         return create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
 
     _write_marker(root, _agent_id(worker), "tests", os.getpid())
@@ -2191,7 +2493,9 @@ def test_the_default_busy_check_reads_the_worker_markers(
     assert _is_idle() is True
 
 
-def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker() -> None:
+def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker(
+    tmp_path: Path,
+) -> None:
     """``mngr list`` emits more than agents (hosts, and whatever it grows next);
     only ``resource_type: agent`` rows are agent state, so a same-named row of
     another kind must not answer the poll's question."""
@@ -2211,7 +2515,10 @@ def test_a_non_agent_row_with_the_same_name_is_not_mistaken_for_the_worker() -> 
 
     assert (
         create_worker_mod._worker_is_idle(
-            worker, runner, pending_shed_check=lambda _name: False
+            worker,
+            _task_file_sent_to(tmp_path, worker),
+            runner,
+            pending_shed_check=lambda _name: False,
         )
         is False
     )
@@ -2262,6 +2569,56 @@ def test_main_await_prints_report(
 
     assert rc == 0
     assert capsys.readouterr().out == "hello from worker\n"
+
+
+@pytest.mark.parametrize(
+    ("frontmatter", "is_final"),
+    [
+        ("type: status\nname: done", True),
+        ("type: status\nname: stuck", True),
+        ("type: gate\nname: question", False),
+    ],
+)
+def test_main_await_points_only_a_final_report_at_its_handling(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    frontmatter: str,
+    is_final: bool,
+) -> None:
+    """A final report names where a lead reads how to handle it; a gate, which
+    the lead answers and polls past, does not."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = f"---\n{frontmatter}\n---\n\nbody\n"
+    report.write_text(text)
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    rc = create_worker_mod.main(_await_argv(task))
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out == text
+    assert ("Terminal status: act and stop polling" in captured.err) is is_final
+
+
+def test_main_await_prints_a_report_it_cannot_archive(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A report whose archive step fails still reaches stdout, which is the
+    only place the lead is shown it."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = "---\ntype: status\nname: done\n---\n\nbody\n"
+    report.write_text(text)
+    (report.parent / "consumed").write_text("a file where the archive goes")
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    with pytest.raises(FileExistsError):
+        create_worker_mod.main(_await_argv(task))
+
+    assert capsys.readouterr().out == text
 
 
 def test_main_await_missing_finish_report_path_raises(tmp_path: Path) -> None:
@@ -2983,7 +3340,9 @@ def test_main_destroy_and_stop_flags_reach_the_functions() -> None:
     assert create_worker_mod.main(["destroy", "--name", "x"], runner=runner) == 1
 
 
-def test_an_archived_stopped_child_does_not_hold_its_parent_busy() -> None:
+def test_an_archived_stopped_child_does_not_hold_its_parent_busy(
+    tmp_path: Path,
+) -> None:
     """A lead that stopped its stuck sibling (``stop`` leaves it STOPPED with
     ``archived_at``) reads as idle once its own turn ends -- exactly like a
     child that crashed -- so its own lead's await ends promptly."""
@@ -3000,7 +3359,10 @@ def test_an_archived_stopped_child_does_not_hold_its_parent_busy() -> None:
     )
 
     assert create_worker_mod._worker_is_idle(
-        worker, runner, pending_shed_check=lambda _name: False
+        worker,
+        _task_file_sent_to(tmp_path, worker),
+        runner,
+        pending_shed_check=lambda _name: False,
     )
 
 
@@ -3034,16 +3396,10 @@ def test_launch_labels_the_runtime_dir_relative_to_the_repo_root(
         )
         assert _labels(create_argv)["runtime_dir"] == "data/.tasks/launch-task/demo"
         assert_mngr_argv_valid(create_argv)
-        # The sync agrees with the label: the worker gets the dir at the same
-        # repo-relative path, pushed from the repo root rather than the cwd.
-        assert _rsync_argvs(runner) == [
-            [
-                "mngr",
-                "rsync",
-                f"{tmp_path}/data/.tasks/launch-task/demo/",
-                "demo-worker:data/.tasks/launch-task/demo/",
-                "--uncommitted-changes=clobber",
-            ]
+        # The copy agrees with the label: the worker gets the dir at the same
+        # repo-relative path, from the lead's checkout rather than the cwd.
+        assert _copied_in(create_argv) == [
+            _copy_in(runtime, "data/.tasks/launch-task/demo")
         ]
         assert [c.argv for c in runner.calls].count(
             ["git", "rev-parse", "--show-toplevel"]
@@ -3156,26 +3512,31 @@ def test_launch_accepts_a_data_dir_named_absolutely(
     rc, runner = _launch_from_repo_root(tmp_path, runtime, task)
 
     assert rc == 0
-    assert _rsync_argvs(runner) == [
-        [
-            "mngr",
-            "rsync",
-            f"{tmp_path}/data/.tasks/launch-task/demo/",
-            "demo-worker:data/.tasks/launch-task/demo/",
-            "--uncommitted-changes=clobber",
-        ]
+    create_argv = next(c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"])
+    assert _copied_in(create_argv) == [
+        _copy_in(runtime, "data/.tasks/launch-task/demo")
     ]
 
 
-def test_a_taken_name_is_refused_before_anything_is_stamped_or_created(
+def _refused_create(error_class: str) -> subprocess.CalledProcessError:
+    """A ``mngr create --format jsonl`` that failed with mngr's ``error_class``, as the
+    live CLI reports it: exit 1 and an ``error`` event on stdout."""
+    event = {"event": "error", "error_class": error_class, "message": "refused"}
+    return subprocess.CalledProcessError(
+        returncode=1, cmd=["mngr"], output=json.dumps(event) + "\n"
+    )
+
+
+def test_a_taken_name_is_refused_with_its_holder_and_the_remedy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """A stopped failure keeps its name, so a relaunch of that name is an
-    expected event: refused up front with the holder's state and lead and the
-    remedy, before the task file is stamped and before mngr is asked."""
+    expected event: mngr's own refusal of the name is reported with the
+    holder's state and lead and the remedy, and no task is sent."""
     runtime, task, _ = _make_layout(tmp_path)
     monkeypatch.setenv("MNGR_AGENT_ID", "agent-real0000000000000000000000000lead")
     runner = _RecordingRunner()
+    runner.respond(("mngr", "create"), _refused_create("DuplicateAgentNameError"))
     runner.respond(
         ("mngr", "list"),
         _listing(
@@ -3199,14 +3560,45 @@ def test_a_taken_name_is_refused_before_anything_is_stamped_or_created(
         ["git", "rev-parse"],
         ["git", "status"],
         ["git", "ls-files"],
+        ["mngr", "create"],
         ["mngr", "list"],
     ]
-    assert "task_file:" not in task.read_text()
-    assert "lead_agent: lead" in task.read_text()
+    assert "worker_chat_id" not in task.read_text()
     err = capsys.readouterr().err
+    assert "refusing to launch demo-worker" in err
     assert "STOPPED" in err
     assert "a worker of lead" in err
+    assert "no worker was created" not in err
     assert "create_worker.py destroy --name demo-worker" in err
+
+
+def test_a_taken_name_is_refused_even_when_the_listing_cannot_describe_its_holder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runtime, task, _ = _make_layout(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "create"), _refused_create("DuplicateAgentNameError"))
+    runner.respond(("mngr", "list"), _StubResult(returncode=1))
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert "an agent named 'demo-worker' already exists" in err
+    assert "create_worker.py destroy --name demo-worker" in err
+
+
+def test_the_name_refusal_is_keyed_on_an_error_class_the_pinned_mngr_raises() -> None:
+    assert (
+        DuplicateAgentNameError.__name__
+        == create_worker_mod._DUPLICATE_NAME_ERROR_CLASS
+    )
 
 
 def test_a_create_that_leaves_a_record_behind_names_it(
@@ -3217,23 +3609,11 @@ def test_a_create_that_leaves_a_record_behind_names_it(
     trip on; the failure names that leftover and the destroy that clears it,
     without calling it a pre-existing worker."""
     runtime, task, _ = _make_layout(tmp_path)
-    listings = iter(
-        [
-            _listing(),  # before the create: the name is free
-            _listing(_agent_record("demo-worker", "STOPPED", lead_agent="lead")),
-        ]
-    )
-
-    class _ListingChanges(_RecordingRunner):
-        def run(self, argv: Sequence[str], **kwargs):
-            if list(argv)[:2] == ["mngr", "list"]:
-                self.calls.append(_RecordedCall(argv=list(argv), kwargs=kwargs))
-                return next(listings)
-            return super().run(argv, **kwargs)
-
-    runner = _ListingChanges()
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "create"), _refused_create("MngrError"))
     runner.respond(
-        ("mngr", "create"), subprocess.CalledProcessError(returncode=1, cmd=["mngr"])
+        ("mngr", "list"),
+        _listing(_agent_record("demo-worker", "STOPPED", lead_agent="lead")),
     )
 
     rc = create_worker_mod.launch(
@@ -3474,7 +3854,7 @@ def test_launch_sync_timeout_keeps_worker_alive(tmp_path: Path) -> None:
         result_path=result_json,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert _destroy_argvs(runner) == []
     # The idle poll goes through the injected runner, not a real `mngr list`.
     assert any(c.argv[:2] == ["mngr", "list"] for c in runner.calls)
@@ -3643,6 +4023,7 @@ def test_a_failed_task_send_is_reported_not_raised(
     err = capsys.readouterr().err
     assert "the task message to demo-worker failed (messenger exit code 1)" in err
     assert "create_worker.py destroy --name demo-worker" in err
+    assert "task_sent_to" not in task.read_text()
 
 
 def _write_worker_task(task: Path, report_path: str, lead_work_dir: str | None) -> None:
@@ -4039,6 +4420,25 @@ def test_await_returns_a_milestone_when_no_report_exists(
     assert not report.exists()
 
 
+def test_main_await_prints_a_milestone_without_the_final_report_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Through the CLI a milestone reaches stdout like a report, and is not
+    pointed at the handling of a final one: its worker is still running."""
+    report = tmp_path / "reports" / "report.md"
+    report.parent.mkdir(parents=True)
+    text = _write_milestone(report, "abc1234-skill-runs.md", "usable").read_text()
+    task = tmp_path / "task.md"
+    _write_await_task(task, report)
+
+    rc = create_worker_mod.main(_await_argv(task))
+
+    captured = capsys.readouterr()
+    assert rc == 0
+    assert captured.out == text
+    assert "Terminal status: act and stop polling" not in captured.err
+
+
 def test_await_archived_milestone_makes_its_redelivery_inert(tmp_path: Path) -> None:
     """The worker re-pushes every milestone it declared; once one has been
     returned and archived, the same file arriving again does not end a poll."""
@@ -4071,7 +4471,7 @@ def test_await_archived_milestone_makes_its_redelivery_inert(tmp_path: Path) -> 
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     # The archive is untouched by the re-delivery.
     assert sorted(p.name for p in (report.parent / "consumed").iterdir()) == [
@@ -4130,7 +4530,7 @@ def test_await_skips_a_milestone_whose_basename_is_already_consumed(
         out=out,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
 
 
@@ -4184,7 +4584,7 @@ def test_await_ignores_milestones_when_the_watch_is_disabled(tmp_path: Path) -> 
         watch_milestones=False,
     )
 
-    assert rc == create_worker_mod._AWAIT_TIMEOUT_RC
+    assert rc == create_worker_mod.AWAIT_TIMEOUT_RC
     assert out.getvalue() == ""
     assert milestone.is_file()
 
@@ -4360,6 +4760,46 @@ def test_reply_writes_no_label_on_a_worker_that_was_never_archived(
 
     assert rc == 0
     assert _mngr_argvs(runner, "label") == []
+
+
+def test_reply_to_a_worker_the_chat_app_shows_running_lists_nothing(
+    tmp_path: Path,
+) -> None:
+    task = _stamped_task_file(tmp_path)
+    runner = _RecordingRunner(
+        chat_app_agents=({"id": _WORKER_ID, "state": "WAITING", "is_archived": False},)
+    )
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert _mngr_argvs(runner, "list", "label") == []
+
+
+@pytest.mark.parametrize(
+    "tracked",
+    [
+        # The app hears of a stop before it hears of the label the stop set.
+        {"id": _WORKER_ID, "state": "STOPPED", "is_archived": False},
+        {"id": _WORKER_ID, "state": "WAITING", "is_archived": True},
+        {"id": "agent-another", "state": "WAITING", "is_archived": False},
+    ],
+)
+def test_reply_lists_unless_the_chat_app_shows_the_worker_running_and_unarchived(
+    tmp_path: Path, tracked: dict[str, object]
+) -> None:
+    task = _stamped_task_file(tmp_path)
+    runner = _RecordingRunner(chat_app_agents=(tracked,))
+    runner.respond(("mngr", "list"), _worker_listing("STOPPED", archived=True))
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert _mngr_argvs(runner, "label") == [_UNARCHIVE_ARGV]
 
 
 def test_reply_blanks_the_label_when_the_listing_cannot_say(tmp_path: Path) -> None:
@@ -4683,3 +5123,325 @@ def test_a_worker_restores_a_reverted_milestone_so_done_brings_it_back_with_its_
     after_done_merge = (lead / _CREATION_FILENAME).read_text().splitlines()
     assert after_done_merge[1] == "line2-fixed"
     assert after_done_merge[7] == "line8-hardened"
+
+
+# A worker chat a switch to another lane handed to a second agent: the retired first agent, whose id is the chat's,
+# and its successor, which took the worker's name.
+_WORKER_SUCCESSOR_ID = "agent-00000000000000000000000000fedcba"
+_LEAD_CHAT_ID = "agent-0000000000000000000000000000lead"
+
+
+def _switched_worker_records(
+    successor_state: str = "WAITING",
+    is_successor_archived: bool = False,
+    successor_account: str = "acct-new",
+    lead_chat_id: str = _LEAD_CHAT_ID,
+) -> list[dict[str, object]]:
+    worker_labels = {
+        "agent_created": "true",
+        "lead_agent": lead_chat_id,
+        "runtime_dir": "data/.tasks/launch-task/demo",
+    }
+    successor_labels = {
+        **worker_labels,
+        "chat_id": _WORKER_ID,
+        "chat_seq": "2",
+        "account": successor_account,
+    }
+    if is_successor_archived:
+        successor_labels["archived_at"] = "2026-12-11T21:00:00Z"
+    return [
+        {
+            "resource_type": "agent",
+            "id": _WORKER_ID,
+            "name": f"archived-1-demo-worker-{_WORKER_ID}",
+            "state": "STOPPED",
+            "labels": {
+                **worker_labels,
+                "chat_id": _WORKER_ID,
+                "chat_seq": "1",
+                "account": "acct-old",
+                "archived_at": "2026-12-11T20:31:00Z",
+            },
+        },
+        {
+            "resource_type": "agent",
+            "id": _WORKER_SUCCESSOR_ID,
+            "name": "demo-worker",
+            "state": successor_state,
+            "labels": successor_labels,
+        },
+    ]
+
+
+def _task_naming_the_worker_chat(tmp_path: Path) -> Path:
+    task = tmp_path / "task.md"
+    task.write_text(
+        f"---\nfinish_report_path: r/report.md\nworker_chat_id: {_WORKER_ID}\ntask_sent_to: {_WORKER_ID}\n---\n\nbody\n"
+    )
+    return task
+
+
+def test_launch_names_the_lead_by_its_chat_when_a_switch_gave_the_chat_a_new_agent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lead whose chat moved to a new agent runs as that agent: its workers name the chat, which outlives it, and
+    the agent that launched them beside it."""
+    runtime, task, _ = _make_layout(tmp_path)
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-0000000000000000000000successor")
+    monkeypatch.setenv("MINDS_CHAT_ID", _LEAD_CHAT_ID)
+    runner = _RecordingRunner()
+
+    rc = create_worker_mod.launch(
+        name="demo-worker",
+        template="worker",
+        runtime_dir=runtime,
+        task_file=task,
+        runner=runner,
+    )
+
+    assert rc == 0
+    assert f"lead_agent: {_LEAD_CHAT_ID}" in task.read_text()
+    assert "lead_agent_id: agent-0000000000000000000000successor" in task.read_text()
+    (create,) = [c.argv for c in runner.calls if c.argv[:2] == ["mngr", "create"]]
+    assert f"lead_agent={_LEAD_CHAT_ID}" in create
+    assert "lead_agent_id=agent-0000000000000000000000successor" in create
+    assert_mngr_argv_valid(create)
+
+
+def test_reply_to_a_switched_worker_unarchives_its_current_agent_not_the_retired_one(
+    tmp_path: Path,
+) -> None:
+    task = _task_naming_the_worker_chat(tmp_path)
+    runner = _RecordingRunner()
+    runner.respond(
+        ("mngr", "list"),
+        _listing(*_switched_worker_records("STOPPED", is_successor_archived=True)),
+    )
+
+    rc = create_worker_mod.reply(
+        task_file=task, message="go on", message_file=None, runner=runner
+    )
+
+    assert rc == 0
+    assert [c.argv for c in runner.calls if c.argv[:2] != ["mngr", "list"]] == [
+        [_SEND, _WORKER_ID, "go on"],
+        ["mngr", "label", _WORKER_SUCCESSOR_ID, "-l", "archived_at="],
+    ]
+
+
+def test_a_switched_worker_reads_as_idle_by_its_chat_and_stays_busy_while_a_child_names_its_chat(
+    tmp_path: Path,
+) -> None:
+    task = _task_naming_the_worker_chat(tmp_path)
+    records = _switched_worker_records("WAITING")
+    busy_checked: list[str] = []
+
+    def chat_is_busy(chat_id: str) -> bool:
+        busy_checked.append(chat_id)
+        return False
+
+    def is_idle(listed: list[dict[str, object]]) -> bool:
+        runner = _RecordingRunner()
+        runner.respond(("mngr", "list"), _listing(*listed))
+        return create_worker_mod._worker_is_idle(
+            "demo-worker",
+            task,
+            runner,
+            pending_shed_check=lambda name: False,
+            chat_busy_check=chat_is_busy,
+        )
+
+    child = _agent_record("demo-child", "RUNNING")
+    child["labels"] = {"agent_created": "true", "lead_agent": _WORKER_ID}
+
+    assert is_idle(records) is True
+    assert is_idle([*records, child]) is False
+    assert busy_checked == [_WORKER_ID, _WORKER_ID]
+
+
+def test_destroying_a_switched_worker_destroys_the_agent_it_retired_after_its_current_one() -> (
+    None
+):
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(*_switched_worker_records()))
+
+    rc = create_worker_mod.destroy("demo-worker", runner)
+
+    assert rc == 0
+    assert [argv for argv in _lifecycle_argvs(runner) if argv[1] == "destroy"] == [
+        ["mngr", "destroy", "demo-worker", "--force"],
+        ["mngr", "destroy", f"archived-1-demo-worker-{_WORKER_ID}", "--force"],
+    ]
+
+
+@dataclass
+class _SwitchingRunner(_RecordingRunner):
+    """A recording runner whose chat app takes a switch and then lists the chat's switch as each poll finds it."""
+
+    switch_answer: Any = None
+    switches_seen: list[object] = field(default_factory=list)
+    switch_requests: list[tuple[str, str]] = field(default_factory=list)
+
+    def switch_chat_account(self, chat_id: str, account_id: str) -> Any:
+        self.switch_requests.append((chat_id, account_id))
+        return self.switch_answer
+
+    def chat_snapshots(self) -> tuple[Mapping[str, object], ...] | None:
+        switch = (
+            self.switches_seen.pop(0)
+            if len(self.switches_seen) > 1
+            else self.switches_seen[0]
+        )
+        return ({"chat_id": _WORKER_ID, "handoff": switch},)
+
+
+def _switch_runner(
+    answer_status: int, *switches: object, returned_block: str = ""
+) -> _SwitchingRunner:
+    lead = {
+        "resource_type": "agent",
+        "id": "agent-lead",
+        "name": "lead",
+        "state": "RUNNING",
+        "labels": {"account": "acct-lead"},
+    }
+    runner = _SwitchingRunner(
+        switch_answer=create_worker_mod.message_chat.ChatAppAnswer(
+            answer_status,
+            {"status": "converging", "kind": "rebind", "returned_block": returned_block}
+            if answer_status == 202
+            else {"detail": "no such account"},
+        ),
+        switches_seen=list(switches),
+    )
+    runner.respond(
+        ("mngr", "list"),
+        _listing(*_switched_worker_records(successor_account="acct-old"), lead),
+    )
+    return runner
+
+
+def test_switch_account_moves_the_worker_chat_to_the_leads_account_and_waits_until_it_lands(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(202, {"phase": "restarting"}, None)
+    slept: list[float] = []
+
+    rc = create_worker_mod.switch_account(
+        "demo-worker", None, runner, clock=lambda: 0.0, sleep=slept.append
+    )
+
+    assert rc == 0
+    assert runner.switch_requests == [(_WORKER_ID, "acct-lead")]
+    assert len(slept) == 1
+    assert "demo-worker now runs on account acct-lead" in capsys.readouterr().err
+
+
+def test_switch_account_reports_a_switch_that_failed_and_one_the_chat_app_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    failed = _switch_runner(202, {"phase": "failed", "error": "mngr start exited 1"})
+    refused = _switch_runner(400)
+
+    assert (
+        create_worker_mod.switch_account(
+            "demo-worker", None, failed, clock=lambda: 0.0, sleep=lambda s: None
+        )
+        == 1
+    )
+    assert "failed: mngr start exited 1" in capsys.readouterr().err
+    assert (
+        create_worker_mod.switch_account(
+            "demo-worker", "acct-x", refused, clock=lambda: 0.0, sleep=lambda s: None
+        )
+        == 1
+    )
+    assert (
+        "refused to move demo-worker to account acct-x (HTTP 400): no such account"
+        in capsys.readouterr().err
+    )
+
+
+def test_switch_account_leaves_a_worker_already_on_the_account_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(202, None)
+
+    assert (
+        create_worker_mod.switch_account(
+            "demo-worker", "acct-old", runner, clock=lambda: 0.0, sleep=lambda s: None
+        )
+        == 0
+    )
+    assert runner.switch_requests == []
+
+
+def test_switch_account_sends_the_worker_again_what_the_switch_took_off_its_queue(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A switch drains what was queued for the worker and hands it back; it is not lost with the old agent."""
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(202, None, returned_block="Also rerun the gate")
+
+    rc = create_worker_mod.switch_account(
+        "demo-worker", None, runner, clock=lambda: 0.0, sleep=lambda s: None
+    )
+
+    assert rc == 0
+    assert [c.argv for c in runner.calls if c.argv[0] == _SEND] == [
+        [_SEND, _WORKER_ID, "Also rerun the gate"]
+    ]
+
+
+def test_switch_account_gives_up_on_a_move_still_under_way_at_its_deadline(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A switch the chat app keeps listing is waited on until the deadline, then reported as not landed, with nothing
+    sent to the worker on the strength of a move that may never land."""
+    monkeypatch.setenv("MNGR_AGENT_ID", "agent-lead")
+    runner = _switch_runner(
+        202, {"phase": "summarizing"}, returned_block="Also rerun the gate"
+    )
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    rc = create_worker_mod.switch_account(
+        "demo-worker", None, runner, clock=lambda: now[0], sleep=sleep
+    )
+
+    assert rc == 1
+    assert sum(slept) == create_worker_mod._SWITCH_TIMEOUT_SECONDS
+    assert "had not landed after 600s" in capsys.readouterr().err
+    assert [c.argv for c in runner.calls if c.argv[0] == _SEND] == []
+
+
+def test_destroying_a_lead_takes_a_switched_descendant_current_agent_first_and_pulls_its_dirs_once() -> (
+    None
+):
+    """A descendant a switch moved to a new agent goes as one: its current agent first, then the retired one that owns
+    the worktree, and its workers' runtime dirs are pulled from it once."""
+    lead_records = [_agent_record("demo-lead", "WAITING")]
+    switched = _switched_worker_records(lead_chat_id=_agent_id("demo-lead"))
+    runner = _RecordingRunner()
+    runner.respond(("mngr", "list"), _listing(*lead_records, *reversed(switched)))
+
+    rc = create_worker_mod.destroy("demo-lead", runner)
+
+    assert rc == 0
+    argvs = _lifecycle_argvs(runner)
+    assert [argv for argv in argvs if argv[1] == "destroy"] == [
+        ["mngr", "destroy", "demo-worker", "--force"],
+        ["mngr", "destroy", f"archived-1-demo-worker-{_WORKER_ID}", "--force"],
+        ["mngr", "destroy", "demo-lead", "--force"],
+    ]
+    assert [argv[2] for argv in argvs if argv[1] == "rsync"] == [
+        "demo-worker:data/.tasks/"
+    ]

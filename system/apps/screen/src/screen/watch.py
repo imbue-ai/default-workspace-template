@@ -27,7 +27,7 @@ from screen.primitives import SERVICE_HOST
 from screen.primitives import SERVICE_PORT
 from screen.primitives import STACK_GROUP
 from screen.primitives import STACK_PROGRAMS
-from screen.supervisor import SupervisorctlClient
+from screen.supervisor import SupervisordSocketClient
 
 # Where the service is told; it broadcasts ``stopped`` to every viewer.
 STOPPED_NOTIFICATION_PATH: Final[str] = "/api/internal/stopped"
@@ -73,9 +73,10 @@ def decide_group_end(event_name: str, payload: str) -> GroupEndDecision:
         reason = f"{program} exited"
     else:
         reason = f"{program} exited unexpectedly"
+    pid_text = fields.get("pid", "")
     # The session goes before the X server it runs on, so a stop never looks like a second unexpected exit.
     return GroupEndDecision(
-        stopped=ScreenStopped(member=program, reason=reason),
+        stopped=ScreenStopped(member=program, reason=reason, pid=int(pid_text) if pid_text.isdigit() else None),
         members_to_stop=tuple(member for member in reversed(STACK_PROGRAMS) if member != program),
     )
 
@@ -141,7 +142,7 @@ def serve_one_event(supervisor: SupervisorInterface, state_dir: Path, service_ur
 def main() -> None:
     logger.remove()
     logger.add(sys.stderr, level="INFO")
-    supervisor = SupervisorctlClient()
+    supervisor = SupervisordSocketClient()
     service_url = f"http://{SERVICE_HOST}:{SERVICE_PORT}"
     while serve_one_event(supervisor, DEFAULT_STATE_DIR, service_url):
         pass

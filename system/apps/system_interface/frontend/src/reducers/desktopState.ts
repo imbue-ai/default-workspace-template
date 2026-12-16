@@ -27,9 +27,11 @@ import type {
 } from "../model/records";
 import { EMPTY_LAYOUT, SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import type { UpdateNotice } from "../model/UpdateNotice";
+import type { PixelSize } from "../geometry/frames";
 import {
   effectivePlacements,
   focusedWindowId,
+  withDeclaredWindowsPlaced,
   withWindowDetached,
   withWindowFrame,
   withWindowMinimized,
@@ -77,7 +79,8 @@ export interface DesktopState {
 /** What the phone layout puts on the screen: the home grid, or one window's page. */
 export type PhoneShown = { readonly kind: "home" } | { readonly kind: "window"; readonly windowId: string };
 
-/** The phone's sheets: the windows sheet the pill opens, and the start sheet the plus opens. */
+/** The phone's sheets: the windows sheet the pill opens, and the start sheet its "Open something" row opens (the
+ *  bar's chat control too, in a workspace with no chat app). */
 export type PhoneSheet = "windows" | "start";
 
 export interface PhoneState {
@@ -165,6 +168,8 @@ export type DesktopEvent =
       readonly isNew: boolean;
       /** The shell placed a new window out of sight for this client. */
       readonly isMinimized: boolean;
+      /** The backdrop a new window's open frame is worked out for; null while it is not measured. */
+      readonly backdrop: PixelSize | null;
     }
   | { readonly type: "window_closed_here"; readonly desktopId: string; readonly windowId: string }
   | { readonly type: "window_location_reported"; readonly desktopId: string; readonly window: WindowRecord }
@@ -223,24 +228,43 @@ function withWindowOpenedHere(
   window: WindowRecord,
   isNew: boolean,
   isMinimized: boolean,
+  backdrop: PixelSize | null,
 ): DesktopState {
   const desktops = state.desktops.map((desktop) => {
     if (desktop.id !== desktopId || desktop.windows.some((candidate) => candidate.id === window.id)) return desktop;
     return { ...desktop, windows: [...desktop.windows, window] };
   });
   const withWindow: DesktopState = { ...state, desktops };
-  if (desktopId !== state.activeDesktopId) return withWindow;
+  const desktop = activeDesktop(withWindow);
+  if (desktopId !== state.activeDesktopId || desktop === null) return withWindow;
   // The shell already wrote this placement; the local copy is what the broadcast will confirm, so
-  // it is not counted as a gesture to save. When the broadcast's refetch landed before the answer,
-  // the layout already holds the stored placement, which is kept rather than cascaded again.
+  // it is not counted as a gesture to save. When the layout already holds the window (the broadcast's
+  // refetch landed before the answer, or the desktops broadcast did and this client placed a window
+  // whose app declares where it first shows), that placement is kept rather than placed again.
   const isPlaced = state.layout.placements.some((placement) => placement.window_id === window.id);
+  const settings = appByName(state, window.app)?.window ?? STANDARD_WINDOW_SETTINGS;
+  const placedOnOpen = (): Layout => withWindowPlacedOnOpen(state.layout, desktop, window.id, settings, backdrop);
   if (isMinimized) {
     if (!isNew || isPlaced) return withWindow;
-    return { ...withWindow, layout: withWindowMinimized(withWindowPlacedOnOpen(state.layout, window.id), window.id) };
+    return { ...withWindow, layout: withWindowMinimized(placedOnOpen(), window.id) };
   }
-  const layout =
-    isNew && !isPlaced ? withWindowPlacedOnOpen(state.layout, window.id) : withWindowRaised(state.layout, window.id);
+  const layout = isNew && !isPlaced ? placedOnOpen() : withWindowRaised(state.layout, window.id);
   return { ...withWindow, layout };
+}
+
+/** The state with each window of the active desktop this client has never placed whose app declares where or at
+ *  what size its windows first show placed there for ``backdrop``, as the shell's read of the layout gives it. Not
+ *  a gesture: the layout's version stands, so nothing is saved for it alone. */
+export function withDeclaredWindowsPlacedIn(state: DesktopState, backdrop: PixelSize): DesktopState {
+  const desktop = activeDesktop(state);
+  if (desktop === null || !state.isLayoutLoaded) return state;
+  const layout = withDeclaredWindowsPlaced(
+    state.layout,
+    desktop,
+    backdrop,
+    (app) => appByName(state, app)?.window ?? null,
+  );
+  return layout === state.layout ? state : { ...state, layout };
 }
 
 /** ``entry`` moved to the end of ``history`` (an entry is recorded once), keeping the newest ``SHOWN_HISTORY_LIMIT``. */
@@ -342,7 +366,14 @@ export function reduceDesktopState(state: DesktopState, event: DesktopEvent): De
     case "window_reattached":
       return withLayoutEdited(state, withWindowReattached(state.layout, event.windowId, event.frame));
     case "window_opened_here":
-      return withWindowOpenedHere(state, event.desktopId, event.window, event.isNew, event.isMinimized);
+      return withWindowOpenedHere(
+        state,
+        event.desktopId,
+        event.window,
+        event.isNew,
+        event.isMinimized,
+        event.backdrop,
+      );
     case "window_closed_here":
       return withWindowClosedHere(state, event.desktopId, event.windowId);
     case "window_location_reported":
@@ -386,6 +417,11 @@ export function desktopById(state: DesktopState, desktopId: string): Desktop | n
 
 export function appByName(state: DesktopState, name: string): AppRecord | undefined {
   return state.apps.find((app) => app.name === name);
+}
+
+/** What users call the app: its display name, else its name. */
+export function appDisplayName(state: DesktopState, name: string): string {
+  return appByName(state, name)?.display_name ?? name;
 }
 
 /** The apps a user can open from: every non-internal row, in registry order. */
@@ -444,6 +480,14 @@ export function windowSettingsOf(state: DesktopState, windowId: string): WindowS
 /** Whether an app registered for the Imbue Studio chrome's messages of ``type``, so the shell relays them. */
 export function isEmbedderMessageHandled(state: DesktopState, type: string): boolean {
   return state.apps.some((app) => app.message_handlers.some((handler) => handler.type === type));
+}
+
+/** The apps that registered a ``show`` handler for messages of ``type``: a relay of one shows windows of these alone. */
+export function appsShowingMessage(state: DesktopState, type: string): ReadonlySet<string> {
+  const showing = state.apps.filter((app) =>
+    app.message_handlers.some((handler) => handler.type === type && handler.show !== null),
+  );
+  return new Set(showing.map((app) => app.name));
 }
 
 /** Every window of the active desktop placed, back to front. */

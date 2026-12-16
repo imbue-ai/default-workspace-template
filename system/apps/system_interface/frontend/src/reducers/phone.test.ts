@@ -1,7 +1,7 @@
 /**
  * The phone's selectors over states the reducers build: where a load lands, how the windows sheet orders every
- * desktop's windows (what this phone showed first, the pinned window once), which window a home tile shows, and
- * what the pill says.
+ * desktop's windows (what this phone showed first, the pinned window once), which window a home tile shows, what
+ * the pill says, and where the bar's chat control goes back to.
  */
 import { describe, expect, it } from "vitest";
 import type { Desktop } from "../model/records";
@@ -18,9 +18,12 @@ import type { DesktopEvent, DesktopState } from "./desktopState";
 import {
   focusTargetOf,
   homeGridApps,
+  isChatShown,
   openWindowCount,
+  phoneChatAppOf,
   phoneLanding,
   phonePillOf,
+  phoneReturnFromChat,
   startSheetRows,
   windowsSheetRows,
 } from "./phone";
@@ -227,5 +230,53 @@ describe("the pill", () => {
     expect(pinned.title).toBe("Chat");
     const notesPill = phonePillOf(phoneState({ type: "phone_shown", shown: { kind: "window", windowId: "notes-1" } }));
     expect(notesPill.title).toBe("Groceries");
+  });
+});
+
+describe("the bar's chat control", () => {
+  const shown = (...windowIds: string[]): DesktopEvent[] =>
+    windowIds.map((windowId) => ({ type: "phone_shown", shown: { kind: "window", windowId } }));
+
+  it("knows the chat is on screen only while the active desktop's pinned window is the one shown", () => {
+    expect(isChatShown(phoneState(...shown("chat-home")))).toBe(true);
+    expect(isChatShown(phoneState(...shown("notes-1")))).toBe(false);
+    expect(isChatShown(phoneState({ type: "phone_shown", shown: { kind: "home" } }))).toBe(false);
+    expect(isChatShown(phoneState())).toBe(false);
+  });
+
+  it("stands for the pinned window's app, else an app that pins one, else none", () => {
+    expect(phoneChatAppOf(phoneState())?.name).toBe("chat");
+
+    // No pinned window yet (the desktops have not been read): the app that pins one is still the chat.
+    let unread = initialDesktopState("client-1", { isPhone: true, isTouch: true });
+    unread = reduceDesktopState(unread, { type: "apps_updated", apps: [docs, notes, chat, helper] });
+    expect(phoneChatAppOf(unread)?.name).toBe("chat");
+
+    let chatless = initialDesktopState("client-1", { isPhone: true, isTouch: true });
+    chatless = reduceDesktopState(chatless, { type: "apps_updated", apps: [docs, notes, helper] });
+    expect(phoneChatAppOf(chatless)).toBeNull();
+  });
+
+  it("goes back from the chat to the window shown before it", () => {
+    expect(phoneReturnFromChat(phoneState(...shown("docs-new", "notes-1", "chat-home")))).toEqual({
+      kind: "window",
+      windowId: "notes-1",
+    });
+  });
+
+  it("goes back to the home grid when that is where the chat was opened from", () => {
+    const state = phoneState(
+      ...shown("notes-1"),
+      { type: "phone_shown", shown: { kind: "home" } },
+      ...shown("chat-home"),
+    );
+    expect(phoneReturnFromChat(state)).toEqual({ kind: "home" });
+  });
+
+  it("passes over a window that has since closed, and falls back to the home grid with nothing to go back to", () => {
+    const closed = phoneState({ type: "phone_history_loaded", history: ["docs-new", "gone-window", "chat-home"] });
+    expect(phoneReturnFromChat(closed)).toEqual({ kind: "window", windowId: "docs-new" });
+    expect(phoneReturnFromChat(phoneState(...shown("chat-home")))).toEqual({ kind: "home" });
+    expect(phoneReturnFromChat(phoneState())).toEqual({ kind: "home" });
   });
 });

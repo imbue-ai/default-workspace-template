@@ -2,14 +2,24 @@ from pathlib import Path
 
 import pytest
 
+from imbue.chat.chat_seed import FIRST_RUN_WELCOME
+from imbue.chat.chat_seed import first_run_start_suggestions
 from imbue.chat.first_run_tree import FIRST_RUN_TREE_FILENAME
+from imbue.chat.first_run_tree import FirstRunTree
 from imbue.chat.first_run_tree import FirstRunTreeStep
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
 from imbue.chat.first_run_tree import fixed_suggestions
 from imbue.chat.first_run_tree import idea_names
-from imbue.chat.first_run_tree import next_first_run_tree_step
-from imbue.chat.first_run_tree import read_first_run_tree_step
-from imbue.chat.first_run_tree import write_first_run_tree_step
+from imbue.chat.first_run_tree import next_first_run_tree
+from imbue.chat.first_run_tree import picked_first_run_suggestion
+from imbue.chat.first_run_tree import read_first_run_tree
+from imbue.chat.first_run_tree import write_first_run_tree
+from imbue.chat.primitives import ChatId
+from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
+from imbue.chat.suggestions import SuggestionSource
 
 _IDEAS_REPLY = (
     "Here are some ideas for what you might want to build for **Sales and Money** with your Gmail and Stripe:\n"
@@ -23,12 +33,11 @@ _IDEAS_REPLY = (
 @pytest.mark.parametrize(
     ("step", "message", "expected"),
     [
-        (FirstRunTreeStep.START, "Get ideas for what to make", FirstRunTreeStep.CATEGORIES),
-        (FirstRunTreeStep.START, "  Get ideas for what to make\n", FirstRunTreeStep.CATEGORIES),
         (FirstRunTreeStep.START, "Describe what you want to make", FirstRunTreeStep.DONE),
-        (FirstRunTreeStep.START, "See what Studio can do", FirstRunTreeStep.DONE),
+        (FirstRunTreeStep.START, "See what others have made", FirstRunTreeStep.DONE),
+        (FirstRunTreeStep.START, "Learn about Studio", FirstRunTreeStep.DONE),
         (FirstRunTreeStep.START, "Build me a plant tracker", FirstRunTreeStep.DONE),
-        (FirstRunTreeStep.START, "A plant tracker\nGet ideas for what to make", FirstRunTreeStep.DONE),
+        (FirstRunTreeStep.START, "Get ideas for what to make", FirstRunTreeStep.DONE),
         (FirstRunTreeStep.CATEGORIES, "Sales, Money, ", FirstRunTreeStep.CONNECTORS),
         (FirstRunTreeStep.CATEGORIES, "what is this?", FirstRunTreeStep.CONNECTORS),
         (FirstRunTreeStep.CONNECTORS, "Gmail, Stripe, ", FirstRunTreeStep.IDEAS),
@@ -38,29 +47,78 @@ _IDEAS_REPLY = (
         (FirstRunTreeStep.IDEAS, "Subscription tracker", FirstRunTreeStep.DONE),
         (FirstRunTreeStep.IDEAS, "Something else", FirstRunTreeStep.DONE),
         (FirstRunTreeStep.IDEAS, "more ideas please", FirstRunTreeStep.DONE),
-        (FirstRunTreeStep.DONE, "Get ideas for what to make", FirstRunTreeStep.DONE),
+        (FirstRunTreeStep.DONE, "See what others have made", FirstRunTreeStep.DONE),
         (FirstRunTreeStep.DONE, "More ideas", FirstRunTreeStep.DONE),
     ],
 )
 def test_a_message_moves_the_tree_by_the_step_it_is_said_at(
     step: FirstRunTreeStep, message: str, expected: FirstRunTreeStep
 ) -> None:
-    assert next_first_run_tree_step(step, message) is expected
+    assert next_first_run_tree(FirstRunTree(step=step, is_tour_asked=False), message).step is expected
 
 
 @pytest.mark.parametrize("step", list(FirstRunTreeStep))
 def test_a_written_step_is_read_back_whatever_the_chat_awaits(tmp_path: Path, step: FirstRunTreeStep) -> None:
-    write_first_run_tree_step(tmp_path, step)
+    write_first_run_tree(tmp_path, step, is_tour_asked=False)
 
-    assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=True) is step
-    assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=False) is step
-    assert (tmp_path / FIRST_RUN_TREE_FILENAME).read_text() == f'{{\n  "step": "{step}",\n  "version": 1\n}}\n'
+    written = FirstRunTree(step=step, is_tour_asked=False)
+    assert read_first_run_tree(tmp_path, is_awaiting_first_agent=True) == written
+    assert read_first_run_tree(tmp_path, is_awaiting_first_agent=False) == written
+    assert (tmp_path / FIRST_RUN_TREE_FILENAME).read_text() == (
+        f'{{\n  "is_tour_asked": false,\n  "step": "{step}",\n  "version": 1\n}}\n'
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        START_DESCRIBE_LABEL,
+        START_SHOWCASE_LABEL,
+        START_LEARN_LABEL,
+        f"  {START_SHOWCASE_LABEL}\n",
+        f" {START_LEARN_LABEL}\n",
+        "See what Studio can do",
+        "Build me a plant tracker",
+    ],
+)
+def test_every_answer_to_the_welcome_ends_the_tree_and_none_asks_for_the_tour(message: str) -> None:
+    """The welcome's picks, clicked or typed, and an older welcome's words alike."""
+    assert next_first_run_tree(FirstRunTree(step=FirstRunTreeStep.START, is_tour_asked=False), message) == (
+        FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=False)
+    )
+
+
+@pytest.mark.parametrize("step", [FirstRunTreeStep.CATEGORIES, FirstRunTreeStep.CONNECTORS, FirstRunTreeStep.IDEAS])
+def test_no_message_of_the_ideas_flow_asks_for_the_tour(step: FirstRunTreeStep) -> None:
+    for message in ("See what Studio can do", START_LEARN_LABEL, "Something else"):
+        assert next_first_run_tree(FirstRunTree(step=step, is_tour_asked=False), message).is_tour_asked is False
+
+
+@pytest.mark.parametrize("message", [START_DESCRIBE_LABEL, "See what Studio can do", "More ideas"])
+def test_a_tree_that_ended_asking_for_the_tour_stays_so_whatever_is_said_next(message: str) -> None:
+    asked = FirstRunTree(step=FirstRunTreeStep.DONE, is_tour_asked=True)
+
+    assert next_first_run_tree(asked, message) == asked
+
+
+def test_a_tree_that_ended_asking_for_the_tour_reads_back_so(tmp_path: Path) -> None:
+    """An older build wrote this for a conversation that ended on "See what Studio can do"."""
+    write_first_run_tree(tmp_path, FirstRunTreeStep.DONE, is_tour_asked=True)
+
+    assert read_first_run_tree(tmp_path, is_awaiting_first_agent=False) == FirstRunTree(
+        step=FirstRunTreeStep.DONE, is_tour_asked=True
+    )
 
 
 def test_a_chat_with_no_step_recorded_is_at_the_start_only_while_nobody_has_answered_it(tmp_path: Path) -> None:
-    """A first conversation from before the step was recorded is never put back into a tree."""
-    assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=True) is FirstRunTreeStep.START
-    assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=False) is FirstRunTreeStep.DONE
+    """A first conversation from before the step was recorded is never put back into a tree, and never asked for
+    the tour."""
+    assert read_first_run_tree(tmp_path, is_awaiting_first_agent=True) == FirstRunTree(
+        step=FirstRunTreeStep.START, is_tour_asked=False
+    )
+    assert read_first_run_tree(tmp_path, is_awaiting_first_agent=False) == FirstRunTree(
+        step=FirstRunTreeStep.DONE, is_tour_asked=False
+    )
 
 
 @pytest.mark.parametrize(
@@ -69,7 +127,7 @@ def test_a_chat_with_no_step_recorded_is_at_the_start_only_while_nobody_has_answ
 def test_a_step_file_that_cannot_be_read_counts_as_none_recorded(tmp_path: Path, content: str) -> None:
     (tmp_path / FIRST_RUN_TREE_FILENAME).write_text(content)
 
-    assert read_first_run_tree_step(tmp_path, is_awaiting_first_agent=False) is FirstRunTreeStep.DONE
+    assert read_first_run_tree(tmp_path, is_awaiting_first_agent=False).step is FirstRunTreeStep.DONE
 
 
 def test_the_ideas_of_a_reply_are_the_bold_openings_of_its_list_items_in_order() -> None:
@@ -145,3 +203,62 @@ def test_a_reply_at_the_ideas_step_that_names_no_idea_is_left_to_the_general_pro
 @pytest.mark.parametrize("step", [FirstRunTreeStep.START, FirstRunTreeStep.DONE])
 def test_the_tree_has_no_say_outside_its_scripted_steps(step: FirstRunTreeStep) -> None:
     assert fixed_suggestions(step, _IDEAS_REPLY) is None
+
+
+def _offered(*suggestions: Suggestion, source: SuggestionSource = SuggestionSource.FIXED) -> ChatSuggestions:
+    return ChatSuggestions(after_event_id="evt-1", source=source, suggestions=suggestions)
+
+
+_IDEAS_OFFERED = _offered(
+    Suggestion(suggestion_id="idea-1", label="Sales CRM with follow-up reminders"),
+    Suggestion(suggestion_id="more-ideas", label="More ideas"),
+    Suggestion(suggestion_id="something-else", label="Something else"),
+)
+
+
+def test_a_message_that_is_an_offered_suggestions_words_picks_it_by_its_id() -> None:
+    at_ideas = FirstRunTree(step=FirstRunTreeStep.IDEAS)
+
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "Sales CRM with follow-up reminders") == "idea-1"
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "  More ideas\n") == "more-ideas"
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "something else") is None
+    assert picked_first_run_suggestion(at_ideas, _IDEAS_OFFERED, "I want a CRM, and More ideas") is None
+    assert picked_first_run_suggestion(at_ideas, None, "More ideas") is None
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        (START_DESCRIBE_LABEL, "start-describe"),
+        (START_SHOWCASE_LABEL, "start-showcase"),
+        (f" {START_LEARN_LABEL}\n", "start-learn"),
+        ("Learn about Studio's apps", None),
+    ],
+)
+def test_a_pick_of_the_welcomes_start_suggestions_is_named_by_its_id(message: str, expected: str | None) -> None:
+    offered = first_run_start_suggestions(ChatId("agent-1"), FIRST_RUN_WELCOME)
+
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.START), offered, message) == expected
+
+
+def test_a_pick_of_an_older_welcomes_start_suggestions_is_still_named_by_its_id() -> None:
+    """A welcome seeded before its suggestions changed keeps the set it was written with."""
+    offered = _offered(
+        Suggestion(suggestion_id="start-ideas", label="Get ideas for what to make"),
+        Suggestion(suggestion_id="start-features", label="See what Studio can do"),
+    )
+    at_start = FirstRunTree(step=FirstRunTreeStep.START)
+
+    assert picked_first_run_suggestion(at_start, offered, "Get ideas for what to make") == "start-ideas"
+    assert picked_first_run_suggestion(at_start, offered, "See what Studio can do") == "start-features"
+
+
+def test_no_suggestion_is_picked_once_the_tree_is_done_nor_one_that_is_not_the_first_conversations_own() -> None:
+    generated = _offered(
+        Suggestion(suggestion_id="generated-1", label="Add a chart"), source=SuggestionSource.GENERATED
+    )
+    new_chat = _offered(Suggestion(suggestion_id="build_app", label="Build an app"))
+
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.DONE), _IDEAS_OFFERED, "More ideas") is None
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.IDEAS), generated, "Add a chart") is None
+    assert picked_first_run_suggestion(FirstRunTree(step=FirstRunTreeStep.START), new_chat, "Build an app") is None

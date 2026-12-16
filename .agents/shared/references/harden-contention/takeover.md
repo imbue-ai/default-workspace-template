@@ -31,10 +31,11 @@ still there. `lead-proxy.md` below is
 
    Then label the worker as yours. The `lead_agent` label is how the
    single-flight check finds you once you are renamed, and how the user's chat
-   list files the worker under the chat leading it:
+   list files the worker under the chat leading it; `lead_agent_id` is how a
+   recurring chat knows the worker is this run's, not an ended one's:
 
    ```bash
-   mngr label <worker-name> -l lead_agent=$MNGR_AGENT_ID
+   mngr label <worker-name> -l lead_agent=${MINDS_CHAT_ID:-$MNGR_AGENT_ID} -l lead_agent_id=$MNGR_AGENT_ID
    ```
 
    From here you follow the dispatching skill's steps with the pass's names
@@ -64,19 +65,20 @@ still there. `lead-proxy.md` below is
    output means the worker has reported nothing yet. A worker that is
    RUNNING was answered (a `done` it is catching up on, say), and its next
    report reaches you through the poll in step 4. Otherwise the holder read
-   that report but stopped before acting on it, so act on it now, by what it
-   is:
+   that report but stopped before acting on it. First read what the
+   dispatching skill's poll step has its lead read before acting on a report,
+   then act on it now, by what it is:
    - A `gate` or `question` was never answered. Read `lead-proxy.md`
      ("Deciding: answer gate yourself vs. escalate") and handle it as it
-     says. A `final-creation` gate goes to the user, with a sentence saying
-     it comes from an earlier check of this creation that has been waiting on
-     them.
+     says.
    - A `done` was never merged: take the dispatching skill's own step for
      `done` now, to its end. In `update-creation` and `heal-creation` that is
      Step 4: its checks before merge ("Before merge: lease, freshness,
      conflicts" in `harden-contention.md`), which catch the pass up when your
-     commits moved its base, then the merge, the go-live, and closing the
-     ticket. `update-self` and `migrate-workspace` each end a pass in steps of
+     commits moved its base, and the check for records the user already has
+     (`harden-lead.md`, "Before a merge: records the user already has"), then
+     the merge, the go-live, closing the ticket, and the one line to the
+     user. `update-self` and `migrate-workspace` each end a pass in steps of
      their own.
    - For a `no-update-needed` or `stuck`, read `lead-proxy.md` ("Terminal
      status: act and stop polling") and handle it as it says.

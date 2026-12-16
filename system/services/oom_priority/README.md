@@ -85,6 +85,12 @@ ever acting on a laptop with swap.
   Chromium's renderers).
   The chat app's prioritizer moves a chat within that range from live
   engagement and elapsed idle time (see "Dynamic chat band" below).
+  An idle recurring chat (a chat a workspace program, such as a routine, keeps
+  under a key, and whose status is `idle`) is placed at `IDLE_RECURRING_CHAT`
+  (1000), tied with an aged chat, whatever its engagement. The workspace's own
+  programs start a recurring chat, never a user directly, so an open window or a
+  recent message is no sign that anyone is waiting on it, and a shed costs it
+  only a cold start at its next message.
   Bands are positive-only: a negative value (true "never kill")
   needs `CAP_SYS_RESOURCE`, which the container does not have, so the never-kill
   infrastructure (sshd, supervisord, earlyoom, earlyoom-stamp, tini, tmux)
@@ -96,8 +102,9 @@ ever acting on a laptop with swap.
   `publish_cgroup_meminfo` program writes it under runc.
 - **`app_registry`** -- the narrow, stdlib-only reader of the app registry the
   backstop listener uses: each registered app's `priority` band name, by the
-  supervisord program that runs it. It also holds `is_stoppable_app`, the rule
-  for which apps the memory command offers to stop to free memory.
+  supervisord program that runs it. It also holds `is_stoppable_app`, the one
+  rule for which apps the workspace may stop to free memory, which the memory
+  command, `stopping` and the System Monitor's Quit share.
 - **`agent_identity`** -- classifies an agent from its label (primary, chat, or
   worker), used by the launch wrapper to pick the band. An agent whose record
   can't be read matches none of these and is tagged least-protected (worker band).
@@ -130,7 +137,7 @@ without inspecting the process tree:
 | the four programs of the Screen's stack (`screen-xorg`, `screen-session`, `screen-pulse`, `screen-neko`) and its watcher | launch | `SCREEN_STACK` (850), by program name through `_NON_SERVICE_PROGRAM_BANDS` | `system/services/oom_priority/bin/oom_tag_service.py <program name>` (command prefix) |
 | a program started on the Screen by `screen run` | launch | agent subprocess (900) | the Screen service's launcher (`oom_tag_shell_prefix`) |
 | a program started from the Screen itself (the XFCE menu, a terminal on it) | the Screen service's sweep, every 10 s | agent subprocess (900) | the Screen service's band sweep (`screen.band_sweep`) -- see "The Chromium exception" below |
-| Chromium's own processes | the same sweep, with a burst after a launch or a new tab | `[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` (910-960), renderers at the ceiling | the Screen service's band sweep -- see "The Chromium exception" below |
+| Chromium's own processes | the same sweep, with a burst after a launch or a new tab; any other Chromium (an agent's, a test's) within the resource sampler's next round, every 5 s | `[SHARED_BROWSER_FLOOR, SHARED_BROWSER]` (910-960), renderers at the ceiling | the Screen service's band sweep, and `bands.raise_chromium_into_browser_band` from `resource_sampler` -- see "The Chromium exception" below |
 
 Each supervisord service tags itself the same way an agent's main process does:
 its `command` in `system/supervisord.conf.d/<name>.conf` runs `system/services/oom_priority/bin/oom_tag_service.py <key> <the
@@ -140,6 +147,21 @@ every child). Built-in services pass their own name; a **user-created** service
 (added via the `update-app` skill) passes the `user` key so it is shed before
 any built-in service. An unknown key is tagged as `user` too (with a warning):
 an unrecognized service must fail *expendable*, never protected.
+
+The same wrapper is where a program waits on the boot of a workspace's creation.
+Whoever created the workspace is waiting for its first page, which the share
+gateway, the shell and the chat app serve, and every other program starting
+beside those three takes the cores they start on. So the boot that finds the
+creator's initial data marks a hold (`/run/first-page-hold`, written by the
+bootstrap), and the wrapper, once it has tagged itself, keeps a program whose key
+is not one of those three back until the shell and the chat app accept
+connections and ten more seconds have passed (`oom_priority.first_page_hold`).
+A program that finds them accepting already starts at once, so only the boot's
+own start is held, and a mark holds nothing once it is a minute old. supervisord
+reports a waiting program as running. `env-converge`, which starts through no
+wrapper, waits in its own line
+(`system/services/oom_priority/bin/wait_out_first_page_hold.py`). On every other
+boot there is no mark and nothing waits.
 
 A **backstop event listener** (`system/services/oom_priority/bin/oom_tag_backstop.py`, the
 `oom-tag-backstop` supervisord program) covers the one case the prefix cannot: a
@@ -204,6 +226,20 @@ fails the build if a codex version bump moves that binary, and the wrapper warns
 stderr if it finds the npm entry point without it before falling back to the entry
 point.
 
+agy bound to an account that holds a Gemini API key is the other exception. agy
+reads no key file: it runs on a key only when `GEMINI_API_KEY` is exported and its
+`modelProvider` setting is `gemini`. So for `agy` the wrapper follows the agent
+home's link to its account's OAuth token back to the account folder and, when that
+folder holds a `gemini_api_key` and no Google sign-in (which outranks the key), execs
+agy with the key in `GEMINI_API_KEY` and `"modelProvider":"gemini"` in its settings.
+A folder that also holds a `gemini_base_url` names the endpoint its key goes to in
+place of Google's API, and agy gets it in `GOOGLE_GEMINI_BASE_URL`.
+agy uses only the last `--settings` it is given, so the wrapper merges the setting
+into the last one among mngr's arguments, or puts `--settings
+{"modelProvider":"gemini"}` ahead of them when they carry none. It is still one exec
+of agy, so the registered pid stays the one earlyoom kills. The account is read at
+every launch, so a changed key takes effect when the agent restarts.
+
 ## The Chromium exception
 
 Everything above rests on inheritance: tag a process once and its whole subtree
@@ -256,6 +292,16 @@ The sweep runs every 10 seconds and in a burst after each event that spawns
 Chromium processes (a launch, a new tab opened by the launch path, the open:url
 handler or a restore), about one sweep a second for six seconds, because the
 processes spawn and self-write their values over the seconds *after* the event.
+
+A Chromium the Screen did not launch is no descendant of anything it sweeps: the
+browser an agent drives with Playwright, or a test's (an update worker's
+screenshot or browser suite). Left at Chrome's own gradation, its renderers sit
+at 300, more protected than every idle chat, so earlyoom sheds a chat to make
+room for a test's browser. The resource sampler's walk already names every
+process each round (`/proc/<pid>/stat`), so it hands those names to
+`bands.raise_chromium_into_browser_band`, which remaps every Chromium below the
+floor the same way, whoever launched it. It is raise-only like the sweep, and a
+browser waits at most one round (5 s) to be banded.
 
 ## Dynamic chat band
 
@@ -384,7 +430,16 @@ again in a real workspace before a release reaches production
   report them). Read by the revival-notice hook
   (`system/services/oom_priority/bin/claude_shed_notice_hook.sh`, which starts
   `claude_shed_notice_hook.py` only when the ledger names the agent) and the
-  launch-task report poll.
+  launch-task report poll. A `memory_stop` line records a chat or worker a
+  `workspace_memory.py stop` (or a System Monitor Stop) killed to free memory,
+  a `memory_stop_cleaned` line the `cleanup` that finished it, and an
+  `ended_agent_stopped` line a chat or worker whose process ended by itself that
+  `cleanup` stopped. The chat app can keep listing a stopped agent `DONE` for
+  minutes, so these lines, not the listing, say that `cleanup` already stopped it.
+- **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
+  nightly check): a process whose parent is pid 1 that is neither one of the
+  container's own nor a running agent's, and a zombie its parent never
+  collected. Nothing here stops either: the Caretaker reports them and asks.
 - **Agent-pid registry** (`data/.state/oom_priority/agent_pids/<pid>.json`): written
   by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook,
   the chat app's prioritizer, System Monitor, the resource sampler and the workspace memory command.
@@ -400,8 +455,9 @@ every module here -- is stdlib-only, so the hooks (which run under a plain
 
 `system/services/oom_priority/bin/workspace_memory.py` says what holds the
 workspace's memory, measured the way the memory guard measures it, and what
-could be stopped to free some (the `free-workspace-memory` skill is the flow
-around it). It only reads: it stops, kills and re-tags nothing.
+could be stopped to free some, and stops one of those when asked (the
+`free-workspace-memory` skill is the flow around it). Only `stop` and `cleanup`
+change anything, and nothing re-tags a process.
 
 ```bash
 python3 system/services/oom_priority/bin/workspace_memory.py free               # only the free memory line
@@ -410,6 +466,9 @@ python3 system/services/oom_priority/bin/workspace_memory.py list               
 python3 system/services/oom_priority/bin/workspace_memory.py list --json        # the whole report as JSON
 python3 system/services/oom_priority/bin/workspace_memory.py show <pid or name> # one process, or one row's processes
 python3 system/services/oom_priority/bin/workspace_memory.py guard-order        # the order the guard stops processes in
+python3 system/services/oom_priority/bin/workspace_memory.py stop <KIND> <NAME> # stop one row the list offers
+python3 system/services/oom_priority/bin/workspace_memory.py stop --force <KIND> <NAME> # stop one that is in use
+python3 system/services/oom_priority/bin/workspace_memory.py cleanup            # finish the chat and worker stops
 ```
 
 `free` reads nothing but the meminfo files and earlyoom's program file (for its
@@ -423,19 +482,19 @@ figure. A process belongs to the nearest of its ancestors that is an agent's
 main process (every live pid the agent-pid registry holds for it, and failing
 those claude found by its command line), a program supervisord runs, or a
 browser on the Screen (the Chromium profile on its command line). The Screen's
-stack (`bands.SCREEN_STACK_PROGRAMS`) belongs to the Screen's service, which
-starts it. Under an agent, a language server it started, and a
+stack (`bands.SCREEN_STACK_PROGRAMS`) belongs to the Screen's service, since
+quitting the Screen ends it. Under an agent, a language server it started, and a
 test run or one-off code check it started (`pytest`, `pyright`, `mypy`, `ruff`,
 `ty`, each with everything under it, so a run's own workers count with it), are
 rows of their own: `processes.place` gives each process its owner and that role.
 
-What may be stopped, what not while it is in use, and what never is
+What may be stopped, what only when forced, and what never is
 `oom_priority.stopping`'s rule, from the facts each owner reports through
 `oom_priority.owners`: the chat app's `GET /api/agents?tracked=true` for every
-agent (what it is, whether it is busy, whether it is the main chat's, and when
+agent (what it is, whether it is busy or archived, whether it is the main chat's, and when
 its chat was last engaged with) and the Screen's `GET /api/state` for who drives
 it. This command decides nothing about an agent from mngr or the chats' files
-itself.
+itself, and the System Monitor's Stop buttons apply the same rule.
 
 `list` prints:
 
@@ -458,24 +517,25 @@ itself.
   or ending, or its process starting). How recently is shown so the oldest can
   be offered first; it never keeps a chat off the list. One the chat app reports
   busy (a turn in flight, or a background task that will start its next one) is
-  listed under CAN STOP as `in use` and not offered, since stopping it
-  interrupts that work. The main chat, the services agent and a room's reader are never
+  listed under CAN STOP as `with --force`, since stopping it interrupts that
+  work. The main chat, the services agent and a room's reader are never
   candidates: the chat app starts the main chat again as soon as it stops. Its
   memory is the summed anonymous memory of its processes (see below), less its
   language servers and test runs.
 - **A chat's code helpers (its language servers), and its test runs and code checks**, as rows of
   KIND `code-helpers` and `checks`, NAMEd by the chat. Code helpers are
-  started again when the agent needs them, so they are offered; a test run or
-  check stopped fails, and the agent sees it fail, so it is `in use`.
+  started again when the agent needs them, so they stop as asked; a test run or
+  check stopped fails, and the agent sees it fail, so it stops only `with --force`.
 - **Apps the workspace may stop**, from the shell's `GET /api/inventory` joined
   to the programs supervisord reports running. A candidate has a program, is not
   critical (the shell, the chat and the terminal are what the workspace is
   reached and talked to through), does not share a critical app's program (the
-  stop would take that app down with it), is not internal, and is not the
-  Screen, whose service runs the browser and everything else on the Screen:
-  `app_registry.is_stoppable_app`. It is listed only while its program is
-  running. The Screen's row holds its service and its stack, not the browser,
-  which is its own row. Each row carries how many windows show the app
+  stop would take that app down with it), and is not internal:
+  `app_registry.is_stoppable_app`, the rule `stop` and the System Monitor's Quit
+  apply too. It is listed only while its program is running. The Screen is one:
+  its row holds its service and its stack, not the browser, which is its own row,
+  and says that quitting it ends the browser and every program on the Screen.
+  While an agent drives the Screen it is `with --force`. Each row carries how many windows show the app
   (`window_count` in JSON), which is what decides whether stopping it takes
   something off the user's screen: an app a window shows reads `on screen`
   rather than `yes` under CAN STOP, and `list --stoppable` prints those in a
@@ -486,12 +546,12 @@ itself.
 - **The browser**, from the Screen service's `GET /browsers`
   (`system/apps/screen/README.md`, "The browser"): every `running` browser, `on
   screen` while a window of the `screen` app exists on any desktop (the same
-  inventory document), and `in use` while an agent drives the Screen.
+  inventory document), and `with --force` while an agent drives the Screen.
 - **Everything else holding memory, with why it cannot be stopped**: the main
   chat, the services agent, a room's reader, an agent the chat app reports
   `STOPPED` or `DONE` whose processes still run, one the chat app does not list,
   every running program that is not a candidate's (a critical or internal app,
-  the Screen, a workspace service no app names, one row per program), and the processes
+  a workspace service no app names, one row per program), and the processes
   nothing above started, under "SSH access", "Internal system" or "Other" by
   their command. Each row says why it is not a candidate and carries
   the same memory figure, so "what is using the memory" is answered by the
@@ -530,8 +590,9 @@ again after stopping something.
 Each source is read on its own. When the chat app, the Screen service, the
 shell or supervisord cannot be read, that section says so, and its candidates are
 `null` in JSON: "unknown", not "none". What its processes hold is still listed,
-with CAN STOP reading `unknown`. When who drives the Screen cannot be read, its
-browser is `in use`, since nothing says no agent is using it. The other sections are still listed, and
+with CAN STOP reading `unknown`. When who drives the Screen cannot be read, the
+Screen and its browser are `with --force`, since nothing says no agent is using
+them. The other sections are still listed, and
 the command still exits 0. The shell is read once, and its one document answers
 both the apps and whether a window shows the Screen, so a shell that cannot be
 reached takes both sections to "unknown" together.
@@ -540,44 +601,77 @@ A lead runs `list --stoppable` when one of its agents reports a shed. It shows t
 user the list and the free memory, and stops only what the user approves (an
 update is the one flow that stops some of them on its own judgment, without
 asking, and a scheduled update goes furthest; see the `update-self` skill). The
-listing's two groups are the order to offer them in: what takes nothing off the
-screen, then the apps and browser a window shows. Each row is stopped by its
-KIND and NAME:
+listing's three groups are the order to offer them in: what interrupts nothing
+and takes nothing off the screen, then the apps and browser a window shows,
+then what is in use.
 
-- **A chat**: `mngr stop <name>`, the same command the chat app's own stop
-  runs. The chat restarts on its next message. mngr's send starts a `STOPPED`
-  or `DONE` agent before it delivers: `send_message_to_agents` with
-  `is_start_desired=True`, which the chat app passes from
-  `MngrMessenger.send_to_agent` in `system/apps/chat/imbue/chat/agent_discovery.py`.
-  For codex, which reports "not ready" rather than stopped, `_revive_and_retry_send`
-  in `system/apps/chat/imbue/chat/server.py` starts the agent and retries.
-- **A worker**: `create_worker.py stop --name <name>` (the `launch-task`
-  skill), which stops it and the workers under it. It archives them, so
-  dead-worker recovery does not take them for a crash and restart them, as it
-  would after a plain `mngr stop`.
-- **A chat's code helpers**: the Stop button on the chat's Code helpers row in
-  the System Monitor app, or its route, `POST /api/stop` with `{"kind":
-  "code-helpers", "id": <agent id>}` (the row's `agent_id` under `agents.roles`
-  in `list --json`), which sends `SIGTERM` to every process of them. The
-  agent starts them again when it needs them. The System Monitor stops when no
-  window shows it, and a request to it then only starts it, answering 503 with
-  `Retry-After`: ask again after that.
-- **A browser**: `POST /browsers/<name>/stop` on the Screen service. This
-  keeps the browser's profile and tabs; the browser launch path, `uv run --no-sync
+`stop <KIND> <NAME>` stops one row, named exactly by its NAME, TITLE or an alias,
+and only a row `list` offers (`yes`, `on screen` or `with --force`); any other
+is refused with the reason `list` gives. It goes through `oom_priority.stopping`,
+which the System Monitor app's Stop buttons use too, and which asks the owner's
+facts again when it runs: something in use is refused unless `--force` is given
+(the System Monitor asks the user a second time, with what it would interrupt),
+and the main chat, the services agent and a room's reader are refused even then.
+Each kind is stopped the one way the rest of the workspace expects.
+
+A chat or a worker is stopped in two parts. Its owner's own stop costs memory:
+the chat app's runs `mngr stop` and `mngr observe` (about 200 MiB), a worker's
+archive runs `uv`, Python, `mngr list` and `mngr stop` (about 230 MiB). Measured
+on a gVisor workspace with about 50 MiB left before the guard's line, a worker's
+archive pushed it over and the guard stopped seven other processes, the Screen's
+display among them. So `stop` ends the agent's processes at once (SIGKILL to its
+main processes from the agent-pid registry, and everything under them), which
+frees their memory and costs almost none, and writes a `memory_stop` line to
+the shed ledger. `cleanup` finishes each one later, one at a time, once the stops
+have freed memory: the `free-workspace-memory` skill runs it after the stops the
+user approved, and the Caretaker's nightly check runs it too.
+
+- **A chat**: killed, then the chat app's `POST /api/chats/<chat id>/stop`, the
+  reversible `mngr stop` the chat's own stop runs, which also ends its terminal
+  and the activity loop waiting on it. The chat app refuses the workspace's
+  services agent and a chat mid-change. The chat restarts on its next message,
+  killed or stopped: mngr's send starts a `STOPPED` or `DONE` agent before it
+  delivers (`send_message_to_agents` with `is_start_desired=True`, which the chat
+  app passes from `MngrMessenger.send_to_agent` in
+  `system/apps/chat/imbue/chat/agent_discovery.py`), and for codex, which
+  reports "not ready" rather than stopped, `_revive_and_retry_send` in
+  `system/apps/chat/imbue/chat/server.py` starts the agent and retries. A chat a
+  message started again before `cleanup` runs is left alone.
+- **A worker**: killed, then `create_worker.py stop --no-recursive --name <name>`
+  (the `launch-task` skill), which archives it, so dead-worker recovery does not
+  take it for a crash and restart it, as it would after a plain `mngr stop`.
+  Until then its `memory_stop` line says the same to its lead
+  (`.agents/shared/references/lead-proxy/dead-worker-recovery.md`). The workers
+  under it are rows of their own, stopped only when asked.
+
+`cleanup` also stops, through the chat app, each chat or worker whose process
+ended by itself (`DONE`: a crash, or the guard) and that nothing stopped since:
+its terminal and activity loop otherwise stay until something stops it. A worker
+gets a plain stop there, not an archive, so its lead may still restart it.
+
+The other kinds are stopped at once:
+
+- **A chat's code helpers, or its test runs and code checks**: `SIGTERM` to
+  every process of them, found through the owner walk in `oom_priority.processes`.
+  The agent starts its code helpers again when it needs them; a stopped test
+  run fails.
+- **An app**, by its program: the shell's `POST /api/apps/<app>/quit` for every
+  app on it, which closes the app's windows and stops the program. Closing them is
+  the point: while the program is down the shell parks its port, and any
+  connection to it (a page reloading, polling, or reconnecting a socket) wakes
+  the app (`system_interface/shell/app_lifecycle.py`), so an app stopped with a
+  window open comes back within seconds and frees nothing. Opening the app again
+  starts it. Every program carries `autostart=true`, so a restart of the
+  services agent (`mngr start --restart system-services`, which every apply
+  runs) starts them all again whether or not anything remembered to. Quitting
+  the Screen stops its stack through its service first, keeping the browser's
+  tabs, then the service; opening the Screen starts it again.
+- **A browser**: the Screen service's `POST /browsers/<name>/stop`. This keeps
+  the browser's profile and tabs; the browser launch path, `uv run --no-sync
   browser new` or `POST /browsers/<name>/start` starts it again.
-- **An app**: `supervisorctl stop <program>`, and `supervisorctl start
-  <program>` to put it back. Stopping the program leaves the app's windows
-  where they are: a window is the shell's, not the app's, and only an explicit
-  close or the shell's own "quit the app" takes one away. While the program is
-  down the shell parks its port, and a connection to that port both answers
-  "Starting <app>" and wakes the app
-  (`system_interface/shell/app_lifecycle.py`). So a window someone is actually
-  looking at starts the app again the moment its page reloads, and only an app
-  nothing is loading stays down. Every program carries `autostart=true`, so a
-  restart of the services agent (`mngr start --restart system-services`, which
-  every apply runs) starts them all again whether or not anything remembered to.
 
-Read the free memory again afterwards rather than assuming what a stop freed.
+Read the free memory again afterwards rather than assuming what a stop freed:
+a quit program exits a moment after the shell answers.
 
 ## Protection is soft
 
@@ -624,8 +718,9 @@ and a `cpu_stretch` event (`events/cpu_stretches/events.jsonl`) whenever usage
 stayed at or above 90% of the available cores for at least two minutes,
 crediting the CPU to the registered agents and supervised programs whose
 descendants used it (`resource_sampler.StretchTracker`). The supervised
-programs come from `supervisor_rpc`, the reader of supervisord's control
-socket (`supervised_pids`). The memory figure beside each reading is the
+programs come from supervisord's control socket, through the stdlib-only
+`supervisord_client` library (`system/libs/supervisord_client`,
+`supervised_pids`), which the sampler puts on `sys.path` beside this package. The memory figure beside each reading is the
 guard's own (`meminfo`, the headroom file while it is fresh, else
 `/proc/meminfo`). The design is `docs/system/specs/system-monitor.md`.
 

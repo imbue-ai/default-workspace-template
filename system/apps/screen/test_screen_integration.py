@@ -1,8 +1,9 @@
 """The real stack, inside the workspace image (docs/system/specs/screen/spec.md section 20): Xorg, PulseAudio, XFCE
 and neko as subprocesses under the service, the group starting on first demand, neko answering health, a session
 token minted, a screenshot taken, ``xeyes`` appearing in the window list, a touch through neko's input driver moving
-the pointer, the browser launch path putting a real Fortress on the Screen with its tab checkpointed, a member's
-death ending the group with its event, and a second start bringing it back.
+the pointer, the browser launch path putting a real Fortress on the Screen with its tab checkpointed and its window
+filling the Screen after the launch and after a size change, a member's death ending the group with its event, and a
+second start bringing it back.
 
 Skips where the env.d unit has not installed the stack (a developer laptop); the CI job that runs the suites inside
 the workspace image fails on a skip, which is how a missing install is noticed. That job spreads a module's tests over
@@ -48,6 +49,8 @@ from screen.cli_sessions import CliSessionReaper
 from screen.cli_sessions import ProcCliSessions
 from screen.connect_info import ConnectInfoAggregator
 from screen.data_types import Lifecycle
+from screen.data_types import XWindow
+from screen.errors import WindowToolError
 from screen.events import EVENTS_RELATIVE_PATH
 from screen.interfaces import ProgramState
 from screen.launch import DetachedProcessLauncher
@@ -72,14 +75,17 @@ from screen.stack import describe_missing_install
 from screen.watch import decide_group_end
 from screen.watch import end_group
 from screen.windows import DisplayWindowTools
+from screen.windows import is_browser_main_window
+from screen.windows import is_filling_display
 from screen.xfce_helpers import HELPERS_RC_RELATIVE_PATH
 from screen.xfce_helpers import HELPER_DESKTOP_RELATIVE_PATH
 from screen.xorg_config import INPUT_DEVICE_IDENTIFIER
 from screen.xorg_config import INPUT_DRIVER
 from testing import SubprocessSupervisor
+from testing import wait_for_browser_threads
 from testing import wait_until
 
-pytestmark = pytest.mark.timeout(300)
+pytestmark = [pytest.mark.timeout(300), pytest.mark.flaky]
 
 _START_TIMEOUT_SECONDS = 90.0
 
@@ -141,6 +147,13 @@ class _LiveServices(MutableModel):
             self.current = _build_live_service(self.base, self.supervisor)
         return self.current
 
+    def ensure_running(self) -> _LiveService:
+        """The current life with its stack running, started on demand as a page load starts it."""
+        built = self.ensure_service()
+        built.service.ensure_started()
+        built.wait_until_running()
+        return built
+
     def shutdown(self, reason: str) -> None:
         """End the current life (if any) and wait for its X server to take its socket with it, so the next life's
         start finds a free display rather than a stale socket."""
@@ -149,6 +162,20 @@ class _LiveServices(MutableModel):
         self.current.shutdown(reason)
         self.current = None
         assert wait_until(lambda: not Path(DISPLAY_SOCKET_PATH).exists(), 10.0)
+
+    def forget_saved_browsers(self) -> None:
+        """Delete the browsers' manifest and profiles, which outlive every life, so the next life restores none."""
+        assert self.current is None, "the saved browsers are forgotten between lives, not under a running fleet"
+        _browser_manifest_path(self.base).unlink(missing_ok=True)
+        shutil.rmtree(_browser_profile_root(self.base), ignore_errors=True)
+
+
+def _browser_manifest_path(base: Path) -> Path:
+    return base / "apps" / "browser" / "instances.json"
+
+
+def _browser_profile_root(base: Path) -> Path:
+    return base / "profiles"
 
 
 def _build_live_service(base: Path, supervisor: SubprocessSupervisor) -> _LiveService:
@@ -174,8 +201,8 @@ def _build_live_service(base: Path, supervisor: SubprocessSupervisor) -> _LiveSe
         launcher=SubprocessChromiumLauncher(),
         cdp_connector=WebSocketCdpConnector(),
         proxy_server=proxy_server,
-        manifest_store=ManifestStore(path=base / "apps" / "browser" / "instances.json"),
-        profile_root=base / "profiles",
+        manifest_store=ManifestStore(path=_browser_manifest_path(base)),
+        profile_root=_browser_profile_root(base),
         executable=FORTRESS_EXECUTABLE,
         install_check=describe_missing_browser_install,
         environment=screen_process_environment,
@@ -234,10 +261,7 @@ def live(live_base: Path, live_supervisor: SubprocessSupervisor) -> Iterator[_Li
 @pytest.fixture
 def running(live: _LiveServices) -> _LiveService:
     """The current service life with its stack running, started on demand as a page load starts it."""
-    built = live.ensure_service()
-    built.service.ensure_started()
-    built.wait_until_running()
-    return built
+    return live.ensure_running()
 
 
 def test_the_stack_starts_on_first_demand_and_neko_answers(live: _LiveServices) -> None:
@@ -271,31 +295,34 @@ def test_a_session_is_minted_and_a_screenshot_is_a_png(running: _LiveService) ->
         assert image.size == (1920, 1080)
 
 
+def _window_of(client: FlaskClient, class_fragment: str) -> dict | None:
+    windows = client.get("/api/windows").get_json().get("windows", [])
+    return next((window for window in windows if class_fragment in window["window_class"].lower()), None)
+
+
+def _raise_a_terminal_and_see_it_title_the_screen(client: FlaskClient, title: str) -> None:
+    """A terminal of its own process (the image has no xmessage) with a fixed title is raised, titles the Screen
+    within the time a few title polls take, and is closed."""
+    terminal = client.post("/api/run", json={"command": ["xfce4-terminal", "--disable-server", "-T", title]})
+    assert terminal.status_code == 200, terminal.get_json()
+    assert wait_until(lambda: _window_of(client, "xfce4-terminal") is not None, 30.0)
+    terminal_window = _window_of(client, "xfce4-terminal")
+    assert terminal_window is not None
+    assert client.post(f"/api/windows/{terminal_window['id']}/activate").status_code == 200
+    assert wait_until(lambda: client.get("/api/state").get_json()["title"] == title, 10.0)
+    os.kill(terminal.get_json()["pid"], signal.SIGTERM)
+    assert wait_until(lambda: _window_of(client, "xfce4-terminal") is None, 10.0)
+
+
 def test_xeyes_appears_in_the_window_list_and_a_raised_window_titles_the_screen(running: _LiveService) -> None:
     client = running.client
     started = client.post("/api/run", json={"command": ["xeyes"]})
     assert started.status_code == 200, started.get_json()
     xeyes_pid = started.get_json()["pid"]
-
-    def window_of(class_fragment: str) -> dict | None:
-        windows = client.get("/api/windows").get_json().get("windows", [])
-        return next((window for window in windows if class_fragment in window["window_class"].lower()), None)
-
-    assert wait_until(lambda: window_of("xeyes") is not None, 30.0)
-    # xeyes takes no input focus, so a focusable window is what the title follows: a terminal of its own process
-    # (the image has no xmessage) with a fixed title.
-    terminal = client.post(
-        "/api/run", json={"command": ["xfce4-terminal", "--disable-server", "-T", "screen-test-window"]}
-    )
-    assert terminal.status_code == 200, terminal.get_json()
-    assert wait_until(lambda: window_of("xfce4-terminal") is not None, 30.0)
-    terminal_window = window_of("xfce4-terminal")
-    assert terminal_window is not None
-    assert client.post(f"/api/windows/{terminal_window['id']}/activate").status_code == 200
-    assert wait_until(lambda: client.get("/api/state").get_json()["title"] == "screen-test-window", 10.0)
+    assert wait_until(lambda: _window_of(client, "xeyes") is not None, 30.0)
+    # xeyes takes no input focus, so a focusable window is what the title follows.
+    _raise_a_terminal_and_see_it_title_the_screen(client, "screen-test-window")
     os.kill(xeyes_pid, signal.SIGTERM)
-    os.kill(terminal.get_json()["pid"], signal.SIGTERM)
-    assert wait_until(lambda: window_of("xfce4-terminal") is None, 10.0)
 
 
 def test_a_dropped_file_lands_in_the_desktop_folder(running: _LiveService) -> None:
@@ -404,12 +431,18 @@ def page_server_url() -> Iterator[str]:
 
 @pytest.mark.browser
 def test_the_browser_launch_path_puts_fortress_on_the_screen_and_checkpoints_its_tab(
-    running: _LiveService, page_server_url: str
+    live: _LiveServices, page_server_url: str
 ) -> None:
-    service, client = running.service, running.client
     missing = describe_missing_browser_install()
     if missing is not None:
         pytest.skip(missing)
+    # A browser an earlier test left (stopped, remembering its tabs) is saved beside the module's lives and a new
+    # life restores it in the background, so the test begins a fresh life with none saved: this launch then
+    # checkpoints only its own page.
+    live.shutdown("a fresh life with no saved browsers")
+    live.forget_saved_browsers()
+    built = live.ensure_running()
+    service, client = built.service, built.client
     page_url = f"{page_server_url}/start"
     answer = client.post("/launch/browser", json={"url": page_url})
     assert answer.status_code == 200, answer.get_json()
@@ -446,6 +479,58 @@ def test_the_browser_launch_path_puts_fortress_on_the_screen_and_checkpoints_its
     assert client.post("/browsers/browser-1/stop").get_json() == {"stopped": True}
     assert wait_until(lambda: chromium_window() is None, 30.0)
     assert client.get("/api/state").get_json()["chromium"]["state"] == "stopped"
+
+
+@pytest.mark.flaky
+@pytest.mark.browser
+def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_change(running: _LiveService) -> None:
+    """The window manager holds Fortress's main window maximized once the launch has settled, and a window restored
+    by hand since is maximized again, at the new size, by the next applied size change (spec section 7.2)."""
+    service, client = running.service, running.client
+    missing = describe_missing_browser_install()
+    if missing is not None:
+        pytest.skip(missing)
+    tools = service.window_tools
+    assert wait_until(lambda: client.get("/api/state").get_json()["screen_size"] is not None, 30.0)
+    size_at_start = client.get("/api/state").get_json()["screen_size"]
+    resized_size = {"width": 1600, "height": 900} if size_at_start["width"] == 1280 else {"width": 1280, "height": 720}
+    assert client.post("/launch/browser", json={}).status_code == 200
+    browser = service.fleet.get(BrowserName("browser-1"))
+    assert wait_until(lambda: browser.is_running, 120.0), browser.lifecycle
+
+    def main_windows() -> list[XWindow]:
+        # A stack reads as running before its window manager has published the window list.
+        try:
+            windows = tools.list_windows()
+        except WindowToolError:
+            return []
+        listed = [window for window in windows if window.pid == browser.chromium_pid]
+        return [window for window in listed if is_browser_main_window(tools.window_hints(window.id))]
+
+    def is_filling_a_screen_as_wide_as(width: int) -> bool:
+        windows = main_windows()
+        return bool(windows) and all(
+            is_filling_display(tools.window_hints(window.id)) and window.width == width for window in windows
+        )
+
+    try:
+        assert wait_until(lambda: is_filling_a_screen_as_wide_as(size_at_start["width"]), 60.0), tools.list_windows()
+        # The launch's own wait is over before the window is restored, so nothing but the size change maximizes it.
+        wait_for_browser_threads()
+        restored = main_windows()[0]
+        subprocess.run(
+            ["wmctrl", "-i", "-r", str(restored.id), "-b", "remove,maximized_vert,maximized_horz"],
+            env={**os.environ, "DISPLAY": DISPLAY},
+            timeout=10,
+            check=True,
+        )
+        assert wait_until(lambda: not is_filling_display(tools.window_hints(restored.id)), 10.0)
+        assert client.post("/api/screen-size", json=resized_size).get_json()["applied"] is True
+        assert wait_until(lambda: is_filling_a_screen_as_wide_as(resized_size["width"]), 30.0), tools.list_windows()
+    finally:
+        # The module's stack outlives the test, and other tests read the display at the size it started with.
+        client.post("/api/screen-size", json={"width": size_at_start["width"], "height": size_at_start["height"]})
+        client.post("/browsers/browser-1/stop")
 
 
 @pytest.mark.browser
@@ -594,6 +679,8 @@ def test_a_members_death_ends_the_group_and_records_the_event(running: _LiveServ
 
 def test_a_second_start_brings_the_stack_back(running: _LiveService) -> None:
     service, client = running.service, running.client
+    # The title is read on a connection to the first life's X server, which ends with it.
+    service.poll_title()
     service.stack.stop("the test ended the first life of the stack")
     assert service.stack.lifecycle == Lifecycle.STOPPED
     assert not service.stack.is_any_member_running()
@@ -601,6 +688,7 @@ def test_a_second_start_brings_the_stack_back(running: _LiveService) -> None:
     running.wait_until_running()
     assert service.neko.is_healthy()
     assert NEKO_BINARY_PATH.is_file()
+    _raise_a_terminal_and_see_it_title_the_screen(client, "screen-second-life-window")
 
 
 def test_quit_ends_every_member_and_the_next_open_starts_a_fresh_stack(

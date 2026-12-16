@@ -1,1 +1,0 @@
-A click on "Connect some data" sends "Can you help me connect my data?" to the main chat, through `shell:start-with-text` (the chat app's "Send to main chat"), and the chat window comes forward showing that chat, in place of a card by the Imbue Studio title bar's Settings button. The entry can be clicked with or without Imbue Studio around the workspace.

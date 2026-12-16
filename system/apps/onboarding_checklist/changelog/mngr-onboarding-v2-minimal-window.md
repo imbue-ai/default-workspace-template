@@ -1,1 +1,0 @@
-The onboarding checklist declares `[window] title_bar = "compact", can_maximize = false`: a small panel with its icon and title at the left, minimize and close, and no way to maximize, snap, or go fullscreen. Its page is unchanged.

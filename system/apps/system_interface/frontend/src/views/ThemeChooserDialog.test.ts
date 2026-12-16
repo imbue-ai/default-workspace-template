@@ -3,7 +3,8 @@ import "../testing/dom";
 import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
 import m from "mithril";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appRecord, desktopRecord, themeCatalog, themeRecord } from "../testing/records";
+import { recordingFailureConnection, refusedWith } from "../testing/failures";
+import { desktopRecord, themeCatalog, themeRecord } from "../testing/records";
 import { MAKE_THEME_IN_CHAT_HINT, THEME_PREVIEW_ELSEWHERE_HINT, ThemeChooserDialog } from "./ThemeChooserDialog";
 import type { ThemeChooserDialogAttrs } from "./ThemeChooserDialog";
 
@@ -12,13 +13,16 @@ afterEach(unmountViews);
 function render(overrides: Partial<ThemeChooserDialogAttrs> = {}): ThemeChooserDialogAttrs {
   const attrs: ThemeChooserDialogAttrs = {
     desktop: desktopRecord("home", { name: "Home" }),
+    onFailure: vi.fn(),
     onSave: vi.fn(async () => undefined),
     onCancel: vi.fn(),
     onPreviewTheme: vi.fn(),
     isDesktopShown: true,
     onClearPreview: vi.fn(),
-    previewApp: null,
     onMakeTheme: null,
+    themesLoadError: null,
+    failureConnection: recordingFailureConnection(),
+    onRetryThemes: vi.fn(),
     themes: themeCatalog(
       themeRecord("mac-classic", { name: "Classic Mac" }),
       themeRecord("windows-2000", { name: "Windows 2000" }),
@@ -89,7 +93,8 @@ describe("ThemeChooserDialog", () => {
     const broken = document.querySelectorAll('[data-theme="broken"]');
     const brokenTile = broken[broken.length - 1] as HTMLButtonElement;
     expect(brokenTile.getAttribute("aria-disabled")).toBe("true");
-    expect(brokenTile.title).toBe("Unavailable: no icons");
+    expect(brokenTile.getAttribute("data-hover-tooltip")).toBe("Unavailable: no icons");
+    expect(brokenTile.getAttribute("data-hover-tooltip-tone")).toBe("danger");
     brokenTile.click();
     expect(brokenAttrs.onPreviewTheme).not.toHaveBeenCalled();
   });
@@ -141,13 +146,17 @@ describe("ThemeChooserDialog", () => {
     expect(card().querySelector("[data-theme-as-workspace-default]")).not.toBeNull();
   });
 
-  it("shows the shell's refusal of a save and lets the user try again", async () => {
-    const attrs = render({ onSave: vi.fn(async () => Promise.reject(new Error("themes are read-only here"))) });
+  it("hands a failed save to the shell to toast, draws nothing of it, and stays open to save again", async () => {
+    const refusal = refusedWith(500, null, "boom");
+    const attrs = render({ onSave: vi.fn(async () => Promise.reject(refusal)) });
     (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
     await settled();
-    expect(card().textContent).toContain("themes are read-only here");
-    expect((card().querySelector(".theme-chooser-save") as HTMLButtonElement).disabled).toBe(false);
-    expect(attrs.onSave).toHaveBeenCalledTimes(1);
+    expect(attrs.onFailure).toHaveBeenCalledWith("The theme couldn't be saved", refusal);
+    expect(card().querySelector("[role=alert], .see-details")).toBeNull();
+    expect(card().textContent).not.toContain("couldn't");
+    (card().querySelector(".theme-chooser-save") as HTMLButtonElement).click();
+    await settled();
+    expect(attrs.onSave).toHaveBeenCalledTimes(2);
   });
 
   it("Escape cancels", () => {
@@ -158,19 +167,30 @@ describe("ThemeChooserDialog", () => {
   });
 });
 
+describe("the dimming behind the dialog", () => {
+  it("is there until a theme is pressed, and stays away from then on", () => {
+    render();
+    const overlay = (): Element => document.querySelector(".modal-overlay") as Element;
+    expect(overlay().classList.contains("bg-scrim")).toBe(true);
+
+    (card().querySelector('[data-theme="mac-classic"]') as HTMLButtonElement).click();
+    m.redraw.sync();
+
+    expect(overlay().classList.contains("bg-scrim")).toBe(false);
+  });
+});
+
 describe("the tiles' pictures", () => {
-  it("draws the app's own icon for a theme that draws none of its own, and the theme's icon otherwise", () => {
-    const files = appRecord("files", {
-      icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect width="24" height="24" fill="#123456"/></svg>',
-    });
+  it("draws the workspace's mark for a built-in theme with no icons, a palette for an added one, and a theme's own icon otherwise", () => {
     render({
-      previewApp: files,
-      themes: themeCatalog(themeRecord("mac-classic", { name: "Classic Mac" })),
+      themes: themeCatalog(
+        themeRecord("mac-classic", { name: "Classic Mac" }),
+        themeRecord("mine", { source: "workspace", icons: null }),
+      ),
     });
 
-    expect(
-      card().querySelector('[data-theme="standard"] [data-theme-picture="standard"] rect')?.getAttribute("fill"),
-    ).toBe("#123456");
+    expect(card().querySelector('[data-theme="standard"] [data-theme-picture="mark"] svg')).not.toBeNull();
+    expect(card().querySelector('[data-theme="mine"] [data-theme-picture="palette"] svg')).not.toBeNull();
     expect(card().querySelector('[data-theme="mac-classic"] img')?.getAttribute("src")).toBe(
       "/api/themes/mac-classic/icons/files.png?v=rev-mac-classic",
     );

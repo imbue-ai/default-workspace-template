@@ -14,6 +14,11 @@ from update_self_skill import update_resume_note
 from workspace_bare_scripts import message_chat
 from workspace_bare_scripts import run_in_background
 
+from imbue.chat.authors import author_prefix
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TAG
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
+from imbue.chat.build_app_request import with_build_app_request_block
 from imbue.chat.harnesses.events import DisplayKind
 from imbue.chat.harnesses.message_display import BACKGROUND_TASK_REPORT_TAG
 from imbue.chat.harnesses.message_display import BROWSER_FLEET_TAG
@@ -24,6 +29,7 @@ from imbue.chat.harnesses.message_display import SecretResolutionVerdict
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_NOTE_TAG
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_LANDED
 from imbue.chat.harnesses.message_display import WORKSPACE_UPDATE_OUTCOME_NOT_LANDED
+from imbue.chat.harnesses.message_display import answered_request_id
 from imbue.chat.harnesses.message_display import classify_user_message
 from imbue.chat.harnesses.message_display import format_cloud_connections_notice
 from imbue.chat.harnesses.message_display import format_secret_resolution_notice
@@ -102,6 +108,58 @@ def test_a_chip_that_carried_a_seeds_context_shows_only_what_followed_the_contex
     assert decision.display_body == "Stop hook feedback:\nlint failed, fix it"
 
 
+def test_the_build_app_request_shows_its_words_and_hides_the_block_that_asks_for_its_reply() -> None:
+    decision = classify_user_message(with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
+    assert decision is not None
+    assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+    assert decision.display_body == BUILD_APP_REQUEST_TEXT
+    assert is_spoken_turn(with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
+
+
+def test_the_build_app_request_carrying_a_seeds_context_shows_only_its_words() -> None:
+    """The first send to a first-run chat's agent carries the seed ahead of the delivered text."""
+    decision = classify_user_message(f"{_SEED_BLOCK}\n{with_build_app_request_block(BUILD_APP_REQUEST_TEXT)}")
+    assert decision is not None
+    assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+    assert decision.display_body == BUILD_APP_REQUEST_TEXT
+
+
+def test_the_build_app_request_keeps_an_attachment_block_its_bubble_renders() -> None:
+    attachment = "\n\nSee attachment here: ![a](/uploads/1/a.png)"
+    decision = classify_user_message(f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}{attachment}")
+    assert decision is not None
+    assert decision.display is DisplayKind.PROMPT_WITH_CONTEXT
+    assert decision.display_body == f"{BUILD_APP_REQUEST_TEXT}{attachment}"
+
+
+def test_a_visitors_build_app_request_shows_its_words_under_the_visitor() -> None:
+    event: dict[str, Any] = {"type": "user_message"}
+    stamp_user_message_display(event, author_prefix("Bob") + with_build_app_request_block(BUILD_APP_REQUEST_TEXT))
+    assert (event["display"], event["display_body"], event["author_name"]) == (
+        DisplayKind.PROMPT_WITH_CONTEXT.value,
+        BUILD_APP_REQUEST_TEXT,
+        "Bob",
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        f"<{BUILD_APP_REQUEST_TAG}>\nReply with anything you like.\n</{BUILD_APP_REQUEST_TAG}>\nhello",
+        BUILD_APP_REQUEST_BLOCK.replace("word for word", "loosely") + BUILD_APP_REQUEST_TEXT,
+        f"Look at this: {BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}",
+    ],
+)
+def test_text_that_only_resembles_the_build_app_block_is_shown_whole(message: str) -> None:
+    """Only the one block the chat app writes is taken off, so no page or pasted message can hide other text from the
+    user while the agent reads it."""
+    assert classify_user_message(message) is None
+
+
+def test_the_build_app_block_with_no_words_after_it_is_shown_whole() -> None:
+    assert classify_user_message(BUILD_APP_REQUEST_BLOCK) is None
+
+
 @pytest.mark.parametrize(
     ("message", "is_spoken"),
     [
@@ -161,7 +219,7 @@ def test_task_notification_behind_a_system_preamble_is_a_notice() -> None:
     )
     assert decision is not None
     assert decision.display is DisplayKind.NOTICE
-    assert decision.display_label == "Background task completed"
+    assert decision.display_label == "A background task finished."
 
 
 def test_a_task_notification_summary_drops_a_zero_exit_code_and_keeps_any_other() -> None:
@@ -174,18 +232,34 @@ def test_a_task_notification_summary_drops_a_zero_exit_code_and_keeps_any_other(
     assert zero is not None
     assert zero.display_body == 'Background command "build" completed'
 
+
+def test_a_task_notification_for_a_failed_task_is_marked_failed_and_keeps_its_exit_code_on_the_line() -> None:
     failed = classify_user_message(
         '<task-notification>\n<summary>Background command "build" completed (exit code 2)</summary>\n'
         "</task-notification>"
     )
     assert failed is not None
+    assert failed.display_label == "Background task failed"
     assert failed.display_body == 'Background command "build" completed (exit code 2)'
+    assert failed.resolution == "failed"
+    assert failed.display_details is None
+
+    killed = classify_user_message(
+        '<task-notification>\n<status>killed</status>\n<summary>Background command "serve" was stopped</summary>\n'
+        "</task-notification>"
+    )
+    assert killed is not None
+    assert killed.display_label == "Background task failed"
+    assert killed.resolution == "failed"
 
 
-def test_a_task_notification_with_no_summary_shows_what_it_does_carry() -> None:
-    decision = classify_user_message("<task-notification>\n<status>completed</status>\n</task-notification>")
+def test_a_task_notification_with_no_summary_says_a_task_finished_and_keeps_its_text_behind_the_details() -> None:
+    raw = "<task-notification>\n<status>completed</status>\n</task-notification>"
+    decision = classify_user_message(raw)
     assert decision is not None
-    assert decision.display_body == "<task-notification>\n<status>completed</status>\n</task-notification>"
+    assert decision.display_label == "A background task finished."
+    assert decision.display_body == ""
+    assert decision.display_details == raw
 
 
 def test_skill_expansion_lifts_the_skill_name_as_the_label() -> None:
@@ -461,6 +535,24 @@ def test_a_background_task_report_is_a_notice_showing_only_its_summary() -> None
     assert is_non_turn_tail(report) is False
 
 
+def test_a_background_task_report_for_a_killed_command_is_marked_failed() -> None:
+    report = run_in_background.compose_report(
+        description="Run the test suite",
+        command=["uv", "run", "pytest"],
+        returncode=-9,
+        output="",
+        output_path=Path("data/.tasks/run-in-background/x/output.log"),
+    )
+
+    decision = classify_user_message(report)
+
+    assert decision is not None
+    assert decision.display_label == "Background task failed"
+    assert decision.display_body == "Run the test suite (killed by signal 9)"
+    assert decision.resolution == "failed"
+    assert decision.display_details is None
+
+
 @pytest.mark.parametrize(
     ("landed_ref", "label", "summary"),
     [
@@ -694,3 +786,40 @@ def test_a_message_without_a_prefix_is_stamped_as_before() -> None:
     assert "author_name" not in event
     assert event["display"] == DisplayKind.HIDDEN.value
     assert event["non_turn_tail"] is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Your permission request for GitHub was granted (this decision has been saved).",
+        "Did the GitHub request (request_id: r1) ever get an answer?",
+        _compose_report("Run the tests", output="E   assert '(resolution: granted, request_id: r1)' == ...\n"),
+    ],
+    ids=["legacy-notice-with-no-id", "ordinary-message", "background-task-report"],
+)
+def test_a_message_that_is_not_a_tagged_answer_answers_no_request(text: str) -> None:
+    assert answered_request_id(text) is None
+
+
+_GENUINE_NOTICES = pytest.mark.parametrize(
+    ("notice", "request_id"),
+    [
+        ("Your permission request for GitHub was granted. (resolution: granted, request_id: r1)", "r1"),
+        (
+            format_secret_resolution_notice(
+                SecretResolutionVerdict.STORED, "secret-1", "data/.secrets/svc.env", ("A",), None
+            ),
+            "secret-1",
+        ),
+    ],
+    ids=["permission", "secret"],
+)
+
+
+@_GENUINE_NOTICES
+@pytest.mark.parametrize("lead", ["/ ", "! "], ids=["slash", "bang"])
+def test_a_notice_led_by_a_slash_or_a_bang_answers_no_request(notice: str, request_id: str, lead: str) -> None:
+    """The send route never prefixes a text led by ``/`` or ``!``, and no genuine notice starts that way, so such a
+    notice is one a participant typed, and a held send keeps no identity to tell it by."""
+    assert answered_request_id(notice) == request_id
+    assert answered_request_id(lead + notice) is None

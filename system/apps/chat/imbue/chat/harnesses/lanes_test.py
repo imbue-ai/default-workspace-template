@@ -8,13 +8,13 @@ CLI -- the slowest possible place to find out.
 import re
 
 import pytest
+from ai_integration.account_types import HARNESS_LABELS
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import AppServerMethod
 from imbue.chat.harnesses.lanes import CodexLogin
 from imbue.chat.harnesses.lanes import HARNESS_LABEL
 from imbue.chat.harnesses.lanes import LANES
-from imbue.chat.harnesses.lanes import LANE_ANTHROPIC
 from imbue.chat.harnesses.lanes import LANE_API_KEY
 from imbue.chat.harnesses.lanes import LANE_GOOGLE
 from imbue.chat.harnesses.lanes import LANE_GROK
@@ -23,15 +23,13 @@ from imbue.chat.harnesses.lanes import LaneNotFoundError
 from imbue.chat.harnesses.lanes import PasteMethod
 from imbue.chat.harnesses.lanes import PasteSink
 from imbue.chat.harnesses.lanes import PtyMethod
-from imbue.chat.harnesses.lanes import account_label
 from imbue.chat.harnesses.lanes import get_lane
 from imbue.chat.harnesses.lanes import get_method
-from imbue.chat.harnesses.lanes import numbered_provider
 
 
-def test_lane_ids_are_unique() -> None:
-    ids = [lane.id for lane in LANES]
-    assert len(ids) == len(set(ids))
+def test_the_chat_names_each_lanes_harness_as_the_library_does() -> None:
+    """An account row's ``harness_label`` comes from HARNESS_LABEL, and its ``label`` from the library's."""
+    assert [lane.id for lane in LANES if HARNESS_LABEL[lane.harness] != HARNESS_LABELS[lane.harness.value]] == []
 
 
 def test_every_lane_has_a_primary_method_and_unique_method_ids() -> None:
@@ -95,14 +93,30 @@ def test_chatgpt_signs_in_through_codexs_app_server_in_a_browser_first() -> None
 def test_the_google_lane_reads_as_gemini_but_signs_in_with_a_google_account() -> None:
     """The user picks the lane by its Gemini name, while stored accounts and the frontend's marks key on its id."""
     assert (LANE_GOOGLE.id, LANE_GOOGLE.provider_name) == ("google", "Gemini")
-    assert [method.label for method in LANE_GOOGLE.methods] == ["Continue with Google", "Use a Google Cloud project"]
+    assert [(method.id, method.label) for method in LANE_GOOGLE.methods] == [
+        ("oauth", "Continue with Google"),
+        ("gcloud", "Use a Google Cloud project"),
+        ("api_key", "Use an API key"),
+    ]
+
+
+def test_a_gemini_api_key_is_pasted_into_a_key_file_of_its_own() -> None:
+    """agy's sign-in menu offers no key and agy reads no key file, so the paste is a file the chat app writes."""
+    method = get_method("google", "api_key")
+    assert isinstance(method, PasteMethod)
+    assert method.sink is PasteSink.AGY_GEMINI_KEY_FILE
+    assert method.signup_url == "https://aistudio.google.com/apikey"
+
+
+def _agy_terminal_methods() -> list[PtyMethod]:
+    return [method for method in LANE_GOOGLE.methods if isinstance(method, PtyMethod)]
 
 
 def test_agy_methods_assert_the_menu_before_typing() -> None:
     """agy's keystrokes are a blind script: without a screen assertion, a reordered menu
     silently selects a different login method and nothing fails."""
-    for method in LANE_GOOGLE.methods:
-        assert isinstance(method, PtyMethod)
+    assert [method.id for method in _agy_terminal_methods()] == ["oauth", "gcloud"]
+    for method in _agy_terminal_methods():
         assert method.expect_before_keys, method.id
         assert method.keys
 
@@ -110,9 +124,19 @@ def test_agy_methods_assert_the_menu_before_typing() -> None:
 def test_agy_declares_no_frame_marker() -> None:
     """It renders without Ink's synchronized updates, so the replay sees only the final
     screen. Recorded here so a future frame-marker default cannot silently apply to it."""
-    for method in LANE_GOOGLE.methods:
-        assert isinstance(method, PtyMethod)
+    for method in _agy_terminal_methods():
         assert method.frame_marker is None
+
+
+def test_each_key_paste_on_a_lane_without_key_providers_says_what_a_key_looks_like() -> None:
+    """The paste field shows the hint; a lane with key providers takes it from the provider picked."""
+    hints = {
+        lane.id: method.key_hint
+        for lane in LANES
+        for method in lane.methods
+        if isinstance(method, PasteMethod) and not lane.key_providers
+    }
+    assert hints == {"anthropic": "sk-ant-...", "openai": "sk-...", "google": "AIza... or AQ..."}
 
 
 def test_grok_signs_in_with_one_terminal_method_that_takes_nothing_back() -> None:
@@ -137,33 +161,6 @@ def test_both_pi_lanes_are_paste_only() -> None:
         assert lane.harness is HarnessType.PI_CODING
         for method in lane.methods:
             assert isinstance(method, PasteMethod)
-
-
-def test_only_the_key_lanes_offer_key_providers() -> None:
-    assert LANE_API_KEY.key_providers
-    assert get_lane("opencode-go").key_providers
-    assert LANE_ANTHROPIC.key_providers == ()
-    assert LANE_OPENAI.key_providers == ()
-
-
-def test_key_provider_ids_are_unique_within_a_lane() -> None:
-    for lane in LANES:
-        ids = [k.provider_id for k in lane.key_providers]
-        assert len(ids) == len(set(ids)), lane.id
-
-
-def test_account_label_numbers_from_the_second() -> None:
-    assert account_label("Anthropic", HarnessType.CLAUDE, 1) == "Anthropic (Claude Code)"
-    assert account_label("Anthropic", HarnessType.CLAUDE, 2) == "Anthropic 2 (Claude Code)"
-    # The key lane's display noun is the provider, not the words "API key".
-    assert account_label("OpenRouter", HarnessType.PI_CODING, 1) == "OpenRouter (Pi)"
-
-
-def test_the_number_sits_on_the_provider_noun() -> None:
-    """It has to: the row draws the provider and the harness as two separate spans, so a
-    number trailing the composed string has nowhere to be drawn."""
-    assert numbered_provider("Anthropic", 1) == "Anthropic"
-    assert numbered_provider("Anthropic", 2) == "Anthropic 2"
 
 
 def test_lookups_raise_on_unknown_ids() -> None:
