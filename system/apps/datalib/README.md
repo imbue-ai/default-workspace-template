@@ -146,8 +146,10 @@ it knows, and any other gets a `421`. `mngr forward` sends a loopback name; the
 share gateway passes on the share's own. `datalib-http` up to v0.62.0 knows
 `personal-imbue.com` alone of the content domains, so the launcher lists every
 tier's in `DATALIB_ALLOWED_HOSTS` (`ALLOWED_HOSTS` in
-`launch_datalib_http.py`). Until the pin reaches a release that answers any name
-to a request carrying the token, a new content domain needs adding there
+`launch_datalib_http.py`). From v0.63.0, the pinned release, it answers any name
+to a request carrying the token, so a new content domain needs no entry there.
+The list stays for a workspace still running an older `datalib-http`, which
+moves to the pin only when the skill's install script next runs
 (imbue-ai/mngr-internal#3983).
 
 ## Staying up with no window

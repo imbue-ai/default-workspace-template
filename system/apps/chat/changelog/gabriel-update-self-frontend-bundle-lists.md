@@ -1,1 +1,0 @@
-The chat bundle's build stamp now covers the `workspace_voice` dictation library it compiles in, so an update apply no longer accepts a chat bundle built before a dictation change as matching the merged source.

@@ -1,1 +1,0 @@
-A layout op that takes over half a second now logs a warning with how long it took and how much of that time was spent on CPU. Little CPU time means the op was waiting (on the shell's state lock, the disk, or a busy machine) rather than computing.

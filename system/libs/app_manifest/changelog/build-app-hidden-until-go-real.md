@@ -1,1 +1,0 @@
-`user_built_app_names` and `has_user_built_app` now say that a new app built through `build-app` is left out until it goes real, since its manifest declares it `internal` until then (it used to be left out only while its sketch's frame was up).
