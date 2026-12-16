@@ -173,7 +173,12 @@ class GrokRunner(FrozenModel, HarnessRunner):
             work_dir.mkdir()
             account_config = completion.account_dir / CONFIG_FILENAME
             if account_config.is_file():
-                shutil.copyfile(account_config, grok_home / CONFIG_FILENAME)
+                try:
+                    shutil.copyfile(account_config, grok_home / CONFIG_FILENAME)
+                except OSError as e:
+                    raise ProviderCallError(
+                        f"could not copy the account's grok config: {e}"
+                    ) from e
             try:
                 finished = run_in_own_process_group(
                     grok_completion_argv(completion.system),

@@ -150,6 +150,29 @@ def test_a_named_model_is_refused_without_running_grok(
     assert not launched_path.exists()
 
 
+def test_an_account_config_that_cannot_be_read_raises_a_provider_error_without_running_grok(
+    tmp_path: Path, stub_bin_dir: Path
+) -> None:
+    launched_path = tmp_path / "launched"
+    write_stub_executable(
+        stub_bin_dir,
+        "grok",
+        f"import pathlib\npathlib.Path({str(launched_path)!r}).touch()\n",
+    )
+    account_dir = tmp_path / "account"
+    account_dir.mkdir()
+    config = account_dir / "config.toml"
+    config.write_text('[models]\ndefault = "grok-build"\n')
+    config.chmod(0)
+    try:
+        with pytest.raises(ProviderCallError, match="could not copy the account's grok config"):
+            _complete(account_dir)
+    finally:
+        config.chmod(0o600)
+
+    assert not launched_path.exists()
+
+
 def test_a_result_that_ended_its_turn_is_the_answer() -> None:
     assert parse_grok_print_result(_SUCCESS_RESULT).text == "Rome trip"
 
