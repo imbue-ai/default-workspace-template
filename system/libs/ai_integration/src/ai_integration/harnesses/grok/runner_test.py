@@ -165,7 +165,9 @@ def test_an_account_config_that_cannot_be_read_raises_a_provider_error_without_r
     config.write_text('[models]\ndefault = "grok-build"\n')
     config.chmod(0)
     try:
-        with pytest.raises(ProviderCallError, match="could not copy the account's grok config"):
+        with pytest.raises(
+            ProviderCallError, match="could not copy the account's grok config"
+        ):
             _complete(account_dir)
     finally:
         config.chmod(0o600)

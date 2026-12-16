@@ -543,7 +543,9 @@ def test_a_launch_bound_to_an_account_not_on_a_usable_key_is_unchanged(
     never a failed launch), and for every harness but agy."""
     account_dir, agent_home = _agent_home_bound_to_an_account(tmp_path)
     if key_file_bytes is not None:
-        (account_dir / agy_runner.AGY_GEMINI_API_KEY_FILENAME).write_bytes(key_file_bytes)
+        (account_dir / agy_runner.AGY_GEMINI_API_KEY_FILENAME).write_bytes(
+            key_file_bytes
+        )
     if has_sign_in:
         write_agy_sign_in(account_dir)
 
@@ -629,7 +631,9 @@ def test_agy_on_a_key_whose_endpoint_cannot_be_read_launches_with_a_warning(
 def test_the_wrappers_gemini_api_key_constants_match_ai_integrations() -> None:
     """The wrapper runs under a plain python3 and cannot import ai_integration, so
     it keeps its own copies of the names agy's key launch depends on."""
-    assert wrapper._AGY_GEMINI_API_KEY_FILENAME == agy_runner.AGY_GEMINI_API_KEY_FILENAME
+    assert (
+        wrapper._AGY_GEMINI_API_KEY_FILENAME == agy_runner.AGY_GEMINI_API_KEY_FILENAME
+    )
     assert wrapper._GEMINI_API_KEY_ENV_VAR == agy_runner.GEMINI_API_KEY_ENV_VAR
     assert (
         wrapper._AGY_GEMINI_BASE_URL_FILENAME == agy_runner.AGY_GEMINI_BASE_URL_FILENAME
