@@ -240,6 +240,18 @@ describe("wearing the theme", () => {
     expect(drawnBody(root)?.fill).toBe("rgb(1, 2, 3)");
   });
 
+  it("paints in the page's ink once it is back from not being rendered, when no transition said it changed", async () => {
+    const reportWidth = layOutAt();
+    const root = render({ size: 100 });
+    reportWidth(100);
+    await runFrames(2);
+    reportWidth(0);
+    // A theme changed while nothing was rendered starts no transition.
+    (root.querySelector("[data-character-body]") as HTMLElement).style.color = "rgb(7, 8, 9)";
+    reportWidth(100);
+    expect(drawnBody(root)?.fill).toBe("rgb(7, 8, 9)");
+  });
+
   it("takes the hard edge a one-bit theme asks for, as the browser reports it", () => {
     const root = render();
     const canvases = {

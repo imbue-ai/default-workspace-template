@@ -213,11 +213,13 @@ export function ImbueCharacter(): m.Component<ImbueCharacterAttrs> {
       painter.setInk(readInk(canvasesOf(root)));
       // Sized by what the observer reports, which comes before the first frame is shown, and is the laid-out width
       // rather than the drawn one: a transform that scales it (a flight, the chat's welcome) is the compositor's to
-      // apply to the canvases as they are.
+      // apply to the canvases as they are. The ink is read again too: no transition reports a theme that changed
+      // while it was not rendered (display: none), and coming back from that is a change of width.
       resizeObserver = new ResizeObserver((entries) => {
         const width = entries[entries.length - 1].contentRect.width;
         if (width === boxPx) return;
         boxPx = width;
+        painter?.setInk(readInk(canvasesOf(root)));
         fit();
       });
       resizeObserver.observe(root);
