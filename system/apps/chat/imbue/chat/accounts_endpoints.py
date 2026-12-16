@@ -286,11 +286,14 @@ def _report_first_run_provider_step(is_done: bool) -> None:
 
 def note_first_run_provider_step_shown() -> Response:
     """``POST /api/first-run/provider-step/shown``: the first run's provider page is on the owner's screen. Nothing
-    is recorded once the page is no longer owed, so a stale tab reports no page nobody is shown."""
+    is recorded once the page is no longer owed, so a stale tab reports no page nobody is shown. A provider already
+    connected when the page first reports itself was not picked on it, so the step ends here as the page's own read
+    of the accounts would end it, whichever of the two arrives first."""
     refusal = forbid_unless_owner()
     if refusal is not None:
         return refusal
-    if get_state().agent_manager.note_first_run_provider_step_shown():
+    agent_manager = get_state().agent_manager
+    if agent_manager.settle_first_run_provider_step() and agent_manager.note_first_run_provider_step_shown():
         _report_first_run_provider_step(is_done=False)
     return model_response(OkResponse())
 

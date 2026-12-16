@@ -376,6 +376,24 @@ def test_a_provider_connected_before_the_first_runs_provider_page_was_shown_ends
     assert agent_manager.is_first_run_provider_step_pending() is False
 
 
+def test_the_first_runs_provider_page_reporting_itself_shown_after_a_provider_was_connected_ends_the_step(
+    tmp_path: Path,
+) -> None:
+    """The page's report that it is shown can arrive before its read of the accounts: a provider connected before
+    either ends the step all the same, and no page is reported shown."""
+    shell = FakeShell()
+    agent_manager = _known_agent_manager(tmp_path)
+    state = build_test_state(agent_manager=agent_manager, auth_flows=_signed_in_service(tmp_path), shell=shell)
+    agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+    with _client_for(state) as client:
+        _paste_key(client, "opencode-go", "sk-opencode-go")
+        assert client.post("/api/first-run/provider-step/shown?client_id=client-1").status_code == 200
+
+        assert client.get("/api/accounts").get_json()["is_first_run_provider_step_pending"] is False
+    assert agent_manager.is_first_run_provider_step_pending() is False
+    assert shell.provider_activities == []
+
+
 def _reporting_service(tmp_path: Path, shell: FakeShell) -> AuthFlowService:
     """A signed-in service wired to report each committed account to ``shell``, as the production state wires it."""
     return AuthFlowService.create(
