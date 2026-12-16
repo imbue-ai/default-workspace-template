@@ -19,6 +19,7 @@ which that item could go by itself or the condition that ends it.
 - The history rewrite and shallow clones
 - A system Python older than 3.12
 - Sending the worker a message without `message_chat.py`
+- Workers launched before the chat-id stamps
 - Consuming a report by hand
 - Apps built before `stop_when_no_windows`
 - The first apply that lands the recovery machinery
@@ -89,8 +90,8 @@ workspace runs a system Python older than 3.12.
 ## Sending the worker a message without `message_chat.py`
 
 `applying-the-update.md` ("Messaging the worker") sends through the chat
-app's `system/scripts/message_chat.py`, addressed by the `worker_agent_id`
-the launcher stamps into the task file, and `question-gates.md` answers a
+app's `system/scripts/message_chat.py`, addressed by the worker id the
+launcher stamps into the task file, and `question-gates.md` answers a
 gate with `create_worker.py reply`. A workspace from before minds-v0.6.1 has
 none of the three. Send with `mngr message`, which also starts a worker that
 stopped, with `MESSAGE` set to the message or to the reply:
@@ -107,6 +108,22 @@ handles a failed send.
 CLEANUP: remove this section, its pointers in `applying-the-update.md` and
 `question-gates.md`, and the `mngr message` fallback in
 `python/update_self_skill/run_in_background.py` at a floor of minds-v0.6.1.
+
+## Workers launched before the chat-id stamps
+
+A worker launched before `launch` stamped chat ids, the update's own worker on
+the first pass across that change included, has `worker_agent_id` in its task
+file instead of `worker_chat_id`, a `lead_agent` that names the launching agent
+rather than its chat, and no `lead_agent_id` label (nor that field, unless its
+task file's author wrote it, as `launching-the-worker.md` does). The commands
+and code that read these fall back to the older fields, so nothing here is done
+by hand.
+
+CLEANUP: once the floor reaches the first release that ships those stamps and
+no workspace keeps a worker from before them, remove this section, the
+`worker_agent_id` pattern from the `WORKER_ID` commands, the
+`${LEAD_AGENT_ID:-$LEAD_AGENT}` fallbacks, and the code marked `CLEANUP` for
+`worker_agent_id` and older `lead_agent` labels.
 
 ## Consuming a report by hand
 
