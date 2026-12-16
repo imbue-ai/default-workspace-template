@@ -406,7 +406,9 @@ def render_caddyfile(
     compression = render_compression(indent="    ")
     error_hardening_headers = _render_hardening_headers(indent="        ")
     site_origin_isolation = render_origin_isolation(apps, workspace_domain, "isolated_origin", indent="    ")
-    error_origin_isolation = render_origin_isolation(apps, workspace_domain, "isolated_origin_error", indent="        ")
+    error_origin_isolation = render_origin_isolation(
+        apps, workspace_domain, "isolated_origin_error", indent="        "
+    )
 
     service_blocks = [render_service_route(app, workspace_domain) for app in sorted(apps, key=_name_of)]
 
