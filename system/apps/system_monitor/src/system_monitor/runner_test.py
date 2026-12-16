@@ -302,8 +302,12 @@ def test_the_apps_endpoint_lists_the_users_apps_with_their_memory_and_disk(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(runner, "supervised_pids", lambda: {"book-tracker": 7})
     usage = [{"id": "apps", "items": [{"name": "Book Tracker", "bytes": 300}]}]
-    monkeypatch.setattr(runner, "SNAPSHOT", stats.SharedSnapshot(lambda: {"usage": usage}))
-    monkeypatch.setattr(runner, "APP_DISK", stats.SharedSnapshot(lambda: {"book-tracker": 4096}))
+    monkeypatch.setattr(
+        runner, "SNAPSHOT", stats.SharedSnapshot(lambda: {"usage": usage})
+    )
+    monkeypatch.setattr(
+        runner, "APP_DISK", stats.SharedSnapshot(lambda: {"book-tracker": 4096})
+    )
 
     response = client.get("/api/apps")
 

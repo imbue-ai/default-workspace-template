@@ -31,7 +31,9 @@ def package_of(repo_root: Path, name: str) -> str | None:
         return None
 
 
-def user_app_rows(repo_root: Path, registry_rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+def user_app_rows(
+    repo_root: Path, registry_rows: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
     """The registry rows of the apps the user built or installed (of the user priority, with a record), by display
     name."""
     rows = [
@@ -41,7 +43,9 @@ def user_app_rows(repo_root: Path, registry_rows: Sequence[Mapping[str, Any]]) -
         and row.get("name")
         and package_of(repo_root, str(row["name"])) is not None
     ]
-    return sorted(rows, key=lambda row: str(row.get("display_name") or row["name"]).lower())
+    return sorted(
+        rows, key=lambda row: str(row.get("display_name") or row["name"]).lower()
+    )
 
 
 def memory_by_display_name(usage: Sequence[Mapping[str, Any]]) -> dict[str, int]:
@@ -55,7 +59,9 @@ def memory_by_display_name(usage: Sequence[Mapping[str, Any]]) -> dict[str, int]
 
 
 def measure_disk(
-    repo_root: Path, rows: Sequence[Mapping[str, Any]], measure: disk.Measure = disk.du_bytes
+    repo_root: Path,
+    rows: Sequence[Mapping[str, Any]],
+    measure: disk.Measure = disk.du_bytes,
 ) -> dict[str, int | None]:
     """App name -> what its folder and its stored data take, from one walk; None for each when the walk failed."""
     paths_by_name: dict[str, list[Path]] = {}
@@ -70,7 +76,8 @@ def measure_disk(
     if measured is None:
         return {name: None for name in paths_by_name}
     return {
-        name: sum(measured.by_path.get(path, 0) for path in paths) for name, paths in paths_by_name.items()
+        name: sum(measured.by_path.get(path, 0) for path in paths)
+        for name, paths in paths_by_name.items()
     }
 
 
