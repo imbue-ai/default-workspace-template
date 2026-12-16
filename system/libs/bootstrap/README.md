@@ -65,7 +65,12 @@ service.
    (`system/services/share_gateway/README.md`, "The machine origin"). The row
    is written through `app_registration.forward_port.register_machine_origin`,
    the one writer of a name no app may register.
-6. **Launch supervisord** - `exec supervisord -n -c system/supervisord.conf`. Running
+6. **The memory index** - on every boot, writes `data/memories/MEMORY.md` when
+   the workspace has none: one line for the folder's README, which is what
+   Claude Code writes when it starts there without an index. Chats on every
+   harness read the index before their first reply, and only Claude Code makes
+   one for itself. An index that exists is left as it is.
+7. **Launch supervisord** - `exec supervisord -n -c system/supervisord.conf`. Running
    via `exec` keeps the bootstrap tmux window alive as supervisord and lets the
    supervised services inherit this shell's already-sourced agent environment.
    That environment gets the workspace venv activated (`.venv/bin` first on
