@@ -1,5 +1,6 @@
 import shutil
 import stat
+import threading
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from workspace_backup_setup.env_files import (
 )
 from workspace_backup_setup.program import (
     CREDENTIALS_CHECK_INTERVAL_SECONDS,
+    FULL_PASS_INTERVAL_SECONDS,
     BackupSetupProgram,
     _run_pass_and_log,
 )
@@ -29,6 +31,7 @@ from workspace_backup_setup.state import (
     read_backup_credentials,
     read_backup_state,
     read_setup_record,
+    setup_lock,
     write_setup_record,
 )
 from workspace_backup_setup.testing import (
@@ -134,6 +137,19 @@ def _set_up_imbue_cloud(workspace: _Workspace, token: str) -> BackupSetupProgram
     program.run_pass()
     assert workspace.state().setup.state is BackupSetupState.READY
     return program
+
+
+def _is_a_full_pass(program: BackupSetupProgram, workspace: _Workspace) -> bool:
+    """Run one pass while the setup lock is held: a full pass reads the record under that lock, so it waits for it,
+    and a quiet one finishes without it."""
+    with setup_lock(workspace.root):
+        pass_thread = threading.Thread(target=program.run_pass)
+        pass_thread.start()
+        pass_thread.join(timeout=1.0)
+        is_waiting = pass_thread.is_alive()
+    pass_thread.join(timeout=5.0)
+    assert not pass_thread.is_alive()
+    return is_waiting
 
 
 @needs_restic
@@ -954,6 +970,48 @@ def test_the_setup_waits_while_someone_else_holds_the_backup_lease(
     program.run_pass()
     assert workspace.state().setup.state is BackupSetupState.READY
     assert workspace.state().lease is None
+
+
+def test_a_pass_with_nothing_due_and_no_file_changed_reads_nothing_until_a_full_pass_is_due(
+    workspace: _Workspace, fake_restic_control: Path
+) -> None:
+    program = _set_up_imbue_cloud(workspace, "token-a")
+    # The pass after the setup reads the files the setup wrote, and finds nothing due.
+    program.run_pass()
+
+    assert not _is_a_full_pass(program, workspace)
+
+    workspace.clock.advance(FULL_PASS_INTERVAL_SECONDS)
+    assert _is_a_full_pass(program, workspace)
+    assert workspace.state().setup.state is BackupSetupState.READY
+
+
+def test_a_clock_set_back_past_the_last_full_pass_reads_everything_again(
+    workspace: _Workspace, fake_restic_control: Path
+) -> None:
+    program = _set_up_imbue_cloud(workspace, "token-a")
+    program.run_pass()
+
+    workspace.clock.advance(-1.0)
+    assert _is_a_full_pass(program, workspace)
+
+
+def test_a_restic_env_rewritten_in_place_after_a_quiet_pass_is_taken_at_the_next_pass(
+    workspace: _Workspace, fake_restic_control: Path
+) -> None:
+    program = _set_up_imbue_cloud(workspace, "token-a")
+    program.run_pass()
+    program.run_pass()
+
+    workspace.restic_env.write_text(_DESKTOP_RESTIC_ENV)
+    program.run_pass()
+
+    record = read_setup_record(workspace.root)
+    assert (record.state, record.installed_digest) == (
+        BackupSetupState.READY,
+        env_digest(_DESKTOP_RESTIC_ENV),
+    )
+    assert record.request_id.startswith("taken-")
 
 
 def test_storage_kept_for_the_hourly_check_is_tried_as_soon_as_the_backup_lease_is_given_back(

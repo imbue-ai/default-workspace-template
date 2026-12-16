@@ -293,7 +293,8 @@ class AutoOpenReactor(MutableModel):
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            self._wake.wait(timeout=FLUSH_INTERVAL_SECONDS)
+            # A chat newly owed its open sets the wake, so with nothing owed there is nothing to wait out.
+            self._wake.wait(timeout=FLUSH_INTERVAL_SECONDS if self.pending_chat_ids() else None)
             self._wake.clear()
             if self._stop.is_set():
                 return
