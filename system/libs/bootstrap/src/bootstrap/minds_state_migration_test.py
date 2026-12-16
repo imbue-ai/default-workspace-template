@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ import pytest
 
 from bootstrap.minds_state_migration import (
     ACCOUNTS_ROOT_ENV_VAR,
+    MIGRATED_LEGACY_DIRNAME,
     REPLACED_STATE_DIRNAME,
     STAGING_DIRNAME,
     migrate_legacy_minds_state,
@@ -116,6 +118,30 @@ def test_a_leftover_staging_copy_does_not_block_the_migration(
     assert sorted(entry.name for entry in (current_home / ".minds" / "accounts").iterdir()) == sorted(
         [account_id, "index.json"]
     )
+
+
+@pytest.mark.parametrize("is_symlink_made", [False, True])
+def test_a_run_that_died_after_moving_the_legacy_store_aside_is_finished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_symlink_made: bool
+) -> None:
+    monkeypatch.delenv(ACCOUNTS_ROOT_ENV_VAR, raising=False)
+    legacy_home, current_home = _homes(tmp_path)
+    account_id = _make_legacy_store(legacy_home)
+    assert migrate_legacy_minds_state(legacy_home, current_home) is True
+    # Recreate the state the run leaves between moving the legacy store aside and deleting it.
+    legacy_state_dir = legacy_home / ".minds"
+    legacy_state_dir.unlink()
+    shutil.copytree(current_home / ".minds", legacy_home / MIGRATED_LEGACY_DIRNAME)
+    if is_symlink_made:
+        legacy_state_dir.symlink_to(current_home / ".minds", target_is_directory=True)
+
+    assert migrate_legacy_minds_state(legacy_home, current_home) is False
+
+    assert legacy_state_dir.is_symlink()
+    assert os.path.samefile(
+        legacy_state_dir / "accounts" / account_id, current_home / ".minds" / "accounts" / account_id
+    )
+    assert sorted(entry.name for entry in legacy_home.iterdir()) == [".minds"]
 
 
 @pytest.mark.parametrize("is_legacy_store_present", [False, True])
