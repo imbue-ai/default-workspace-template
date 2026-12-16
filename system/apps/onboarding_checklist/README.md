@@ -17,9 +17,9 @@ is opened, for a browser that has not placed it yet (`title_bar = "compact"`,
 `can_maximize = false`, `fits_content_height = true`, `opens_at = "bottom_left"`,
 `open_width = 260`, `open_height = 220`).
 
-The desktop opens it the first time the workspace's agent goes to work, once
-per workspace, and again as the tour ends, by sending the message
-`onboarding:show-checklist`, which the manifest registers
+The desktop opens it by itself once the workspace's agent has worked for 15
+seconds without a break, once per workspace, and again as the tour ends, by
+sending the message `onboarding:show-checklist`, which the manifest registers
 (`[[message_handlers]]`), so the shell never names the app. One already open
 is raised where the person has placed it and reloaded (`reload_when_raised`),
 so the tour's item shows done as the tour ends. The page that loads then pops

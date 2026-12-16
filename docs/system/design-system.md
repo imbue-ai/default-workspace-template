@@ -131,6 +131,8 @@ The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls a
 The files are Imbue's, at imbue.com's fixed `/fonts/` addresses; the shell fetches them into `data/.state/fonts/`
 when it starts, and every app serves them from there at its own origin, at `/_static/fonts/` (`workspace_themes.fonts`).
 A face that cannot be had falls back to the system's.
+Caslon Ionic, the brand's display face, is fetched and served the same way, outside the roles: the first run's
+provider page sets its title in it, at 28/34 in the regular weight, as Imbue Studio's own first-run pages do.
 
 ## Colour
 

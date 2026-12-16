@@ -53,6 +53,7 @@ from imbue.chat.suggestions import MAX_SUGGESTION_COUNT
 from imbue.chat.suggestions import MAX_SUGGESTION_LABEL_LENGTH
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
+from imbue.chat.worker_labels import AGENT_CREATED_LABEL_KEY
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
@@ -72,8 +73,6 @@ SUGGESTION_THINKING_TOKEN_ALLOWANCE: Final[int] = 20_000
 # How long one model may take over a set: that much thinking can outlast a minute.
 SUGGESTION_COMPLETION_TIMEOUT_SECONDS: Final[float] = 120.0
 
-# The label an agent carries when another agent started it: a helper nobody talks to.
-_AGENT_CREATED_LABEL: Final[str] = "agent_created"
 # The user messages that are no part of the conversation's flow: the page draws nothing at their place, so a reply
 # they follow is still the chat's last word.
 _UNSEEN_USER_MESSAGE_DISPLAYS: Final[frozenset[str]] = frozenset(
@@ -277,7 +276,7 @@ def reason_chat_awaits_no_reply(snapshot: ChatSnapshot | None) -> str | None:
         return "it is not a chat the app lists"
     if snapshot.kind is ChatKind.ROOM:
         return "it is a room"
-    if snapshot.labels.get(_AGENT_CREATED_LABEL) == "true":
+    if snapshot.labels.get(AGENT_CREATED_LABEL_KEY) == "true":
         return "an agent started it"
     if snapshot.status is not ChatStatus.IDLE or snapshot.handoff is not None:
         return f"it is {snapshot.status}, not waiting on its user"
