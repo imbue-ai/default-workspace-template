@@ -55,3 +55,11 @@ def with_build_app_request_block(message: str) -> str:
     if message.strip() != BUILD_APP_REQUEST_TEXT:
         return message
     return f"{BUILD_APP_REQUEST_BLOCK}{message}"
+
+
+@pure
+def without_build_app_request_block(text: str) -> str:
+    """Delivered text handed back to a composer (a Stop's queue, a switch's or a cancel's confirming message) as the
+    user wrote it: every copy of the block taken off, since it is the app's note to the agent, not the user's
+    words."""
+    return text.replace(BUILD_APP_REQUEST_BLOCK, "")

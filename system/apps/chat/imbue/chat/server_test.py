@@ -8951,6 +8951,32 @@ def test_a_build_app_request_held_for_a_chat_being_created_is_listed_as_its_word
     ]
 
 
+def test_stop_hands_a_held_build_app_request_back_to_the_composer_as_its_words() -> None:
+    """The agent would have been handed the block; the composer gets the words the user sent."""
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    _manager, client = _creating_chat_and_client(chat_id)
+    client.post(f"/api/chats/{chat_id}/message", json={"message": "first", "message_id": "m-1"})
+    client.post(f"/api/chats/{chat_id}/message", json={"message": BUILD_APP_REQUEST_TEXT, "message_id": "m-2"})
+
+    response = client.post(f"/api/chats/{chat_id}/drain-to-composer")
+
+    assert response.get_json() == {"block": f"first\n{BUILD_APP_REQUEST_TEXT}"}
+
+
+def test_stop_hands_a_queued_build_app_request_back_to_the_composer_as_its_words(tmp_path: Path) -> None:
+    agent_id = "codex-agent-11"
+    agent_info = _model_agent_info(agent_id, tmp_path, harness=HarnessType.CODEX)
+    ledger = _FakeCodexLedger(interrupt_block=f"fix the header\n{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}")
+    client = _codex_client(agent_info)
+    with (
+        patch("imbue.chat.server._find_active_agent", return_value=agent_info),
+        patch.object(AgentManager, "get_or_create_session", return_value=_codex_session_over(ledger)),
+    ):
+        response = client.post(f"/api/chats/{agent_id}/drain-to-composer")
+
+    assert response.get_json()["block"] == f"fix the header\n{BUILD_APP_REQUEST_TEXT}"
+
+
 def test_a_visitors_send_to_a_chat_the_app_does_not_know_is_refused_with_nothing_written(app: Flask) -> None:
     """The annotation is a file under the chat's folder, so it is written only once the chat is known to exist
     (the multiplayer spec, section 5.1): a send to an id of the right shape that names no chat, and one to an id of

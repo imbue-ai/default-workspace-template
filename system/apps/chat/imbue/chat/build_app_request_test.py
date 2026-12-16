@@ -7,6 +7,7 @@ from imbue.chat.build_app_request import BUILD_APP_REPLY
 from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
 from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
 from imbue.chat.build_app_request import with_build_app_request_block
+from imbue.chat.build_app_request import without_build_app_request_block
 
 _REPO_ROOT = Path(__file__).parents[5]
 _ONBOARDING_POINTERS = _REPO_ROOT / "system" / "libs" / "workspace_ui" / "src" / "onboarding_pointers.ts"
@@ -37,6 +38,15 @@ def test_the_request_typed_with_space_around_it_counts_as_the_request() -> None:
 )
 def test_any_other_message_is_handed_over_as_it_is(message: str) -> None:
     assert with_build_app_request_block(message) == message
+
+
+def test_text_handed_back_to_a_composer_loses_every_block_and_keeps_the_rest() -> None:
+    delivered = with_build_app_request_block(BUILD_APP_REQUEST_TEXT)
+
+    assert without_build_app_request_block(f"first\n{delivered}\n[from: bob] {delivered}") == (
+        f"first\n{BUILD_APP_REQUEST_TEXT}\n[from: bob] {BUILD_APP_REQUEST_TEXT}"
+    )
+    assert without_build_app_request_block("Reply with anything.\nhello") == "Reply with anything.\nhello"
 
 
 def test_the_checklist_sends_the_words_the_chat_app_answers() -> None:
