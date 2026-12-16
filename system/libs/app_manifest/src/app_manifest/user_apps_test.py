@@ -90,7 +90,7 @@ def test_the_user_built_apps_the_registry_holds_are_named_in_order_and_no_other_
 
 
 def test_an_app_still_framed_as_a_mock_does_not_count(repo_root: Path) -> None:
-    # While the mock frame is up the app's own row is internal, and the frame's row belongs to no package.
+    # Until the app goes real its manifest keeps its own row internal, and the frame's row belongs to no package.
     framed = _TEMPLATE_ROWS + _row("todo-list", "internal = true\n") + _row("todo-list-sketch")
 
     assert not has_user_built_app(repo_root, _registry(repo_root, framed))

@@ -39,9 +39,11 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one). The shortcut of an app
-  that is internal at the moment (a UI sketch's app while its frame is up) is
-  not drawn, and is drawn again once the app is an ordinary one.
+  when it has none) or `new` mode (always open one). An internal app gets no
+  shortcut, and a shortcut a desktop already holds of an app that is internal
+  at the moment is not drawn, and is drawn again once the app is an ordinary
+  one. A new app built through `build-app` is internal until it goes real, so
+  its shortcut is added then.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -197,7 +199,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   tour's own begin below waits for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
-  the tour has never run. A tour on screen stays there whatever the agent
+  the tour has never run; only an older build's welcome offered that pick, so
+  today the tour runs from the checklist or the launcher. A tour on screen stays there whatever the agent
   does: the person taking it ends it, with Done or Exit.
   An agent is at work while the avatar's status says so or a page the shell
   frames does (`frontend/src/model/agentWorking.ts`): the status follows

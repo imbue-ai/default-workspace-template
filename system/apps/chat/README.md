@@ -484,7 +484,8 @@ shows as a notice (`account_switch_note.py`). The agent, its transcript, its tk 
 picked, its model settings stay; the record's `rebind` entry carries the state
 through a restart of the app, and a rebind on a one-agent chat drops the record
 again when it completes. There is no cancel (the agent restarts as soon as the
-armed switch's next message carries it out); a failed start or a model pick the
+switch is carried out: by the armed switch's next message, or, from a failed
+turn's card, once the account is picked); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
@@ -1056,8 +1057,8 @@ on one.
 A new workspace's first chat opens on the chat app's own words, `FIRST_RUN_WELCOME`
 (the agent introducing itself, what Studio is for, and "**How do you want to start?**"). Opening it owes the
 workspace's owner the provider page (`first_run.py`), and writes the chat's start suggestions
-(below), "Describe what you want to make", "Get ideas for what to make" and "See what Studio can
-do", under the last seeded turn, with the step its first conversation stands at (the tree,
+(below), "Describe what you want to make", "See what others have made" and "Learn about Studio",
+under the last seeded turn, with the step its first conversation stands at (the tree,
 below). The turn a handover brings follows the welcome, so the suggestions sit under it. A first-run
 chat with a first message is not launched for it while the provider page is owed, whatever is signed in: the
 launch the owner's leaving that page makes (below) sends it, or the sign-in's when they left with nothing connected.
@@ -1093,8 +1094,9 @@ types, and that first send carries the welcome (a seed's `first_message` is the 
 launch sends, as above). For this chat the context block also says that
 this is the user's first conversation in a new workspace and that the agent reads
 `.agents/skills/first-run-onboarding/SKILL.md` before replying; the skill holds the reply to each
-start suggestion word for word, the questions and idea lists that follow "Get ideas for what to
-make", and has the agent treat anything else as an ordinary request. The chat is marked as the
+start suggestion word for word ("See what others have made" also has the agent open the Showcase
+app, and "Learn about Studio" opens nothing), and has the agent treat anything else as an ordinary
+request. The chat is marked as the
 first run's by a file beside its seed, `first_run_context.txt`, of which only the presence is read.
 Earlier versions started this chat's agent with a note of the
 chat app's own (`<first-run-kickoff>`); the page still hides it in the transcripts that hold one.
@@ -1379,21 +1381,23 @@ nothing:
 
 | From | Message | To |
 |---|---|---|
-| `start` | "Get ideas for what to make" | `categories` |
-| `start` | anything else | `done` |
+| `start` | anything | `done` |
 | `categories` | anything | `connectors` |
 | `connectors` | anything | `ideas` |
 | `ideas` | "More ideas" | `ideas` |
 | `ideas` | anything else | `done` |
 
-The message is compared trimmed, so a click and the same words typed are one thing. A first-run
+Every answer to the welcome ends the tree. The `categories`, `connectors` and `ideas` steps are the
+ideas flow an older welcome's "Get ideas for what to make" began, and only a conversation an older
+build left in that flow reaches them; the skill scripts none of their replies. The message is
+compared trimmed, so a click and the same words typed are one thing. A first-run
 chat with no step file (one seeded before the tree was recorded) is at `start` until its first
 agent joins it and `done` afterwards. While the step is not `done`, a turn's end stores the
 tree's set under the reply with no model asked, as `source: fixed`: none at `categories` (the
 reply asks what the workspace is for), "Show me some ideas" at `connectors` (it asks which apps
 the user has), and at `ideas` one suggestion per idea the reply lists, then "More ideas" and
 "Something else". An idea's name is the bold text that opens a list item (`- **<name>**: ...`),
-the form the skill has the agent write; up to ten are read, each one line of at most 80
+the form an older version of the skill had the agent write; up to ten are read, each one line of at most 80
 characters, in order and without repeats. A fixed set needs neither the switch (the page hides
 it while the switch is off) nor a harness with a one-shot call, but like any set it is stored
 only under a reply the agent wrote, in a chat that is idle with nothing queued. A reply at
@@ -1414,7 +1418,7 @@ of their own typed in. Each picker ends in an "Other" pill (the category picker'
 its Creative column) that says so: it works as every pill does, but what it puts in the draft is
 a prompt to write over in place of its label, "Write whatever you want!" from the category picker
 and "Write whatever data you want here!" from the connector picker. It is no category and no
-app, so the skill's lists leave it out and name the two prompts instead. A picker takes clicks only in the reply the chat waits on its user to
+app. A picker takes clicks only in the reply the chat waits on its user to
 answer (its last assistant message, with nothing said since and its turn done); in an earlier
 message it is drawn disabled. The first category picked in a workspace points a coach mark
 (`@imbue/workspace-ui`'s `components/CoachMark.ts`) at the composer's send button, "Click this
@@ -1610,10 +1614,11 @@ workspace with no first-run chat, or one whose first-run chat was deleted, has n
 connects, and the message that moves the tree to `done` pushes the chat list at once rather
 than leaving the news to the next change of a chat.
 
-The tree file also records whether the message that ended it was the first pick "See what
-Studio can do", clicked or typed (`FirstRunTree.is_tour_asked`), and every `chats_updated`
-push carries that as `is_tour_asked_by_first_conversation`, read with the same call: true
-while a chat the app lists is a first-run chat whose tree says so.
+The tree file also records whether the message that ended it asked for the shell's tour
+(`FirstRunTree.is_tour_asked`), and every `chats_updated` push carries that as
+`is_tour_asked_by_first_conversation`, read with the same call: true while a chat the app lists
+is a first-run chat whose tree says so. No pick of today's welcome asks for it; only a tree an
+older build ended on its welcome's "See what Studio can do" says so.
 
 The chat root passes both to the shell (`frontend/src/root/firstConversationReport.ts`) as
 `shell:first-conversation-step {isPending, isTourAsked}`: once its first chat list has
@@ -1625,11 +1630,11 @@ conversation asked for it, and otherwise puts the onboarding checklist up once t
 run for 15 seconds without a break. A shell brings up neither until a root has spoken, so one
 that loads while an agent works does not take a conversation its root has yet to speak of for
 one that is over; a shell that frames no chat root (its chat window not shown since the shell's
-page loaded) hears nothing, and stops waiting after 10 seconds. With "Describe what you want to
-make" or "See what Studio can do" as the first pick the tree is done at that message, and the
-tour comes up with its reply, the checklist 15 seconds into it; with "Get ideas for what to
-make" it waits until an idea is picked, or anything but "More ideas" is said, at the list of
-ideas.
+page loaded) hears nothing, and stops waiting after 10 seconds. Every first message ends the
+tree, so the checklist comes 15 seconds into the work on its reply, or, for a reply done sooner,
+with the first later stretch of work that lasts that long; a conversation an older build left in
+the ideas flow waits until an idea is picked, or anything but "More ideas" is said, at the list
+of ideas.
 
 ## Chat names
 
@@ -2102,7 +2107,11 @@ overloaded or a server error, says to try again in a moment and that it is not
 an Imbue Studio problem, and a rate limit to try again in a moment), and its
 chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
-provider answers again.
+provider answers again. A switch the card begins does not wait for the next
+send: a rebind (or a move off a signed-out account) is carried out once the
+account is picked, and a handoff once its dialog is confirmed, with nothing to
+say. The agent the chat lands on is told to carry on with the work the failure
+stopped, by the rebind's `<account-switch-note>` or the handoff prompt.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It

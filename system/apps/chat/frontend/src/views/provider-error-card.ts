@@ -168,8 +168,9 @@ function refusedRequestDetail(providerMessage: string | null): string {
   return `The provider said: ${/[.!?]$/.test(providerMessage) ? providerMessage : `${providerMessage}.`}`;
 }
 
-/** Moves this chat to the account picked: a rebind for another account on the same harness and lane, a handoff
- *  otherwise. The chooser lists the chat's own account but refuses it, saying why. */
+/** Moves this chat to the account picked without waiting for a next send: a rebind for another account on the same
+ *  harness and lane, once picked, and a handoff otherwise, once its dialog is confirmed. The chooser lists the chat's
+ *  own account but refuses it, saying why. */
 function renderSwitchButton(chatId: string, accountId: string, reason: UnpickableReason, isPrimary: boolean): m.Vnode {
   return m(
     Button,
@@ -178,7 +179,7 @@ function renderSwitchButton(chatId: string, accountId: string, reason: Unpickabl
       extra: "provider-error-switch",
       onclick: () =>
         openProviderChooser({
-          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen),
+          onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, "now"),
           ...(accountId ? { unpickable: { accountId, reason } } : {}),
         }),
     },
@@ -207,7 +208,7 @@ function renderSignInAgainButton(chatId: string, accountId: string, isChatKnown:
             ? { accountId, signInTab: openReauthTab(accountId) }
             : !isChatKnown
               ? {}
-              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen) },
+              : { onSignedIn: (chosen) => beginSwitchToAccountId(chatId, chosen, "now") },
         );
       },
     },

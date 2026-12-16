@@ -125,7 +125,8 @@ export const SHELL_FIRST_RUN_PROVIDER_STEP = "shell:first-run-provider-step";
  *  that is greeted says it again; while any page says the conversation is under way, the shell shows nothing by
  *  itself on the agent's work (neither the onboarding checklist nor its show-around tour), and once it is over, a
  *  conversation that asked to see what Studio can do has the shell run its tour where it would otherwise put the
- *  checklist on screen. */
+ *  checklist on screen. Only a conversation an older build ended on its welcome's "See what Studio can do" asks it:
+ *  no pick of today's welcome does. */
 export const SHELL_FIRST_CONVERSATION_STEP = "shell:first-conversation-step";
 
 /** App to shell: run the show-around tour from its first card, whether or not it has run before, as the launcher's
