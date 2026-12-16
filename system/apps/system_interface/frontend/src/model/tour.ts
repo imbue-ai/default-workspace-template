@@ -4,8 +4,9 @@
  * something to look at while they wait for a reply (after ``startAfterWorkingMs`` of work, for a start on the first
  * message or only on a task that is taking a while), the controller has the onboarding checklist put on screen
  * (``show-onboarding-checklist``), once per workspace. The tour itself begins by itself only after a first
- * conversation that asked to see what Studio can do, in the checklist's place; otherwise it runs from the
- * checklist's "Take a quick tour" (``shell:start-tour``) and the launcher's "Show me around". A tour on screen
+ * conversation that asked to see what Studio can do (an older welcome's pick, which an older build recorded), in the
+ * checklist's place; otherwise it runs from the checklist's "Take a quick tour" (``shell:start-tour``) and the
+ * launcher's "Show me around". A tour on screen
  * stays there whatever the agent does: the person taking it ends it, with Done on its last card or Exit on any
  * before it, which simply puts it away. Nothing begins by itself while a page says the
  * workspace's first conversation is still following its script (``shell:first-conversation-step``), nor before any
