@@ -172,7 +172,7 @@ def _assistant_event(event_id: str, timestamp: str, message: dict[str, Any]) -> 
         # what reads them.
         "is_auth_error": is_auth_error,
         # pi passes the provider's own body through, so the shared classifier reads it the same
-        # way it reads claude's (`classify_pi_failure` names the two readings of pi's own wording).
+        # way it reads claude's (`classify_pi_failure` names the two failures it reads from their wording).
         # Every reading yields to the auth vocabulary, so these three are all off whenever
         # `is_auth_error` is on.
         "is_api_error": api_error_kind is not None,
