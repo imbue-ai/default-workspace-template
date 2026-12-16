@@ -49,7 +49,7 @@ Facts this design builds on, as of `main` at `2cf9763de7` (2026-10-20).
    A cloud machine counts everything the workspace writes against a disk quota that statfs inside cannot see, and the quota or the disk can run out first: used is the quota's usage, free the smaller of the quota's room and the disk's own free space, and total their sum.
    It walks the disk only when the user asks ("See what's using the disk"), reporting when it ran.
 8. The page's views are real paths (`/`, `/cpu`, `/memory`, `/disk`, `/apps`) served by the same page, so the shell restores a window on the view it was on.
-   The manifest declares no launch paths: the shell keeps synthesizing `open` at `/`, and the views are reached inside the app, so the launcher does not gain three rows for one app.
+   The manifest declares no launch paths: the shell keeps synthesizing `open` at `/`, and the views are reached inside the app, so the launcher does not gain a row per view for one app.
 9. The app's own memory sampler thread goes away: both histories come from the sampler's files.
    When the sampler's files are missing or stale, the graphs say there are no readings yet instead of showing an empty line.
 10. The backups summary reads the backup service's events and settings and never runs restic.
