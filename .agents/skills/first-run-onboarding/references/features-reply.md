@@ -82,14 +82,6 @@ Go ahead, have it install Blender and make 3D models, or have it do photo or vid
 
 </details>
 
-<details>
-<summary><strong>Benefit from the largest community of personal software creators</strong>: Studio is constantly being updated and improved by everyone who uses it.</summary>
-
-You can install practically *any* existing Open Source program ever created in the history of humanity (as long as it runs on linux, which it probably does)
-Join a community of people who build and share their skills, interfaces, and best practices so that *everyone* benefits--not just some greedy company.
-
-</details>
-
 ## The most trustworthy AI
 
 <details>
@@ -121,8 +113,6 @@ You don't need to trust Imbue at all--all of our code for using locally or with 
 Contact us for details on how to do this!
 
 </details>
-
-**SOC2, HIPAA, etc**: coming soon!
 
 ## The most innovative way to create
 
