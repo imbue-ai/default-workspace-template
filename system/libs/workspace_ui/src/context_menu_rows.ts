@@ -3,7 +3,7 @@
  * 3.3): the standard rows the browser's own menu would have offered the target (Cut, Copy,
  * Paste, Select All, the link rows, the image rows) and the reference rows that hand the
  * element to a chat (Copy reference, Explain, Modify). Also which right-clicks the menu leaves
- * to the Imbue Studio desktop app's native menu (section 11).
+ * to the native menu, the Imbue Studio desktop app's or a browser's (section 11).
  *
  * A row here is structurally a row of the shared Menu component (an action, a check row, a
  * divider, or a submenu of those), so a Mithril page passes the rows straight to ``createMenu``

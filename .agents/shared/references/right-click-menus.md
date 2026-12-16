@@ -6,9 +6,10 @@ page's own rows for what was clicked, then the standard rows (Copy, Paste, the l
 reference" / "Explain..." / "Modify...". It follows the workspace's theme, and it looks and behaves the same in a
 built-in app and in one you build.
 
-In the Imbue Studio desktop app, a right-click on text being edited, on text the user selected, or on a link the
-page has no rows of its own for opens the system's native menu instead (spelling suggestions, Look Up, Paste). So
-does any right-click with Shift held. None of the page's rows appear there.
+In the Imbue Studio desktop app and in a browser (web Studio, a sharing URL), a right-click on text being edited, on
+text the user selected, on a link the page has no rows of its own for, or, on macOS, on text the page has no rows of
+its own for opens the system's native menu instead (spelling suggestions, Look Up, Paste). So does any right-click
+with Shift held. None of the page's rows appear there; giving an element rows of its own keeps its menu.
 
 A page gets all of that only by leaving the right-click to the element menu. A `contextmenu` handler that calls
 `preventDefault` draws a menu of its own in its place, so an app never draws a right-click menu of its own: it

@@ -170,7 +170,7 @@ Two references drafted before a send are two chips and two prompt lines, each na
 ### 4.1 Right-click on a page
 
 The library's installer listens for `contextmenu` on the document.
-An event that is already `defaultPrevented` is left alone (section 4.4 says how a page's own menus join in instead), and so is one the Imbue Studio desktop app's native menu answers better (section 11).
+An event that is already `defaultPrevented` is left alone (section 4.4 says how a page's own menus join in instead), and so is one a native menu answers better, the desktop app's or a browser's (section 11).
 Otherwise the installer prevents the default, reads the target (the event's target element; a text node's parent), the selection (`getSelection().toString()`), and the click position, builds the reference (section 3.1) from those and the page's last handshake, and opens the menu at the pointer.
 The menu closes on a press outside it, on Escape, and after a row runs; the shared Menu component's rules for the built-ins, the same rules in the framework-free renderer for agent-built apps.
 
@@ -272,10 +272,10 @@ In `system/libs/workspace_ui/src/`:
 
 - `element_reference.ts`: `ElementReference`, `describeElement(target, click, scope)`, `uniqueSelectorFor(element)`, `mintReferenceId()`, `referenceFileNameOf(id)`, `referenceBlock(reference)`, `referenceFileText(envelope)`, `referenceSummaryOf(reference)`, and `referenceEnvelopeOf(json)`.
   Pure over the DOM: no framework, no message primitive.
-- `context_menu_rows.ts`: `ContextMenuTarget` (the element, the selection text, the click), `standardContextMenuRows(target, openLink)` ("Open link" hands the link element to `openLink`), `elementReferenceRows(reference, draft, isDraftAvailable)` (Explain and Modify grey with the section 4.7 tooltip when the last is false), the prompts (`explainPromptOf(id)`, `modifyPromptOf(id)`), the clipboard helpers, and `isNativeMenuTarget(target, hasOwnRows)`, which says whether a right-click is one of those section 11 leaves to the desktop app's native menu.
+- `context_menu_rows.ts`: `ContextMenuTarget` (the element, the selection text, the click), `standardContextMenuRows(target, openLink)` ("Open link" hands the link element to `openLink`), `elementReferenceRows(reference, draft, isDraftAvailable)` (Explain and Modify grey with the section 4.7 tooltip when the last is false), the prompts (`explainPromptOf(id)`, `modifyPromptOf(id)`), the clipboard helpers, and `isNativeMenuTarget(target, hasOwnRows)`, which says whether a right-click is one of those section 11 leaves to the native menu.
   Its row type (`ContextMenuRow`: an action, a check row, a divider, or a submenu of those) is structurally a row of the shared Menu, so the built-ins hand the rows to `createMenu` (through `menuRowsOfContextMenu`, below) and the framework-free renderer draws the same objects.
 - `context_menu.ts`: `installElementContextMenu({connection, handshake, hasNativeMenu?, scope?, draft?, isDraftAvailable?, openLink?, extraRows?, open?, document?})`, the one implementation of section 4.1: the document listener, the target and selection capture, the reference, and the rows.
-  `handshake` is a getter for the page's last handshake, `null` before one; `hasNativeMenu()` says whether the desktop app draws a native menu (section 11), the handshake's `drawsContextMenus` by default, and the shell answers it from its store; `scope(target)` replaces the scope the handshake gives, for a page that knows more than its handshake says (the shell, section 6); `draft` defaults to `connection.draftText` and `isDraftAvailable` to `connection.hasShell()`, and "Open link" clicks the link, which the app contract's link rule follows; a page that gives `draft`, `isDraftAvailable`, and `openLink` (the shell, whose route is its store and which no shell frames) gives no `connection`; `extraRows(target)` puts a page's own rows first; `document` is the document to listen on, the page's own by default.
+  `handshake` is a getter for the page's last handshake, `null` before one; `hasNativeMenu()` says whether a native menu shows for a right-click the page leaves alone (section 11): by default yes on a page no chrome frames and the handshake's `drawsContextMenus` otherwise, and the shell answers it from its store; `scope(target)` replaces the scope the handshake gives, for a page that knows more than its handshake says (the shell, section 6); `draft` defaults to `connection.draftText` and `isDraftAvailable` to `connection.hasShell()`, and "Open link" clicks the link, which the app contract's link rule follows; a page that gives `draft`, `isDraftAvailable`, and `openLink` (the shell, whose route is its store and which no shell frames) gives no `connection`; `extraRows(target)` puts a page's own rows first; `document` is the document to listen on, the page's own by default.
   `open(rows, point, target, followingRows)` replaces the renderer; `followingRows` is `rows` without the page's own (section 4.4).
   The default renderer is framework-free, for pages without Mithril: a card of buttons, closed by a press outside, Escape, or a pick, with a check mark and an icon column, a submenu as a second card beside its row, and the workspace theme's colours, radius and font (each with a fixed fallback for a page without the page kit), so it looks like the shared Menu.
   It has no default case for a row kind: a kind added to `ContextMenuRow` fails the build until the renderer draws it, and so does a field added to one of its rows (`UndrawnRowField`) or a tone without a colour.
@@ -314,21 +314,31 @@ The build-app skill says to keep both on every page the app serves, and adds a s
 Nothing enforces it.
 Apps built before this change keep their beacon and get no menu until they adopt the script; the update path is theirs.
 
-## 11. The minds desktop app
+## 11. The native menu
 
-Electron's main process pops a native menu, holding the system's items alone, on every `context-menu` event of the window's web contents that a page leaves alone, in any frame (the mngr repository's `apps/minds/electron/context-menu.js`).
-It says so in `minds:embedder-capabilities` (`drawsContextMenus`), which the shell keeps and passes to every page in its `shell:handshake`.
+A native menu shows for every right-click a page leaves alone in two places:
 
-Told so, the installer leaves the app the right-clicks a native menu answers better, and opens nothing for them:
+- The minds desktop app: Electron's main process pops one, holding the system's items alone, on every `context-menu` event of the window's web contents that a page leaves alone, in any frame (the mngr repository's `apps/minds/electron/context-menu.js`).
+- A browser: it draws its own menu for any right-click a page leaves alone, around web Studio's chrome or at a sharing URL.
+
+A chrome says so in `minds:embedder-capabilities` (`drawsContextMenus`), the desktop app's and web Studio's alike, which the shell keeps and passes to every page in its `shell:handshake`.
+A shell no chrome frames (`window.parent === window`: a sharing URL) is in a browser tab of its own, so it counts itself as having one from the start, and so does the installer on a page no chrome frames.
+Every Imbue Studio window frames the workspace, a popout included, so a page at the top of its tab is always in a browser.
+
+Where there is one, the installer leaves it the right-clicks a native menu answers better, and opens nothing for them:
 
 - text being edited, where the native menu corrects a spelling and pastes without asking for the clipboard;
 - a click on the document's selection, where it offers Look Up and Share;
 - a link the page has no rows of its own for, unless the click is on an image;
+- where a right-click selects the word under it (macOS and ChromeOS), a click on a character of text the page has no rows of its own for: the native menu then offers Look Up, Copy and Share for that word.
+  The character's own box must hold the pointer (a caret lookup answers the nearest position even beside a line), and text under `user-select: none` keeps the element menu, since nothing would be selected.
+  Elsewhere a right-click selects nothing, so the desktop app's menu would be empty there;
 - any right-click with Shift held.
 
-Every other right-click opens the element menu as section 4.1 says.
+Every other right-click opens the element menu as section 4.1 says: an image, an element with rows of its own, the space around text, and text on Windows and Linux.
 So each menu has one owner: the native one carries none of the page's rows, the reference rows included, and the page's none of the system's.
-A desktop app from before the capability pops a native menu only for its own page's frame, and a plain browser is told nothing, so there the element menu takes every right-click.
+On macOS the reference rows are therefore reached for text only from the space beside it, a loss accepted for the system's items on text.
+A desktop app from before the capability pops a native menu only for its own page's frame, and says nothing, so there the element menu takes every right-click.
 
 ## 12. Errors and edge cases
 
@@ -345,8 +355,8 @@ A desktop app from before the capability pops a native menu only for its own pag
 ## 13. Testing
 
 - `element_reference.test.ts`: the reference of an element with an id, with data attributes, of a repeated row (the `:nth-of-type` and the uniqueness check), of an editable field (`input_value`, and `null` for a password field), of a link and an image, of a text node target, and on a top-level visit; the reference id, the file name, the file text, the summary, and the block.
-- `context_menu_rows.test.ts`: which standard rows each kind of target admits; the draft texts of the reference rows; Paste absent without `readText`; "Copy image" offered only for an image the page can read, and what it writes; which right-clicks `isNativeMenuTarget` takes.
-- `context_menu.test.ts`: the installer opens on `contextmenu`, yields to a `defaultPrevented` event, leaves the right-clicks of section 11 alone where a native menu is announced and takes them where none is, closes on Escape and on a press outside, runs a row, and installs once; the framework-free renderer opens, places and closes a submenu, toggles a check row, draws an icon and a tone, and wears the theme's colours.
+- `context_menu_rows.test.ts`: which standard rows each kind of target admits; the draft texts of the reference rows; Paste absent without `readText`; "Copy image" offered only for an image the page can read, and what it writes; which right-clicks `isNativeMenuTarget` takes, text on macOS included.
+- `context_menu.test.ts`: the installer opens on `contextmenu`, yields to a `defaultPrevented` event, leaves the right-clicks of section 11 alone where a native menu is announced or the page is the top of its tab, and takes them where neither holds, closes on Escape and on a press outside, runs a row, and installs once; the framework-free renderer opens, places and closes a submenu, toggles a check row, draws an icon and a tone, and wears the theme's colours.
 - `system/test_context_menu_rules.py`: no handler prevents a right-click's default without a marker, every marker keeps a handler for a named reason, and the scan sees each form of handler.
 - `app_contract.test.ts`: `draftText` posts `shell:draft-text`; the handshake carries `app` and `drawsContextMenus`.
 - The shell: `livePages.test.ts` (the handshake's `app`, `shell:draft-text` reaching the store), `DesktopStore.test.ts` (`draftText` with a pinned draft target, with a draft row only, with neither), `App.test.ts` (a right-click on the backdrop opens the element menu with the reference rows; an entry menu ends with them).

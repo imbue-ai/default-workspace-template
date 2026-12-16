@@ -3,7 +3,7 @@
  * Which rows a right-click's target admits, and what the reference rows hand over: the standard
  * rows follow the target (editable, selected, a link, an image), the reference rows are always
  * there, and Explain and Modify grey without a shell to draft through. Also which right-clicks
- * belong to the desktop app's native menu.
+ * belong to the native menu, text on macOS among them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeElement, referenceBlock } from "./element_reference";

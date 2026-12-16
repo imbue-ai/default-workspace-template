@@ -66,10 +66,12 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   for every right-click on it: on an entry, a shortcut, the launcher's row of
   an app shortcut, the bare backdrop, an overview thumbnail, the tray's
   agent, or the resource gauge, the menu leads with that thing's own rows
-  (`docs/system/blueprint/element-reference-menu/`). Where the Imbue Studio
-  desktop app draws a native menu, a right-click on text being edited, on the
-  selection, or on a plain link, and any with Shift held, is left to it
-  (the plan's section 11).
+  (`docs/system/blueprint/element-reference-menu/`). Where a native menu
+  shows (the Imbue Studio desktop app's, or the browser's around web Studio or
+  at a sharing URL), a right-click on text being edited, on the selection, on a
+  plain link or, on macOS, on text, and any with Shift held, is left to it
+  (the plan's section 11). A shell no chrome frames counts itself in a browser
+  tab and tells its pages so.
 - The shell routes of contracts sections 5 and 8: desktops (`/api/desktops`,
   `/api/desktops/order`,
   `.../<id>/settings|wallpaper|delete|shortcuts|shortcuts/move|shortcuts/remove`),

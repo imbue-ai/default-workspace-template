@@ -187,8 +187,8 @@ workspace rooted at `system/package.json` (one `npm ci`, one lockfile).
   own, which may be actions with an icon and a tone, check rows, and submenus,
   then the browser's own edit, link, and image rows, then "Copy reference",
   "Explain...", and "Modify..."), and the installer every page runs (it leaves
-  the Imbue Studio desktop app's native menu the right-clicks that menu answers
-  better, the plan's section 11), built into the
+  the native menu, the Imbue Studio desktop app's or a browser's, the
+  right-clicks that menu answers better, the plan's section 11), built into the
   module every app serves at `/_static/context_menu.js` with its framework-free
   renderer for pages without Mithril, which draws every row kind in the
   workspace theme's colours (`src/components/contextMenuOpener.ts` is
