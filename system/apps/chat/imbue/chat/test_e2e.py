@@ -6512,7 +6512,9 @@ _WATCH_THE_VISIT_JS = """
 
 def _watch_the_visit(page: Page) -> None:
     """Watch from now for the checklist's window coming on screen and the avatar's visit (``_WATCH_THE_VISIT_JS``)."""
-    known = page.evaluate("() => [...document.querySelectorAll('[data-window-id][data-window-state]')].map((w) => w.getAttribute('data-window-id'))")
+    known = page.evaluate(
+        "() => [...document.querySelectorAll('[data-window-id][data-window-state]')].map((w) => w.getAttribute('data-window-id'))"
+    )
     page.evaluate(_WATCH_THE_VISIT_JS, known)
 
 
@@ -6584,7 +6586,9 @@ def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_
             for sample in sliding
         )
         assert deviation <= 1, watched["slide"]
-        assert all(abs(sample["pageOpacity"] - sample["chromeOpacity"]) <= 0.05 for sample in sliding), watched["slide"]
+        assert all(abs(sample["pageOpacity"] - sample["chromeOpacity"]) <= 0.05 for sample in sliding), watched[
+            "slide"
+        ]
 
 
 @_needs_the_checklist_frontend
