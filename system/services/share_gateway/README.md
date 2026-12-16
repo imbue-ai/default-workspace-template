@@ -48,7 +48,14 @@ three things running:
    nosniff`, `Referrer-Policy: same-origin`, and a `frame-ancestors` policy
    naming who may embed the workspace) and no `Server` header, so a service
    gets them without setting any itself; a service's own
-   `Content-Security-Policy` is left in place beside the gateway's. It also
+   `Content-Security-Policy` is left in place beside the gateway's. Every
+   response on the shell's origin (`system_interface`'s label), the shell's or
+   caddy's own, also carries `Origin-Agent-Cluster: ?1`: a browser that honors
+   it draws the shell in a process of its own, apart from the apps it frames,
+   so an app that runs the browser out of graphics memory cannot leave the
+   shell's taskbar and window frames undrawn. A browser decides this from the
+   first document a tab loads on the origin, which can be the loading page or
+   a refusal of the auth step, so the shell's own header is not enough. It also
    compresses what the services serve: a plain `GET` of a text type (HTML,
    CSS, JavaScript, JSON, plain text, SVG) goes out zstd- or gzip-encoded,
    while a `HEAD`, a ranged request, an event stream and any

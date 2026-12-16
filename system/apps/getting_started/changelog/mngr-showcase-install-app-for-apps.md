@@ -1,0 +1,1 @@
+Showcase's "Add to my workspace" now starts the chat with `/install-app <repository>` for an entry published as an app (Apartment Hunt, Talk to Write, Contract Tracker), so the agent installs that one app; entries published as templates still start with `/use-template <repository>`.
