@@ -25,8 +25,8 @@ BUILD_APP_REPLY: Final[str] = (
     "What’s annoying, overwhelming, or tedious in your digital life? Go ahead and complain--I’ll help you build "
     "something that makes it better.\n"
     "\n"
-    "*Example: I feel scattered. My todos are in a million different places, and I can never find things when I "
-    "need them. I want a command center that pulls everything into one place and tells me what to do next.*\n"
+    "> Example: I feel scattered. My todos are in a million different places, and I can never find things when I "
+    "need them. I want a command center that pulls everything into one place and tells me what to do next.\n"
     "\n"
     "**Prefer to talk? Tap the mic and think out loud.**"
 )
