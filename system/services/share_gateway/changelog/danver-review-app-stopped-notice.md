@@ -1,1 +1,1 @@
-The gateway's loading page reads "This page will load when startup finishes." under "Starting up…", which is now its tab's title too, in place of "This service is not ready yet. The page retries automatically." under a tab titled "Loading...".
+The share gateway's loading page now says "This page will load when startup finishes." instead of "This service is not ready yet. The page retries automatically.", and its browser tab is titled "Starting up…" to match the heading.

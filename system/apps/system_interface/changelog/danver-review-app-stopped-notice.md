@@ -1,5 +1,5 @@
-The page a window shows while its stopped app starts is drawn in the workspace's own type and colours, the workspace's spinner over one quiet line, where it was a 32px system-font headline in a slate that is no workspace colour. It reads "This page will show the app when startup finishes.", led by "We stopped this app because you weren't using it." only for an app the workspace stopped for having no window, in place of "The app was stopped while nothing showed it. This page opens it once it answers."
+Reworded and restyled the page you see while a stopped app starts back up. It now uses the workspace's fonts and colors, shows a spinner, and says "This page will show the app when startup finishes." If the workspace stopped the app because no window had it open, the page says so first: "We stopped this app because you weren't using it."
 
-The page for an app that couldn't start is the failure state's shape: one sentence, how to read the app's error log behind "See details", and a "Try again" button that asks for the app again.
+When an app can't start, the page now says so in one sentence, with a "Try again" button and the log command under "See details".
 
-A window whose app the workspace cannot start reads "Not running", and "Not running. This app is managed outside the workspace." for an app with no program of its own, in place of "stopped" and "not running (managed outside the workspace)".
+The placeholder for an app the workspace can't start now reads "Not running" instead of "stopped".
