@@ -33,8 +33,13 @@ APP_DESCRIPTION: Final[str] = (
 # The one display (docs/system/specs/screen/spec.md D16), taken from the browser's Xvfb.
 DISPLAY: Final[str] = ":99"
 DISPLAY_SOCKET_PATH: Final[str] = "/tmp/.X11-unix/X99"
-# The members' XDG runtime dir, where the stack's own sockets live (PulseAudio's, the input driver's).
+# The members' XDG runtime dir, where the stack's own sockets live (PulseAudio's, the input driver's, the session
+# bus's).
 RUNTIME_DIR: Final[str] = "/tmp/screen-runtime"
+# The XFCE session's D-Bus bus, at a fixed address so that programs started on the Screen from outside the session
+# (``screen run``, the browser fleet) join it. ``$XDG_RUNTIME_DIR/bus`` is also where libdbus looks for a session bus
+# when no address is set.
+SESSION_BUS_ADDRESS: Final[str] = f"unix:path={RUNTIME_DIR}/bus"
 
 # Where the service, neko and the ICE muxes listen (spec section 5.1), and the browser launch path's route (spec
 # section 16), which the ``screen browser open`` command and the XFCE session's browser entries call.

@@ -41,6 +41,7 @@ from screen.primitives import RUNTIME_DIR
 from screen.primitives import SESSION_PROGRAM
 from screen.primitives import STACK_PROGRAMS
 from screen.primitives import XORG_PROGRAM
+from screen.session_bus import render_session_bus_conf
 from screen.user_dirs import write_user_dirs
 from screen.xfce_helpers import write_browser_helper_files
 from screen.xfce_session_config import write_xfce_session_channel
@@ -51,6 +52,7 @@ from screen.xorg_config import render_xorg_conf
 XORG_CONF_FILENAME: Final[str] = "xorg.conf"
 NEKO_YAML_FILENAME: Final[str] = "neko.yaml"
 PULSE_SCRIPT_FILENAME: Final[str] = "pulse.pa"
+SESSION_BUS_CONF_FILENAME: Final[str] = "session-bus.conf"
 # Why the stack last ended, kept for the next service life (a service restart ends the stack, and the viewer
 # would otherwise say the Screen was stopped with no reason).
 STOP_REASON_FILENAME: Final[str] = "stop_reason"
@@ -338,6 +340,7 @@ class ScreenStack(MutableModel):
         fixed_mode = (fixed_size.width, fixed_size.height) if fixed_size is not None else None
         (self.state_dir / XORG_CONF_FILENAME).write_text(render_xorg_conf(fixed_mode))
         (self.state_dir / PULSE_SCRIPT_FILENAME).write_text(render_pulse_script())
+        (self.state_dir / SESSION_BUS_CONF_FILENAME).write_text(render_session_bus_conf())
         neko_yaml = self.state_dir / NEKO_YAML_FILENAME
         neko_yaml.touch(mode=0o600, exist_ok=True)
         neko_yaml.chmod(0o600)

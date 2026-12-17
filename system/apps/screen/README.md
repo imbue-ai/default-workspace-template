@@ -105,7 +105,8 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
 - `GET /api/windows` and `POST /api/windows/<id>/activate`: the X window list and
   raise, through `wmctrl`.
 - `POST /api/run`, body `{"command": [...]}`: start a command on the Screen with
-  `DISPLAY=:99`, detached, in the `AGENT_SUBPROCESS` band; answers `{"pid"}`.
+  `DISPLAY=:99` and the session's D-Bus bus (`unix:path=/tmp/screen-runtime/bus`),
+  detached, in the `AGENT_SUBPROCESS` band; answers `{"pid"}`.
 - `GET /api/connect-info`: `{"ice_servers", "candidates", "expires_at"}`, where the Screen's
   media port is reachable from this client and the relay servers to use (see
   "Connectivity"); `?relay=1` is the only time ICE servers are asked for.
@@ -661,7 +662,8 @@ is recorded. The lease is checkpointed to `data/.state/screen/control.json`.
 ## Files
 
 `data/.state/screen/`: `xorg.conf`, `neko.yaml` (mode 600, this start's passwords and
-API token), `pulse.pa`, `control.json`, `modes.json` (the RANDR modes added this stack
+API token), `pulse.pa`, `session-bus.conf` (the session's D-Bus configuration: the
+system's, also listening at `/tmp/screen-runtime/bus`), `control.json`, `modes.json` (the RANDR modes added this stack
 life), `stop_reason` and `stop_cause` (why the stack last ended and what kind of end it was,
 shown by the next service life until the next start, since a service restart ends the
 stack), `events/screen/events.jsonl` (the

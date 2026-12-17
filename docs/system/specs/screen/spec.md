@@ -295,7 +295,7 @@ A supervisord group `screen` of four programs, each tagged `oom_tag_service.py s
 | program | command |
 |---|---|
 | `screen-xorg` | `Xorg :99 -config data/.state/screen/xorg.conf -noreset -nolisten tcp` |
-| `screen-session` | `dbus-run-session -- startxfce4` with `DISPLAY=:99` |
+| `screen-session` | `dbus-run-session --config-file=<state dir>/session-bus.conf -- startxfce4` with `DISPLAY=:99`; the bus listens also at `unix:path=/tmp/screen-runtime/bus` |
 | `screen-pulse` | `pulseaudio --daemonize=no --exit-idle-time=-1` with the null sink loaded |
 | `screen-neko` | `neko serve --config data/.state/screen/neko.yaml` |
 
@@ -305,8 +305,8 @@ The manifest's `[wiring] programs` names the four.
 ### 9.2 Start on demand
 
 The service starts the group when it has to: a page load of the viewer (`GET /`), the stopped overlay's Start button, the `browser` launch path, `screen run`, or an agent's `acquire`.
-It renders `xorg.conf` and `neko.yaml`, starts `screen-xorg`, waits for the display socket and the input driver's socket (neko dials the driver once at its start and exits without it), then `screen-pulse`, `screen-session`, and `screen-neko`, and answers `starting` until neko's health route answers.
-Programs the user or an agent start on the Screen are launched with `DISPLAY=:99` and tagged `AGENT_SUBPROCESS` by `screen run`, which is the band above the group's (section 9.4).
+It renders `xorg.conf`, `neko.yaml` and `session-bus.conf`, starts `screen-xorg`, waits for the display socket and the input driver's socket (neko dials the driver once at its start and exits without it), then `screen-pulse`, `screen-session`, and `screen-neko`, and answers `starting` until neko's health route answers.
+Programs the user or an agent start on the Screen are launched with `DISPLAY=:99` and the session's D-Bus address (`unix:path=/tmp/screen-runtime/bus`, so their notifications and settings changes reach XFCE) and tagged `AGENT_SUBPROCESS` by `screen run`, which is the band above the group's (section 9.4).
 
 ### 9.3 The group ends together
 

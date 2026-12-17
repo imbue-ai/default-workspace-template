@@ -16,6 +16,7 @@ from screen.interfaces import ProcessLauncherInterface
 from screen.neko_config import PULSE_SOCKET_PATH
 from screen.primitives import DISPLAY
 from screen.primitives import RUNTIME_DIR
+from screen.primitives import SESSION_BUS_ADDRESS
 
 # The shell that bands itself and then becomes the command: the band survives execve and is inherited by everything
 # the command spawns, so a program started on the Screen is shed before the stack (spec section 9.4). A shell does
@@ -30,13 +31,14 @@ _WITHHELD_VARIABLES: Final[frozenset[str]] = frozenset({ENV_GATEWAY_PASSWORD, EN
 
 
 def screen_process_environment() -> dict[str, str]:
-    """The service's environment, less the gateway credentials, with the Screen's display and audio added: what
-    every program started on the Screen (a ``screen run`` command, Chromium) runs with."""
+    """The service's environment, less the gateway credentials, with the Screen's display, audio and session bus
+    added: what every program started on the Screen (a ``screen run`` command, Chromium) runs with."""
     return {
         **{name: value for name, value in os.environ.items() if name not in _WITHHELD_VARIABLES},
         "DISPLAY": DISPLAY,
         "XDG_RUNTIME_DIR": RUNTIME_DIR,
         "PULSE_SERVER": f"unix:{PULSE_SOCKET_PATH}",
+        "DBUS_SESSION_BUS_ADDRESS": SESSION_BUS_ADDRESS,
     }
 
 

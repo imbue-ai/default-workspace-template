@@ -63,6 +63,7 @@ from screen.primitives import DISPLAY_SOCKET_PATH
 from screen.primitives import FORTRESS_EXECUTABLE
 from screen.primitives import NEKO_PROGRAM
 from screen.primitives import PLAYWRIGHT_CLI_COMMAND
+from screen.primitives import SESSION_BUS_ADDRESS
 from screen.primitives import SESSION_PROGRAM
 from screen.primitives import STACK_PROGRAMS
 from screen.proxy import NekoProxy
@@ -719,6 +720,51 @@ def test_the_sessions_bus_ends_with_the_session_even_when_stopped_as_it_starts(
     supervisor.start_program(SESSION_PROGRAM)
     _stop_the_session_and_see_its_bus_end(supervisor)
     live.shutdown("the session was stopped under the running stack")
+
+
+_LIST_BUS_NAMES: tuple[str, ...] = (
+    "dbus-send",
+    "--session",
+    "--print-reply=literal",
+    "--dest=org.freedesktop.DBus",
+    "/org/freedesktop/DBus",
+    "org.freedesktop.DBus.ListNames",
+)
+# The name xfce4-session owns on its session bus.
+_XFCE_SESSION_MANAGER = "org.xfce.SessionManager"
+
+
+def _names_on_the_session_bus_address() -> str:
+    listed = subprocess.run(
+        _LIST_BUS_NAMES,
+        env={**os.environ, "DBUS_SESSION_BUS_ADDRESS": SESSION_BUS_ADDRESS},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    return listed.stdout
+
+
+def test_a_program_started_on_the_screen_joins_the_sessions_bus(running: _LiveService, tmp_path: Path) -> None:
+    """A program started from outside the session, as ``screen run`` starts one, is given the session bus's fixed
+    address, and the bus there is the session's: XFCE's session manager answers on it, and no other bus is started
+    for the program."""
+    assert wait_until(lambda: _XFCE_SESSION_MANAGER in _names_on_the_session_bus_address(), 30.0), (
+        _names_on_the_session_bus_address()
+    )
+    buses = display_bus_groups()
+    address_file, names_file = tmp_path / "address", tmp_path / "names"
+    script = (
+        f'printf %s "$DBUS_SESSION_BUS_ADDRESS" > {address_file} && '
+        f"{' '.join(_LIST_BUS_NAMES)} > {names_file}.part && mv {names_file}.part {names_file}"
+    )
+    started = running.client.post("/api/run", json={"command": ["sh", "-c", script]})
+    assert started.status_code == 200, started.get_json()
+    assert wait_until(names_file.exists, 15.0), address_file.read_text() if address_file.exists() else None
+    assert address_file.read_text() == SESSION_BUS_ADDRESS
+    assert _XFCE_SESSION_MANAGER in names_file.read_text()
+    assert display_bus_groups() == buses
 
 
 def test_quit_ends_every_member_and_the_next_open_starts_a_fresh_stack(

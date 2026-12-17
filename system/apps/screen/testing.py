@@ -48,6 +48,7 @@ from screen.service import ScreenService
 from screen.stack import NEKO_BINARY_PATH
 from screen.stack import NEKO_YAML_FILENAME
 from screen.stack import PULSE_SCRIPT_FILENAME
+from screen.stack import SESSION_BUS_CONF_FILENAME
 from screen.stack import XORG_CONF_FILENAME
 
 _DEFAULT_WAIT_SECONDS: Final[float] = 10.0
@@ -283,7 +284,12 @@ class SubprocessSupervisor(SupervisorInterface):
                 str(self.state_dir / PULSE_SCRIPT_FILENAME),
             ]
         if program == SESSION_PROGRAM:
-            return ["dbus-run-session", "--", "startxfce4"]
+            return [
+                "dbus-run-session",
+                f"--config-file={self.state_dir / SESSION_BUS_CONF_FILENAME}",
+                "--",
+                "startxfce4",
+            ]
         if program == NEKO_PROGRAM:
             return [str(NEKO_BINARY_PATH), "serve", "--config", str(self.state_dir / NEKO_YAML_FILENAME)]
         raise SupervisorError(f"no command for {program}")

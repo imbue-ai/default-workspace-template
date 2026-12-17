@@ -1,1 +1,3 @@
 The Screen's XFCE session runs under `dbus-run-session`, so its D-Bus bus sits in the session's process group and ends whenever the session is stopped. Before, xfce4-session started its own bus through `dbus-launch`, whose bus leaves the group; a stop that landed while the session was still starting left that `dbus-daemon` running until the workspace restarted.
+
+The bus listens at a fixed address, `unix:path=/tmp/screen-runtime/bus`, which `screen run` and the browser fleet now pass to what they start, so those programs join the session's bus (notifications and settings changes reach XFCE) instead of starting one of their own.
