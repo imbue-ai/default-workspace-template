@@ -78,7 +78,6 @@ def test_no_user_app_reads_the_shells_build() -> None:
         '`monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())`, from '
         '`app_manifest.testing` ("app-manifest[testing]" in the dev group, with '
         '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources]). '
-        "It reads this "
-        "checkout's build and fails, naming the command that builds it, when that is missing.\n"
+        "It reads this checkout's build and fails, naming the command that builds it, when that is missing.\n"
         f"{_CODE_REFERENCE} ('The shell page script') has the rules."
     )
