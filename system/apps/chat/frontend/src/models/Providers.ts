@@ -36,6 +36,8 @@ export interface LaneMethod {
   description: string;
   /** Empty unless the provider has to be signed up for before a key exists. */
   signup_url: string;
+  /** What a key looks like, for a paste method's field on a lane without key providers; empty otherwise. */
+  key_hint: string;
   /** Markdown shown while the sign-in waits on the browser; empty when it needs no account setting. */
   note: string;
   shape: FlowShape;
@@ -94,6 +96,8 @@ interface FlowStart {
 interface FlowStatus {
   state: FlowState;
   detail: string | null;
+  /** What goes behind "See details" under a failed flow's ``detail``. */
+  details?: string | null;
   account_id: string | null;
 }
 
@@ -229,9 +233,23 @@ function noteFirstRunProviderStep(isPending: boolean): void {
 // the step as ended.
 const FIRST_RUN_PROVIDER_STEP_DONE_KEY = "first-run-provider-step-done";
 
-/** The owner left the first run's provider page (Skip or Next): it is never shown again. */
-export async function finishFirstRunProviderStep(): Promise<void> {
-  await m.request({ method: "POST", url: apiUrl("/api/first-run/provider-step/done") });
+/** The route for one moment of the first run's provider page, naming the client the page is framed in when the
+ *  shell said which. */
+function firstRunProviderStepUrl(moment: "shown" | "done", clientId: string): string {
+  const url = apiUrl(`/api/first-run/provider-step/${moment}`);
+  return clientId === "" ? url : `${url}?client_id=${encodeURIComponent(clientId)}`;
+}
+
+/** The first run's provider page is on the owner's screen, in client ``clientId`` ("" when unknown): the backend
+ *  has the shell note it. Nothing waits on the note. */
+export async function noteFirstRunProviderStepShown(clientId: string): Promise<void> {
+  await m.request({ method: "POST", url: firstRunProviderStepUrl("shown", clientId) });
+}
+
+/** The owner left the first run's provider page (Skip or Next), in client ``clientId`` ("" when unknown): it is
+ *  never shown again. */
+export async function finishFirstRunProviderStep(clientId: string): Promise<void> {
+  await m.request({ method: "POST", url: firstRunProviderStepUrl("done", clientId) });
   firstRunProviderStepPending = false;
   hasFirstRunProviderStepEnded = true;
   try {

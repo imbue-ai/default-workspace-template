@@ -23,11 +23,13 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Final
+from typing import assert_never
 
 from ai_integration.account_types import ACCOUNT_TYPES
 from ai_integration.account_types import ACCOUNT_TYPES_BY_ID
 from ai_integration.account_types import HARNESS_LABELS
 from ai_integration.account_types import KeyProvider
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.pty_auth import DEFAULT_PTY_COLUMNS
@@ -64,6 +66,8 @@ class PasteSink(StrEnum):
     PI_AUTH_JSON = "pi_auth_json"
     # codex's own 0600 auth.json, holding a raw key in API-key mode.
     CODEX_AUTH_JSON = "codex_auth_json"
+    # A 0600 file holding a Gemini API key, which whatever starts agy on the account exports to it.
+    AGY_GEMINI_KEY_FILE = "agy_gemini_key_file"
 
 
 class Scrape(FrozenModel):
@@ -94,6 +98,8 @@ class PtyMethod(FrozenModel):
     id: str
     label: str
     description: str
+    # What the sign-in leaves the account holding, for the shell's activity log.
+    credential_kind: ProviderCredentialKind
 
     argv: tuple[str, ...] = ()
     # A pattern the screen MUST match before any key is sent. Without it a keystroke script
@@ -146,6 +152,9 @@ class PasteMethod(FrozenModel):
     # Where to go to get a key in the first place. A lane whose provider you have to subscribe
     # to before a key exists needs this; one you already have an account with does not.
     signup_url: str = ""
+    # What a key looks like, for the paste field of a lane without key providers (each of those
+    # carries its own hint).
+    key_hint: str = ""
     # As on `PtyMethod`, and for the same reason: nothing else bounds a flow, and the service
     # is single-flight, so an abandoned one is in the way of the next. Shorter than a browser
     # method's, because there is no round trip to wait out -- the field is already on screen.
@@ -176,6 +185,21 @@ class AppServerMethod(FrozenModel):
 
 
 SignInMethod = PtyMethod | PasteMethod | AppServerMethod
+
+
+def method_credential_kind(method: SignInMethod) -> ProviderCredentialKind:
+    """What a sign-in by ``method`` leaves the account holding: a pasted key is an API key and a ChatGPT login a
+    subscription's; a terminal sign-in says for itself. A claude paste is refined by what was pasted
+    (``auth_flows.claude_env_credential_kind``)."""
+    match method:
+        case PtyMethod():
+            return method.credential_kind
+        case PasteMethod():
+            return ProviderCredentialKind.API_KEY
+        case AppServerMethod():
+            return ProviderCredentialKind.SUBSCRIPTION
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 class Lane(FrozenModel):
@@ -252,6 +276,7 @@ LANE_ANTHROPIC = _lane(
             id="subscription",
             label="Continue with Claude subscription",
             description="Sign in with your Claude Pro or Max account.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             argv=("auth", "login", "--claudeai"),
             scrape=_CLAUDE_URL_SCRAPE,
             success=r"Login successful",
@@ -263,11 +288,13 @@ LANE_ANTHROPIC = _lane(
             label="Use an API key",
             description="Paste a raw sk-ant-... API key.",
             sink=PasteSink.CLAUDE_ENV,
+            key_hint="sk-ant-...",
         ),
         PtyMethod(
             id="setup_token",
             label="Get a long-lived token",
             description="Mint a 1-year subscription token.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             argv=("setup-token",),
             scrape=_CLAUDE_URL_SCRAPE,
             failures=_CLAUDE_FAILURES,
@@ -278,6 +305,7 @@ LANE_ANTHROPIC = _lane(
             id="console",
             label="Anthropic Console (API billing)",
             description="Sign in with a Console account to pay per token.",
+            credential_kind=ProviderCredentialKind.API_KEY,
             argv=("auth", "login", "--console"),
             scrape=_CLAUDE_URL_SCRAPE,
             success=r"Login successful",
@@ -314,13 +342,15 @@ LANE_OPENAI = _lane(
             label="Use an API key",
             description="Paste a raw sk-... API key.",
             sink=PasteSink.CODEX_AUTH_JSON,
+            key_hint="sk-...",
         ),
     ),
 )
 
 # antigravity
 # No auth subcommand at all: bare `agy` prompts on first launch. The menu is a blind
-# keystroke script, which is exactly why `expect_before_keys` exists.
+# keystroke script, which is exactly why `expect_before_keys` exists. That menu offers no API
+# key: agy takes one only from its environment, so pasting a key is a file write of ours.
 
 _AGY_URL_CHARSET: Final = r"[A-Za-z0-9%&=?_.~/:+#-]"
 _AGY_URL_SCRAPE = Scrape(
@@ -344,6 +374,7 @@ LANE_GOOGLE = _lane(
             id="oauth",
             label="Continue with Google",
             description="Sign in with your Google account.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             expect_before_keys=_AGY_MENU,
             # The cursor already sits on "1. Google OAuth", so Enter selects it.
             keys=("\r",),
@@ -357,6 +388,7 @@ LANE_GOOGLE = _lane(
             id="gcloud",
             label="Use a Google Cloud project",
             description="Sign in through a Google Cloud project instead.",
+            credential_kind=ProviderCredentialKind.UNKNOWN,
             expect_before_keys=_AGY_MENU,
             # Down to "2. Use a Google Cloud project", Enter, then Enter again on the
             # "Continue with Google Cloud" row of the second menu. Measured against the
@@ -367,6 +399,14 @@ LANE_GOOGLE = _lane(
             scrape=_AGY_URL_SCRAPE,
             failures=_AGY_FAILURES,
             frame_marker=None,
+        ),
+        PasteMethod(
+            id="api_key",
+            label="Use an API key",
+            description="Paste a Gemini API key (AIza... or AQ...) to pay per token.",
+            sink=PasteSink.AGY_GEMINI_KEY_FILE,
+            signup_url="https://aistudio.google.com/apikey",
+            key_hint="AIza... or AQ...",
         ),
     ),
 )
@@ -392,6 +432,7 @@ LANE_GROK = _lane(
             id="cursor",
             label="Continue with Cursor",
             description="Approve the sign-in on Cursor's page, from any device.",
+            credential_kind=ProviderCredentialKind.SUBSCRIPTION,
             argv=("login",),
             scrape=_GROK_URL_SCRAPE,
             success=r"Signed in",

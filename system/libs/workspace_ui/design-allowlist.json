@@ -37,19 +37,34 @@
       "reason": "The type tag's letters inside the file-icon drawing are artwork."
     },
     {
-      "path": "system/apps/getting_started/frontend/src/views/startSomething.ts",
-      "match": "hue: \"#",
-      "reason": "Each Start tile's glyph is drawn in one of the brand palette's hues: artwork."
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "\"Caslon Ionic\";",
+      "reason": "Showcase's headings are in Caslon Ionic, the brand's display face (Imbue brand guidelines, Typography); the system has no display serif."
     },
     {
-      "path": "system/apps/getting_started/frontend/src/views/TemplateArt.ts",
-      "match": "p-[12%]",
-      "reason": "An app icon's inset is proportional to its 3:2 frame, not a spacing step."
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "--gs-chip: #e9ecd9;",
+      "reason": "The featured category chip is Inspiration from the brand palette, as the Inspirations page draws it: brand artwork, not a status or a surface."
     },
     {
-      "path": "system/apps/getting_started/frontend/src/views/TemplateShelves.ts",
-      "match": "style: { opacity: isShown",
-      "reason": "The rail's edge fade toggles between 0 and 1 at runtime; the opacity utilities do not apply on that element."
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "--gs-arrow: #0b292b;",
+      "reason": "The video carousel's arrows are Confusion from the brand palette, the dark green of the flag in Showcase's own icon: brand artwork, which the workspace colour must not recolour."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "--gs-filter: #4b4c08;",
+      "reason": "Showcase's category filters are Envy from the brand palette, as the Inspirations page draws its filters: brand artwork, not a state colour."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "--gs-web-white: #faf8f2;",
+      "reason": "Web white, the brand's light neutral, for the filters' text and the tags on the pale green cards: brand artwork."
+    },
+    {
+      "path": "system/apps/getting_started/frontend/src/style.css",
+      "match": "line-height: 32px;",
+      "reason": "A category filter is 32px tall, as the Inspirations page's filters are; no type role carries that line height."
     },
     {
       "path": "system/apps/terminal/src/terminal_app/pages.py",
@@ -100,6 +115,16 @@
       "path": "system/apps/system_interface/frontend/src/style.css",
       "match": "background-color: #4752c4;",
       "reason": "Discord's own colour for its buttons on hover, on the tour card's link to Discord."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #4a154b;",
+      "reason": "The tour card's link to Slack wears Slack's own colour, as Slack's own buttons do."
+    },
+    {
+      "path": "system/apps/system_interface/frontend/src/style.css",
+      "match": "background-color: #3a0f3b;",
+      "reason": "A darker shade of Slack's own colour, on the tour card's link to Slack while the pointer is over it."
     },
     {
       "path": "system/apps/system_interface/frontend/src/views/tray/BubbleLayer.ts",
@@ -165,6 +190,36 @@
       "path": "system/apps/chat/frontend/src/style.css",
       "match": "line-height: 1.2;",
       "reason": "The terminal placeholder mimics ttyd's own terminal leading."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "--first-run-",
+      "reason": "The provider page is the last page of Imbue Studio's first run and stands on that run's ground in its ink (Studio's cream and Courage), whatever the workspace's colour or theme: the two brand constants and the ink's muted step, which no token gives."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "font-size: 17px;",
+      "reason": "The line under the first-run provider page's title is 17px by decision, between the scale's body and heading, to match Imbue Studio's own first-run pages."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "font-size: 28px;",
+      "reason": "The first-run provider page's title is Caslon Ionic at 28/34 by decision, the size and leading of the titles on Imbue Studio's own first-run pages; the scale has no display-serif step."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "line-height: 34px;",
+      "reason": "The first-run provider page's title is Caslon Ionic at 28/34 by decision, the size and leading of the titles on Imbue Studio's own first-run pages; the scale has no display-serif step."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "line-height: 0;",
+      "reason": "A suggestion's number has no line of its own: it sits on its label's baseline, so the pill keeps the label's height whatever the number's face. Zero is no step of the type scale."
+    },
+    {
+      "path": "system/apps/chat/frontend/src/style.css",
+      "match": "z-index: -1;",
+      "reason": "The backdrop behind a piece of the suggestion strip is drawn under that piece's own words, inside the piece's own stacking context (isolation: isolate), so it never leaves the piece. The layer scale orders whole surfaces, not what is inside one."
     },
     {
       "path": "system/apps/chat/frontend/src/models/participantFixture.ts",
@@ -248,7 +303,9 @@
       "pt-BR",
       "font-src",
       "right-click",
-      "border-box"
+      "border-box",
+      "to-do",
+      "to-dos"
     ]
   }
 }

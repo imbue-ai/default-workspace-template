@@ -71,6 +71,10 @@ vi.mock("../models/LimitRetry", async (importOriginal) => ({
   armLimitRetry: limitRetries.arm,
   disarmLimitRetry: limitRetries.disarm,
 }));
+vi.mock("../models/HarnessCatalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/HarnessCatalog")>()),
+  getHarnessCatalog: (await import("../models/harnessCatalogFixture")).harnessCatalogFixture,
+}));
 vi.mock("../models/Chats", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../models/Chats")>()),
   getChatById: () => switching.chat,
@@ -111,6 +115,7 @@ function skillToolCall(ts: string, callId: string): TranscriptEvent {
     is_api_error: false,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -165,6 +170,7 @@ function apiErrorEvent(
     is_api_error: isApiError,
     api_error_kind: kind,
     is_provider_fault: providerFault,
+    api_error_message: null,
   };
 }
 
@@ -290,6 +296,7 @@ describe("buildToolResultsWithSkillExpansions", () => {
         is_api_error: false,
         api_error_kind: null,
         is_provider_fault: false,
+        api_error_message: null,
       },
       skillExpansion("2026-04-28T01:00:01Z", "alpha", "u-a"),
       skillExpansion("2026-04-28T01:00:02Z", "beta", "u-b"),
@@ -332,6 +339,7 @@ describe("buildToolResultsWithSkillExpansions", () => {
         is_api_error: false,
         api_error_kind: null,
         is_provider_fault: false,
+        api_error_message: null,
       },
       toolResult("2026-04-28T01:00:01Z", "tc-read", "file contents"),
     ];
@@ -449,6 +457,7 @@ describe("renderAssistantRun", () => {
       is_api_error: false,
       api_error_kind: null,
       is_provider_fault: false,
+      api_error_message: null,
     };
   }
 
@@ -584,6 +593,7 @@ describe("thinking disclosure", () => {
       is_api_error: false,
       api_error_kind: null,
       is_provider_fault: false,
+      api_error_message: null,
       ...(hasThinking ? { has_thinking: true } : {}),
     };
   }
@@ -794,7 +804,7 @@ describe("the failed-turn card's switch button", () => {
     expect(takeChooserAccountId()).toBeNull();
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
   });
 
   it("signs the chat's own account in again in place while the account list has not loaded", () => {
@@ -818,7 +828,7 @@ describe("the failed-turn card's switch button", () => {
 
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
     expect(startChatOnAccount).not.toHaveBeenCalled();
     expect(isProviderChooserOpen()).toBe(false);
   });
@@ -838,7 +848,7 @@ describe("the failed-turn card's switch button", () => {
     expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "limited" });
     pickAccount(ANTHROPIC_ID);
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
   });
 
   it.each([
@@ -846,20 +856,45 @@ describe("the failed-turn card's switch button", () => {
     ["a provider's server error", apiErrorEvent("API Error: 500 Internal server error", "api_error", true)],
     ["a rate limit", apiErrorEvent("API Error: Request rejected (429)", "rate_limit", false)],
     ["an unnamed failure", apiErrorEvent("API Error: Your computer went to sleep mid-response.", null, false, true)],
-  ])("offers %s the switch as a secondary way forward, naming the chat's own account current", (_name, failure) => {
+  ])(
+    "offers %s the switch as its one way forward, primary, naming the chat's own account current",
+    (_name, failure) => {
+      transcript.events = [PROMPT, failure];
+      const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
+
+      expect(findButton(children, "Sign in again")).toBeNull();
+      const switchButton = findButton(children, "Switch to another provider")!;
+      expect(switchButton.attrs.variant).toBe("primary");
+      switchButton.attrs.onclick();
+
+      expect(isPickingAccount()).toBe(true);
+      expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
+      pickAccount(ANTHROPIC_ID);
+
+      expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID, "now");
+    },
+  );
+
+  it("offers no switch for a conversation too long for the model, which another provider meets too", () => {
+    const failure = apiErrorEvent("Prompt is too long", "context_too_long", false);
     transcript.events = [PROMPT, failure];
     const children = renderAssistantMessageChildren(failure, new Map(), "chat-1");
 
-    expect(findButton(children, "Sign in again")).toBeNull();
-    const switchButton = findButton(children, "Switch to another provider")!;
-    expect(switchButton.attrs.variant).toBe("secondary");
-    switchButton.attrs.onclick();
+    expect(allText(children)).toContain("Start a new chat, or send /compact to shorten it.");
+    expect(findButton(children, "Switch to another provider")).toBeNull();
+  });
 
-    expect(isPickingAccount()).toBe(true);
-    expect(getUnpickableAccount()).toEqual({ accountId: OPENAI_ID, reason: "current" });
-    pickAccount(ANTHROPIC_ID);
+  it("tells a chat whose agent can't compact to start a new chat, without naming /compact", () => {
+    switching.chat = chatSnapshotFixture("chat-1", {
+      active_agent: { harness: "antigravity", account_id: OPENAI_ID },
+    });
+    const failure = apiErrorEvent("Prompt is too long", "context_too_long", false);
+    transcript.events = [PROMPT, failure];
 
-    expect(switching.beginSwitchToAccountId).toHaveBeenCalledExactlyOnceWith("chat-1", ANTHROPIC_ID);
+    const text = allText(renderAssistantMessageChildren(failure, new Map(), "chat-1"));
+
+    expect(text).toContain("It's too long for the model to take in. Start a new chat.");
+    expect(text).not.toContain("/compact");
   });
 
   it.each([
@@ -984,6 +1019,8 @@ describe("the failed-turn card's switch button", () => {
       expect(allText(children)).toContain("Usage limit reset.");
       expect(collectClasses(children)).not.toContain("provider-error");
       expect(findButton(children, "Switch to another provider")).toBeNull();
+      // The line's one way forward, a primary button rather than a link in its sentence.
+      expect(findButton(children, "Send your message again")!.attrs.variant).toBe("primary");
       findButton(children, "Send your message again")!.attrs.onclick();
       await Promise.resolve();
       expect(transcript.sendMessage).toHaveBeenCalledExactlyOnceWith(

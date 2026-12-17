@@ -43,7 +43,10 @@ from imbue.imbue_common.frozen_model import FrozenModel
 
 BLUEPRINT_NAME: Final[str] = "getting_started_pages"
 HEALTH_PATH: Final[str] = "/api/health"
-APP_DISPLAY_NAME: Final[str] = "Getting Started"
+APP_DISPLAY_NAME: Final[str] = "Showcase"
+# Where the Showcase page's media live: the onboarding media bucket (R2), as ``SHOWCASE_MEDIA_BASE`` in the frontend's
+# ``views/showcaseApps.ts`` names it. The page's policy admits images and video from it.
+SHOWCASE_MEDIA_ORIGIN: Final[str] = "https://onboarding-media.imbueminds.com"
 APP_DESCRIPTION: Final[str] = "The ways into the workspace: things to start, and the published templates to adapt."
 TEMPLATES_CATALOG_PATH: Final[str] = "/api/templates-catalog"
 RETRY_QUERY_PARAMETER: Final[str] = "retry"
@@ -60,7 +63,7 @@ NOT_BUILT_POLL_SECONDS: Final[int] = 10
 # What an agent asked to rebuild the page is told, as the contract module's ``askAgentToFix`` takes it: what the page
 # says, what is behind its "See details", and what to do.
 _REBUILD_REQUEST: Final[dict[str, str]] = {
-    "whatFailed": "The Getting Started page isn't available right now.",
+    "whatFailed": "The Showcase page isn't available right now.",
     "details": "Its built files are missing. They are rebuilt with npm run build in system/.",
     "instruction": "Rebuild it so the page comes back, then tell the user what was wrong and what you changed.",
 }
@@ -72,14 +75,14 @@ _REBUILD_REQUEST: Final[dict[str, str]] = {
 # either), or no shell greets the page, the agent button stays hidden.
 _NOT_BUILT_PAGE: Final[str] = (
     """<!doctype html>
-<html><head><meta charset="utf-8"><title>Getting Started</title>
+<html><head><meta charset="utf-8"><title>Showcase</title>
 <style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;
 margin:0;color:#334155}main{max-width:32rem;padding:2rem}p{line-height:1.5}button{font:inherit;padding:0.4rem 1rem;
 border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:inherit;cursor:pointer;margin-right:0.5rem}
 button:hover{background:#f1f5f9}button[hidden]{display:none}details{margin-top:1.5rem;font-size:0.85em;color:#64748b}
 summary{cursor:pointer}</style></head>
 <body><main>
-<p>The Getting Started page isn't available right now. It comes back on its own once it is rebuilt.</p>
+<p>The Showcase page isn't available right now. It comes back on its own once it is rebuilt.</p>
 <p><button type="button" id="reload">Reload</button><button type="button" id="ask-agent" hidden>Ask an agent to
 rebuild it</button></p>
 <details><summary>See details</summary>
@@ -175,10 +178,12 @@ def build_pages_blueprint(static_directory: Path, catalog: TemplateCatalogStore,
     register_workspace_theme_route(blueprint)
     # The template drawings live beside the catalog (catalog/README.md), so the page admits images from the
     # catalog's origin besides its own; with no catalog there is no templates section and nothing to admit.
-    image_sources = "'self' data: blob:"
+    # The Showcase media (each app's demo, screenshots and reel) are served from the onboarding media bucket, so
+    # the page admits images and video from that origin too.
+    image_sources = f"'self' data: blob: {SHOWCASE_MEDIA_ORIGIN}"
     if catalog.catalog_url != "":
         image_sources = f"{image_sources} {url_origin(catalog.catalog_url)}"
-    attach_document_policy(blueprint, {"img-src": image_sources})
+    attach_document_policy(blueprint, {"img-src": image_sources, "media-src": f"'self' {SHOWCASE_MEDIA_ORIGIN}"})
 
     @blueprint.get("/")
     def page() -> ResponseReturnValue:

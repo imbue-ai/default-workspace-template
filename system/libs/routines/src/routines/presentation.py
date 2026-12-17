@@ -90,6 +90,8 @@ def outcome_text(outcome: RunOutcome | None, is_blocked: bool) -> str:
             return "Took too long"
         case RunOutcome.INTERRUPTED:
             return "Stopped early"
+        case RunOutcome.PAUSED:
+            return "Paused for an update"
         case _ as unreachable:
             assert_never(unreachable)
 
@@ -165,6 +167,7 @@ def last_run_record(state: RoutineState, routine_id: RoutineId, now: datetime) -
         run_id=last.run_id,
         routine_id=routine_id,
         trigger=last.trigger,
+        requesting_chat_id=last.requesting_chat_id,
         kind=last.kind,
         outcome=last.outcome,
         started_at=last.started_at,
@@ -339,6 +342,7 @@ def _record_of(
         run_id=started.run_id,
         routine_id=started.routine_id,
         trigger=started.trigger,
+        requesting_chat_id=started.requesting_chat_id,
         kind=started.kind,
         outcome=outcome,
         started_at=started_at,

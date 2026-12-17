@@ -4,6 +4,8 @@ repository on GitHub."""
 
 from pathlib import Path
 
+import pytest
+
 from app_install.git import run_git
 from app_install.installing import install_app
 from app_install.mock_runtime_test import RecordingRuntime
@@ -26,6 +28,10 @@ from app_install.updating import UpdateResult
 from app_install.updating import update_app
 from app_manifest.records import AppOrigin
 from app_manifest.records import load_record
+
+# The test here publishes, installs and updates an app with real git, which takes several times longer in a workspace
+# than on a laptop.
+pytestmark = pytest.mark.timeout(60)
 
 _PUBLISHED_URL = "https://github.com/octo/notes"
 _EXCLUDED_NOTE = "what the publisher keeps to themselves\n"

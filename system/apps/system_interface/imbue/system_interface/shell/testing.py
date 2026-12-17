@@ -804,8 +804,11 @@ def files_registry_row(url: str) -> str:
     )
 
 
-def message_report(client_id: str, desktop_id: str, app: str, key: str, text: str) -> ClientActivityReport:
-    """A client-activity report of a message a client sent to an app's page."""
+def message_report(
+    client_id: str, desktop_id: str, app: str, key: str, text: str, is_owner: bool | None = None
+) -> ClientActivityReport:
+    """A client-activity report of a message a client sent to an app's page, saying whether its sender is the
+    owner only when ``is_owner`` is given."""
     return ClientActivityReport(
         client_id=ClientId(client_id),
         desktop_id=DesktopId(desktop_id),
@@ -813,6 +816,7 @@ def message_report(client_id: str, desktop_id: str, app: str, key: str, text: st
         app=app,
         key=key,
         text=text,
+        is_owner=is_owner,
     )
 
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   TOUR_EDGE,
   TOUR_GAP,
+  TOUR_TAIL_INSET,
   guessChromeControl,
   isSameBox,
   placeAtAvatar,
@@ -140,22 +141,35 @@ describe("guessChromeControl", () => {
 });
 
 describe("placeUnderChrome", () => {
-  it("sits at the top edge under the control, its arrow pointing up at the control's middle", () => {
+  it("sits under the control, its tail's reach below the top edge, its arrow pointing up at the control's middle", () => {
     // The workspace switcher where the chrome says it is, a button standing in the bar above the frame: the card is
-    // centred under it at the frame's top edge, not beside it.
+    // centred under it, below the frame's top edge by the gap its tail crosses, not beside it.
     const switcher = { left: 150, top: -36, width: 150, height: 28 };
     expect(placeUnderChrome(switcher, CARD, VIEWPORT)).toEqual({
       left: 225 - 180,
-      top: TOUR_EDGE,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 180 },
     });
     // Report a bug, guessed on a Mac: far enough right that the card is held inside the viewport, its arrow still
     // under the control.
     expect(placeUnderChrome(guessChromeControl("help", true, 1200), CARD, VIEWPORT)).toEqual({
       left: 1200 - 360 - TOUR_EDGE,
-      top: TOUR_EDGE,
+      top: TOUR_GAP,
       arrow: { side: "below", offset: 1200 - 140 - (1200 - 360 - TOUR_EDGE) },
     });
+  });
+
+  it("keeps the tail on the card's straight edge when the control is past the card's corner", () => {
+    // Share, guessed on a Mac in a narrow frame: its middle is nearer the frame's right edge than the card's corner
+    // allows a tail, so the tail stops at the inset and the card stays inside the viewport.
+    const placed = placeUnderChrome(guessChromeControl("share", true, 400), CARD, { width: 400, height: 700 });
+    expect(placed.left).toBe(400 - 360 - TOUR_EDGE);
+    expect(placed.arrow).toEqual({ side: "below", offset: 400 - 47 - (400 - 360 - TOUR_EDGE) });
+    const atTheEdge = placeUnderChrome({ left: 380, top: -36, width: 16, height: 28 }, CARD, {
+      width: 400,
+      height: 700,
+    });
+    expect(atTheEdge.arrow).toEqual({ side: "below", offset: 360 - TOUR_TAIL_INSET });
   });
 
   it("stands in the top-left corner with no arrow with no control to stand under, which the chrome's ring shows", () => {

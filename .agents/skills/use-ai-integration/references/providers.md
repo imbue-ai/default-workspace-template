@@ -6,14 +6,15 @@ folder. SKILL.md has the summary table.
 
 - [Anthropic](#anthropic)
 - [OpenAI](#openai)
-- [Gemini (Google sign-in)](#gemini-google-sign-in)
+- [Gemini](#gemini)
 - [Opencode Go, OpenRouter, and keys added through the API key option](#opencode-go-openrouter-and-keys-added-through-the-api-key-option)
 
 ## Anthropic
 
 - **Claude plan, long-lived token, Console sign-in**: `claude -p` with
   `CLAUDE_CONFIG_DIR` set to the account folder. `complete()` disables every
-  tool, replaces the system prompt with `system` and runs from an empty
+  tool, loads no MCP server (the claude.ai connectors of a plan sign-in
+  included), replaces the system prompt with `system` and runs from an empty
   directory; `run_task()` bypasses permission prompts in `cwd`. Default model:
   `DEFAULT_ANTHROPIC_MODEL`.
 - **API key**: `complete()` calls litellm with the key (and its proxy base
@@ -29,9 +30,12 @@ folder. SKILL.md has the summary table.
 
 - **ChatGPT plan**: `codex exec` with `CODEX_HOME` set to the account folder.
   `complete()` runs from an empty directory in a read-only sandbox, with the
-  account's config and rules ignored. It is still an agent that can run
-  commands that read files, and `system` only leads the prompt. Default model:
-  the account's own (`result.model` is `None`).
+  account's config and rules ignored, `system` in place of codex's own
+  instructions (`model_instructions_file`), and every tool that acts switched
+  off: the shell, file edits, images, web search, and the connectors and
+  plugins of the ChatGPT account. A turn that tries one anyway gets an error
+  back and answers in text. Default model: the account's own (`result.model`
+  is `None`).
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
   `run_task()` runs `codex exec` on the key, which reports no cost. Both send
   the key to the endpoint the account folder's `config.toml` names as
@@ -39,34 +43,56 @@ folder. SKILL.md has the summary table.
 - `run_task()` on either runs `codex exec` in `cwd` with codex's own sandbox
   off (`danger-full-access`).
 
-## Gemini (Google sign-in)
+## Gemini
 
-`agy` (the Antigravity CLI) in print mode, with its self-updater off and `HOME`
-set to a new temporary folder that holds only a link to the account's sign-in
-(`.gemini/antigravity-cli/antigravity-oauth-token`). agy writes its token in
-place, so a token refresh reaches the account through the link. The folder is
-deleted when the call ends, however it ends, with everything agy saved under
+A Gemini account holds either a Google sign-in or a Gemini API key; when its
+folder holds both, the sign-in is used. On a key, `complete()` calls the Gemini
+API through litellm with the key, with no tools. A key behind a proxy comes with
+the proxy's address (`gemini_base_url` in the account folder, the host root it
+serves the Gemini API from): litellm is given that address with `/v1beta`, and
+agy gets it in `GOOGLE_GEMINI_BASE_URL`.
+
+Every other call runs `agy` (the Antigravity CLI) in print mode, with its
+self-updater off and `HOME` set to a new temporary folder. On a sign-in, that
+folder holds only a link to the account's sign-in
+(`.gemini/antigravity-cli/antigravity-oauth-token`); agy writes its token in
+place, so a token refresh reaches the account through the link. On a key, it
+starts empty, and agy runs with the key in `GEMINI_API_KEY` and the session
+setting `"modelProvider": "gemini"`, without which agy ignores the key. The
+folder is deleted when the call ends, however it ends, with everything agy saved under
 it (the conversation, its subagents' conversations, the conversation index, the
 logs). Nothing carries over between calls: agy downloads its browser into its
 home on first use, so a `run_task()` that drives a browser downloads it on
 every call. The prompt goes on standard input; agy has no system-prompt option,
 so `system` (or `instructions`) leads the prompt.
 
-- `complete()` runs from an empty directory with session settings that pin
-  agy's Default mode and ask for approval of every command and file edit, which
-  no one is there to give. It is still an agent turn: agy has no tools-off
-  option, and tools that need no approval (such as reading web pages, where
-  agy's own permission settings allow it) stay available.
+- `complete()` on a sign-in runs from an empty directory with session settings
+  that pin agy's Default mode and ask for approval of every command and file
+  edit, which no one is there to give: a turn that tries one ends there, and
+  the call raises `ProviderCallError` when it leaves no answer. A sub-agent
+  the turn starts is refused the same way. agy has no tools-off option, and
+  its web search needs no approval, so that one tool stays; it runs on
+  Google's side.
 - `run_task()` approves every tool (`--dangerously-skip-permissions`) in
   `cwd`. agy will not take a folder with a dot-prefixed path segment as its
   project, so for such a `cwd` the library runs it from a link under `/tmp`.
-- Default model: the account's own (`result.model` is `None`). To choose one,
-  pass a slug from
-  `HOME=/home/user/.minds/accounts/<id> AGY_CLI_DISABLE_AUTO_UPDATE=true agy models`.
-- Billing: the Google AI plan's quota, reported as `subscription`; agy reports
-  tokens, not dollars. A Workspace sign-in on a Google Cloud project's Pay As
-  You Go is billed per token at Cloud API prices instead, which the library
-  cannot tell apart.
+- Default model through agy: the account's own (`result.model` is `None`). To
+  choose one, pass a slug from
+  `HOME=/home/user/.minds/accounts/<id> AGY_CLI_DISABLE_AUTO_UPDATE=true agy models`
+  on a signed-in account. `run_task()` on a key takes a slug for one of the
+  Gemini API's models, which agy lists from its own binary for any key value,
+  so a placeholder lists them without the account's key:
+  `GEMINI_API_KEY=placeholder AGY_CLI_DISABLE_AUTO_UPDATE=true agy --settings '{"modelProvider":"gemini"}' models`.
+- `complete()` on a key takes a Gemini API model id (`gemini-4-neon`), not
+  agy's slug with its effort suffix (`gemini-4-neon-high`). Default model:
+  `DEFAULT_GEMINI_API_MODEL`.
+- Billing on a sign-in: the Google AI plan's quota, reported as `subscription`;
+  agy reports tokens, not dollars. A Workspace sign-in on a Google Cloud
+  project's Pay As You Go is billed per token at Cloud API prices instead,
+  which the library cannot tell apart.
+- Billing on a key: per token to the key's Gemini API project, reported as
+  `api_key`. `complete()` reports litellm's price as `result.cost_usd`; agy
+  reports no cost, so on `run_task()` it is `None`.
 
 ## Opencode Go, OpenRouter, and keys added through the API key option
 

@@ -90,6 +90,7 @@ export function runOf(patch: Partial<RunRecord> = {}): RunRecord {
     duration_seconds: 12,
     summary: "3 headlines pulled",
     chat_id: null,
+    requesting_chat_id: null,
     warnings: [],
     is_blocked: false,
     exit_code: 0,

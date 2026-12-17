@@ -78,6 +78,7 @@ import {
   mentionRowsOf,
   textRowDisabledReason,
 } from "../model/launch";
+import type { OnboardingActivity } from "../model/onboardingActivity";
 import type { AppLaunch } from "../model/launch";
 import { applyPresence, getOwnIdentity, getOwnParticipant } from "../model/Presence";
 import { applyRoster, getRoster } from "../model/Roster";
@@ -174,6 +175,7 @@ import {
   activeFocusedWindowId,
   activePlacements,
   appByName,
+  appsShowingMessage,
   avatarPinnedEntryOf,
   desktopById,
   detachedWindowsOf,
@@ -295,7 +297,7 @@ export interface DesktopApi {
   launch(desktopId: string, request: LaunchRequest): Promise<LaunchOutcome>;
   /** The ``show`` op for this client (contracts.md section 5.3): the shell chooses the window. */
   showPage(clientId: string, request: PageShowRequest): Promise<PageShowOutcome>;
-  closeWindow(desktopId: string, windowId: string): Promise<void>;
+  closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void>;
   reportWindowLocation(
     desktopId: string,
     windowId: string,
@@ -324,7 +326,9 @@ export interface DesktopApi {
     clientId: string,
     payload: Readonly<Record<string, unknown>>,
     sender: string,
+    isAppStartedFirst: boolean,
   ): Promise<MessageRelay>;
+  reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void>;
 }
 
 /** A message this page received, from the Imbue Studio chrome or from an app's frame: its type and its own fields. */
@@ -533,6 +537,9 @@ export interface PageDriver {
   ownsCloseChord(windowId: string): boolean;
   /** Send every page that has loaded its handshake again, for a change it carries. */
   greetAll(): void;
+  /** The shell is showing a page by itself, in a window of one of ``apps``; ``shown`` settles with the windows that
+   *  show it. */
+  leaveKeyboardWhileShowing(apps: ReadonlySet<string>, shown: Promise<readonly string[]>): void;
 }
 
 /** What the shell asks the embedding chrome for when a window is pulled out (the pull-out-window spec). */
@@ -799,6 +806,9 @@ export class DesktopStore {
   private desktopRevisionHeard = 0;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private saveInFlight: Promise<void> | null = null;
+  // Bumped as the shell takes each of this window's layout saves: a layout read issued before the save's answer
+  // may have been taken before the save, and must not put back the layout the save replaced.
+  private layoutSavesAnswered = 0;
   private layoutFetchSequence = 0;
   private pageDriver: PageDriver | null = null;
   private hasSocketConnected = false;
@@ -847,6 +857,9 @@ export class DesktopStore {
   /** Where the embedder last said each of its own controls is, in this page's viewport, or null for one it does not
    *  show; a control it has not said of has no entry. */
   private readonly chromeAnchorBoxes = new Map<ShellChromeAnchor, Box | null>();
+  /** Whether the embedder said it held the microphone back from this frame and asks the user for it on a page's
+   *  request; off until it says so, and under one that gave the frame the microphone. */
+  private grantsMicrophoneOnRequest = false;
   /** Whether the embedder takes immersive-mode requests; off until it says so (an older chrome, a plain browser). */
   private canImmerse = false;
   /** Immersive mode while the chrome says it is on; never persisted (the integration spec, S4). */
@@ -1470,6 +1483,19 @@ export class DesktopStore {
     if (known !== undefined && isSameBox(known, box)) return;
     this.chromeAnchorBoxes.set(anchor, box);
     this.deps.redraw();
+  }
+
+  /** Whether the embedder said it grants the microphone on request, which each page is told in its handshake. */
+  getGrantsMicrophoneOnRequest(): boolean {
+    return this.grantsMicrophoneOnRequest;
+  }
+
+  /** The embedder said whether it held the microphone back from this frame (``minds:embedder-capabilities``). It says
+   *  so after the pages may have loaded, so a change is handed to every page in a fresh handshake. */
+  setGrantsMicrophoneOnRequest(grantsMicrophoneOnRequest: boolean): void {
+    if (this.grantsMicrophoneOnRequest === grantsMicrophoneOnRequest) return;
+    this.grantsMicrophoneOnRequest = grantsMicrophoneOnRequest;
+    this.pageDriver?.greetAll();
   }
 
   /** Whether the embedder can take the app window immersive for a window of this desktop. */
@@ -2966,7 +2992,7 @@ export class DesktopStore {
   private async deliverMessage(message: EmbedderMessage, sender: string): Promise<boolean> {
     let relay: MessageRelay;
     try {
-      relay = await this.relayMessage(message, sender);
+      relay = await this.relayMessage(message, sender, false);
     } catch (error) {
       const refusing = undeliveredAppOf(error);
       const app = refusing === null ? undefined : appByName(this.state, refusing);
@@ -2977,6 +3003,17 @@ export class DesktopStore {
       this.toast(SHOWN_WITH_NO_DESKTOP_WINDOW_NOTICE);
     }
     return true;
+  }
+
+  /** Report what this client's person did with an onboarding surface (the tour, or what a page said of the
+   *  checklist or Getting Started) for the shell's activity log. The log's onboarding events are the owner's, in the
+   *  live workspace: a visitor's page and a preview shell report nothing. Best-effort: a report that does not go
+   *  through is a console warning and nothing else. */
+  reportOnboardingActivity(activity: OnboardingActivity): void {
+    if (isPreviewShell() || getOwnIdentity()?.owner === false) return;
+    this.deps.api.reportOnboardingActivity(this.deps.clientId, activity).catch((error: unknown) => {
+      console.warn(`[si] could not report ${activity.kind}`, error);
+    });
   }
 
   /** What a relayed message that did not reach every app was for, by its type: a file to open, a link (named with
@@ -2994,10 +3031,14 @@ export class DesktopStore {
    *  waiting in the debounce (the raise of the window whose page was clicked) goes into the file first, or the
    *  shell raises over a stack that already has that window on top, changes nothing, and the gesture then puts
    *  the clicked window back in front of the one the message was for. */
-  private async relayMessage(message: EmbedderMessage, sender: string): Promise<MessageRelay> {
+  private async relayMessage(
+    message: EmbedderMessage,
+    sender: string,
+    isAppStartedFirst: boolean,
+  ): Promise<MessageRelay> {
     const { type, ...payload } = message;
     await this.flushPendingSave();
-    return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender);
+    return this.deps.api.relayEmbedderMessage(type, this.deps.clientId, payload, sender, isAppStartedFirst);
   }
 
   /** Send the apps registered for ``type`` a message of the shell's own. The shell puts what a ``show`` handler shows
@@ -3005,11 +3046,16 @@ export class DesktopStore {
    *  app says its windows first open, on top), so this places nothing itself. The shell names no app: whichever
    *  registered the type takes the message. Nothing happens when none did, in a preview shell (whose backend refuses
    *  the relay), or in a solo shell (which leaves the desktop's arrangement to the client's main window). Nobody
-   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing. */
+   *  asked for the page by hand, so a relay that fails is logged and the user is told nothing, and the shell starts
+   *  an app that is stopped before it shows the page: with no click waiting on an answer, the window can wait for
+   *  the app instead of coming up on its loading page. For the same reason the page layer leaves the keyboard with
+   *  whatever holds it as the window comes in front, so somebody typing keeps typing. */
   async showRegisteredPage(type: string): Promise<void> {
     if (isPreviewShell() || this.soloWindowId !== null || !isEmbedderMessageHandled(this.state, type)) return;
+    const relay = this.relayMessage({ type }, SHELL_SENDER, true);
+    this.pageDriver?.leaveKeyboardWhileShowing(appsShowingMessage(this.state, type), relay.then(shownWindowIds));
     try {
-      await this.relayMessage({ type }, SHELL_SENDER);
+      await relay;
     } catch (error) {
       console.warn(`[si] could not show the page registered for ${type}`, error);
     }
@@ -4316,7 +4362,7 @@ export class DesktopStore {
     // or it is lost.
     await this.flushPendingSave();
     try {
-      await this.deps.api.closeWindow(found.desktop.id, windowId);
+      await this.deps.api.closeWindow(found.desktop.id, windowId, this.deps.clientId);
     } catch (error) {
       this.toastFailure("This window couldn't be closed", error, {
         isLasting: false,
@@ -4873,6 +4919,7 @@ export class DesktopStore {
     const inFlight = this.deps.api
       .savePlacements(desktopId, request)
       .then((updatedAt) => {
+        this.layoutSavesAnswered += 1;
         this.dispatch({ type: "layout_saved", desktopId, version, updatedAt });
       })
       .catch((error: unknown) => {
@@ -4899,6 +4946,7 @@ export class DesktopStore {
     const desktopId = this.state.activeDesktopId;
     if (desktopId === null) return;
     const sequence = ++this.layoutFetchSequence;
+    const savesAnswered = this.layoutSavesAnswered;
     let layout: Layout;
     let viewport: PixelSize | null = null;
     try {
@@ -4914,6 +4962,10 @@ export class DesktopStore {
       return;
     }
     if (sequence !== this.layoutFetchSequence || desktopId !== this.state.activeDesktopId) return;
+    // One of this window's own saves was answered while the read was out, so the read may have been taken before
+    // that save: its stamp differs from the one the save gave this window, and taking it as the shell's newer
+    // layout would undo the gesture just saved (a window just restored would be minimized again). Read again.
+    if (savesAnswered !== this.layoutSavesAnswered) return this.refetchLayout();
     // The size the owner arranged the desktop in comes with every read of their layout, so it follows their
     // window as the layout does; every branch below redraws, which lays the letterbox out at the new size.
     this.viewedViewport = viewport;
@@ -5069,4 +5121,9 @@ function undeliveredAppOf(error: unknown): string | null {
     if (typeof app === "string" && typeof detail === "string" && detail !== "") return app;
   }
   return null;
+}
+
+/** The windows a relay's ``show`` handlers put on screen. */
+function shownWindowIds(relay: MessageRelay): string[] {
+  return relay.deliveries.flatMap((delivery) => (delivery.window_id === null ? [] : [delivery.window_id]));
 }

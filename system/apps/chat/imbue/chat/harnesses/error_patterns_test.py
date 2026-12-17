@@ -5,6 +5,7 @@ import pytest
 from imbue.chat.harnesses.error_patterns import classify_api_error
 from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.error_patterns import kind_for_status
+from imbue.chat.harnesses.error_patterns import provider_error_message
 
 
 def test_overloaded_is_a_provider_fault() -> None:
@@ -97,3 +98,30 @@ def test_auth_wins_so_the_two_subtexts_cannot_stack() -> None:
     is in BOTH this module's type table and the auth vocabulary. Classifying it here as well
     would put two contradictory next steps under one message."""
     assert classify_api_error('400 {"type":"invalid_request_error","message":"credit balance is too low"}') is None
+
+
+def test_an_ordinary_refused_request_is_an_invalid_request_not_a_dead_credential() -> None:
+    kind = classify_api_error(
+        '400 {"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: must be at most 64000"}}'
+    )
+    assert kind == "invalid_request"
+
+
+def test_a_providers_message_is_read_from_an_openai_shaped_body_too() -> None:
+    assert provider_error_message('{"error": {"message": "The model does not exist", "type": "x"}}') == (
+        "The model does not exist"
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "API Error: 529 Overloaded",
+        "API Error: 400 {not json",
+        'API Error: 400 {"error": {"message": "cut off',
+        '{"error": "a string"}',
+        '{"error": {"message": " "}}',
+    ],
+)
+def test_a_failure_with_no_message_in_a_body_carries_none(text: str) -> None:
+    assert provider_error_message(text) is None

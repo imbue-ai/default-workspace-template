@@ -32,16 +32,17 @@ tk create "update-self" -t task \
 
 ## 2. Write the task file
 
-An **unquoted** frontmatter heredoc, so `$MNGR_AGENT_ID` and `$REF` expand,
-then a **quoted** body. The `lead_agent` line must stay. It is the lead's
-agent id, not its name: a rename of the lead's chat mid-pass would otherwise
-strand the worker's report.
+An **unquoted** frontmatter heredoc, so the lead's chat id and `$REF` expand,
+then a **quoted** body. The `lead_agent` line must stay. It is the lead's chat
+id, not its name or its agent's id: a rename of the lead's chat, or a switch of
+it to another account, mid-pass would otherwise strand the worker's report.
 
 ```bash
 {
 cat << FRONTMATTER_EOF
 ---
-lead_agent: $MNGR_AGENT_ID
+lead_agent: ${MINDS_CHAT_ID:-$MNGR_AGENT_ID}
+lead_agent_id: $MNGR_AGENT_ID
 finish_report_path: data/.tasks/update-self/reports/report.md
 target_ref: $REF
 ---

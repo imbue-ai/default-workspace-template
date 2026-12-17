@@ -626,6 +626,31 @@ describe("whether the chrome said it relays no provider sign-in", () => {
   });
 });
 
+describe("whether the chrome said it grants the microphone on request", () => {
+  const CAPABILITIES = { type: "minds:embedder-capabilities", canPopOut: false };
+
+  it("is no until a handshake says so, and follows the chrome's own word after it", async () => {
+    const parent = framed();
+    vi.resetModules();
+    const shell = await import("./shell");
+    const microphone = await import("./models/microphoneRequest");
+    connection = shell.connectChatToShell("agent-1", { isPresenceReported: true, path: "/agent-1" });
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver(HANDSHAKE, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver({ ...HANDSHAKE, grantsMicrophoneOnRequest: true }, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(true);
+
+    deliver(CAPABILITIES, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(false);
+
+    deliver({ ...CAPABILITIES, grantsMicrophoneOnRequest: true }, parent);
+    expect(microphone.isMicrophoneGrantedOnRequest()).toBe(true);
+  });
+});
+
 describe("the chat's suggestions when its page is shown again", () => {
   it("are read again when the shell shows the page", async () => {
     const parent = framed();
@@ -737,33 +762,25 @@ describe("startChatOnAccount", () => {
     expect(createChat).toHaveBeenCalledWith("", "account-1", "", null, "client-1");
   });
 
-  it("passes a first message through and reports whether the chat opened", async () => {
+  it("passes a first message through", async () => {
     const parent = framed();
     const { connectChatToShell, startChatOnAccount } = await loadShell();
     connection = connectChatToShell("agent-1", { isPresenceReported: false, path: "/agent-1" });
     deliver(HANDSHAKE, parent);
     createChat.mockResolvedValueOnce({ chatId: "agent-2", name: "Chat-2", displayName: "Chat 2" });
-    expect(await startChatOnAccount("account-1", "Carry on here")).toBe(true);
+    await startChatOnAccount("account-1", "Carry on here");
     expect(createChat).toHaveBeenCalledWith("", "account-1", "Carry on here", null, "client-1");
-
-    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => undefined);
-    createChat.mockRejectedValueOnce(new Error("no usable account"));
-    expect(await startChatOnAccount("account-1", "Carry on here")).toBe(false);
-    alertSpy.mockRestore();
   });
 
-  it("tells the user when the create fails rather than opening nothing silently", async () => {
+  it("hands a refused create back to the caller to tell, opening nothing", async () => {
     const parent = framed();
     const { connectChatToShell, startChatOnAccount } = await loadShell();
     connection = connectChatToShell("agent-1", { isPresenceReported: false, path: "/agent-1" });
-    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => undefined);
     createChat.mockRejectedValueOnce(new Error("no usable account"));
 
-    await startChatOnAccount("account-1");
+    await expect(startChatOnAccount("account-1")).rejects.toThrow("no usable account");
 
-    expect(alertSpy).toHaveBeenCalledWith("Failed to create chat: no usable account");
     expect(parent.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "shell:open" }), "*");
-    alertSpy.mockRestore();
   });
 });
 

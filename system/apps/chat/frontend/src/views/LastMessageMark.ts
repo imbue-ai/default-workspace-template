@@ -11,6 +11,7 @@
  */
 
 import m from "mithril";
+import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { getChatById } from "../models/Chats";
 import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { getOutgoingMessages } from "../models/OutgoingMessages";
@@ -44,14 +45,19 @@ export function LastMessageMark(): m.Component<{ chatId: string; events: Transcr
     view(vnode) {
       const atMs = lastMessageAtMs(vnode.attrs.chatId, vnode.attrs.events);
       if (atMs === null) return null;
+      // Set like a tool chip at rest (ToolChipGroup.ts): the same glyph size and stroke, gap, type and colour, so
+      // the line reads as one of the transcript's quiet status rows.
       return m(
         "div",
         {
-          class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} type-micro type-literal text-content-subtlest`,
+          class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} flex items-center gap-1 type-caption text-content-subtlest`,
         },
         [
-          "Last message ",
-          m(Age, { atMs, format: longAge, tooltipLead: "Last message", class: "last-message-mark__age" }),
+          m.trust(icon("clock", { size: 16, strokeWidth: 1.75, className: "last-message-mark__icon shrink-0" })),
+          m("span", { class: "min-w-0" }, [
+            "Last message ",
+            m(Age, { atMs, format: longAge, tooltipLead: "Last message", class: "last-message-mark__age" }),
+          ]),
         ],
       );
     },

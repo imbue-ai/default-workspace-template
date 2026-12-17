@@ -309,6 +309,8 @@ def test_labels_read_the_full_input() -> None:
     }
     tc = parse_lines(call, {})[0]["tool_calls"][0]
     assert tc["header_label"] == "Tool: Write"
+    assert tc["action_verb"] == "created"
+    assert tc["action_target"] == "newfile.py"
     # Payload-free wire: the input never rides the event; its size drives the expand.
     assert "input_preview" not in tc
     assert tc["input_chars"] == len(js)
@@ -606,6 +608,21 @@ def test_a_failed_turn_classifies_off_the_structured_tag() -> None:
     failure = events[0]
     assert failure["api_error_kind"] == "overloaded"
     assert failure["is_provider_fault"] is True
+
+
+def test_a_turn_past_the_context_window_is_a_conversation_too_long() -> None:
+    events = parse_lines(
+        _task_complete(
+            {
+                "message": "Codex ran out of room in the model's context window.",
+                "codex_error_info": "context_window_exceeded",
+            }
+        ),
+        {},
+    )
+    failure = events[0]
+    assert failure["api_error_kind"] == "context_too_long"
+    assert failure["is_provider_fault"] is False
 
 
 def test_a_spent_plan_is_a_usage_limit_not_an_auth_failure() -> None:
