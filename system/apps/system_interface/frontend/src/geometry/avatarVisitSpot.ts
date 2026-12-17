@@ -7,7 +7,9 @@
 
 import type { PixelRect, PixelSize } from "./frames";
 
-/** The avatar's box's corner from the window's top-left corner, measured off the prototype at 1440 by 900. */
+/** The avatar's box's corner from the window's top-left corner. Above: what the onboarding prototype draws at its
+ *  full size, a desktop 708 pixels high. Left: the prototype's gap between the two, 1.37% of the desktop's width, at
+ *  a desktop 1440 pixels wide. */
 export const AVATAR_VISIT_LEFT_OF_WINDOW_PX = 20;
 export const AVATAR_VISIT_ABOVE_WINDOW_PX = 61;
 
