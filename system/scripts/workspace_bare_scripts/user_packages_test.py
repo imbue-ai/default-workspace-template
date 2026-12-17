@@ -45,7 +45,9 @@ def _program(repo_root: Path, name: str, command: str) -> None:
 
 
 def test_user_packages_are_the_unlisted_ones_under_system(tmp_path: Path) -> None:
-    repo_root = _root(tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"])
+    repo_root = _root(
+        tmp_path, ["system/apps/chat", "system/libs/app_schema", "system/scripts"]
+    )
     for relative in (
         "system/apps/chat",
         "system/apps/widget",
@@ -104,6 +106,131 @@ def test_a_standalone_package_has_no_problems(tmp_path: Path) -> None:
     assert user_packages.standalone_problems(repo_root, "system/apps/widget") == []
 
 
+def _checkouts(
+    tmp_path: Path, worktree_relative: str = "worktrees/build-widget"
+) -> tuple[Path, Path]:
+    """A live checkout and a worker's worktree at ``worktree_relative`` under ``tmp_path``, each
+    with a root ``pyproject.toml``."""
+    live, worktree = tmp_path / "workspace", tmp_path / worktree_relative
+    for root in (live, worktree):
+        root.mkdir(parents=True)
+        _root(root, [])
+    return live, worktree
+
+
+# What path_source_problems says after a source's path for the widget package at
+# ``system/apps/widget``, by where the path lands.
+_NEITHER_CHECKOUT_FIX = (
+    "which is in neither this checkout nor the workspace's live one; write a path "
+    "relative to the package's directory in its place and run `uv lock` in "
+    "system/apps/widget"
+)
+_OUTSIDE_CHECKOUT_FIX = (
+    "which is not in this checkout; write a path relative to the package's directory "
+    "that stays in this checkout in its place and run `uv lock` in system/apps/widget"
+)
+
+
+def _widget_with_sources(repo_root: Path, sources: str) -> None:
+    _package(repo_root, "system/apps/widget", extra=f"\n[tool.uv.sources]\n{sources}")
+
+
+def test_a_relative_path_source_that_stays_in_the_checkout_is_no_problem(
+    tmp_path: Path,
+) -> None:
+    live, worktree = _checkouts(tmp_path)
+    _widget_with_sources(
+        worktree,
+        'app-schema = { path = "../../libs/app_schema", editable = true }\n'
+        'requests = { git = "https://example.com/requests.git" }\n',
+    )
+
+    assert (
+        user_packages.path_source_problems(worktree, "system/apps/widget", live) == []
+    )
+
+
+def test_an_absolute_path_into_the_live_checkout_is_no_problem_from_either_checkout(
+    tmp_path: Path,
+) -> None:
+    live, worktree = _checkouts(tmp_path)
+    source = (
+        f'app-schema = {{ path = "{live}/system/libs/app_schema", editable = true }}\n'
+    )
+    for repo_root in (live, worktree):
+        _widget_with_sources(repo_root, source)
+
+        assert (
+            user_packages.path_source_problems(repo_root, "system/apps/widget", live)
+            == []
+        )
+
+
+@pytest.mark.parametrize(
+    "worktree_relative",
+    ["worktrees/build-widget", "workspace/data/.tasks/critical-live/update-widget"],
+)
+def test_an_absolute_path_into_the_worktree_it_was_written_in_names_the_relative_one(
+    tmp_path: Path, worktree_relative: str
+) -> None:
+    # What `uv add --editable <absolute path>` leaves behind when a worker runs it, from a
+    # worktree beside the live checkout or inside it.
+    live, worktree = _checkouts(tmp_path, worktree_relative)
+    library = worktree / "system" / "libs" / "ai_integration"
+    _widget_with_sources(
+        worktree, f'ai-integration = {{ path = "{library}", editable = true }}\n'
+    )
+
+    assert user_packages.path_source_problems(worktree, "system/apps/widget", live) == [
+        f"its source for `ai-integration` is the absolute path `{library}`, into this "
+        "worktree, which stops resolving when the worktree is removed; write "
+        "`../../libs/ai_integration` in its place and run `uv lock` in system/apps/widget"
+    ]
+
+
+def test_a_path_into_neither_checkout_is_a_problem_absolute_or_relative(
+    tmp_path: Path,
+) -> None:
+    # The live checkout after it merged a worker's absolute path, and a relative path that
+    # climbs out of the checkout.
+    live, worktree = _checkouts(tmp_path)
+    library = worktree / "system" / "libs" / "ai_integration"
+    _widget_with_sources(
+        live,
+        f'ai-integration = {{ path = "{library}", editable = true }}\n'
+        'helpers = [{ path = "../../../../elsewhere/helpers", marker = "sys_platform == \'linux\'" }]\n',
+    )
+
+    assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
+        f"its source for `ai-integration` is `{library}`, {_NEITHER_CHECKOUT_FIX}",
+        f"its source for `helpers` is `../../../../elsewhere/helpers`, {_OUTSIDE_CHECKOUT_FIX}",
+    ]
+
+
+def test_a_path_into_a_worktree_inside_the_live_checkout_is_a_problem_there(
+    tmp_path: Path,
+) -> None:
+    # The live checkout after it merged a path a worker wrote in its worktree under
+    # ``data/.tasks/``, absolute or relative: inside the live checkout, but in a checkout that
+    # is removed.
+    live, worktree = _checkouts(
+        tmp_path, "workspace/data/.tasks/critical-live/update-widget"
+    )
+    (worktree / ".git").write_text("gitdir: elsewhere\n")
+    library = worktree / "system" / "libs" / "ai_integration"
+    relative = "../../../data/.tasks/critical-live/update-widget/system/libs/app_schema"
+    _widget_with_sources(
+        live,
+        f'ai-integration = {{ path = "{library}", editable = true }}\n'
+        f'app-schema = {{ path = "{relative}", editable = true }}\n',
+    )
+
+    assert user_packages.path_source_problems(live, "system/apps/widget", live) == [
+        f"its source for `ai-integration` is `{library}`, {_NEITHER_CHECKOUT_FIX}",
+        f"its source for `app-schema` is `{relative}`, {_OUTSIDE_CHECKOUT_FIX}",
+    ]
+
+
 def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     repo_root = _root(tmp_path, [])
     _package(
@@ -147,7 +274,10 @@ def test_an_old_layout_package_names_every_problem(tmp_path: Path) -> None:
     ],
 )
 def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
-    assert user_packages.program_problems(command, "system/apps/widget", ["widget-app"]) == []
+    assert (
+        user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+        == []
+    )
 
 
 @pytest.mark.parametrize(
@@ -173,7 +303,9 @@ def test_a_program_line_is_judged_by_what_it_runs(command: str) -> None:
 def test_a_program_line_that_skips_its_own_sync_or_venv_is_named(
     command: str, problem: str
 ) -> None:
-    problems = user_packages.program_problems(command, "system/apps/widget", ["widget-app"])
+    problems = user_packages.program_problems(
+        command, "system/apps/widget", ["widget-app"]
+    )
     assert any(problem in found for found in problems), problems
 
 

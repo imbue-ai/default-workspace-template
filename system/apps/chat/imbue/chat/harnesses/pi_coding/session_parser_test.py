@@ -217,6 +217,23 @@ def test_a_spent_chatgpt_plan_is_a_usage_limit() -> None:
     assert event["is_provider_fault"] is False
 
 
+def test_anthropic_refusing_a_conversation_too_long_for_the_model_is_its_own_kind() -> None:
+    """Anthropic sends it as an ordinary 400 `invalid_request_error`, which retrying cannot get past, so pi reads its
+    wording rather than leaving it to the status."""
+    text = (
+        '400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens"}}'
+    )
+    message = {"role": "assistant", "content": [], "stopReason": "error", "errorMessage": text}
+    event = parse_record(_message_record("m", message))[0]
+    assert (event["is_api_error"], event["api_error_kind"], event["is_auth_error"]) == (
+        True,
+        "context_too_long",
+        False,
+    )
+    assert event["is_provider_fault"] is False
+    assert event["api_error_message"] == "prompt is too long: 210000 tokens"
+
+
 def test_a_reply_that_merely_quotes_an_error_is_not_one() -> None:
     """The gate is `stopReason`, not the presence of `errorMessage`.
 

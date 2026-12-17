@@ -76,10 +76,12 @@ class ChatKind(LowerCaseStrEnum):
 
 class CreateTemplate(LowerCaseStrEnum):
     """The ``[create_templates.<value>]`` of ``.mngr/settings.toml`` a chat's agent is built from: ``chat`` for every
-    chat the app makes for itself, ``automation`` for the agent a routine runs in."""
+    chat the app makes for itself, ``automation`` for the agent a routine runs in, and ``worker`` for the successor
+    of a worker the launch-task skill launched, which another account takes over in place."""
 
     CHAT = auto()
     AUTOMATION = auto()
+    WORKER = auto()
 
 
 class AgentKind(LowerCaseStrEnum):

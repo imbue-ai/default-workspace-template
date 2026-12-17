@@ -67,15 +67,16 @@ dev = [
     # The shell, for the two-process fixture the e2e suite and the system tests boot (the
     # chat is framed by the shell, so a chat page can only be driven through it).
     "system-interface",
-    # The Onboarding checklist app, which the e2e suite serves beside the shell and the chat.
+    # The Onboarding checklist and Getting Started apps, which the e2e suite serves beside the shell and the chat.
     "onboarding-checklist",
+    "getting-started",
     # The stdlib-only scripts whose copies of this package's wire constants the tests pin.
     "workspace-scripts",
     "update-self-skill",
     "ruff~=0.12.8",
     # Used by check_no_type_errors in test_ratchets.py. Pinned to the version the source was
     # last verified clean against (see the system interface's pyproject).
-    "ty==0.0.87",
+    "ty==1.0.0",
 ]
 
 [project.scripts]

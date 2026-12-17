@@ -561,12 +561,14 @@ Workspace memory: notes that chats in this workspace saved about the user and th
 # (project config is cwd-based), where `local` is the only enabled provider.
 # The in-container `mngr observe` discovery poll is purely a reconciliation
 # sweep -- creates/destroys/renames arrive through the incremental discovery
-# log, and local agent process death through observe's PID watchers -- so it
-# only catches out-of-band changes (e.g. a tmux session killed by hand) and
-# can run rarely: each poll costs file reads plus tmux forks, which is what
-# makes it matter at idle (~3x as expensive under gVisor).
+# log, agent state through activity events, and local agent process death
+# through observe's PID watchers -- so it only catches out-of-band changes and
+# can run rarely: each pass re-reads every agent's data, which is what makes it
+# matter at idle (~3x as expensive under gVisor). The per-host re-reads between
+# polls are off, because their interval is not below the poll interval.
 [providers.local]
 discovery_poll_interval_seconds = 60.0
+host_discovery_poll_interval_seconds = 60.0
 
 [providers.modal]
 is_enabled = false
@@ -1844,7 +1846,7 @@ setting__extend = [
 [create_templates.automation]
 transfer = "none"
 env__extend = ["MNGR_AGENT_ROLE=automation"]
-append_system_prompt__extend = ["You are an automation agent for this workspace. You are woken on a schedule and sent a slash-command naming the skill to run; follow that skill's instructions in .agents/skills/<name>/SKILL.md exactly. Speak to the user in plain, non-technical, user-experience terms (.agents/shared/references/user-facing-language.md): never name the skill you are running or use version-control words. Do your work via tool calls rather than narrating it."]
+append_system_prompt__extend = ["You are an automation agent for this workspace. You are woken on a schedule and sent a slash-command naming the skill to run; follow that skill's instructions in .agents/skills/<name>/SKILL.md exactly. Speak to the user in plain, non-technical, user-experience terms (.agents/shared/references/user-facing-language.md): never name the skill you are running or use version-control words. Do your work via tool calls rather than narrating it. When the skill's work could not be done (a sign-in expired, a source was unreachable), run `uv run --no-sync routines report-failure \"<one plain line why>\"` before your last message, so the run is recorded as failed rather than as a success."]
 
 # Worker: general purpose sub-agent for doing tasks reliably (and ensuring they
 # are verified), landing in its own git worktree so its work is isolated from
@@ -1946,7 +1948,7 @@ Environment facts:
 
 Launching more agents:
 
-- Every mngr agent on this host appears in the workspace UI's chat list. For a helper of your own, label it so it nests under you: --label agent_created=true --label "lead_agent=$MNGR_AGENT_ID". For a new user-facing chat in a custom directory, follow /home/user/workspace/.agents/skills/launch-custom-agent/SKILL.md.
+- Every mngr agent on this host appears in the workspace UI's chat list. For a helper of your own, label it so it nests under you: --label agent_created=true --label "lead_agent=${MINDS_CHAT_ID:-$MNGR_AGENT_ID}" --label "lead_agent_id=$MNGR_AGENT_ID". For a new user-facing chat in a custom directory, follow /home/user/workspace/.agents/skills/launch-custom-agent/SKILL.md.
 - mngr resolves project config from the directory it runs in: run it from /home/user/workspace to get the workspace's agent types and account defaults, or from your repo to get your repo's own mngr config (if any). If your repo has its own agent-orchestration tooling, coordinate with the user on which to use."""]
 
 # Shims for agents created before roles moved to create templates: their persisted

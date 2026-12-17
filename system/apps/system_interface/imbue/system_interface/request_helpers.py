@@ -28,7 +28,8 @@ def handle_unhandled_exception(exc: Exception) -> Response | HTTPException:
     return error_response(f"Internal server error: {exc}", 500)
 
 
-def answer_disk_full(exc: BaseException) -> Response:
-    """A request the full disk refused: the one line the user is told, not the OS error."""
+def answer_disk_full(exc: BaseException, user_facing_message: str | None = None, kind: str | None = None) -> Response:
+    """A request the full disk refused: the one line the user is told, not the OS error. A refusal that words the full
+    disk itself (``user_facing_message``, and the ``kind`` a frontend words it by) carries those beside the line."""
     logger.warning("Refused {} {}: the disk is full ({})", request.method, request.path, exc)
-    return error_response(DISK_FULL_MESSAGE, DISK_FULL_HTTP_STATUS)
+    return error_response(DISK_FULL_MESSAGE, DISK_FULL_HTTP_STATUS, user_facing_message, kind=kind)
