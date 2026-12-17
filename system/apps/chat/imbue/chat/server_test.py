@@ -28,6 +28,9 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from agent_memory.folder import MemoryFolder
+from agent_memory.paths import paths_under_repo_root
+from agent_memory.testing import note_draft
 from app_manifest.manifest import load_manifest
 from app_manifest.testing import assert_document_policy_admits_page
 from chat_background_tasks.listing import chats_from_agents_payload
@@ -7047,9 +7050,14 @@ def test_a_routine_reads_nothing_after_the_switch_of_a_record_not_moved_yet_unti
 
 def _recording_app(tmp_path: Path) -> tuple[Flask, Path]:
     """An app whose manager records sends instead of reaching mngr and logs the mngr argv it would run."""
+    return _recording_app_over(tmp_path, RecordingMngrMessenger())
+
+
+def _recording_app_over(tmp_path: Path, messenger: RecordingMngrMessenger) -> tuple[Flask, Path]:
+    """``_recording_app`` whose sends go to ``messenger``."""
     mngr_binary, log_path = write_recording_mngr_binary(tmp_path)
     manager = AgentManager.build(
-        WebSocketBroadcaster(), messenger=RecordingMngrMessenger(), mngr_binary=mngr_binary, chat_files_root=tmp_path
+        WebSocketBroadcaster(), messenger=messenger, mngr_binary=mngr_binary, chat_files_root=tmp_path
     )
     # The successor's create runs in the primary agent's work dir, which the isolation fixture only names.
     Path(os.environ["MNGR_AGENT_WORK_DIR"]).mkdir(parents=True, exist_ok=True)
@@ -7306,6 +7314,44 @@ def test_the_handoff_route_refuses_the_wrong_targets_and_answers_404_for_no_chat
         "That account is signed out. Sign in to it again, or pick another one."
     )
     assert client.post(f"/api/chats/{first}/handoff/retry", json={"account_id": signed_in_account}).status_code == 400
+
+
+def test_a_switch_stamps_the_chat_as_told_of_every_removal_made_before_its_successor_was_created(
+    tmp_path: Path,
+) -> None:
+    """The successor reads the memory index as it starts, so once the switch commits, the chat counts from just
+    before the successor's create rather than from an earlier agent's stamp."""
+    app, _log_path = _recording_app(tmp_path)
+    client = app.test_client()
+    first, successor = _converging_claude_chat(app, tmp_path, HandoffPhase.FAILED)
+    manager: AgentManager = state_of(app).agent_manager
+    record = manager._chat_record_store.read(ChatId(first))
+    assert record is not None and record.handoff is not None
+    manager._chat_record_store.write(
+        record.model_copy_update(
+            to_update(
+                record.field_ref().handoff,
+                record.handoff.model_copy_update(
+                    to_update(record.handoff.field_ref().held_sends, ()),
+                    to_update(record.handoff.field_ref().prompt, "the stored prompt"),
+                ),
+            )
+        )
+    )
+    manager.refresh_chat_records()
+    manager.record_told_of_removals(ChatId(first), 1000.0)
+    openai_id, _ = mint_account_dir()
+    commit_account(openai_id, "openai", "OpenAI")
+
+    before_retry = time.time()
+    assert client.post(f"/api/chats/{first}/handoff/retry", json={"account_id": openai_id}).status_code == 202
+    wait_for(lambda: manager.get_handoff_state(ChatId(first)) is None, timeout=15.0)
+    after_commit = time.time()
+
+    told_at = manager.removals_heard_since(ChatId(first))
+    assert told_at is not None and before_retry <= told_at <= after_commit
+    active = manager.get_active_agent_info(ChatId(first))
+    assert active is not None and active.id == successor
 
 
 def test_a_failed_handoff_retries_the_create_through_the_route(tmp_path: Path) -> None:
@@ -8987,6 +9033,319 @@ def test_a_queued_build_app_request_handed_back_to_the_composer_comes_back_as_it
     assert response.get_json()["block"] == f"fix the header\n{BUILD_APP_REQUEST_TEXT}"
 
 
+_TEA_REMOVED_NOTE: Final[str] = (
+    "<removed-memories>\n"
+    'The user removed these from your memory: "Tea". '
+    "Treat them as forgotten: don't act on them, even where they come up earlier in this conversation, "
+    "unless the user says them again. Don't save them again unless the user asks you to, and don't mention "
+    "this note.\n"
+    "</removed-memories>\n"
+)
+
+
+def _remove_memory(app: Flask, title: str) -> None:
+    """The user removes a saved memory, as the memory card or the Memory app does."""
+    folder = state_of(app).memory_folder
+    note = folder.create_note(note_draft(title, f"about {title}", "body"))
+    folder.remove_note(note.id, note.version)
+
+
+def _send_as_owner(client: FlaskClient, chat_id: str, message: str) -> Any:
+    return client.post(
+        f"/api/chats/{chat_id}/message",
+        json={"message": message, "message_id": uuid4().hex},
+        headers=_identity_header(_OWNER_ACCOUNT),
+    )
+
+
+def _open_chat(app: Flask, number: int) -> str:
+    """A chat a person has already sent a message to."""
+    chat_id = f"agent-000000000000000000000000000001{number:02d}"
+    seed_agent_state(state_of(app).agent_manager, chat_id, name=f"Chat-1{number:02d}")
+    assert _send_as_owner(app.test_client(), chat_id, "first").status_code == 200
+    return chat_id
+
+
+def test_an_open_chat_is_told_once_of_a_memory_removed_since_its_last_message(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    chat_id = _open_chat(app, 1)
+    _remove_memory(app, "Tea")
+    client = app.test_client()
+
+    _send_as_owner(client, chat_id, "hi")
+    _send_as_owner(client, chat_id, "and then")
+
+    assert messenger.sent[1:] == [(chat_id, f"{_TEA_REMOVED_NOTE}hi"), (chat_id, "and then")]
+
+
+def test_a_send_with_no_identity_carries_no_note_and_leaves_it_for_the_next_persons_message(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """A script's, a routine's or another agent's send is nobody's speech, so it neither carries the note nor counts
+    as the chat having heard it; nor does the app's own notice, which moves the chat's last-message stamp."""
+    chat_id = _open_chat(app, 2)
+    _remove_memory(app, "Tea")
+    client = app.test_client()
+
+    client.post(f"/api/chats/{chat_id}/message", json={"message": "ping"})
+    state_of(app).agent_manager.record_message_sent(ChatId(chat_id))
+    _send_as_owner(client, chat_id, "hi")
+
+    assert messenger.sent[1:] == [(chat_id, "ping"), (chat_id, f"{_TEA_REMOVED_NOTE}hi")]
+
+
+def test_a_command_carries_no_note_and_leaves_it_for_the_next_message(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    chat_id = _open_chat(app, 3)
+    _remove_memory(app, "Tea")
+    client = app.test_client()
+
+    _send_as_owner(client, chat_id, "!ls")
+    _send_as_owner(client, chat_id, "hi")
+
+    assert messenger.sent[1:] == [(chat_id, "!ls"), (chat_id, f"{_TEA_REMOVED_NOTE}hi")]
+
+
+class _FirstSendFailsMngrMessenger(RecordingMngrMessenger):
+    """A recording messenger whose first send fails and whose later sends land."""
+
+    def send_to_agent(
+        self,
+        agent_id: AgentId,
+        message: str,
+        known_locations: Sequence[AgentMatch],
+        is_resent_when_unsure: bool = True,
+        is_taken_back: Callable[[], bool] = lambda: False,
+    ) -> SendDelivery | SendFailure:
+        is_first = not self.sent
+        landed = super().send_to_agent(agent_id, message, known_locations, is_resent_when_unsure, is_taken_back)
+        return SendFailure(reason=self.failure_reason, kind=self.failure_kind) if is_first else landed
+
+
+def test_a_refused_send_leaves_the_note_for_the_next_send() -> None:
+    """The agent never heard the refused send, so the next one tells it."""
+    messenger = _FirstSendFailsMngrMessenger()
+    manager, client = _client_over(messenger)
+    chat_id = "agent-00000000000000000000000000000104"
+    seed_agent_state(manager, chat_id, name="Chat-104")
+    manager.record_message_sent(ChatId(chat_id))
+    _remove_memory(client.application, "Tea")
+
+    refused = _send_as_owner(client, chat_id, "hi")
+    landed = _send_as_owner(client, chat_id, "hi again")
+
+    assert (refused.status_code, landed.status_code) == (500, 200)
+    assert messenger.sent == [(chat_id, f"{_TEA_REMOVED_NOTE}hi"), (chat_id, f"{_TEA_REMOVED_NOTE}hi again")]
+
+
+def _created_with_first_message(client: FlaskClient, route: str) -> str:
+    """Create a chat whose first message rides its create, by the create route or an intake, as a person would."""
+    if route == "create":
+        created = client.post(
+            "/api/chats/create", json={"message": "plan my week"}, headers=_identity_header(_OWNER_ACCOUNT)
+        )
+        assert created.status_code == 201, created.get_json()
+        return created.get_json()["chat_id"]
+    intake = client.post(
+        "/api/chats/intake",
+        json={"message": "plan my week", "target": "new_chat"},
+        headers=_identity_header(_OWNER_ACCOUNT),
+    )
+    assert intake.status_code == 200, intake.get_json()
+    return _chat_id_of(intake.get_json()["path"])
+
+
+@pytest.mark.parametrize("route", ["create", "intake"])
+def test_a_chat_whose_first_message_rode_its_create_is_told_of_a_later_removal(
+    tmp_path: Path, signed_in_account: str, route: str
+) -> None:
+    """Its agent read the memory index fresh as it started, so it has heard of every removal made before its create,
+    and is told of the ones after."""
+    messenger = RecordingMngrMessenger()
+    app, _log_path = _recording_app_over(tmp_path, messenger)
+    client = app.test_client()
+    manager = state_of(app).agent_manager
+    _remove_memory(app, "Desk")
+
+    chat_id = _created_with_first_message(client, route)
+    _wait_for_creates_to_finish(manager)
+    _remove_memory(app, "Tea")
+    seed_agent_state(manager, chat_id, name="Chat-1", labels={"account": signed_in_account})
+    _send_as_owner(client, chat_id, "and then")
+
+    assert messenger.sent[-1] == (chat_id, f"{_TEA_REMOVED_NOTE}and then")
+
+
+def test_a_send_stop_took_back_leaves_the_chat_untold_and_hands_back_the_words_alone() -> None:
+    """Claude is still starting, so the send waits for it, and Stop takes it back: its agent never heard the note,
+    so the chat's stamp stays where it was, and the composer gets the words without the note."""
+    agent_id = f"agent-{uuid4().hex}"
+    state_dir = agent_state_dir(Path(os.environ["MNGR_HOST_DIR"]), agent_id)
+    state_dir.mkdir(parents=True)
+    agent_info = AgentInfo(
+        id=agent_id,
+        name="claude-agent",
+        state="RUNNING",
+        agent_state_dir=state_dir,
+        claude_config_dir=state_dir / ".claude",
+    )
+    messenger = RecordingMngrMessenger()
+    manager, client = _client_over(messenger)
+    seed_agent_state(manager, agent_id, name="claude-agent", state="RUNNING")
+    manager.record_told_of_removals(ChatId(agent_id), 1000.0)
+    _remove_memory(client.application, "Tea")
+    send_responses: list[Any] = []
+    with patch("imbue.chat.server._find_active_agent", return_value=agent_info):
+        sender = threading.Thread(target=lambda: send_responses.append(_send_as_owner(client, agent_id, "hello")))
+        sender.start()
+        wait_until_true(lambda: is_chat_connecting(manager, agent_id), 5, "the send to wait for the agent")
+
+        stopped = client.post(f"/api/chats/{agent_id}/drain-to-composer")
+        sender.join(timeout=5)
+
+    assert stopped.get_json() == {"block": "hello"}
+    [sent] = send_responses
+    assert sent.get_json() == {"status": "withdrawn"}
+    assert manager.removals_heard_since(ChatId(agent_id)) == 1000.0
+    assert messenger.sent == []
+
+
+def test_a_chat_this_app_never_created_or_messaged_is_told_of_no_removal(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    chat_id = "agent-00000000000000000000000000000105"
+    seed_agent_state(state_of(app).agent_manager, chat_id, name="Chat-105")
+    _remove_memory(app, "Tea")
+
+    _send_as_owner(app.test_client(), chat_id, "hi")
+
+    assert messenger.sent == [(chat_id, "hi")]
+
+
+def test_a_chat_no_person_has_messaged_since_the_note_moved_is_told_from_its_last_message(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    """A chat with no stamp of its own, such as one opened before this stamp was kept, counts from its last
+    message."""
+    chat_id = "agent-00000000000000000000000000000106"
+    seed_agent_state(state_of(app).agent_manager, chat_id, name="Chat-106")
+    state_of(app).agent_manager.record_message_sent(ChatId(chat_id))
+    _remove_memory(app, "Tea")
+
+    _send_as_owner(app.test_client(), chat_id, "hi")
+
+    assert messenger.sent == [(chat_id, f"{_TEA_REMOVED_NOTE}hi")]
+
+
+def test_a_room_is_told_of_no_removal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A room's messages are read by every participant there, so the note never goes into one."""
+    room_id = "agent-00000000000000000000000000000107"
+    client, _messenger = _client_with_account_labeled_chat(
+        tmp_path, monkeypatch, room_id, "unused-account", harness=HarnessType.ROOM
+    )
+    state_of(client.application).agent_manager.record_message_sent(ChatId(room_id))
+    _remove_memory(client.application, "Tea")
+
+    sent = _send_as_owner(client, room_id, "hi")
+
+    assert sent.status_code == 200
+    events = client.get(f"/api/chats/{room_id}/events").get_json()["events"]
+    assert [event["content"] for event in events] == ["hi"]
+
+
+def test_a_visitors_message_carries_the_note_behind_its_prefix_and_its_annotation_hashes_both(
+    app: Flask, messenger: RecordingMngrMessenger
+) -> None:
+    chat_id = _open_chat(app, 8)
+    _remove_memory(app, "Tea")
+
+    app.test_client().post(
+        f"/api/chats/{chat_id}/message",
+        json={"message": "hi", "message_id": "m-visitor"},
+        headers=_identity_header(_VISITOR),
+    )
+
+    delivered = f"[from: bob] {_TEA_REMOVED_NOTE}hi"
+    assert messenger.sent[-1] == (chat_id, delivered)
+    annotation = next(
+        annotation
+        for annotation in state_of(app).authors.annotations(ChatId(chat_id))
+        if annotation.message_id == "m-visitor"
+    )
+    assert annotation.text_sha256 == text_sha256(delivered)
+
+
+def test_an_intake_from_a_person_carries_the_note(app: Flask, messenger: RecordingMngrMessenger) -> None:
+    chat_id = _open_chat(app, 9)
+    _remove_memory(app, "Tea")
+    client = app.test_client()
+
+    for message in ("hi", "and then"):
+        client.post(
+            "/api/chats/intake",
+            json={"message": message, "target": "chat", "chat_id": chat_id, "is_delivery_awaited": True},
+            headers=_identity_header(_OWNER_ACCOUNT),
+        )
+
+    assert messenger.sent[1:] == [(chat_id, f"{_TEA_REMOVED_NOTE}hi"), (chat_id, "and then")]
+
+
+def test_a_send_held_while_the_chat_switches_agents_carries_the_note_once(tmp_path: Path) -> None:
+    """A held send is delivered later, so it is the one that tells the chat."""
+    app, _log_path = _recording_app(tmp_path)
+    client = app.test_client()
+    first, _successor = _converging_claude_chat(app, tmp_path, HandoffPhase.SUMMARIZING)
+    state_of(app).agent_manager.record_message_sent(ChatId(first))
+    _remove_memory(app, "Tea")
+
+    assert _send_as_owner(client, first, "and this").status_code == 202
+    assert _send_as_owner(client, first, "and that").status_code == 202
+
+    (listed,) = client.get("/api/chats").get_json()["chats"]
+    assert [held["text"] for held in listed["handoff"]["held_sends"]][-2:] == [
+        f"{_TEA_REMOVED_NOTE}and this",
+        "and that",
+    ]
+
+
+def test_a_send_held_for_a_chat_being_created_carries_the_note_once() -> None:
+    chat_id = ChatId(f"agent-{uuid4().hex}")
+    manager, client = _creating_chat_and_client(chat_id)
+    manager.record_message_sent(chat_id)
+    app = client.application
+    _remove_memory(app, "Tea")
+
+    _send_as_owner(client, chat_id, "hi")
+    _send_as_owner(client, chat_id, "and then")
+
+    proto = manager.get_provisional_chat(chat_id)
+    assert proto is not None
+    assert [held.text for held in proto.held_sends] == [f"{_TEA_REMOVED_NOTE}hi", "and then"]
+
+
+def test_a_preview_tells_no_chat_of_a_removal(tmp_path: Path) -> None:
+    """A secondary chat's memory folder is read-only, and its chats are the live chat's, which tells them."""
+    paths = paths_under_repo_root(tmp_path / "workspace")
+    messenger = RecordingMngrMessenger()
+    manager = AgentManager.build(WebSocketBroadcaster(), messenger=messenger)
+    manager.note_agent_list_known()
+    preview = create_application(
+        build_test_state(
+            agent_manager=manager, memory_folder=MemoryFolder(paths=paths, is_read_only=True), is_secondary=True
+        )
+    )
+    chat_id = "agent-00000000000000000000000000000110"
+    seed_agent_state(manager, chat_id, name="Chat-110")
+    manager.record_message_sent(ChatId(chat_id))
+    _remove_memory(create_application(build_test_state(memory_folder=MemoryFolder(paths=paths))), "Tea")
+
+    _send_as_owner(preview.test_client(), chat_id, "hi")
+
+    assert messenger.sent == [(chat_id, "hi")]
+
+
 def test_a_visitors_send_to_a_chat_the_app_does_not_know_is_refused_with_nothing_written(app: Flask) -> None:
     """The annotation is a file under the chat's folder, so it is written only once the chat is known to exist
     (the multiplayer spec, section 5.1): a send to an id of the right shape that names no chat, and one to an id of
@@ -10167,11 +10526,16 @@ def test_a_first_message_is_attributed_for_the_kind_of_chat_it_starts(tmp_path: 
     state = state_of(_peopled_app(tmp_path, RecordingMngrMessenger()))
     visitor = parse_identity_header(_VISITOR.model_dump_json(exclude_none=True))
 
-    room_words = _attributed_send(state, "first words", "m-first", visitor, is_prefixed=False)
-    agent_words = _attributed_send(state, "first words", "m-agent", visitor, is_prefixed=True)
-    script_words = _attributed_send(state, "the owner's own", "m-script", _JOSH, is_prefixed=True)
+    room_words = _attributed_send(state, "first words", "m-first", visitor, is_prefixed=False, removals=None)
+    agent_words = _attributed_send(state, "first words", "m-agent", visitor, is_prefixed=True, removals=None)
+    script_words = _attributed_send(state, "the owner's own", "m-script", _JOSH, is_prefixed=True, removals=None)
     owner_words = _attributed_send(
-        state, "the owner's page", "m-owner", parse_identity_header(_JOSH.model_dump_json()), is_prefixed=True
+        state,
+        "the owner's page",
+        "m-owner",
+        parse_identity_header(_JOSH.model_dump_json()),
+        is_prefixed=True,
+        removals=None,
     )
 
     assert (room_words.delivered_text, agent_words.delivered_text) == ("first words", "[from: Bob] first words")
