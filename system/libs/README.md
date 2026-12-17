@@ -5,6 +5,10 @@ their own) nor background services (no supervised program of their own). Each
 is a uv workspace member with its own `pyproject.toml`; see each package's
 README for details.
 
+- `agent_memory/` - The agent's memory notes (`data/memories/`): reading and
+  writing them, the record of every change an agent made to them with undo, and
+  the note routes the chat's memory cards and the Memory app share, all behind
+  one file lock so a user's edit is never shown as an agent's change.
 - `ai_integration/` - Calling a model from code on one of the workspace's
   signed-in AI accounts: `complete()` and `run_task()` through each account
   type's CLI, or litellm on an API key (see the use-ai-integration skill).

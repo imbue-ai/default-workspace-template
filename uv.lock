@@ -28,6 +28,7 @@ exclude-newer-span = "P14D"
 
 [manifest]
 members = [
+    "agent-memory",
     "agents-shared",
     "ai-integration",
     "app-error-scan",
@@ -87,6 +88,43 @@ members = [
     "workspace-update-control",
 ]
 overrides = [{ name = "paramiko", specifier = "==5.0.1" }]
+
+[[package]]
+name = "agent-memory"
+version = "0.1.0"
+source = { editable = "system/libs/agent_memory" }
+dependencies = [
+    { name = "flask" },
+    { name = "imbue-app-sdk" },
+    { name = "imbue-common" },
+    { name = "loguru" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "inline-snapshot" },
+    { name = "pytest" },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "flask", specifier = ">=3.0" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
+    { name = "loguru", specifier = ">=0.7" },
+    { name = "pydantic", specifier = ">=2.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "inline-snapshot", specifier = ">=0.13" },
+    { name = "pytest", specifier = ">=8.0" },
+    { name = "ty", specifier = "==1.0.0" },
+]
 
 [[package]]
 name = "agents-shared"
@@ -1200,6 +1238,7 @@ name = "default-workspace-template"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "agent-memory" },
     { name = "app-install" },
     { name = "bootstrap" },
     { name = "caretaker" },
@@ -1256,6 +1295,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agent-memory", editable = "system/libs/agent_memory" },
     { name = "app-install", editable = "system/libs/app_install" },
     { name = "bootstrap", editable = "system/libs/bootstrap" },
     { name = "caretaker", editable = "system/services/caretaker" },
