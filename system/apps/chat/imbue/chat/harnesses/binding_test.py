@@ -291,12 +291,17 @@ def test_every_lane_runs_on_a_harness_that_registers_an_account_binding(tmp_path
 
 
 def test_a_re_auth_clears_every_file_that_says_the_account_is_signed_in(tmp_path: Path) -> None:
-    """claude's pasted credential and the store its own sign-in writes; one linked file for the others."""
+    """claude's pasted credential and the store its own sign-in writes; agy's sign-in and a Gemini API key; one
+    linked file for the others."""
     assert build_account_binding(HarnessType.CLAUDE).credential_paths(tmp_path) == (
         tmp_path / "settings.json",
         tmp_path / ".credentials.json",
     )
-    for harness in (HarnessType.CODEX, HarnessType.ANTIGRAVITY, HarnessType.PI_CODING):
+    assert build_account_binding(HarnessType.ANTIGRAVITY).credential_paths(tmp_path) == (
+        _link_binding(HarnessType.ANTIGRAVITY).account_credential_path(tmp_path),
+        tmp_path / "gemini_api_key",
+    )
+    for harness in (HarnessType.CODEX, HarnessType.PI_CODING):
         assert build_account_binding(harness).credential_paths(tmp_path) == (
             _link_binding(harness).account_credential_path(tmp_path),
         )

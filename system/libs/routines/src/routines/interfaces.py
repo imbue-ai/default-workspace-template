@@ -14,6 +14,8 @@ from routines.data_types import RecurrenceAnswer
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineState
 from routines.data_types import RunEvent
+from routines.data_types import UpdatePause
+from routines.data_types import UpdateRunIdentity
 from routines.paths import RoutinesPaths
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
@@ -89,6 +91,18 @@ class StateStoreInterface(MutableModel, ABC):
     @abstractmethod
     def remove(self, routine_id: RoutineId) -> None:
         """Delete the routine's state directory, runs included."""
+
+    @abstractmethod
+    def read_update_pause(self) -> UpdatePause | None:
+        """The pause the workspace's update took, or None when there is none or it cannot be read."""
+
+    @abstractmethod
+    def write_update_pause(self, pause: UpdatePause) -> None:
+        """Record the pause, replacing any there was."""
+
+    @abstractmethod
+    def clear_update_pause(self) -> None:
+        """Remove the pause; a pause that is not there counts as removed."""
 
 
 class LedgerInterface(MutableModel, ABC):
@@ -173,3 +187,16 @@ class NotifierInterface(MutableModel, ABC):
     @abstractmethod
     def notify(self, routine_id: RoutineId, title: str, message: str) -> bool:
         """Post one notification headed by the title and landing on the routine's page; answers whether the app took it."""
+
+
+class UpdateWatchInterface(MutableModel, ABC):
+    """The workspace's update, as far as routines pause while it applies."""
+
+    @abstractmethod
+    def in_flight_run(self) -> UpdateRunIdentity | None:
+        """The update run under way, as its run record names it; None when none is."""
+
+    @abstractmethod
+    def is_in_flight(self, update_run: UpdateRunIdentity) -> bool:
+        """Whether that update run is still under way: its record still names it, with no verdict, and its lead is
+        still there."""

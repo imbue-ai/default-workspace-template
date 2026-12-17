@@ -67,6 +67,7 @@ export function stubShellConnection(canReportBug: boolean): ShellConnection {
     avatarHold: vi.fn(),
     avatarFlight: vi.fn(),
     startTour: vi.fn(),
+    reportOnboardingActivity: vi.fn(),
     reportContentHeight: vi.fn(),
     firstRunProviderStep: vi.fn(),
     firstConversationStep: vi.fn(),

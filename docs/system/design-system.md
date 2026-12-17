@@ -82,7 +82,7 @@ Before building a control, reach for the one in `system/libs/workspace_ui/src/co
 - `ResizeHandle`: the dragged edge of a sidebar, with keyboard steps and a double-click reset.
 - `popoverCardClass({ radius, edge })`, `popoverArrowClass(side, { edge })`, `popoverArrowStyle(side, offset, edge)`
   and `placePopover(...)`: a floating card that points at something (`edge: "selected"` is the 2px selected edge). The coach mark (`showCoachMark()`) is built on them.
-- `Modal`, `makeNoticeDialog()`, `showCoachMark()` (`isCoachMarkUp()` says whether one is up, for a mark nobody asked for that should not take another's place), `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
+- `Modal`, `makeNoticeDialog()`, `showCoachMark()` (`isCoachMarkUp()` says whether one is up, for a mark nobody asked for that should not take another's place), `hoverTooltipAttrs` (`{ wrap: "nowrap" }` keeps it on one line; `{ tone: "danger" }` gives it the danger banner's colours, for a failure or why something cannot be used; `tooltipClass(wrap)` is its skin, for a still copy that places itself, and `TOOLTIP_CLASS` the wrapping one), and `icon(name, { size })`, whose size is typed to the
   icon scale.
 
 If something is repeated across apps and isn't here, add it to the library rather than to one app.
@@ -131,6 +131,8 @@ The faces are ABC Diatype: Diatype for reading, Diatype Semi-Mono for controls a
 The files are Imbue's, at imbue.com's fixed `/fonts/` addresses; the shell fetches them into `data/.state/fonts/`
 when it starts, and every app serves them from there at its own origin, at `/_static/fonts/` (`workspace_themes.fonts`).
 A face that cannot be had falls back to the system's.
+Caslon Ionic, the brand's display face, is fetched and served the same way, outside the roles: the first run's
+provider page sets its title in it, at 28/34 in the regular weight, as Imbue Studio's own first-run pages do.
 
 ## Colour
 

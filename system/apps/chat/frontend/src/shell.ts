@@ -15,6 +15,7 @@ import type { CreatedChat } from "./models/Chats";
 import type { ModelIdentity } from "./models/ModelSettings";
 import { ensureParticipants } from "./models/Participants";
 import { noteProviderRelayDeclined } from "./models/providerRelay";
+import { noteMicrophoneGrantedOnRequest } from "./models/microphoneRequest";
 import { rereadNextStepSuggestions } from "./models/Suggestions";
 import {
   EMBEDDER_CAPABILITIES,
@@ -96,8 +97,8 @@ let isAgentWorkingReported = false;
 
 /**
  * After a look at this page's chat: tell the shell whether a reply is under way in it, when that has changed since
- * the shell was last told. The shell puts the onboarding checklist up, or begins the show-around tour, when an agent
- * goes to work, and a chat page knows a turn's start and end on every harness.
+ * the shell was last told. The shell begins its show-around tour when an agent goes to work, and puts the
+ * onboarding checklist up once one has worked a while, and a chat page knows a turn's start and end on every harness.
  */
 export function reportAgentWorking(isWorking: boolean): void {
   if (isWorking === isAgentWorkingReported) return;
@@ -232,6 +233,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     isWorkspaceSettingsOpenedByChrome = received.opensWorkspaceSettings;
     isCoachMarkDrawnByChrome = received.showsCoachMarks;
     noteProviderRelayDeclined(received.declinesProviderRelay);
+    noteMicrophoneGrantedOnRequest(received.grantsMicrophoneOnRequest);
     adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
     // Hidden until the shell says shown: a page can load into a background tab, and open
     // (any page's unexpired visible or hidden report) is what a hidden report keeps.
@@ -276,6 +278,7 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     isWorkspaceSettingsOpenedByChrome = message.opensWorkspaceSettings === true;
     isCoachMarkDrawnByChrome = message.showsCoachMarks === true;
     noteProviderRelayDeclined(message.declinesProviderRelay === true);
+    noteMicrophoneGrantedOnRequest(message.grantsMicrophoneOnRequest === true);
     m.redraw();
   });
   if (connection.isFramed) {

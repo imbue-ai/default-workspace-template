@@ -37,6 +37,7 @@ import { kebabGlyph, peopleGlyph, plusGlyph } from "../glyphs";
 import { isUnread } from "./chatUnread";
 import { dropPendingDelete, showPendingDelete } from "./pendingDeletes";
 import { acceptPendingRename, dropPendingRename, showPendingRename } from "./pendingRenames";
+import { askRootConfirm } from "./rootConfirm";
 import { toastChatFailure, tryAgainToastAction } from "../chatToasts";
 import {
   describeDeleteFailure,
@@ -236,16 +237,19 @@ function toastRunVerbFailure(error: unknown, row: ChatRow, verb: RunVerb, again:
 
 /** Restart a running chat's agent, asking first when that would cut short what it is doing. */
 function restartFromMenu(row: ChatRow): void {
-  if (
-    row.status === "working" &&
-    !confirm(`"${row.title}" is in the middle of something. Restarting it stops what it is doing.\n\nRestart anyway?`)
-  ) {
-    return;
-  }
   const restart = (): void => {
     restartChat(row.chatId).catch((error: unknown) => toastRunVerbFailure(error, row, "restart", restart));
   };
-  restart();
+  if (row.status !== "working") {
+    restart();
+    return;
+  }
+  askRootConfirm({
+    title: "Restart the chat",
+    question: [m("strong", row.title), " is in the middle of something. Restarting it stops what it is doing."],
+    confirmLabel: "Restart",
+    onConfirm: restart,
+  });
 }
 
 function makeMainFromMenu(row: ChatRow): void {
@@ -280,12 +284,15 @@ export function referenceRowsFor(attrs: RowReferenceContext, element: Element, c
  *  root moves to the next one in the list (to none, for the last chat). A refusal brings the chat back and says why in
  *  a toast, which can try again. */
 function deleteFromMenu(attrs: RowMenuContext, row: ChatRow): void {
-  const isConfirmed = window.confirm(
-    isRoom(row)
-      ? `Delete "${row.title}"?\n\nThis removes the room and its messages. It cannot be undone.`
-      : `Delete "${row.title}"?\n\nThis ends its agent and removes its conversation. It cannot be undone.`,
-  );
-  if (isConfirmed) deleteChat(attrs, row);
+  askRootConfirm({
+    title: isRoom(row) ? "Delete room" : "Delete chat",
+    question: ["Delete ", m("strong", row.title), "?"],
+    details: isRoom(row)
+      ? "This removes the room and its messages. It cannot be undone."
+      : "This ends its agent and removes its conversation. It cannot be undone.",
+    confirmLabel: "Delete",
+    onConfirm: () => deleteChat(attrs, row),
+  });
 }
 
 function deleteChat(attrs: RowMenuContext, row: ChatRow): void {

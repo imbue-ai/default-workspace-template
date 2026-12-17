@@ -43,6 +43,8 @@ import type {
   WallpaperListing,
   WindowRecord,
 } from "./records";
+import { onboardingActivityBody } from "./onboardingActivity";
+import type { OnboardingActivity } from "./onboardingActivity";
 import { parseThemeCatalog, type ThemeCatalog } from "./themes";
 
 const HTTP_CONFLICT = 409;
@@ -199,7 +201,8 @@ export async function deleteDesktop(desktopId: string): Promise<string> {
 }
 
 export async function setDesktopShortcut(desktopId: string, shortcut: DesktopShortcut): Promise<Desktop> {
-  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), shortcut));
+  const { target, mode, cell } = shortcut;
+  return parseDesktop(await postJson<unknown>(desktopUrl(desktopId, "/shortcuts"), { target, mode, cell }));
 }
 
 export async function moveDesktopShortcut(
@@ -310,6 +313,8 @@ export interface LaunchOutcome {
   readonly path: string;
   /** True when a window was opened for the page. */
   readonly isNew: boolean;
+  /** Why the shell could not record where the window is, though the app took the launch; null when it did. */
+  readonly unsavedKind: "out_of_space" | "not_saved" | null;
 }
 
 /** Run a launch path for this client (post-launch-paths plan section 5.3): the shell resolves the page (built for a
@@ -324,22 +329,36 @@ export async function launch(desktopId: string, request: LaunchRequest): Promise
   if (request.target.kind === "show" && request.target.besideWindowId !== undefined) {
     target.beside = request.target.besideWindowId;
   }
-  const data = await postJson<{ window: unknown; path: string; is_new: boolean }>(desktopUrl(desktopId, "/launch"), {
-    app: request.app,
-    launch: request.launch,
-    params: request.params,
-    client_id: request.clientId,
-    target,
-    minimized: request.isMinimized,
-  }).catch((error: unknown) => {
+  const data = await postJson<{ window: unknown; path: string; is_new: boolean; unsaved_kind?: string | null }>(
+    desktopUrl(desktopId, "/launch"),
+    {
+      app: request.app,
+      launch: request.launch,
+      params: request.params,
+      client_id: request.clientId,
+      target,
+      minimized: request.isMinimized,
+    },
+  ).catch((error: unknown) => {
     if (error instanceof HttpError && isLaunchNotTaken(error)) throw new LaunchNotTakenError(error.failure);
     throw error;
   });
-  return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true };
+  const unsavedKind =
+    data.unsaved_kind === "out_of_space" || data.unsaved_kind === "not_saved" ? data.unsaved_kind : null;
+  return { window: parseWindow(data.window), path: data.path, isNew: data.is_new === true, unsavedKind };
 }
 
-export async function closeWindow(desktopId: string, windowId: string): Promise<void> {
-  await postJson<void>(desktopUrl(desktopId, `/windows/${encodeURIComponent(windowId)}/close`), {});
+/** Close a window for everyone, as ``clientId``'s doing: the shell's activity log names the client. */
+export async function closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void> {
+  await postJson<void>(desktopUrl(desktopId, `/windows/${encodeURIComponent(windowId)}/close`), {
+    client_id: clientId,
+  });
+}
+
+/** Report something this client's person did with an onboarding surface, for the shell's activity log
+ *  (contracts.md section 5.1); the shell refuses a report holding anything outside its fixed sets. */
+export async function reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void> {
+  await postJson<void>(apiUrl("/api/onboarding-activity"), onboardingActivityBody(clientId, activity));
 }
 
 /** Report where a page is; the answer is the window as this client sees it (an independent window at the
@@ -511,14 +530,22 @@ export async function refreshWorkspaceColor(hex: string | null): Promise<void> {
 
 /** Ask the shell to deliver a message this client's page received, from the Imbue Studio chrome or from an app's frame
  *  (``sender`` says which: ``embedder`` or the app), to the apps registered for its type (contracts.md section 5.6);
- *  answers what each app did with it, and throws with the shell's detail when an app did not take it. */
+ *  answers what each app did with it, and throws with the shell's detail when an app did not take it. With
+ *  ``isAppStartedFirst`` the shell starts a stopped app, and waits for it, before it shows a page of it. */
 export async function relayEmbedderMessage(
   type: string,
   clientId: string,
   payload: Readonly<Record<string, unknown>>,
   sender: string,
+  isAppStartedFirst: boolean,
 ): Promise<MessageRelay> {
   return parseMessageRelay(
-    await postJson<unknown>(apiUrl("/api/embedder-messages"), { type, client_id: clientId, payload, sender }),
+    await postJson<unknown>(apiUrl("/api/embedder-messages"), {
+      type,
+      client_id: clientId,
+      payload,
+      sender,
+      is_app_started_first: isAppStartedFirst,
+    }),
   );
 }

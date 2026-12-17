@@ -1,3 +1,4 @@
+import json
 import os
 from datetime import datetime
 from datetime import timedelta
@@ -6,18 +7,25 @@ from pathlib import Path
 
 from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import survey_programs
+from app_error_scan.testing import add_command_routine
 from app_error_scan.testing import process_info
+from app_error_scan.testing import run_routine
 from app_error_scan.testing import survey_live_logs
 from app_error_scan.testing import write_log
+from caretaker.findings import SUCCEEDS_WITH_FAILURES_FINGERPRINT
 from caretaker.findings import find_disk_findings
 from caretaker.findings import find_log_findings
 from caretaker.findings import find_memory_findings
+from caretaker.findings import find_process_findings
+from caretaker.findings import find_quiet_routine_findings
 from caretaker.findings import find_routine_findings
 from caretaker.findings import find_service_findings
 from caretaker.findings import gather_findings
 from caretaker.state import FindingKind
 from caretaker.testing import TEST_NOW
 from disk_headroom.space import DiskSpace
+from oom_priority.leftovers import read_process_facts
+from oom_priority.testing import write_fake_process
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.service import build_service
@@ -67,7 +75,14 @@ def test_a_service_supervisord_gave_up_on_is_a_finding_even_when_the_program_fil
     log_dir.mkdir()
     with fake_supervisord(getAllProcessInfo=lambda: programs) as socket_path:
         findings = gather_findings(
-            tmp_path, socket_path, log_dir, (), RoutineId("caretaker"), TEST_NOW - timedelta(days=7), ()
+            tmp_path,
+            socket_path,
+            log_dir,
+            build_service(RoutinesPaths(repo_root=tmp_path), {}),
+            (),
+            RoutineId("caretaker"),
+            TEST_NOW - timedelta(days=7),
+            (),
         ).findings
 
     # With no program files, each program is held to supervisord's default exit code of 0.
@@ -87,6 +102,30 @@ def test_a_broken_routine_is_a_finding_and_the_caretakers_own_never_is(caretaker
     findings = find_routine_findings(rows, RoutineId("caretaker"))
 
     assert [(finding.key, finding.fingerprint) for finding in findings] == [("routine:inbox-digest", "BROKEN")]
+
+
+def test_a_routine_that_keeps_succeeding_while_its_log_reports_failures_is_a_routine_finding(
+    caretaker_workspace: Path,
+) -> None:
+    service = build_service(RoutinesPaths(repo_root=caretaker_workspace), {})
+    add_command_routine(service, "receipts-sync", "sh", "-c", 'echo "error: gmail token expired"')
+    add_command_routine(service, "daily-backup", "sh", "-c", 'echo "backed up 3 files"')
+    # The check's own routine, whose log can quote what it found, is never a finding of its own.
+    add_command_routine(service, "nightly-check", "sh", "-c", 'echo "succeeded: the sync failed"')
+    for _ in range(2):
+        run_routine(service, "receipts-sync")
+        run_routine(service, "nightly-check")
+    run_routine(service, "daily-backup")
+
+    findings = find_quiet_routine_findings(service, service.listing().routines, RoutineId("nightly-check"))
+
+    (finding,) = findings
+    assert (finding.key, finding.kind, finding.fingerprint) == (
+        "routine:receipts-sync",
+        FindingKind.ROUTINE,
+        SUCCEEDS_WITH_FAILURES_FINGERPRINT,
+    )
+    assert finding.summary.endswith(": error: gmail token expired")
 
 
 def test_the_disk_is_a_finding_from_the_threshold_up_and_a_worse_one_past_each_band() -> None:
@@ -121,15 +160,29 @@ def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Pat
     assert find_log_findings(survey_live_logs(tmp_path / "quiet"), since) == ()
 
 
-def test_the_memory_guards_ledger_is_gathered_only_when_it_grew_since_the_last_note(tmp_path: Path) -> None:
+def _ledger_line(record_type: str, age: timedelta) -> str:
+    return json.dumps({"timestamp": (TEST_NOW - age).strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "type": record_type}) + "\n"
+
+
+def test_the_memory_guards_ledger_is_gathered_only_when_the_guard_stopped_something_since_the_last_note(
+    tmp_path: Path,
+) -> None:
     ledger = tmp_path / "shed.jsonl"
     since = TEST_NOW - timedelta(days=7)
     assert find_memory_findings(ledger, since) == ()
 
-    _write_at(ledger, '{"name": "chromium"}\n', timedelta(days=9))
+    old_shed = _ledger_line("process_shed", timedelta(days=9))
+    _write_at(ledger, old_shed, timedelta(days=9))
     assert find_memory_findings(ledger, since) == ()
 
-    _write_at(ledger, '{"name": "chromium"}\n{"name": "node"}\n', timedelta(hours=2))
+    # A chat stopped on purpose, and the cleanup after it, are not the guard's stops.
+    deliberate = _ledger_line("memory_stop", timedelta(hours=3)) + _ledger_line(
+        "memory_stop_cleaned", timedelta(hours=2)
+    )
+    _write_at(ledger, old_shed + deliberate, timedelta(hours=2))
+    assert find_memory_findings(ledger, since) == ()
+
+    _write_at(ledger, old_shed + deliberate + _ledger_line("process_shed", timedelta(hours=1)), timedelta(hours=1))
     (finding,) = find_memory_findings(ledger, since)
     assert finding.is_for_weekly_note
 
@@ -151,3 +204,24 @@ def test_an_old_traceback_in_a_log_still_written_to_is_told_once(tmp_path: Path)
     later = survey_logs(tmp_path, False, None, datetime.now().timestamp(), first.positions)
     (finding,) = find_log_findings(later, since)
     assert "could not reach the feed" in finding.summary
+
+
+def test_processes_left_behind_and_zombies_are_each_one_finding_fingerprinted_by_their_pids(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    write_fake_process(proc, 1, 1, comm="sh", argv=["sh", "-c", "tail -f /dev/null & wait"])
+    write_fake_process(proc, 27, 27, comm="sshd", ppid=1, argv=["sshd: /usr/sbin/sshd -D"])
+    write_fake_process(proc, 401, 401, comm="mngr", ppid=1, argv=["mngr", "observe"])
+    write_fake_process(proc, 500, 500, comm="python3", ppid=1, argv=["python3", "-m", "browser.service"])
+    write_fake_process(proc, 501, 501, comm="pulseaudio", ppid=500, state="Z", argv=[])
+
+    findings = find_process_findings(read_process_facts(proc), frozenset(), frozenset())
+
+    assert [(finding.key, finding.kind, finding.fingerprint) for finding in findings] == [
+        ("processes:leftover", FindingKind.LEFTOVER_PROCESSES, "401 500"),
+        ("processes:zombies", FindingKind.ZOMBIE_PROCESSES, "500:501"),
+    ]
+    assert findings[1].summary == (
+        "1 finished processes were never collected by their parent: 501 pulseaudio (parent 500: python3 -m "
+        "browser.service)"
+    )
+    assert not find_process_findings(read_process_facts(tmp_path / "no-proc"), frozenset(), frozenset())

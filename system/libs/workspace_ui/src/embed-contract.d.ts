@@ -55,6 +55,8 @@ declare module "@minds/embed-contract" {
   export const IMMERSIVE_REQUEST: "minds:immersive-request";
   export const IMMERSIVE_CHANGED: "minds:immersive-changed";
   export const MAX_IMMERSIVE_ERROR_LENGTH: number;
+  // The title-bar-wanted report (contract v25). Probed like the ones above.
+  export const TITLEBAR_WANTED: "minds:titlebar-wanted";
   // The chrome ring a workspace's tour asks for (contract v9). Probed like the ones above.
   export const HIGHLIGHT_CHROME: "minds:highlight-chrome";
   // Where one of the chrome's controls is drawn, and the ask for it (contract v21). Probed like the ones above.
@@ -64,6 +66,8 @@ declare module "@minds/embed-contract" {
   export const OPEN_LOCAL_FILES: "minds:open-local-files";
   // Opening the chrome's workspace settings at a group (contract v18). Probed like the ones above.
   export const OPEN_WORKSPACE_SETTINGS: "minds:open-workspace-settings";
+  // Asking the chrome for the microphone it held back from the frame (contract v24). Probed like the ones above.
+  export const REQUEST_MICROPHONE: "minds:request-microphone";
 
   export const REQUEST_ID_PATTERN: RegExp;
   export const AGENT_ID_PATTERN: RegExp;

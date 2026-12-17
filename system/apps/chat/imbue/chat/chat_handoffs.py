@@ -42,6 +42,7 @@ from loguru import logger as _loguru_logger
 from pydantic import Field
 
 from imbue.chat.account_labels import ACCOUNT_LABEL_KEY
+from imbue.chat.account_switch_note import workers_left_behind_section
 from imbue.chat.accounts import Account
 from imbue.chat.accounts import AccountError
 from imbue.chat.activity_state import ActivityState
@@ -85,6 +86,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.primitives import RECURRENCE_ID_LABEL_KEY
 from imbue.chat.primitives import RECURRENCE_SEQ_LABEL_KEY
+from imbue.chat.worker_labels import CHAT_ID_LABEL_KEY
 from imbue.concurrency_group.errors import ConcurrencyGroupError
 from imbue.concurrency_group.event_utils import ShutdownEvent
 from imbue.concurrency_group.subprocess_utils import FinishedProcess
@@ -264,6 +266,18 @@ def summary_section(path: Path, text: str) -> str:
     return (
         f"Your predecessor's summary is on disk at {path}. It is too long to carry in this message: "
         "read that file in full before anything else."
+    )
+
+
+@pure
+def message_section(trigger_text: str) -> str:
+    """The prompt's closing passage: the message the chat switched with, or, for a switch made with none (a worker
+    ``switch-account`` moved), what to do without one."""
+    if trigger_text:
+        return f"The user's message, which you are answering now:\n\n{trigger_text}"
+    return (
+        "No message came with this switch. If your predecessor's work was unfinished, carry on with it now; "
+        "otherwise reply in one short line that you are ready to continue, and end your turn."
     )
 
 
@@ -478,6 +492,9 @@ class SuccessorCreateSpec(FrozenModel):
     recurrence: RecurrenceMembership | None = Field(
         default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
     )
+    work_dir: Path | None = Field(
+        default=None, description="Where the successor runs in place; None for the shared work dir every chat runs in"
+    )
 
 
 class SuccessorCreation(FrozenModel):
@@ -507,6 +524,9 @@ class SuccessorCreation(FrozenModel):
     )
     recurrence: RecurrenceMembership | None = Field(
         default=None, description="The recurrence the successor is an agent of, or None outside any recurrence"
+    )
+    work_dir: Path | None = Field(
+        default=None, description="Where the successor runs in place; None for the shared work dir every chat runs in"
     )
 
 
@@ -631,7 +651,7 @@ class ReplacementSteps:
             return
         labels = {
             "display_name": _archived_display_name(chat_title, retiring.seq),
-            "chat_id": str(chat_id),
+            CHAT_ID_LABEL_KEY: str(chat_id),
             "chat_seq": str(retiring.seq),
             ARCHIVED_AT_LABEL_KEY: self._deps.now().isoformat(),
         }
@@ -680,13 +700,14 @@ class ReplacementSteps:
             project_id=creation.project_label,
             account_id=account_id,
             extra_labels=(
-                f"chat_id={chat_id}",
+                f"{CHAT_ID_LABEL_KEY}={chat_id}",
                 f"chat_seq={creation.seq}",
                 self._deps.get_autocompact_state(chat_id).label,
                 *creation.labels,
             ),
             create_template=creation.create_template,
             recurrence=creation.recurrence,
+            work_dir=creation.work_dir,
         )
         command = self._deps.build_create_command(spec)
         first_error = self._run_create(chat_id, command, spec.harness)
@@ -697,7 +718,7 @@ class ReplacementSteps:
         )
         if error is not None:
             raise SuccessorCreateError(error)
-        return _successor_state(creation.chat_name, spec, self._deps.work_dir)
+        return _successor_state(creation.chat_name, spec, spec.work_dir or self._deps.work_dir)
 
     def _resolved_account_id(self, creation: SuccessorCreation) -> str:
         """The id of the account the successor is created on, once it is known to be there still; '' for a room,
@@ -862,6 +883,11 @@ class HandoffDeps(ReplacementDeps):
     drain_to_composer: Callable[[AgentInfo], str]
     # The chat's pending background tasks, as the chat app last read them.
     get_background_tasks: Callable[[ChatId], tuple[BackgroundTask, ...]]
+    # The label the picker shows for an account, a plain stand-in for one no longer signed in, or "no account" for
+    # none (a room).
+    account_label: Callable[[str], str]
+    # The names of the workers the chat launched that still run on an account (``workers_left_behind``).
+    workers_left_behind: Callable[[ChatId, str], tuple[str, ...]]
     monotonic: Callable[[], float]
     summary_timeout_seconds: float = _SUMMARY_TIMEOUT_SECONDS
     summary_idle_grace_seconds: float = _SUMMARY_IDLE_GRACE_SECONDS
@@ -1100,7 +1126,7 @@ class HandoffRunner:
         self, record: ChatRecord, handoff: ChatHandoffRecord, outcome: SummaryOutcome, trigger_text: str
     ) -> str:
         """Fill the ``continue-chat`` reference in: the summary, the background tasks the chat was waiting on, the
-        predecessors, the lanes, the user's message.
+        predecessors, the lanes, the account the chat left and the workers still running on it, the user's message.
 
         The summary travels inside the prompt when it is no larger than ``INLINE_SUMMARY_MAX_BYTES``,
         so the successor has its context before its first tool call; the path stays beside it for
@@ -1126,6 +1152,7 @@ class HandoffRunner:
             for entry in record.agents
             if not is_seed_entry(entry)
         )
+        source_account = self._deps.account_label(retiring.account_id)
         try:
             return template.substitute(
                 title=handoff.chat_title,
@@ -1136,9 +1163,13 @@ class HandoffRunner:
                 background_tasks=background_tasks_section(self._deps.get_background_tasks(record.chat_id)),
                 predecessors=predecessors,
                 source_lane=retiring.lane,
+                source_account=source_account,
                 target_lane=handoff.target_lane,
                 target_account=handoff.target_account_id,
-                message=trigger_text,
+                workers_left_behind=workers_left_behind_section(
+                    source_account, self._deps.workers_left_behind(record.chat_id, retiring.account_id)
+                ),
+                message=message_section(trigger_text),
             )
         except (KeyError, ValueError) as e:
             # An edited reference document with an unknown placeholder or a stray ``$``.
@@ -1236,7 +1267,10 @@ class HandoffRunner:
             harness=handoff.target_harness,
             account_id=handoff.target_account_id,
             project_label=handoff.project_label,
+            create_template=handoff.successor_create_template,
+            labels=handoff.successor_labels,
             recurrence=self._recurrence_of(retiring.agent_id),
+            work_dir=None if handoff.successor_work_dir is None else Path(handoff.successor_work_dir),
         )
         try:
             return self._replacement.create_successor(
@@ -1417,10 +1451,13 @@ def created_chat_agent_labels(
     project_label: str,
     extra_labels: Iterable[str],
     recurrence: RecurrenceMembership | None,
+    create_template: CreateTemplate = CreateTemplate.CHAT,
 ) -> dict[str, str]:
     """The labels a chat agent's ``mngr create`` gives it, for its tracked state before the observe stream lists it;
-    a room, which runs on no account, carries no account label."""
-    labels = {"user_created": "true", "display_name": display_name}
+    a room, which runs on no account, carries no account label, and a worker's successor is not ``user_created``."""
+    labels = {"display_name": display_name}
+    if create_template is not CreateTemplate.WORKER:
+        labels["user_created"] = "true"
     if account_id:
         labels[ACCOUNT_LABEL_KEY] = account_id
     if project_label:
@@ -1442,7 +1479,7 @@ def _successor_state(chat_name: str, spec: SuccessorCreateSpec, work_dir: Path) 
         name=chat_name,
         state="RUNNING",
         labels=created_chat_agent_labels(
-            spec.name, spec.account_id, spec.project_id, spec.extra_labels, spec.recurrence
+            spec.name, spec.account_id, spec.project_id, spec.extra_labels, spec.recurrence, spec.create_template
         ),
         work_dir=str(work_dir),
         harness=spec.harness,

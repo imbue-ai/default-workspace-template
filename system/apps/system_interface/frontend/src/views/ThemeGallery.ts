@@ -16,7 +16,7 @@ import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Switch } from "@imbue/workspace-ui/src/components/Switch";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import { inputClass } from "@imbue/workspace-ui/src/components/Input";
-import { TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
+import { hoverTooltipAttrs, TOOLTIP_CLASS } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import {
   MODAL_ACTIONS_CLASS,
   MODAL_CARD_CLASS,
@@ -37,7 +37,10 @@ import {
   TILE_PART,
   partAttrs,
 } from "@imbue/workspace-ui/src/themes/parts";
+import { failureSentence } from "@imbue/workspace-ui/src/models/failure";
+import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { avatarImageUrl } from "../model/api";
+import type { ShownFailure } from "@imbue/workspace-ui/src/app_contract";
 import { STANDARD_WINDOW_SETTINGS, type AppRecord } from "../model/records";
 import { chromeOf, resolveDesktopTheme, type ThemeCatalog, type ThemeRecord } from "../model/themes";
 import { IMBUE_CHARACTER_DESIGN_ID, ImbueCharacter } from "@imbue/workspace-ui/src/character/ImbueCharacter";
@@ -78,6 +81,13 @@ export interface GalleryState {
    *  served. */
   readonly shown: ThemeRecord;
   readonly apps: readonly AppRecord[];
+}
+
+const GALLERY_NOT_LOADED = "The theme gallery couldn't load";
+
+/** Why the gallery could not load its themes or apps, which its page shows in the shared failure state. */
+export function galleryFailure(error: unknown): ShownFailure {
+  return failureSentence(describeRequestFailure(error, "read"), GALLERY_NOT_LOADED, { retry: "button" });
 }
 
 /** The gallery of the theme `requested` names, or null when the catalog has no such theme. */
@@ -126,6 +136,7 @@ function windowSpecimen(state: GalleryState, isFocused: boolean, title: string):
             app,
             state: "NORMAL",
             isFocused,
+            canRefresh: true,
             isMenuOpen: false,
             sizeMenuTrigger: {},
             onControl: () => undefined,
@@ -364,7 +375,7 @@ function terminalPalette(): m.Children {
     { "data-gallery-terminal": "theme", class: "flex flex-wrap gap-1" },
     TERMINAL_TOKENS.map((token) =>
       m("span", {
-        title: token,
+        ...hoverTooltipAttrs(token),
         class: "h-6 w-6 border border-border",
         style: `background: var(${token}, transparent)`,
       }),

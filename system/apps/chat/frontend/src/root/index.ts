@@ -56,6 +56,7 @@ import {
 } from "../models/Chats";
 import { isNothingSignedIn, makeRootFirstSendChooser } from "../models/firstSendChooser";
 import { noteProviderRelayDeclined } from "../models/providerRelay";
+import { noteMicrophoneGrantedOnRequest } from "../models/microphoneRequest";
 import type { AppliedIntake, PendingIntake } from "../models/Chats";
 import {
   accountForFirstSend,
@@ -103,6 +104,7 @@ import { groupedRows, provisionalTitle, rowsFromSnapshots } from "./rows";
 import type { ChatRow } from "./rows";
 import {
   intakeTokenFromSearch,
+  firstRunClientIdFromSearch,
   isFirstRunProvidersViewRequested,
   isNewChatPointerRequested,
   isProviderChooserRequested,
@@ -115,8 +117,10 @@ import { prependToComposer, setComposerHint } from "../views/MessageInput";
 import { plainFailureLines } from "../views/failure-lines";
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatToasts, toastChatFailure, toastNewChatFailure, tryAgainToastAction } from "../chatToasts";
+import { RootConfirmView, isRootConfirmUp } from "./rootConfirm";
 import { describeIntakeApplyFailure } from "./rootFailures";
 import { wearThemeFromMessage } from "@imbue/workspace-ui/src/themes/themeClient";
+import { createRootDictation } from "./rootDictation";
 
 const ROOT_TITLE = "Chats";
 
@@ -127,6 +131,7 @@ let isRootShown = true;
 let pool: InnerFramePool | null = null;
 let relay: InnerFrameRelay | null = null;
 const transcripts = new TranscriptPrefetch(requestTailEvents, (chatId) => getChatById(chatId) !== undefined);
+const rootDictation = createRootDictation();
 // The intake the root's URL named and has not yet applied or given up (waiting for the chats, fetched, offered
 // through the picker); null otherwise. While one is pending the shell holds the window at the token path it put it
 // at, and the root reports no other location, so a reload or another client finds the token too.
@@ -466,7 +471,7 @@ const firstSendChooser = makeRootFirstSendChooser({
 const loungeRowHint = makeLoungeRowHint({
   loungeChatId: () => withoutPendingDeletes(allRows()).find(isLounge)?.chatId ?? null,
   shownChatId: () => selectedChatId,
-  isRootInView: () => isRootShown && pendingPick === null && !isProviderChooserOpen(),
+  isRootInView: () => isRootShown && pendingPick === null && !isRootConfirmUp() && !isProviderChooserOpen(),
 });
 
 /** After every draw of the root: the chooser it owes, the chrome's report once one of its choosers is drawn with
@@ -580,7 +585,10 @@ const ChatRoot: m.Component = {
             class: "chat-root-frames absolute inset-0",
             // The frames are the pool's DOM, not mithril's: never reconciled.
             oncreate: ({ dom }: m.VnodeDOM) => {
-              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => relay?.forgetPage(inner));
+              pool = new InnerFramePool(dom as HTMLElement, transcripts, (inner) => {
+                relay?.forgetPage(inner);
+                rootDictation.releasePage(inner);
+              });
               pool.setCompact(isCompact);
               if (handshake !== null) pool.setHandshake(handshake);
               pool.setRootShown(isRootShown);
@@ -607,7 +615,7 @@ const ChatRoot: m.Component = {
         isCompact && isDrawerOpen
           ? m(ChatDrawer, {
               rail,
-              isCovered: pendingPick !== null,
+              isCovered: pendingPick !== null || isRootConfirmUp(),
               onDismiss: () => {
                 isDrawerOpen = false;
               },
@@ -622,6 +630,7 @@ const ChatRoot: m.Component = {
               onPick: pickFor,
               onDismiss: dismissPick,
             }),
+        m(RootConfirmView),
         m(ChatToasts, { connection }),
         // Opened over the whole root when its URL asks for it, and for a chat on screen with no provider to start on;
         // a chat page opens its own for its other asks (the model bar's "+ Add a provider", a provider-fault notice).
@@ -664,6 +673,7 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
     onHandshake: (received) => {
       handshake = received;
       noteProviderRelayDeclined(received.declinesProviderRelay);
+      noteMicrophoneGrantedOnRequest(received.grantsMicrophoneOnRequest);
       adoptClientIdentity({ clientId: received.clientId, desktopId: received.desktopId });
       pool?.setHandshake(received);
       // Whatever went up before the shell was listening is told again.
@@ -731,8 +741,10 @@ function connectRootToShell(accountsLoaded: Promise<void>): ShellConnection {
       opensWorkspaceSettings: message.opensWorkspaceSettings === true,
       showsCoachMarks: message.showsCoachMarks === true,
       declinesProviderRelay: message.declinesProviderRelay === true,
+      grantsMicrophoneOnRequest: message.grantsMicrophoneOnRequest === true,
     };
     noteProviderRelayDeclined(handshake.declinesProviderRelay);
+    noteMicrophoneGrantedOnRequest(handshake.grantsMicrophoneOnRequest);
     pool?.setHandshake(handshake);
   });
   // Hidden until the shell says shown: the root can load into a background tab.
@@ -768,7 +780,8 @@ function bootstrap(): void {
   if (rootElement === null) return;
   if (isFirstRunProvidersViewRequested(window.location.search)) {
     const cover = connectFirstRunCoverToShell();
-    m.mount(rootElement, { view: () => m(FirstRunProvidersPage, { shell: cover }) });
+    const clientId = firstRunClientIdFromSearch(window.location.search);
+    m.mount(rootElement, { view: () => m(FirstRunProvidersPage, { shell: cover, clientId }) });
     return;
   }
   const shell = connectRootToShell(accountsLoaded);
@@ -781,6 +794,8 @@ function bootstrap(): void {
     takeTranscriptSnapshot: (chatId) => transcripts.take(chatId),
     chooseProviderForFirstSend: () => firstSendChooser.open(),
     showNewChatCoachMark: () => void showNewChatCoachMark(revealChatList),
+    openMicrophone: (constraints) => rootDictation.openMicrophone(constraints),
+    createSpeechDetector: (options, page) => rootDictation.createSpeechDetector(options, page),
   };
   selectedChatId = selectionFromSearch(window.location.search);
   isDrawerOpen = selectedChatId === null;

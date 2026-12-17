@@ -46,7 +46,6 @@ import {
 } from "../models/suggestionsAnswerFixture";
 import { assistantMessageFixture, userMessageFixture } from "../models/transcriptEventFixture";
 import { answeredReplySuggestions } from "./AnsweredReplySuggestions";
-import { ChatSuggestions } from "./ChatSuggestions";
 import { SuggestionLayer } from "./SuggestionLayer";
 
 const CHAT = "agent-chat";
@@ -69,7 +68,8 @@ let setReadCount: number;
 let composerRoot: HTMLElement;
 let transcriptRoot: HTMLElement;
 
-/** Draw the page's two halves in the order the chat panel does: the transcript's rows, then the composer's strips. */
+/** Draw the page's two halves in the order the chat panel does: the transcript's rows, then the strip above the
+ *  composer. */
 function draw(): void {
   const eventIds = (mocks.events as TranscriptEvent[])
     .filter((event) => event.type === "assistant_message")
@@ -80,7 +80,7 @@ function draw(): void {
       m("div", { key: eventId, "data-reply": eventId }, answeredReplySuggestions(CHAT, [eventId])),
     ),
   );
-  m.render(composerRoot, [m(SuggestionLayer, { chatId: CHAT }), m(ChatSuggestions, { chatId: CHAT })]);
+  m.render(composerRoot, m(SuggestionLayer, { chatId: CHAT }));
 }
 
 /** Let the page's requests answer, then draw what they brought. */
@@ -161,7 +161,7 @@ describe("the suggestions of the reply the chat waits on", () => {
   it("are above the composer and not in the transcript", async () => {
     await load();
 
-    expect(composerRoot.querySelector(".suggestion-line-toggle")?.textContent).toBe("See 2 suggestions");
+    expect(composerRoot.querySelector(".suggestion-line-toggle")?.textContent).toBe("Suggestions (2)");
     expect(lineUnder("a-1")).toBeNull();
   });
 });
@@ -174,9 +174,10 @@ describe("the suggestions of a reply that has been answered", () => {
     addOutgoing(CHAT, "Go ahead");
     draw();
 
-    expect(toggleUnder("a-1").textContent).toBe("See 2 suggestions");
-    expect(composerRoot.querySelector(".suggestion-line-toggle")).toBeNull();
-    expect(composerRoot.querySelector(".suggestion-line")?.textContent).toBe("");
+    expect(toggleUnder("a-1").textContent).toBe("Suggestions (2)");
+    // Nothing of the strip is left above the composer.
+    expect(composerRoot.querySelector(".suggestion-line")).toBeNull();
+    expect(composerRoot.querySelector(".chat-suggestions")).toBeNull();
     expect(setReadCount).toBe(1);
   });
 
@@ -209,12 +210,14 @@ describe("the suggestions of a reply that has been answered", () => {
     expect(toggle.compareDocumentPosition(pillsUnder("a-1")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The transcript's line is no place to switch the placement off.
     expect(lineUnder("a-1")?.querySelector(".suggestion-strip-disable")).toBeNull();
+    // As wide as their widest pill, starting on the bubbles' text edge.
+    expect([...lineUnder("a-1")!.classList]).toEqual(expect.arrayContaining(["w-fit", "max-w-full", "pl-4"]));
 
     toggleUnder("a-1").click();
     draw();
 
     expect(pillsUnder("a-1")).toEqual([]);
-    expect(toggleUnder("a-1").textContent).toBe("See 2 suggestions");
+    expect(toggleUnder("a-1").textContent).toBe("Suggestions (2)");
   });
 
   it("send a clicked pill's label through the composer, and keep their line", async () => {
@@ -231,14 +234,90 @@ describe("the suggestions of a reply that has been answered", () => {
     expect(toggleUnder("a-1").textContent).toBe("Hide");
   });
 
+  it("check off the one the reply was answered with, which is no longer a way to say it again", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    mocks.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    mocks.events = [userMessage("u-1"), reply("a-1"), userMessageFixture("u-2", "Change the plan"), reply("a-2")];
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    const [other, picked] = pillsUnder("a-1");
+    expect(picked.classList.contains("suggestion-pill--picked")).toBe(true);
+    expect(picked.disabled).toBe(true);
+    expect(picked.getAttribute("aria-pressed")).toBe("true");
+    expect(picked.querySelector(".suggestion-pill-check svg")).not.toBeNull();
+    expect(picked.textContent).toBe("Change the plan");
+    expect(other.classList.contains("suggestion-pill--picked")).toBe(false);
+    expect(other.disabled).toBe(false);
+
+    picked.click();
+    expect(mocks.submitSuggestion).not.toHaveBeenCalled();
+    other.click();
+    expect(mocks.submitSuggestion).toHaveBeenCalledExactlyOnceWith(CHAT, "Go ahead");
+  });
+
+  it("check off the one picked while its message is still on its way", async () => {
+    await load();
+    addOutgoing(CHAT, "Go ahead");
+    draw();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.classList.contains("suggestion-pill--picked"))).toEqual([true, false]);
+  });
+
+  it("check off the one picked over a draft, which was sent under the draft's words", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    mocks.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    mocks.events = [
+      userMessage("u-1"),
+      reply("a-1"),
+      userMessageFixture("u-2", "Keep Friday free\nGo ahead"),
+      reply("a-2"),
+    ];
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.classList.contains("suggestion-pill--picked"))).toEqual([true, false]);
+  });
+
+  it("check off the one picked by a message that carries context for the agent around the person's words", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    mocks.chat = chatSnapshotFixture(CHAT, { active_agent: { activity_state: "IDLE" } });
+    mocks.events = [
+      userMessage("u-1"),
+      reply("a-1"),
+      { ...userMessageFixture("u-2", "<context>first chat</context>\nGo ahead please"), display_body: "Go ahead" },
+      reply("a-2"),
+    ];
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.classList.contains("suggestion-pill--picked"))).toEqual([true, false]);
+  });
+
+  it("check off none when the reply was answered in the person's own words", async () => {
+    stored.suggestions = remembering([FIRST, SECOND]);
+    answeredTwice();
+    await load();
+    toggleUnder("a-1").click();
+    draw();
+
+    expect(pillsUnder("a-1").map((pill) => pill.disabled)).toEqual([false, false]);
+    expect(lineUnder("a-1")?.querySelector(".suggestion-pill-check")).toBeNull();
+  });
+
   it("keep one line under every answered reply the page knows a set for, and none under the reply waited on", async () => {
     stored.suggestions = remembering([FIRST, SECOND]);
     answeredTwice();
     await load();
 
-    expect(toggleUnder("a-1").textContent).toBe("See 2 suggestions");
+    expect(toggleUnder("a-1").textContent).toBe("Suggestions (2)");
     expect(lineUnder("a-2")).toBeNull();
-    expect(composerRoot.querySelector(".suggestion-line-toggle")?.textContent).toBe("See 1 suggestion");
+    expect(composerRoot.querySelector(".suggestion-line-toggle")?.textContent).toBe("Suggestions (1)");
 
     // The second reply is answered too: both keep their line, each opened by itself.
     mocks.events = [...(mocks.events as TranscriptEvent[]), userMessage("u-3")];

@@ -1,1 +1,0 @@
-The real ttyd client's strip-key test waits for the strip's first two keys to reach the client before it switches the cursor mode, so a key that arrives late is no longer encoded in the other mode. The test is also marked flaky, so offload retries it.

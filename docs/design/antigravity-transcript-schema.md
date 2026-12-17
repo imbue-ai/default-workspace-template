@@ -25,14 +25,21 @@ step payload
 ### [5] metadata — CortexStepMetadata
 
 ```
-  [1]  created_at   google.protobuf.Timestamp { [1] seconds, [2] nanos }
+  [1]  created_at   google.protobuf.Timestamp { [1] seconds, [2] nanos }   step opened
   [3]  source       varint  (2 MODEL, 3 USER_IMPLICIT, 4 USER_EXPLICIT, 5 SYSTEM, 6 SYSTEM_SDK)
   [4]  tool_call    ChatToolCall { [1] call id, [2] name, [3] args (JSON string) }
+  [7]  finished_generating_at   Timestamp   a tool call issued, set before it runs
+  [8]  completed_at             Timestamp   step settled; a planner reply finished
   [30] caption_short   DECLARED BUT ABSENT -- 0 of 41 rows
   [31] caption_long    DECLARED BUT ABSENT -- 0 of 41 rows
 ```
 
 The captions are **not** here despite the field numbers existing. They live in the body.
+
+The timestamps are microsecond-precise. A planner step's `created_at` is when the model request
+went out, seconds before the reply; its `completed_at` matched agy's own DONE stream event within
+26 ms on agy 1.5.30. The parser stamps each event with the time of what it reports (see
+`session_parser.py`).
 
 ### [140] body
 
@@ -75,59 +82,52 @@ parses; the names are for diagnostics.
 
 ## Captions
 
-Every tool call carries two model-authored strings in the body's argument pairs:
+In agy 1.1.20, every tool call carried two model-authored strings in the body's argument pairs:
 
 | key | shape | examples |
 |---|---|---|
 | `toolSummary` | 2-5 word noun phrase | `Task tracking`, `Test execution` |
 | `toolAction` | 2-5 word verb phrase | `Creating step`, `Running test call 1 of 20` |
 
-Present on **41 of 41** calls. `toolAction` is the better caption source than anything
-synthesised from a truncated command echo, but promoting it to primary inverts a documented
-decision (agy currently synthesises labels from the vocabulary shared with claude and codex, so
-the harnesses read alike) and is therefore a separate change. It is wired as the fallback today.
+In agy 1.5.x, `toolAction` was dropped and only `run_command` carries `toolSummary` (in its
+`ChatToolCall.args` JSON as well as the step body). `tool_labels.py` synthesizes `header_label`,
+`caption_label`, and past-tense `action_verb` / `action_target` from the shared harness vocabulary,
+uses `run_command`'s `toolSummary` as `action_note` (matching Claude's `Bash.description`), and
+keeps `toolAction` / `toolSummary` as fallbacks for unmapped tools.
 
-Not verified: whether either is present while a step is still RUNNING. Every captured row is
+Not verified: whether `toolSummary` is present while a step is still RUNNING. Every captured row is
 settled -- agy overwrites a step row in place as it progresses, so a RUNNING snapshot did not
 survive in either store.
 
 ## agy's declared tools
 
-Seventeen, self-reported by the agent when asked for its schemas. Argument names are
-case-sensitive as given.
+Current agy 1.5.x renamed the file tools and added workflow/MCP/step tools (legacy agy 1.1.x names
+remain aliased in `tool_labels.py` so historical transcripts still render):
 
-| tool | key arguments |
-|---|---|
-| `run_command` | `CommandLine`, `Cwd`, `WaitMsBeforeAsync`, `RunPersistent?`, `RequestedTerminalID?` |
-| `view_file` | `AbsolutePath`, `StartLine?`, `EndLine?`, `ContentOffset?` |
-| `write_to_file` | `TargetFile`, `CodeContent`, `Overwrite`, `Description`, `ArtifactMetadata?` |
-| `replace_file_content` | `TargetFile`, `StartLine`, `EndLine`, `TargetContent`, `ReplacementContent`, `AllowMultiple`, `Instruction`, `Description` |
-| `list_dir` | `DirectoryPath` |
-| `find_by_name` | `SearchDirectory`, `Pattern`, `Type?`, `Extensions?`, `Excludes?`, `FullPath?`, `MaxDepth?` |
-| `grep_search` | `SearchPath`, `Query`, `IsRegex?`, `CaseInsensitive?`, `MatchPerLine?`, `Includes?` |
-| `manage_task` | `Action` (list/kill/status/send_input), `TaskId?`, `Input?` |
-| `schedule` | `Prompt`, `DurationSeconds?`, `CronExpression?`, `TimerCondition?`, `MaxIterations?` |
-| `invoke_subagent` | `Subagents[]` of `TypeName`, `Role`, `Prompt`, `Model?`, `Workspace?` |
-| `define_subagent` | `name`, `description`, `system_prompt`, `enable_*_tools?` |
-| `manage_subagents` | `Action` (list/kill/kill_all), `ConversationIds?` |
-| `send_message` | `Recipient`, `Message` |
-| `search_web` | `query`, `domain?` |
-| `read_url_content` | `Url` |
-| `generate_image` | `Prompt`, `ImageName`, `AspectRatio?`, `ImagePaths?` |
-| `ask_question` | `questions[]` of `question`, `options`, `is_multi_select?` |
+| tool (1.5.x) | key arguments | legacy 1.1.x name |
+|---|---|---|
+| `run_command` | `CommandLine`, `WaitMsBeforeAsync`, `toolSummary`, `BypassSandbox?`, `IsDaemon?` | `run_command` |
+| `read_file` | `Path`, `StartLine?`, `EndLine?`, `ByteOffset?` | `view_file` (`AbsolutePath`) |
+| `write_file` | `Path`, `Content`, `Overwrite?`, `Append?`, `ArtifactMetadata?` | `write_to_file` (`TargetFile`) |
+| `edit_file` | `Path`, `Target?`, `Replacement?`, `Edits?`, `ArtifactMetadata?` | `replace_file_content` / `multi_replace_file_content` (`TargetFile`) |
+| `search_web` | `query`, `domain?` | `search_web` |
+| `manage_task` | `Action` (list/kill/status/send_input), `TaskId?`, `Input?` | `manage_task` |
+| `schedule` | `Prompt`, `DurationSeconds?`, `CronExpression?`, `TimerCondition?`, `MaxIterations?` | `schedule` |
+| `invoke_subagent` | `TypeName`, `Role`, `Prompt`, `Model?`, `Workspace?` | `invoke_subagent` |
+| `define_subagent` | `Name`, `Description`, `SystemPrompt`, `Enable*Tools?` | `define_subagent` |
+| `manage_subagents` | `Action` (list/kill/kill_all), `ConversationIds?` | `manage_subagents` |
+| `send_message` | `Recipient`, `Message` | `send_message` |
+| `ask_question` | `questions[]` of `question`, `options`, `is_multi_select?` | `ask_question` |
+| `update_steps` | `steps[]` of `title`, `status` | — |
+| `run_workflow` | `Description`, `Script?`, `ScriptPath?`, `Args?`, `Cwd?` | — |
+| `swarm` | `action`, `name?`, `brief?`, `model?`, `workspace?`, `title?` | — |
+| `call_mcp_tool` | `ServerName`, `ToolName`, `Arguments` | — |
+| `list_resources` | `ServerName` | — |
+| `read_resource` | `ServerName`, `Uri` | — |
 
-Every call additionally carries `toolSummary` and `toolAction`.
-
-Two consequences worth noting elsewhere:
-
-- `Cwd` is **required per call**, so agy has no persistent shell cwd for its hooks to inherit
-  -- see `harnesses/core-contracts/tool-call-policies-state-of-things.md`.
-- `WaitMsBeforeAsync` is **agent-supplied**, not fixed by the runtime (5000 in one store, 3000
-  in the other), and `manage_task` exists to drive backgrounded shells.
-
-`multi_replace_file_content` is absent from this list but is still mapped in `tool_labels.py`,
-where it aliases harmlessly to `Edit`. One agent's self-report is not proof a tool was removed,
-and dropping the mapping would silently degrade the caption if it reappears.
+Legacy-only tools still mapped in `tool_labels.py` for historical transcripts: `list_dir`
+(`DirectoryPath`), `find_by_name` (`Pattern`), `grep_search` (`Query`, `SearchPath`),
+`read_url_content` (`Url`), and `generate_image` (`Prompt`, `ImageName`).
 
 ## How to re-measure
 

@@ -24,7 +24,7 @@ Built-in apps:
   each starting a chat with a seeded text through the shell's
   `shell:start-with-text`. It opens no window of its own: it opens as an
   ordinary window, where any app opens, from its shortcut or the launcher, or
-  when the first conversation's "See what Studio can do" opens it. Served on
+  when the first conversation's "See what others have made" opens it. Served on
   port 8030 by the `getting-started` package.
 - `onboarding_checklist/` - The Onboarding checklist: the five things worth
   trying in a new workspace on one small page, the done ones checked and
@@ -32,9 +32,10 @@ Built-in apps:
   `system/libs/onboarding_activity/`), each showing where it is when clicked,
   or for connecting data asking the agent for help, or starting the desktop's
   tour. Its desktop shortcut and launcher row come right after the chat's;
-  the shell opens it on the agent's first work and as the tour ends, by the
-  message type its manifest registers, and its window first shows at the
-  bottom-left of the desktop, where its manifest's `[window]` table says.
+  the shell opens it once the agent has worked for a while and as the tour
+  ends, by the message type its manifest registers, and its window first
+  shows at the bottom-left of the desktop, where its manifest's `[window]`
+  table says.
   Served on port 8070 by the `onboarding-checklist` package; it stores nothing.
 - `terminal/` - The terminal (ttyd over the web), including its named
   persistent sessions; a Python package with two entry points: `terminal-app`

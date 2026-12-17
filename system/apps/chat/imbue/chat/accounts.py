@@ -48,6 +48,7 @@ from ai_integration.account_index import number_accounts
 from ai_integration.account_index import parse_account_index
 from ai_integration.account_index import read_account_index
 from loguru import logger as _loguru_logger
+from workspace_layout.primitives import ProviderCredentialKind
 
 from imbue.chat.create_defaults import CreateDefaults
 from imbue.chat.create_defaults import create_defaults_path
@@ -63,6 +64,9 @@ logger = _loguru_logger
 # When the account last finished a sign-in, kept in the account's folder rather than the index so
 # the index's shape (and an older build's reading of it) is unchanged.
 SIGNED_IN_AT_FILENAME: Final = ".signed_in_at"
+# The kind of credential the account's last sign-in stored, kept beside it for the same reason; read when the
+# account is removed, for the shell's activity log.
+CREDENTIAL_KIND_FILENAME: Final = ".credential_kind"
 
 _INDEX_THREAD_LOCK = threading.Lock()
 _LOCK_FILENAME: Final = "index.lock"
@@ -146,6 +150,35 @@ def read_signed_in_at(account_id: str, home: Path | None = None) -> str | None:
 def stamp_signed_in(account_id: str, home: Path | None = None) -> None:
     """Record that the account finished a sign-in now."""
     atomic_write(account_dir(account_id, home) / SIGNED_IN_AT_FILENAME, datetime.now(timezone.utc).isoformat())
+
+
+def stamp_credential_kind(account_id: str, kind: ProviderCredentialKind, home: Path | None = None) -> None:
+    """Record the kind of credential the account's sign-in just stored."""
+    atomic_write(account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME, kind.value)
+
+
+def read_credential_kind(account_id: str, home: Path | None = None) -> ProviderCredentialKind:
+    """The kind of credential the account's last sign-in stored; unknown for an id the index does not hold, an
+    account signed in before the kind was recorded, and a record that cannot be read."""
+    try:
+        index = read_index(home)
+    except AccountError as e:
+        logger.warning("Could not read the account index for an account's credential kind: {}", e)
+        return ProviderCredentialKind.UNKNOWN
+    if not any(account.id == account_id for account in index.accounts):
+        return ProviderCredentialKind.UNKNOWN
+    try:
+        recorded = (account_dir(account_id, home) / CREDENTIAL_KIND_FILENAME).read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        return ProviderCredentialKind.UNKNOWN
+    except OSError as e:
+        logger.warning("Could not read the credential kind of account {}: {}", account_id, e)
+        return ProviderCredentialKind.UNKNOWN
+    try:
+        return ProviderCredentialKind(recorded)
+    except ValueError:
+        logger.warning("Account {} records an unknown credential kind {!r}", account_id, recorded)
+        return ProviderCredentialKind.UNKNOWN
 
 
 def index_path(home: Path | None = None) -> Path:
@@ -417,8 +450,9 @@ def discard_account_dir(account_id: str, home: Path | None = None) -> None:
         root.rmdir()
 
 
-def delete_account(account_id: str, home: Path | None = None) -> None:
-    """Drop the row, remove the folder, and clear the mru and the default if they pointed here.
+def delete_account(account_id: str, home: Path | None = None) -> Account:
+    """Drop the row, remove the folder, and clear the mru and the default if they pointed here; answers the row
+    that was dropped.
 
     This takes the credential off DISK. It does not reach into a process that already read it:
     a running agent holds what it loaded at startup, so a chat bound to this account could keep
@@ -433,9 +467,10 @@ def delete_account(account_id: str, home: Path | None = None) -> None:
     """
     with _index_lock(home):
         index = read_index(home)
-        remaining = tuple(a for a in index.accounts if a.id != account_id)
-        if len(remaining) == len(index.accounts):
+        removed = next((a for a in index.accounts if a.id == account_id), None)
+        if removed is None:
             raise AccountError(f"no such account: {account_id}")
+        remaining = tuple(a for a in index.accounts if a.id != account_id)
         mru = None if index.mru == account_id else index.mru
         default_account = None if index.default_account == account_id else index.default_account
         _write_index(
@@ -448,6 +483,7 @@ def delete_account(account_id: str, home: Path | None = None) -> None:
         )
     discard_account_dir(account_id, home)
     logger.info("Deleted account {}", account_id)
+    return removed
 
 
 def rename_account(account_id: str, name: str, home: Path | None = None) -> Account:

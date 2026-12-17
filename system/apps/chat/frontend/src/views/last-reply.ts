@@ -33,6 +33,23 @@ export function lastReplyEventId(chatId: string): string | null {
   return null;
 }
 
+/** What a person said in answer to the assistant message ``eventId``: the words of the first message of theirs
+ *  after it (their own words, where the message also carries context for the agent). While the transcript holds
+ *  none, that is this page's first message still on its way, which is what answered the reply here. Null when the
+ *  page holds neither the reply nor an answer to it. */
+export function answerToReply(chatId: string, eventId: string): string | null {
+  const events = getEventsForChat(chatId);
+  const replyIndex = events.findIndex((event) => event.event_id === eventId);
+  if (replyIndex === -1) return null;
+  for (const event of events.slice(replyIndex + 1)) {
+    if (event.type === "user_message" && !isNonBoundaryUserMessage(event)) {
+      return event.display_body ?? event.content;
+    }
+  }
+  const outgoing = getOutgoingMessages(chatId);
+  return outgoing.length > 0 ? outgoing[0].content : null;
+}
+
 /** Whether the assistant message ``eventId`` is the reply the chat waits on its user to answer: its last one, with
  *  nothing said since and its turn done. */
 export function isReplyAwaitingAnswer(chatId: string, eventId: string): boolean {

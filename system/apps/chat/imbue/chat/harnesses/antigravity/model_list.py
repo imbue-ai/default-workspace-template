@@ -22,6 +22,10 @@ reads the last fetch while the next one runs.
 Both commands run agy's ``statusLine`` command, as a session does. Every run here clears
 ``statusLine`` for that run alone (``--settings`` is never saved), so nothing the account's agents
 share is touched. Neither command runs a hook, and neither writes ``settings.json``.
+
+An account on a Gemini API key is asked on that key (``gemini_key_cli_env`` and
+``gemini_key_session_settings``): agy then lists the Gemini API's models from its own binary, with
+no call to Google, and says nothing about whether the key is valid.
 """
 
 import json
@@ -37,11 +41,14 @@ from datetime import timezone
 from pathlib import Path
 from typing import Final
 
+from ai_integration.agy_exec import AGY_CREDENTIAL_ENVIRONMENT_VARIABLES
 from loguru import logger
 from pydantic import Field
 from pydantic import ValidationError
 
 from imbue.chat.harnesses.antigravity.account_binding import AntigravityAccountBinding
+from imbue.chat.harnesses.antigravity.account_binding import gemini_key_cli_env
+from imbue.chat.harnesses.antigravity.account_binding import gemini_key_session_settings
 from imbue.chat.harnesses.model import EffortChoice
 from imbue.chat.harnesses.model import ModelOption
 from imbue.concurrency_group.concurrency_group import ConcurrencyExceptionGroup
@@ -55,7 +62,7 @@ from imbue.mngr_antigravity.antigravity_config import get_antigravity_cli_dir
 
 _AGY_MODEL_LIST_FILENAME: Final[str] = "minds_agy_model_list.json"
 
-_SESSION_SETTINGS: Final[str] = json.dumps({"statusLine": None})
+_SESSION_SETTINGS: Final[dict[str, object]] = {"statusLine": None}
 _AGY_COMMAND_TIMEOUT_SECONDS: Final[float] = 60.0
 _SLOW_FETCH_WARNING_SECONDS: Final[float] = 30.0
 # How long a picker waits for an account's first fetch, which may be queued behind another account's.
@@ -226,14 +233,27 @@ def agy_model_list_to_options(snapshot: AgyModelListSnapshot) -> tuple[ModelOpti
 
 
 def _agy_environment(home_dir: Path) -> dict[str, str]:
-    return {**os.environ, **AntigravityAccountBinding().cli_env(home_dir)}
+    """The environment of a run as ``home_dir``; on the account's Gemini API key, without the variables that would
+    point agy at another credential or Cloud project in place of that key."""
+    gemini_key_env = gemini_key_cli_env(home_dir)
+    inherited = {
+        name: value
+        for name, value in os.environ.items()
+        if not gemini_key_env or name not in AGY_CREDENTIAL_ENVIRONMENT_VARIABLES
+    }
+    return {**inherited, **AntigravityAccountBinding().cli_env(home_dir), **gemini_key_env}
+
+
+def _session_settings(home_dir: Path) -> str:
+    """The ``--settings`` value of a run as ``home_dir``, which is on the account's Gemini API key when it holds one."""
+    return json.dumps({**_SESSION_SETTINGS, **gemini_key_session_settings(home_dir)})
 
 
 def _list_agy_models(home_dir: Path) -> str:
     """Standard output of ``agy models`` run as ``home_dir``; raises ``AgyModelListError``."""
     try:
         finished = run_local_command_modern_version(
-            command=["agy", "--settings", _SESSION_SETTINGS, "--output-format", "json", "models"],
+            command=["agy", "--settings", _session_settings(home_dir), "--output-format", "json", "models"],
             is_checked=False,
             timeout=_AGY_COMMAND_TIMEOUT_SECONDS,
             cwd=home_dir,
@@ -258,6 +278,7 @@ def _probe_agy_efforts(home_dir: Path, slugs: Sequence[str]) -> dict[str, str]:
     names every model, and the options then do without that model's starting level.
     """
     output_by_slug: dict[str, str] = {}
+    session_settings = _session_settings(home_dir)
     try:
         with ConcurrencyGroup(name="agy-effort-probes") as group:
             process_by_slug = {
@@ -265,7 +286,7 @@ def _probe_agy_efforts(home_dir: Path, slugs: Sequence[str]) -> dict[str, str]:
                     command=[
                         "agy",
                         "--settings",
-                        _SESSION_SETTINGS,
+                        session_settings,
                         "--model",
                         slug,
                         "-p",

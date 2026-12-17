@@ -6,10 +6,14 @@
  *
  * The layout is sized to the visual viewport rather than the layout one, so a soft keyboard leaves the page above
  * it in view; the bar steps aside while the keyboard is up, so the page reaches down to the keyboard.
+ *
+ * A chrome that embeds the page is told whether its title bar is wanted: on the home grid, and not while a window
+ * fills the screen, where the bar's room is the page's.
  */
 
 import m from "mithril";
 import { createMenu } from "@imbue/workspace-ui/src/components/menu";
+import { reportTitlebarWanted } from "@imbue/workspace-ui/src/embed";
 import type { MenuRow } from "@imbue/workspace-ui/src/components/menu";
 import { appLaunchesOf, launchRowKindOf } from "../../model/launch";
 import { appByName, findWindow, isAppShownStopped } from "../../reducers/desktopState";
@@ -17,8 +21,11 @@ import { defaultHighlightIndex, isRowEnabled } from "../../reducers/launcherRows
 import type { LauncherRow } from "../../reducers/launcherRows";
 import {
   homeGridApps,
+  isChatShown,
   openWindowCount,
+  phoneChatAppOf,
   phonePillOf,
+  phoneReturnFromChat,
   pinnedChatWindowOf,
   shownWindowOf,
   startSheetRows,
@@ -27,9 +34,12 @@ import {
 import type { ShownMountPolicy } from "../../pages/livePages";
 import type { DesktopStore } from "../../store/DesktopStore";
 import { Toasts } from "@imbue/workspace-ui/src/components/toasts";
+import { makeNoticeDialog } from "@imbue/workspace-ui/src/components/NoticeDialog";
+import type { NoticeDialogAttrs } from "@imbue/workspace-ui/src/components/NoticeDialog";
 import { UpdateNoticeBanner } from "../UpdateNoticeBanner";
 import { UpdateStalenessBanner } from "../UpdateStalenessBanner";
-import { stoppedPlaceholder } from "../Window";
+import { bootNotice, bootSpinner } from "../BootNotice";
+import { stoppedPlaceholder, windowPlaceholder } from "../Window";
 import { isAppShareable, MENU_MIN_WIDTH, openShareSettings, phoneWindowMenuRows } from "../WindowMenu";
 import { HomeGrid } from "./HomeGrid";
 import { PhoneBar } from "./PhoneBar";
@@ -56,13 +66,33 @@ export function closeAllPrompt(count: number): string {
   return count === 1 ? "Close 1 window?" : `Close ${count} windows?`;
 }
 
+/** The question before Close all, in the workspace's own dialog; its count follows windows that close meanwhile. */
+function closeAllConfirm(
+  dialog: m.Component<NoticeDialogAttrs>,
+  count: number,
+  onConfirm: () => void,
+  onDismiss: () => void,
+): m.Children {
+  return m(dialog, {
+    title: "Close all windows",
+    body: [closeAllPrompt(count)],
+    dismissLabel: "Cancel",
+    onDismiss,
+    actions: [{ label: "Close all", run: onConfirm }],
+  });
+}
+
 export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
   let openMenu: PhoneMenu | null = null;
+  let isConfirmingCloseAll = false;
+  const closeAllDialog = makeNoticeDialog();
   let windowQuery = "";
   let startQuery = "";
   let startHighlight: number | null = null;
   let root: HTMLElement | null = null;
   let isKeyboardUp = false;
+  // What the chrome was last told, so it hears only a change; null before the first word.
+  let isTitlebarWantedReported: boolean | null = null;
   const menu = createMenu({
     placement: "below",
     role: "menu",
@@ -91,6 +121,23 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     m.redraw();
   }
 
+  function reportTitlebar(isWanted: boolean): void {
+    if (isTitlebarWantedReported === isWanted) return;
+    isTitlebarWantedReported = isWanted;
+    reportTitlebarWanted(isWanted);
+  }
+
+  /** The chrome's bar is wanted wherever no window fills the screen: the home grid, and the page before it lands. */
+  function reportTitlebarFor(store: DesktopStore): void {
+    reportTitlebar(store.getState().phone.shown?.kind !== "window");
+  }
+
+  function openStartSheet(store: DesktopStore): void {
+    // The text of a send that did not go through waits in the field, to be sent again.
+    startHighlight = null;
+    store.openPhoneSheet("start");
+  }
+
   function openMenuAt(next: PhoneMenu, target: HTMLElement): void {
     openMenu = next;
     menu.open(target);
@@ -102,11 +149,13 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     const found = findWindow(state, windowId);
     if (found === null) return null;
     const app = appByName(state, found.window.app);
-    return phoneWindowMenuRows(app, {
-      refresh: () => store.refreshWindow(windowId),
+    const rows = phoneWindowMenuRows(app, {
+      // A window whose app is gone shows a placeholder, not a page.
+      refresh: app === undefined && state.isAppsLoaded ? null : () => store.refreshWindow(windowId),
       share: isAppShareable(app) && isEmbedded() ? () => openShareSettings(app) : null,
       quit: app !== undefined && store.canStopApp(app) ? () => void store.quitApp(app.name) : null,
     });
+    return rows.length === 0 ? null : rows;
   }
 
   /** An app's launch rows, each opening a new window (the focus row of a pinned app shows its window). */
@@ -133,20 +182,28 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
     return defaultHighlightIndex(rows);
   }
 
-  /** Run a start-sheet row: the sheet closes and its text clears first, whatever the row does. */
+  /** Run a start-sheet row: the sheet closes first, whatever the row does, and a row that failed is toasted. A
+   *  free-text row's text stays for the sheet's next opening until the shell has taken it; any other row clears
+   *  it first. */
   function runStartRow(store: DesktopStore, row: LauncherRow): void {
     store.openPhoneSheet(null);
-    startQuery = "";
     startHighlight = null;
+    if (row.kind === "text") {
+      const text = startQuery;
+      void store.sendStartSheetText(row.app.name, row.launchPath.id, row.text).then((isSent) => {
+        if (!isSent || startQuery !== text) return;
+        startQuery = "";
+        m.redraw();
+      });
+      return;
+    }
+    startQuery = "";
     switch (row.kind) {
       case "launch":
         void store.runLaunchRow(row.app.name, row.launchPath.id);
         return;
       case "window":
         store.showOnPhone({ kind: "window", windowId: row.window.id });
-        return;
-      case "text":
-        void store.runFreeText(row.app.name, row.launchPath.id, row.text);
         return;
     }
   }
@@ -169,9 +226,9 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           onClose: (windowId) => void store.closeWindow(windowId),
           onMenu: (windowId, target) => openMenuAt({ kind: "window", windowId }, target),
           onCloseAll: () => {
-            const count = openWindowCount(state);
-            if (count > 0 && window.confirm(closeAllPrompt(count))) void store.closeAllWindows();
+            isConfirmingCloseAll = openWindowCount(state) > 0;
           },
+          onOpenSomething: () => openStartSheet(store),
           onDismiss: () => store.openPhoneSheet(null),
         });
       case "start": {
@@ -205,8 +262,14 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
       window.visualViewport?.addEventListener("resize", fitToVisualViewport);
       window.visualViewport?.addEventListener("scroll", fitToVisualViewport);
       fitToVisualViewport();
+      reportTitlebarFor(vnode.attrs.store);
+    },
+    onupdate(vnode) {
+      reportTitlebarFor(vnode.attrs.store);
     },
     onremove() {
+      // The desktop layout, which this one gives way to, keeps the chrome's bar.
+      reportTitlebar(true);
       window.visualViewport?.removeEventListener("resize", fitToVisualViewport);
       window.visualViewport?.removeEventListener("scroll", fitToVisualViewport);
       menu.dispose();
@@ -220,6 +283,9 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
       // Nothing shown yet is the page before it lands, not home: drawing the home grid then would flash it before
       // the window the phone lands on.
       const isHome = state.phone.shown?.kind === "home";
+      const pinnedChat = pinnedChatWindowOf(state);
+      const chatApp = phoneChatAppOf(state);
+      const bootFailure = store.getBootFailure();
       const thresholdPx = store.getMetrics().dragThreshold;
       const menuRows =
         openMenu === null
@@ -255,6 +321,32 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
               shownWindow !== null && isAppShownStopped(state, shownApp)
                 ? m("div", { class: "absolute inset-0" }, stoppedPlaceholder(shownApp))
                 : null,
+              shownWindow !== null && shownApp === undefined && state.isAppsLoaded
+                ? m(
+                    "div",
+                    { class: "absolute inset-0" },
+                    windowPlaceholder(
+                      "gone-app",
+                      {
+                        failure: store.goneAppFailure(shownWindow.app),
+                        action: {
+                          label: "Close window",
+                          onclick: () => void store.closeOrMinimizeWindow(shownWindow.id),
+                        },
+                      },
+                      store.failureConnection,
+                    ),
+                  )
+                : null,
+              bootFailure !== null
+                ? m(
+                    "div",
+                    { class: "absolute inset-0 flex items-center justify-center bg-surface" },
+                    bootNotice(bootFailure, store.failureConnection),
+                  )
+                : !store.hasBootAnswered()
+                  ? m("div", { class: "absolute inset-0 flex items-center justify-center bg-surface" }, bootSpinner())
+                  : null,
               isHome
                 ? m(HomeGrid, {
                     apps: homeGridApps(state),
@@ -271,9 +363,15 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
             ? null
             : m(PhoneBar, {
                 pill: phonePillOf(state),
+                chatName: chatApp?.display_name ?? null,
+                isChatShown: isChatShown(state),
                 count: openWindowCount(state),
                 avatar: state.avatar,
-                onHome: () => store.goHome(),
+                onHome: () => {
+                  // Asked for ahead of the grid, so the grid is not drawn and then pushed down by the bar's arrival.
+                  reportTitlebar(true);
+                  store.goHome();
+                },
                 onPill: () => {
                   windowQuery = "";
                   store.openPhoneSheet("windows");
@@ -281,10 +379,19 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
                 onPillLongPress: (target) => {
                   if (shownWindow !== null) openMenuAt({ kind: "window", windowId: shownWindow.id }, target);
                 },
-                onNew: () => {
-                  startQuery = "";
-                  startHighlight = null;
-                  store.openPhoneSheet("start");
+                onChat: () => {
+                  // With no chat window to show, the chat app is launched as its home tile would launch it; a
+                  // workspace with no chat app has only the start sheet to offer.
+                  if (pinnedChat === null) {
+                    if (chatApp === null) openStartSheet(store);
+                    else void store.runHomeTile(chatApp.name);
+                    return;
+                  }
+                  const next = isChatShown(state)
+                    ? phoneReturnFromChat(state)
+                    : ({ kind: "window", windowId: pinnedChat.id } as const);
+                  if (next.kind === "home") reportTitlebar(true);
+                  store.showOnPhone(next);
                 },
                 thresholdPx,
               }),
@@ -299,6 +406,19 @@ export function PhoneLayout(): m.Component<PhoneLayoutAttrs> {
           }),
           sheetView(store),
           menuRows === null ? null : menu.view(menuRows),
+          isConfirmingCloseAll && openWindowCount(state) > 0
+            ? closeAllConfirm(
+                closeAllDialog,
+                openWindowCount(state),
+                () => {
+                  isConfirmingCloseAll = false;
+                  void store.closeAllWindows();
+                },
+                () => {
+                  isConfirmingCloseAll = false;
+                },
+              )
+            : null,
         ],
       );
     },
