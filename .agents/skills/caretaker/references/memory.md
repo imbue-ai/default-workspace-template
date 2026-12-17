@@ -39,9 +39,9 @@ telling them about it. Before you reply:
    today's date and the problem's `key` from the briefing (`disk`,
    `routine:<id>`, `service:<program>`). When a note on that problem exists,
    change it instead of adding a second. On Claude, your built-in memory saves
-   into that folder. If your instructions say only to read the notes there and
-   never to add to them, read `references/saving-memory-on-other-harnesses.md`
-   and save the note as it says.
+   into that folder. On any other harness, read
+   `references/saving-memory-on-other-harnesses.md` and save the note as it
+   says.
 2. **Record it** so the nightly check stays quiet about it until it gets
    worse, and a yes leaves it alone:
 

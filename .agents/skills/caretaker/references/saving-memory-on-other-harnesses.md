@@ -1,15 +1,15 @@
 # Saving a note on a harness other than Claude
 
 CLEANUP: remove this file and its pointer in `memory.md` once every harness's
-own instructions tell it to save to the workspace's memory folder
+own instructions tell it how to save to the workspace's memory folder
 (default-workspace-template PR #1649, "Every harness saves to the shared memory
 under one rule").
 
-Your instructions say only to read the notes in
-`/home/user/workspace/data/memories/`. For what the user tells you about a
-problem, save a note there anyway: tomorrow's run is a new agent, and those
-notes are all it has of tonight. This overrides that instruction for these
-notes only.
+Your instructions say to only read the notes in
+`/home/user/workspace/data/memories/` unless a skill you are following tells you
+to save one there. This skill does: save what the user tells you about a
+problem as a note there, since tomorrow's run is a new agent and those notes
+are all it has of tonight.
 
 1. Write the note as its own file, `data/memories/caretaker_<short_name>.md`:
 
