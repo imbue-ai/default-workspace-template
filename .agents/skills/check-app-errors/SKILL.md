@@ -78,9 +78,10 @@ unreadable). The other parts' results above it still stand. A wrong
   or `critical` where it names a level or leads a message (`error:`,
   `[error]`, `level=error`); soft lines match failure words such as `failed`,
   `permission denied` and `falling back`, in any case, but not as a zero
-  count such as `"failed": 0` or `failed=0`. Before you reword a line in the
-  user's own program that only looks like a failure, read
-  `.agents/shared/references/log-messages.md`. A traceback is one
+  count such as `"failed": 0` or `failed=0`. A line in the user's own app,
+  service or routine that only looks like a failure is fixed in its wording;
+  before you reword it, read `.agents/shared/references/log-messages.md`.
+  A traceback is one
   entry at its first line, named by the exception that ends it; read the
   frames above that exception with `sed -n '<line>,+40p' <log>`, the end of a
   log with `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it
