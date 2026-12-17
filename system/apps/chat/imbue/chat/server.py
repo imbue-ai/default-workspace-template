@@ -198,12 +198,12 @@ from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentFilesInterruptResponse
 from imbue.chat.models import AgentFilesUpgrade
+from imbue.chat.models import AgentLeftRunningError
 from imbue.chat.models import AgentListItem
 from imbue.chat.models import AgentListResponse
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import AgentRestartError
-from imbue.chat.models import AgentLeftRunningError
 from imbue.chat.models import AgentStopError
 from imbue.chat.models import AttachmentError
 from imbue.chat.models import AttachmentUploadResponse

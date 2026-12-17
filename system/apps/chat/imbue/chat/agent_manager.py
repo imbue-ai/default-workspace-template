@@ -259,10 +259,10 @@ from imbue.chat.models import ActiveAgentSnapshot
 from imbue.chat.models import AgentCreationError
 from imbue.chat.models import AgentDestroyError
 from imbue.chat.models import AgentEventsStatus
+from imbue.chat.models import AgentLeftRunningError
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import AgentStateItem
-from imbue.chat.models import AgentLeftRunningError
 from imbue.chat.models import AgentStopError
 from imbue.chat.models import BackgroundTaskSnapshot
 from imbue.chat.models import ChatAccountBinding
@@ -6707,7 +6707,9 @@ class AgentManager:
         if result.returncode == 0:
             return
         stderr = result.stderr.strip()
-        _loguru_logger.warning("Failed to stop agent {} (mngr stop exited {}): {}", agent_name, result.returncode, stderr)
+        _loguru_logger.warning(
+            "Failed to stop agent {} (mngr stop exited {}): {}", agent_name, result.returncode, stderr
+        )
         if result.returncode == _MNGR_EXIT_CODE_AGENT_LEFT_RUNNING:
             raise AgentLeftRunningError(f"mngr stop left agent '{agent_name}' running: {stderr}")
         raise AgentStopError(f"Failed to stop agent '{agent_name}' (exit {result.returncode}): {stderr}")

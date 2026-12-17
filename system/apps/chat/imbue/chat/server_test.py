@@ -180,9 +180,9 @@ from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.send_ledger import SendLedger
 from imbue.chat.send_ledger import SendStillUnderWayError
 from imbue.chat.server import COMPACT_WHILE_STOPPED_DETAIL
-from imbue.chat.server import _STOP_LEFT_RUNNING_SENTENCE
 from imbue.chat.server import NAME_TAKEN_RENAME_REFUSAL_KIND
 from imbue.chat.server import _DEFAULT_TAIL_COUNT
+from imbue.chat.server import _STOP_LEFT_RUNNING_SENTENCE
 from imbue.chat.server import _agent_switch_options
 from imbue.chat.server import _attributed_send
 from imbue.chat.server import _bubble_new_chats_first_message
