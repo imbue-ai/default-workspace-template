@@ -475,8 +475,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         "--graphics",
         action="store_true",
         help="after the checks pass, report how much of the browser's memory for drawing the page takes "
-        "as it loads, and which of its layers take it; what the report says never fails the call, and a "
-        "page that could not be measured does",
+        "as it loads and, when the page is close to it or over it, which of its layers take it; what the "
+        "report says never fails the call, and a page that could not be measured does",
     )
     surface = parser.add_mutually_exclusive_group()
     surface.add_argument(

@@ -49,8 +49,9 @@ this memory.
 uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --graphics
 ```
 
-The report says whether the page fits and names the layers that take the
-most. Run it before a change meant to lower the cost and again after it.
+The report says whether the page fits and, for one that is close or over,
+names the layers that take the most. Run it before a change meant to lower
+the cost and again after it.
 
 It measures the page as it loads. For a state the page reaches only once it is
 used, drive the page there inside `measuring_graphics`, which opens it in the
