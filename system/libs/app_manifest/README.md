@@ -709,8 +709,8 @@ A path reaches an app through:
 A directory path also reaches every source inside it. A path must be relative
 to the repo root: an absolute one, or one with a `..` segment, fails the
 command rather than reaching nothing. A manifest that does not load and says
-`critical = true`, or is not TOML, fails the command, since which apps are
-critical is then unknown. The update-app skill's careful flow routes,
+`critical = true`, or cannot be read as TOML, fails the command, since which
+apps are critical is then unknown. The update-app skill's careful flow routes,
 leases and freshness-checks a change by this command.
 
 ## Installing and building the frontends
