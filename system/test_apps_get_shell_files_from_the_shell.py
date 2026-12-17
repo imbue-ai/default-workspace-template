@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path, PurePosixPath
 
 from agents_shared.validate_skill import third_party_skills
-from app_manifest.records import AppOrigin, load_all_records
+from app_manifest.records import AppOrigin, app_directory_prefix, load_all_records
 from app_manifest.selection import read_projectless_user_apps
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -54,7 +54,7 @@ def _exempt_directories() -> set[tuple[str, ...]]:
     """The path prefixes of code kept as it came (each installed app and third-party skill) and
     of each wrapped server."""
     installed_apps = {
-        ("system", "apps", record.package)
+        PurePosixPath(app_directory_prefix(record)).parts
         for record in load_all_records(_REPO_ROOT)
         if record.origin is AppOrigin.INSTALLED
     }
