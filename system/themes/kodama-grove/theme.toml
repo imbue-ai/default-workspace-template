@@ -1,0 +1,47 @@
+contract = 1
+id = "kodama-grove"
+name = "Kodama Grove"
+description = "Parchment and sand with moss and sage greens, bark-brown ink, soft offset shadows, Merriweather and Source Serif 4, from tweakcn."
+base = "standard"
+
+[styles]
+files = ["tokens.css", "parts.css"]
+
+[chrome]
+title_align = "start"
+leading = ["icon", "title"]
+trailing = ["refresh", "menu", "minimize", "maximize", "close"]
+
+
+[icons]
+guide = "icons/guide.md"
+format = "svg"
+size = 216
+rendering = "smooth"
+background = "transparent"
+derive = "none"
+references = ["icons/app.svg", "icons/files.svg", "icons/chat.svg"]
+
+[[attribution]]
+name = "tweakcn \"Kodama Grove\" preset"
+url = "https://github.com/jnsahaj/tweakcn"
+license = "Apache-2.0"
+files = ["tokens.css", "LICENSE-tweakcn.txt"]
+
+[[attribution]]
+name = "Merriweather"
+url = "https://fonts.google.com/specimen/Merriweather"
+license = "OFL-1.1"
+files = ["fonts/Merriweather-VariableFont_opsz_wdth_wght.ttf", "fonts/LICENSE-Merriweather.txt"]
+
+[[attribution]]
+name = "Source Serif 4"
+url = "https://fonts.google.com/specimen/Source+Serif+4"
+license = "OFL-1.1"
+files = ["fonts/SourceSerif4-VariableFont_opsz_wght.ttf", "fonts/LICENSE-SourceSerif4.txt"]
+
+[[attribution]]
+name = "JetBrains Mono"
+url = "https://github.com/JetBrains/JetBrainsMono"
+license = "OFL-1.1"
+files = ["fonts/JetBrainsMono-VariableFont_wght.ttf", "fonts/LICENSE-JetBrainsMono.txt"]

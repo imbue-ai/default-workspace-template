@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <pattern id="col" width="260" height="22" patternUnits="userSpaceOnUse">
+      <rect x="0" y="8" width="236" height="6" fill="#d9d3c4"/>
+    </pattern>
+  </defs>
+  <rect width="1600" height="1000" fill="#efebe0"/>
+  <rect x="60" y="56" width="1480" height="3" fill="#111111"/>
+  <rect x="60" y="64" width="1480" height="1" fill="#111111"/>
+  <rect x="60" y="180" width="1480" height="1" fill="#111111"/>
+  <rect x="60" y="186" width="1480" height="3" fill="#111111"/>
+  <rect x="60" y="220" width="1480" height="760" fill="url(#col)"/>
+  <g fill="#efebe0">
+    <rect x="296" y="220" width="24" height="760"/>
+    <rect x="556" y="220" width="24" height="760"/>
+    <rect x="816" y="220" width="24" height="760"/>
+    <rect x="1076" y="220" width="24" height="760"/>
+    <rect x="1336" y="220" width="24" height="760"/>
+  </g>
+  <g fill="#111111">
+    <rect x="308" y="220" width="1" height="760"/><rect x="568" y="220" width="1" height="760"/>
+    <rect x="828" y="220" width="1" height="760"/><rect x="1088" y="220" width="1" height="760"/>
+    <rect x="1348" y="220" width="1" height="760"/>
+  </g>
+  <rect x="580" y="230" width="496" height="300" fill="#e3ddcf"/>
+  <rect x="580" y="540" width="200" height="6" fill="#b3121b"/>
+</svg>

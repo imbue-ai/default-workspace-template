@@ -1,0 +1,218 @@
+/* Solarized Light: Ethan Schoonover's Solarized palette (ethanschoonover.com/solarized, MIT), its light mode.
+   Warm cream base, low glare, calm accents. Source Sans 3 sets the interface and Source Code Pro the code; both
+   ship in fonts/ under the SIL Open Font License. */
+
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("fonts/SourceSans3-VariableFont_wght.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("fonts/SourceCodePro-VariableFont_wght.ttf") format("truetype");
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* The palette. */
+  --theme-base03: #002b36;
+  --theme-base02: #073642;
+  --theme-base01: #586e75;
+  --theme-base00: #657b83;
+  --theme-base0: #839496;
+  --theme-base1: #93a1a1;
+  --theme-base2: #eee8d5;
+  --theme-base3: #fdf6e3;
+  --theme-yellow: #b58900;
+  --theme-orange: #cb4b16;
+  --theme-red: #dc322f;
+  --theme-magenta: #d33682;
+  --theme-violet: #6c71c4;
+  --theme-blue: #268bd2;
+  --theme-cyan: #2aa198;
+  --theme-green: #859900;
+  /* Between the palette's steps: a rule, and an ink a little stronger than base01 for body text. */
+  --theme-rule: #ddd5bd;
+  --theme-ink: #3d535a;
+
+  /* What the part styles share. */
+  --theme-selection-bg: #e4dcc4;
+  --theme-selection-fg: var(--theme-base02);
+  --theme-heading-weight: 600;
+  --theme-heading-track: 0;
+  --theme-frame-border: 1px solid var(--theme-rule);
+  --theme-title-rule: 1px solid var(--theme-rule);
+  --theme-title-bg: var(--theme-base2);
+  --theme-title-fg: var(--theme-base02);
+  --theme-title-bg-idle: #f6efdc;
+  --theme-title-fg-idle: var(--theme-base00);
+  --theme-title-font: var(--font-display);
+  --theme-title-weight: 600;
+  --theme-title-size: 13px;
+  --theme-title-track: 0.01em;
+  --theme-title-case: none;
+  --theme-control-radius: 4px;
+  --theme-control-hover-bg: var(--theme-rule);
+  --theme-close-hover-bg: var(--theme-red);
+  --theme-close-hover-fg: var(--theme-base3);
+  --theme-button-border-width: 1px;
+  --theme-button-border: #d3cab0;
+  --theme-button-border-hover: var(--theme-base1);
+  --theme-button-radius: 4px;
+  --theme-button-bg: var(--theme-base2);
+  --theme-button-bg-hover: #e8e1cb;
+  --theme-button-bg-active: #e0d8bf;
+  --theme-button-fg: var(--theme-base02);
+  --theme-button-font: var(--font-display);
+  --theme-button-weight: 600;
+  --theme-button-track: 0.01em;
+  --theme-button-case: none;
+  --theme-button-shadow: 0 1px 0 rgb(88 110 117 / 0.12);
+  --theme-button-shadow-active: 0 1px 2px rgb(88 110 117 / 0.25) inset;
+  --theme-button-press: translateY(1px);
+  --theme-primary-border: #1f78b6;
+  --theme-primary-bg: #1f78b6;
+  --theme-primary-bg-hover: var(--theme-blue);
+  --theme-primary-fg: var(--theme-base3);
+  --theme-danger-border: var(--theme-red);
+  --theme-danger-fg: var(--theme-base3);
+  --theme-inverse-border: var(--theme-base02);
+  --theme-inverse-fg: var(--theme-base3);
+  --theme-accent-ink: #1f78b6;
+  --theme-field-border-width: 1px;
+  --theme-field-border: #d3cab0;
+  --theme-field-radius: 4px;
+  --theme-field-bg: #fffbf0;
+  --theme-field-shadow: inset 0 1px 1px rgb(88 110 117 / 0.08);
+  --theme-focus: var(--theme-cyan);
+  --theme-focus-ring: rgb(42 161 152 / 0.25);
+  --theme-focus-offset: 1px;
+  --theme-popup-border: 1px solid var(--theme-rule);
+  --theme-popup-radius: 6px;
+  --theme-popup-bg: var(--theme-base3);
+  --theme-dialog-radius: 8px;
+  --theme-row-radius: 3px;
+  --theme-highlight-bg: var(--theme-base2);
+  --theme-highlight-fg: var(--theme-base02);
+  --theme-tooltip-bg: var(--theme-base02);
+  --theme-tooltip-fg: var(--theme-base3);
+  --theme-badge-radius: 3px;
+  --theme-badge-font: var(--font-mono);
+  --theme-taskbar-rule: 1px solid var(--theme-rule);
+  --theme-entry-radius: 4px;
+  --theme-entry-focus-border: var(--theme-rule);
+  --theme-entry-focus-bg: var(--theme-base3);
+  --theme-entry-focus-fg: var(--theme-base02);
+  --theme-launcher-radius: 4px;
+  --theme-shortcut-fg: var(--theme-base02);
+  --theme-current-bg: var(--theme-base2);
+  --theme-current-fg: var(--theme-base02);
+  --theme-current-mark: inset 3px 0 0 var(--theme-blue);
+  --theme-tile-border: 1px solid var(--theme-rule);
+  --theme-tile-border-hover: var(--theme-base1);
+  --theme-tile-radius: 6px;
+  --theme-tile-bg: #fffbf0;
+  --theme-tile-shadow: none;
+  --theme-tile-shadow-hover: 0 4px 12px rgb(88 110 117 / 0.12);
+  --theme-tile-chosen-bg: rgb(38 139 210 / 0.08);
+
+  /* Contract colors. */
+  --c-bg: #fdf6e3;
+  --c-bg-sidebar: #eee8d5;
+  --c-bg-chat: #fdf6e3;
+  --c-bg-composer: #fffbf0;
+  --c-bg-code: #eee8d5;
+  --c-bg-user-bubble: rgb(38 139 210 / 0.1);
+  --c-bubble-other: #eee8d5;
+  --c-fill-faint: rgb(88 110 117 / 0.04);
+  --c-fill-hover: rgb(88 110 117 / 0.08);
+  --c-fill-active: rgb(88 110 117 / 0.14);
+  --c-text-primary: #3d535a;
+  --c-text-secondary: #586e75;
+  --c-text-faint: #839496;
+  --c-border: #ddd5bd;
+  --c-border-faint: #eae3cf;
+  --c-border-strong: #93a1a1;
+  --c-border-code: #e2dac3;
+  --c-accent: #1f78b6;
+  --c-accent-hover: #268bd2;
+  --c-accent-light: rgb(38 139 210 / 0.12);
+  --c-text-on-accent: #fdf6e3;
+  --c-surface: #fdf6e3;
+  --c-surface-secondary: #eee8d5;
+  --c-inverse-surface: #073642;
+  --c-inverse-surface-hover: #0b4554;
+  --c-stop-button: #073642;
+  --c-stop-button-hover: #0b4554;
+  --c-danger: #dc322f;
+  --c-danger-hover: #c22a27;
+  --c-danger-bg: #f9e2d6;
+  --c-danger-border: #efb5a6;
+  --c-warning: #9a7400;
+  --c-warning-bg: #f6ebc4;
+  --c-success: #6c7d00;
+  --c-success-bg: #eef0cc;
+  --c-success-border: #c8d27a;
+  --c-step-pending: #93a1a1;
+  --c-step-done: #859900;
+  --c-shadow-raised: 0 1px 3px rgb(88 110 117 / 0.18);
+  --c-shadow-overlay: 0 8px 24px rgb(88 110 117 / 0.2), 0 1px 3px rgb(88 110 117 / 0.15);
+
+  --font-sans: "Source Sans 3", "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-display: "Source Sans 3", "Segoe UI", "Helvetica Neue", sans-serif;
+  --font-mono: "Source Code Pro", "SF Mono", Menlo, monospace;
+  --font-size-body: 15px;
+  --font-size-row: 14px;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+
+  --desk-default-wallpaper: url("assets/wallpaper.svg");
+  --desk-backdrop: #eee8d5;
+  --desk-title-bar-height: 34px;
+  --desk-window-radius: 6px;
+  --desk-taskbar-height: 46px;
+  --desk-taskbar-entry-size: 34px;
+  --desk-window-shadow: 0 10px 30px rgb(88 110 117 / 0.22), 0 0 0 1px rgb(88 110 117 / 0.12);
+  --desk-taskbar-surface: #eee8d5;
+  --desk-taskbar-entry-shadow: none;
+  --desk-icon-radius: 10px;
+  --desk-icon-shadow: 0 2px 6px rgb(88 110 117 / 0.25);
+  --desk-icon-shadow-lifted: 0 8px 18px rgb(88 110 117 / 0.3);
+  --desk-shortcut-label-shadow: drop-shadow(0 0 1px #fdf6e3) drop-shadow(0 0 2px #fdf6e3) drop-shadow(0 0 3px #fdf6e3);
+  --desk-avatar-color: #cb4b16;
+  --desk-avatar-shadow-color: #586e75;
+  --desk-toast-radius: 6px;
+  --desk-phone-sheet-radius: 14px;
+  --desk-phone-tile-radius: 10px;
+
+  --term-background: #fdf6e3;
+  --term-foreground: #586e75;
+  --term-cursor: #586e75;
+  --term-selection: #eee8d5;
+  --term-ansi-0: #073642;
+  --term-ansi-1: #dc322f;
+  --term-ansi-2: #859900;
+  --term-ansi-3: #b58900;
+  --term-ansi-4: #268bd2;
+  --term-ansi-5: #d33682;
+  --term-ansi-6: #2aa198;
+  --term-ansi-7: #eee8d5;
+  --term-ansi-8: #002b36;
+  --term-ansi-9: #cb4b16;
+  --term-ansi-10: #586e75;
+  --term-ansi-11: #657b83;
+  --term-ansi-12: #839496;
+  --term-ansi-13: #6c71c4;
+  --term-ansi-14: #93a1a1;
+  --term-ansi-15: #fdf6e3;
+}
