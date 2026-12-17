@@ -79,7 +79,7 @@ dev = [
     # ratchet holds that).
     "chat",
     # The inbox app, for the test that replays its contract cases through the shell's relay
-    # (``workspace_notifications_route_test.py``); the shell's own code never imports it (the
+    # (``test_inbox_relay_system.py``); the shell's own code never imports it (the
     # import ratchet holds that), and finds the app only through the registry.
     "inbox-app",
     "ruff~=0.12.8",
