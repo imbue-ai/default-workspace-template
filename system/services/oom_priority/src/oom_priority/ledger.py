@@ -15,10 +15,9 @@ Five record types share the file:
   the same notice is not injected twice.
 - ``memory_stop`` -- written by ``stopping`` when a chat or worker is stopped to
   free memory: its process tree and its background commands are killed at once,
-  and the stop its owner
-  records (the chat app's, or a worker's archive) is left for later, when it
-  no longer competes for the memory just freed. The revival-notice hook also
-  tells the agent of it on its next start.
+  and the stop its owner records (the chat app's, or a worker's archive) is
+  left for later, when it no longer competes for the memory just freed. The
+  revival-notice hook also tells the agent of it on its next start.
 - ``memory_stop_cleaned`` -- written when that later stop is done, naming the
   ``memory_stop`` it finishes by its agent and timestamp.
 - ``ended_agent_stopped`` -- written when that cleanup stops an agent whose
