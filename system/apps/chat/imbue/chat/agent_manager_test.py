@@ -7110,7 +7110,6 @@ def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_wi
     seen_root = tmp_path / "seen"
     manager = AgentManager.build(broadcaster, seen=SeenStore(root=seen_root, clock=lambda: 0.0))
     chat_id = ChatId("agent-1")
-    visitor = VISITOR_VIEWER
     state_dir = tmp_path / "agents" / "agent-1"
     state_dir.mkdir(parents=True)
     try:
@@ -7131,11 +7130,11 @@ def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_wi
                 is_input=True,
                 sequence=1,
             ),
-            visitor,
+            VISITOR_VIEWER,
         )
         _run_one_turn(manager, state_dir)
         assert manager.unseen_chat_ids(OWNER_VIEWER) == (chat_id,)
-        assert manager.unseen_chat_ids(visitor) == ()
+        assert manager.unseen_chat_ids(VISITOR_VIEWER) == ()
 
         manager.record_presence(chat_id, _presence_of(PresenceState.VISIBLE, 3), OWNER_VIEWER)
         assert manager.unseen_chat_ids(OWNER_VIEWER) == (chat_id,)

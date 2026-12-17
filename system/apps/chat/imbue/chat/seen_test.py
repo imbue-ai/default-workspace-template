@@ -39,9 +39,8 @@ def test_an_unreadable_record_is_ignored_and_the_person_starts_again(tmp_path: P
     (tmp_path / "owner.json").write_text("not json", encoding="utf-8")
     (tmp_path / "user:user-bob-4471.json").write_text('{"version": 9, "since": 0, "seen_at_by_chat_id": {}}')
     store = SeenStore(root=tmp_path, clock=lambda: 100.0)
-    visitor = VISITOR_VIEWER
 
-    assert store.unseen_chat_ids(visitor, {_CHAT: 50.0}) == ()
-    store.know(visitor.key)
-    assert store.unseen_chat_ids(visitor, {_CHAT: 50.0}) == ()
-    assert store.unseen_chat_ids(visitor, {_CHAT: 150.0}) == (_CHAT,)
+    assert store.unseen_chat_ids(VISITOR_VIEWER, {_CHAT: 50.0}) == ()
+    store.know(VISITOR_VIEWER.key)
+    assert store.unseen_chat_ids(VISITOR_VIEWER, {_CHAT: 50.0}) == ()
+    assert store.unseen_chat_ids(VISITOR_VIEWER, {_CHAT: 150.0}) == (_CHAT,)

@@ -170,15 +170,18 @@ def test_each_person_attends_through_their_own_pages() -> None:
     """Whose page a report comes from is kept with it: another person's input neither makes the owner newly attend
     nor counts them among those attending, and each person is listed once however many of their pages attend."""
     tracker, _ = _tracker()
-    visitor = VISITOR_VIEWER
-    assert tracker.record(_CHAT, _report("bob-1", PresenceState.VISIBLE, is_input=True), visitor).is_newly_attended
-    assert not tracker.record(_CHAT, _report("bob-2", PresenceState.VISIBLE, is_input=True), visitor).is_newly_attended
-    assert tracker.attending_viewers(_CHAT) == (visitor,)
+    assert tracker.record(
+        _CHAT, _report("bob-1", PresenceState.VISIBLE, is_input=True), VISITOR_VIEWER
+    ).is_newly_attended
+    assert not tracker.record(
+        _CHAT, _report("bob-2", PresenceState.VISIBLE, is_input=True), VISITOR_VIEWER
+    ).is_newly_attended
+    assert tracker.attending_viewers(_CHAT) == (VISITOR_VIEWER,)
 
     assert tracker.record(
         _CHAT, _report("owner-1", PresenceState.VISIBLE, is_input=True), OWNER_VIEWER
     ).is_newly_attended
-    assert set(tracker.attending_viewers(_CHAT)) == {visitor, OWNER_VIEWER}
+    assert set(tracker.attending_viewers(_CHAT)) == {VISITOR_VIEWER, OWNER_VIEWER}
 
 
 def test_every_watching_page_is_listed() -> None:
