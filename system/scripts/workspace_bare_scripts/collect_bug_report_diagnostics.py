@@ -553,6 +553,18 @@ def safe_mtime(path: str) -> float:
         return 0.0
 
 
+def recent_files_matching(base_dir: str, patterns: Iterable[str]) -> list[str]:
+    """The files under ``base_dir`` matching any of ``patterns`` and written to inside
+    LOG_RECENCY_WINDOW_SECONDS, newest first."""
+    paths: set[str] = set()
+    for pattern in patterns:
+        paths.update(glob.glob(os.path.join(base_dir, pattern)))
+    cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
+    recent = [path for path in paths if safe_mtime(path) >= cutoff]
+    recent.sort(key=safe_mtime, reverse=True)
+    return recent
+
+
 def program_name_for_log(path: str) -> str:
     """The program a log file belongs to, from its filename.
 
@@ -1172,12 +1184,9 @@ class Collector:
 
     def select_task_log_files(self, checkout: str) -> list[str]:
         """One checkout's flow logs under ``data/.tasks/``, within the services' recency window."""
-        tasks_dir = os.path.join(checkout, TASKS_DIR_REL)
-        paths: set[str] = set()
-        for pattern in TASK_LOG_GLOBS:
-            paths.update(glob.glob(os.path.join(tasks_dir, pattern)))
-        cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
-        return [path for path in paths if safe_mtime(path) >= cutoff]
+        return recent_files_matching(
+            os.path.join(checkout, TASKS_DIR_REL), TASK_LOG_GLOBS
+        )
 
     def collect_task_log_members(
         self, timeout: float
@@ -1222,14 +1231,9 @@ class Collector:
         """
         if not self.agents_dir:
             return []
-        agent_dir = os.path.join(self.agents_dir, agent_id)
-        paths: set[str] = set()
-        for pattern in AGENT_LOG_GLOBS:
-            paths.update(glob.glob(os.path.join(agent_dir, pattern)))
-        cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
-        recent = [path for path in paths if safe_mtime(path) >= cutoff]
-        recent.sort(key=safe_mtime, reverse=True)
-        return recent
+        return recent_files_matching(
+            os.path.join(self.agents_dir, agent_id), AGENT_LOG_GLOBS
+        )
 
     def capture_pane(self, target: str, timeout: float) -> str | None:
         """One agent's tmux scrollback, or None when it could not be captured.
