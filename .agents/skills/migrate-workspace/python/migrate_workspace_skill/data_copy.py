@@ -86,9 +86,10 @@ CHAT_FILES_NAMING_IDS = (
 )
 
 # The notifications the source's notification sender had not yet delivered, relative to the
-# data root: each is addressed to the old share's inbox, which this workspace does not
-# share, and names the old workspace's chats and permission requests, so the copy leaves
-# the whole outbox behind.
+# data root: each names the old workspace's chats, which a migration recreates under new
+# ids. If the source keeps running, its own sender delivers them to its own inbox, so a
+# carried copy would also appear in this workspace's inbox. The copy leaves the whole
+# outbox behind.
 NOTIFICATION_OUTBOX_LEFT_BEHIND = "system/notification_outbox"
 
 

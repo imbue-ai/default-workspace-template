@@ -1,5 +1,5 @@
 """The routines' and Caretaker's notifications, sent through the shared notification sender: to the Imbue Studio
-feed through the latchkey gateway, and to the owner's inbox."""
+feed through the latchkey gateway, and to the workspace's inbox app."""
 
 from collections.abc import Mapping
 from pathlib import Path
@@ -34,7 +34,7 @@ def post_agent_notification(
     outbox: OutboxClientInterface | None = None,
 ) -> bool:
     """Send one notification as ``agent_id``, which may be any agent on this host, to the Imbue Studio feed and the
-    owner's inbox. A chat agent's entry is filed under its chat (``chat_id``, empty when the sender is not a chat), and
+    workspace's inbox app. A chat agent's entry is filed under its chat (``chat_id``, empty when the sender is not a chat), and
     with no destination opening it shows that chat. Answers whether the desktop or the inbox took it; every failure is
     logged and swallowed, since a notification is never worth failing a run over."""
     try:

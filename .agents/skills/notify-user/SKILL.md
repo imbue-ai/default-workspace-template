@@ -1,7 +1,7 @@
 ---
 name: notify-user
 description: "Notify the user in the Imbue Studio app. Use when a turn in this chat ends with something they will want to know about or act on: a finished deliverable, a result they were waiting for, or a question only they can answer. For chat agents only -- never for launch-task workers, whose results reach the user through their parent chat. Not for chitchat, acknowledgements, progress with no result yet, or trivial answers."
-compatibility: Reaches the app through the latchkey gateway env mngr injects into every agent (LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD), and the inbox through the workspace's notification-outbox service when web access is on; either is enough. Runs under the system `python3`, with no venv.
+compatibility: Reaches the app through the latchkey gateway env mngr injects into every agent (LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD), and the workspace's inbox app through its notification-outbox service; either is enough. Runs under the system `python3`, with no venv.
 metadata:
   author: imbue
 ---
@@ -11,9 +11,8 @@ metadata:
 This skill posts a message from this chat to the Imbue Studio app's
 notification menu, and shows it as a bubble over the agent on the workspace's
 desktop for everyone not looking at this chat; clicking either brings them
-here. When the workspace has web access on, it is also stored in the user's
-notification inbox on Imbue's servers, so it is no longer lost while every
-client is away. It is one-way: any answer comes back in this chat.
+here. It is also stored in the workspace's inbox app, so it is no longer lost
+while every client is away. It is one-way: any answer comes back in this chat.
 
 ## When to use it
 

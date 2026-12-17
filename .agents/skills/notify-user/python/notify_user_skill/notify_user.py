@@ -1,9 +1,9 @@
-"""Post one notification from this chat into the Imbue Studio app's notification feed and the owner's inbox.
+"""Post one notification from this chat into the Imbue Studio app's notification feed and the workspace's inbox app.
 
 The message gets an id and goes through the workspace's shared sender (``notification_sender``): to the app's
 per-agent notifications route through the latchkey gateway's ``minds-api-proxy`` (the gateway injects the app's API
 key; this script never holds one), addressed as the current runtime agent for authorization, and, at the same time,
-to the notification outbox service, which delivers it to the owner's inbox on the connector and retries. The app
+to the notification outbox service, which delivers it to the workspace's inbox app and retries. The app
 reads that agent's chat_id label for the stable conversation destination, including after a chat moves between
 agents.
 
@@ -20,7 +20,7 @@ reading the chat. When that question cannot be answered in two seconds the
 notification goes out without the field, with a warning on stderr.
 
 Exit codes:
-    0  -- the app accepted the notification, or the inbox did (the connector took it during the call)
+    0  -- the app accepted the notification, or the inbox did (the inbox app took it during the call)
     1  -- neither did (no gateway env and no inbox, the app unreachable or refusing, an inbox copy only queued); the
           reason is on stderr, with a note telling the agent to leave the
           failure out of its reply

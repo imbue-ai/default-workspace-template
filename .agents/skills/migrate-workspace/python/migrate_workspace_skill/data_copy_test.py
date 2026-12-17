@@ -326,9 +326,8 @@ def test_the_data_copy_leaves_the_sources_run_state_behind_and_brings_its_backlo
         ".apps/chat/last_replied.json",
         ".apps/chat/mentions/owner.jsonl",
         ".apps/chat/recurring_chats.json",
-        # The undelivered notifications, addressed to the old share's inbox and naming its chats.
+        # The undelivered notifications, naming the old workspace's chats; its own sender delivers them.
         "system/notification_outbox/pending/n-4f1c.json",
-        "system/notification_outbox/permission_requests.json",
         "system/notification_outbox/incoming/n-9a2e.json",
         # The rest of the machine state stays with its machine, whatever wrote it.
         ".state/apps.toml",

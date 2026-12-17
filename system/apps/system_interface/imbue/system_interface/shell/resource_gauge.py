@@ -16,8 +16,8 @@ warning clears only once its resource is comfortably back past its level, so a v
 not raise it again and again.
 
 A raised warning reaches three places. The tray shows it: a disk or memory warning as a pill in words, a CPU
-warning as the CPU bar, drawn in the warning colour. The user gets one Imbue Studio notification per disk or memory warning, also sent to the owner's
-inbox (retried until it is delivered, and remembered across a restart of the shell in
+warning as the CPU bar, drawn in the warning colour. The user gets one Imbue Studio notification per disk or memory warning, also sent to the workspace's
+inbox app (retried until it is delivered, and remembered across a restart of the shell in
 ``resource_gauge_state.json``, so a restart does not send it again); a busy CPU sends none, since it is not a fault
 and usually clears by itself. The agents get a short notice file their prompt hook reads
 (``system/scripts/agent_resource_notice.sh``), so they stop adding to the problem. And the tray's card lists the
