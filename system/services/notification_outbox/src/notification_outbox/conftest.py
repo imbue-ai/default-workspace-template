@@ -10,13 +10,10 @@ from notification_outbox.drainer import OutboxDrainer
 from notification_outbox.server import build_server
 from notification_outbox.store import OutboxStore
 from notification_outbox.testing import FakeClock
-from notification_outbox.testing import FakeConnector
+from notification_outbox.testing import FakeInbox
 from notification_outbox.testing import TEST_NOON
-from notification_outbox.testing import TEST_RELAY_TOKEN
 from notification_outbox.testing import served_on_a_thread
-from notification_outbox.testing import write_share_env
 from notification_sender.outbox_client import OUTBOX_DIR
-from share_gateway.materials import MATERIALS_FILE
 
 
 @pytest.fixture
@@ -36,8 +33,7 @@ def loguru_records() -> Iterator[list[str]]:
 
 @pytest.fixture
 def workspace_root(tmp_path: Path) -> Path:
-    """A workspace with web access on: its ``share.env`` is written."""
-    write_share_env(tmp_path, relay_token=TEST_RELAY_TOKEN)
+    """The root of a test's workspace."""
     return tmp_path
 
 
@@ -53,22 +49,15 @@ def fake_clock() -> FakeClock:
 
 
 @pytest.fixture
-def fake_connector() -> FakeConnector:
-    """A connector that answers 200 to everything until the test says otherwise."""
-    return FakeConnector()
+def fake_inbox() -> FakeInbox:
+    """An inbox app that answers 200 to everything until the test says otherwise."""
+    return FakeInbox()
 
 
 @pytest.fixture
-def drainer(
-    workspace_root: Path, outbox_store: OutboxStore, fake_connector: FakeConnector, fake_clock: FakeClock
-) -> OutboxDrainer:
-    """The outbox service's rules over the workspace's outbox, the fake connector and the fake clock."""
-    return OutboxDrainer(
-        store=outbox_store,
-        connector=fake_connector,
-        share_env_path=workspace_root / MATERIALS_FILE,
-        clock=fake_clock.now,
-    )
+def drainer(outbox_store: OutboxStore, fake_inbox: FakeInbox, fake_clock: FakeClock) -> OutboxDrainer:
+    """The outbox service's rules over the workspace's outbox, the fake inbox app and the fake clock."""
+    return OutboxDrainer(store=outbox_store, inbox=fake_inbox, clock=fake_clock.now)
 
 
 @pytest.fixture

@@ -59,7 +59,7 @@ def test_the_question_is_shown_and_notified_as_the_chats_own(
     assert delivery.route == OutboxRoute.NOTIFICATIONS
     assert delivery.body["notification_id"] == notification_id
     assert delivery.body["chat_id"] == _CHAT_ID
-    assert delivery.body["kind"] == "agent_message"
+    assert "kind" not in delivery.body
     assert delivery.body["message"] == QUESTION_NOTIFICATION
 
 

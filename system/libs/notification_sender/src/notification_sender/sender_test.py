@@ -1,7 +1,6 @@
 """Tests for the sender: the notification's two bodies, what one send posts to the desktop and hands to the outbox,
-what it counts as sent, and the read and settled reports."""
+what it counts as sent, and the chat read report."""
 
-import logging
 import re
 import threading
 from collections.abc import Mapping
@@ -9,6 +8,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from notification_sender import sender as sender_module
 from notification_sender.outbox_client import (
     InboxOutcome,
     OutboxClientInterface,
@@ -21,13 +21,10 @@ from notification_sender.sender import (
     InvalidNotificationError,
     NaiveTimeError,
     Notification,
-    NotificationKind,
     SendResult,
-    file_permission_request,
     new_agent_message,
     new_message_id,
     report_chat_read,
-    report_permission_requests_settled,
     send_notification,
 )
 from notification_sender.testing import (
@@ -65,19 +62,6 @@ def _message(
     )
 
 
-def _permission_request(notification_id: str) -> Notification:
-    return Notification(
-        notification_id=notification_id,
-        kind=NotificationKind.PERMISSION_REQUEST,
-        chat_id="agent-chat",
-        title="Weekly report",
-        message="Waiting for your permission.",
-        destination=None,
-        sent_at=_LOOKED_AT,
-        watched_by=(),
-    )
-
-
 # Ids
 
 
@@ -105,7 +89,6 @@ def test_an_agent_message_gets_a_fresh_id_and_the_clocks_time_in_utc() -> None:
     after = datetime.now(UTC)
 
     assert re.fullmatch(r"msg-[0-9a-f]{32}", notification.notification_id)
-    assert notification.kind is NotificationKind.AGENT_MESSAGE
     assert notification.sent_at.utcoffset() == timedelta(0)
     assert before <= notification.sent_at <= after
 
@@ -123,7 +106,7 @@ def test_an_agent_message_keeps_the_id_its_sender_chose() -> None:
     assert notification.notification_id == "msg-0123456789abcdef0123456789abcdef"
 
 
-def test_an_agent_message_refuses_an_id_the_connector_would_refuse() -> None:
+def test_an_agent_message_refuses_an_id_the_inbox_would_refuse() -> None:
     with pytest.raises(InvalidNotificationError):
         new_agent_message(
             chat_id="",
@@ -137,14 +120,14 @@ def test_an_agent_message_refuses_an_id_the_connector_would_refuse() -> None:
 # The inbox body
 
 
-def test_the_inbox_body_carries_the_connectors_fields_and_a_watched_message_is_watched() -> (
+def test_the_inbox_body_is_exactly_the_contracts_seven_members_and_a_watched_message_is_watched() -> (
     None
 ):
+    # Breaks: the add carries a member the inbox app's contract does not name, such as the old `kind`.
     body = _message(watched_by=("p1",)).inbox_body()
 
     assert set(body) == {
         "notification_id",
-        "kind",
         "chat_id",
         "title",
         "message",
@@ -152,7 +135,6 @@ def test_the_inbox_body_carries_the_connectors_fields_and_a_watched_message_is_w
         "sent_at",
         "is_watched",
     }
-    assert body["kind"] == "agent_message"
     assert body["chat_id"] == "agent-chat"
     assert body["title"] == "Report ready"
     assert body["message"] == "The weekly report is in your files."
@@ -170,10 +152,17 @@ def test_an_unwatched_message_without_a_title_is_unwatched_with_an_empty_title()
     assert body["title"] == ""
 
 
+def test_a_message_with_no_title_and_no_destination_still_sends_both_members() -> None:
+    # Breaks: an absent member is left out of the add, which the contract refuses, since all seven are required.
+    body = _message(title=None, destination=None).inbox_body()
+
+    assert "title" in body and body["title"] == ""
+    assert "destination" in body and body["destination"] is None
+
+
 def test_the_inbox_body_gives_sent_at_in_utc_whatever_zone_it_was_made_in() -> None:
     notification = Notification(
         notification_id="msg-1",
-        kind=NotificationKind.AGENT_MESSAGE,
         chat_id="",
         title="",
         message="m",
@@ -188,7 +177,6 @@ def test_the_inbox_body_gives_sent_at_in_utc_whatever_zone_it_was_made_in() -> N
 def test_a_naive_sent_at_is_refused_rather_than_read_as_local_time() -> None:
     notification = Notification(
         notification_id="msg-1",
-        kind=NotificationKind.AGENT_MESSAGE,
         chat_id="",
         title="",
         message="m",
@@ -201,9 +189,7 @@ def test_a_naive_sent_at_is_refused_rather_than_read_as_local_time() -> None:
         notification.inbox_body()
 
 
-def test_a_chat_id_the_connector_would_refuse_is_sent_to_the_inbox_as_empty_only() -> (
-    None
-):
+def test_a_chat_id_the_inbox_would_refuse_is_sent_to_it_as_empty_only() -> None:
     notification = _message(chat_id="bad/id")
 
     assert notification.inbox_body()["chat_id"] == ""
@@ -229,6 +215,24 @@ def test_the_inbox_body_trims_the_text_and_drops_a_destination_over_the_limits()
     assert desktop_body["title"] == "t" * 201
     assert desktop_body["message"] == "m" * 2001
     assert desktop_body["destination"] == {"type": "v" * 1001}
+
+
+def test_a_message_over_the_limit_is_cut_to_2000_code_points_counting_one_outside_the_bmp_as_one() -> (
+    None
+):
+    # Breaks: the length is counted in UTF-16 units or bytes, as the contract does not, so a message with an emoji
+    # is cut short or sent too long and refused.
+    over = "\U0001f600" + "m" * 2000
+    at_the_limit = "\U0001f600" + "m" * 1999
+    assert (len(over), len(at_the_limit)) == (2001, 2000)
+
+    def inbox_message(message: str) -> object:
+        return new_agent_message(
+            chat_id="agent-chat", title=None, message=message, destination=None
+        ).inbox_body()["message"]
+
+    assert inbox_message(over) == "\U0001f600" + "m" * 1998 + "…"
+    assert inbox_message(at_the_limit) == at_the_limit
 
 
 # The desktop body
@@ -578,116 +582,15 @@ def test_a_send_runs_the_desktop_post_and_the_outbox_hand_off_at_once() -> None:
     assert outbox.did_desktop_start_first is True
 
 
-def test_a_permission_request_is_not_sent_as_an_agent_message() -> None:
-    with pytest.raises(InvalidNotificationError):
-        send_notification(
-            _permission_request("885711ec07bf47239d71294e1534330b"),
-            desktop=_DESKTOP,
-            outbox=RecordingOutboxClient(),
-            http=RecordingHttpClient(),
-        )
-
-
 # Permission requests
 
 
-def test_a_filed_permission_request_goes_to_the_inbox_only() -> None:
-    outbox = RecordingOutboxClient(InboxOutcome.QUEUED)
-    notification = _permission_request("885711ec07bf47239d71294e1534330b")
-
-    outcome = file_permission_request(notification, outbox=outbox)
-
-    assert outcome is InboxOutcome.QUEUED
-    assert len(outbox.deliveries) == 1
-    delivery = outbox.deliveries[0]
-    assert delivery.route is OutboxRoute.NOTIFICATIONS
-    assert delivery.body["kind"] == "permission_request"
-    assert delivery.body["notification_id"] == "885711ec07bf47239d71294e1534330b"
-
-
-def test_a_permission_request_whose_id_breaks_the_rule_gets_no_inbox_entry(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # Breaks: a forged request id reaches the outbox as a file name or the connector as a 422.
-    outbox = RecordingOutboxClient()
-
-    with caplog.at_level(logging.WARNING, logger="notification_sender"):
-        outcome = file_permission_request(
-            _permission_request("../approve/req-7"), outbox=outbox
-        )
-
-    assert outcome is InboxOutcome.NOT_SENT
-    assert outbox.deliveries == ()
-    assert [record.levelno for record in caplog.records] == [logging.WARNING]
-
-
-def test_an_agent_message_is_not_filed_as_a_permission_request() -> None:
-    with pytest.raises(InvalidNotificationError):
-        file_permission_request(_message(), outbox=RecordingOutboxClient())
-
-
-def test_no_settled_requests_send_nothing() -> None:
-    outbox = RecordingOutboxClient()
-
-    report_permission_requests_settled([], outbox=outbox)
-
-    assert outbox.deliveries == ()
-
-
-def test_settled_requests_are_reported_together_with_the_time_of_the_report() -> None:
-    outbox = RecordingOutboxClient(InboxOutcome.QUEUED)
-
-    before = datetime.now(UTC)
-    outcome = report_permission_requests_settled(["r1", "r2"], outbox=outbox)
-    after = datetime.now(UTC)
-
-    assert outcome is InboxOutcome.QUEUED
-    assert len(outbox.deliveries) == 1
-    delivery = outbox.deliveries[0]
-    assert delivery.route is OutboxRoute.SETTLED
-    assert set(delivery.body) == {"notification_ids", "reported_at"}
-    assert delivery.body["notification_ids"] == ["r1", "r2"]
-    reported_at = delivery.body["reported_at"]
-    assert isinstance(reported_at, str)
-    assert reported_at.endswith("+00:00")
-    assert before <= datetime.fromisoformat(reported_at) <= after
-
-
-def test_a_settled_id_that_breaks_the_rule_is_dropped_and_the_rest_reported(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    # Breaks: one forged id has the service refuse the whole batch, so no valid request in it is marked viewed.
-    outbox = RecordingOutboxClient()
-
-    with caplog.at_level(logging.WARNING, logger="notification_sender"):
-        report_permission_requests_settled(
-            ["885711ec07bf47239d71294e1534330b", "../approve/req-7"], outbox=outbox
-        )
-
-    assert len(outbox.deliveries) == 1
-    assert outbox.deliveries[0].body["notification_ids"] == [
-        "885711ec07bf47239d71294e1534330b"
-    ]
-    assert [record.levelno for record in caplog.records] == [logging.WARNING]
-    assert "../approve/req-7" not in caplog.text
-
-
-def test_settled_ids_that_all_break_the_rule_send_nothing(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    outbox = RecordingOutboxClient()
-
-    with caplog.at_level(logging.WARNING, logger="notification_sender"):
-        outcome = report_permission_requests_settled(
-            ["../approve/req-7", "a/b"], outbox=outbox
-        )
-
-    assert outcome is None
-    assert outbox.deliveries == ()
-    assert [record.levelno for record in caplog.records] == [
-        logging.WARNING,
-        logging.WARNING,
-    ]
+def test_the_sender_offers_nothing_for_permission_requests() -> None:
+    # Breaks: a caller can still file a permission request as an inbox entry, which the inbox app does not hold.
+    assert not hasattr(sender_module, "file_permission_request")
+    assert not hasattr(sender_module, "report_permission_requests_settled")
+    assert not hasattr(sender_module, "NotificationKind")
+    assert "kind" not in Notification._fields
 
 
 # Chat reads

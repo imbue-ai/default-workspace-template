@@ -16,7 +16,7 @@ from notification_outbox.runner import next_pass_waiter
 from notification_outbox.runner import serving
 from notification_outbox.store import OutboxStore
 from notification_outbox.testing import FakeClock
-from notification_outbox.testing import FakeConnector
+from notification_outbox.testing import FakeInbox
 from notification_outbox.testing import UnwritableOutboxStore
 from notification_outbox.testing import add_body
 from notification_outbox.testing import drop_box_writer_for
@@ -24,8 +24,6 @@ from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OUTBOX_DIR
 from notification_sender.outbox_client import OutboxRoute
 from notification_sender.outbox_client import SocketOutboxClient
-from notification_sender.sender import NotificationKind
-from share_gateway.materials import MATERIALS_FILE
 
 
 def test_a_drop_box_request_is_ingested_before_the_socket_accepts_a_request(
@@ -33,11 +31,11 @@ def test_a_drop_box_request_is_ingested_before_the_socket_accepts_a_request(
     workspace_root: Path,
     drainer: OutboxDrainer,
     outbox_store: OutboxStore,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
 ) -> None:
     notification_id = f"n-{uuid4().hex}"
-    body = add_body(notification_id, NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now())
+    body = add_body(notification_id, chat_id="chat-5f1c", sent_at=fake_clock.now())
     assert drop_box_writer_for(workspace_root).deliver(OutboxRoute.NOTIFICATIONS, body) is InboxOutcome.QUEUED
 
     with serving(socket_path, drainer):
@@ -47,29 +45,28 @@ def test_a_drop_box_request_is_ingested_before_the_socket_accepts_a_request(
     assert incoming_when_serving == []
     assert pending_when_serving == [notification_id]
     # Ingesting the drop box queues; only the drain sends.
-    assert fake_connector.calls == []
+    assert fake_inbox.calls == []
 
 
 def test_a_start_up_ingest_that_fails_unexpectedly_is_logged_and_the_socket_is_served(
     socket_path: Path,
     workspace_root: Path,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
     loguru_records: list[str],
 ) -> None:
     # On a full disk a drop box request is sent from its file, so the start-up ingest posts it.
     drainer = OutboxDrainer(
         store=UnwritableOutboxStore(root=workspace_root / OUTBOX_DIR),
-        connector=fake_connector,
-        share_env_path=workspace_root / MATERIALS_FILE,
+        inbox=fake_inbox,
         clock=fake_clock.now,
     )
     drop_box_writer_for(workspace_root).deliver(
         OutboxRoute.NOTIFICATIONS,
-        add_body("n-50d1aa", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now()),
+        add_body("n-50d1aa", chat_id="chat-5f1c", sent_at=fake_clock.now()),
     )
-    fake_connector.error_for_next_request = RuntimeError("the connector client broke")
-    body = add_body("n-b3e962", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now())
+    fake_inbox.error_for_next_request = RuntimeError("the inbox client broke")
+    body = add_body("n-b3e962", chat_id="chat-5f1c", sent_at=fake_clock.now())
 
     with serving(socket_path, drainer):
         outcome = SocketOutboxClient(socket_path, workspace_root).deliver(OutboxRoute.NOTIFICATIONS, body)
@@ -86,7 +83,7 @@ def test_a_socket_an_earlier_run_left_behind_is_replaced_and_served(
     stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     stale.bind(str(socket_path))
     stale.close()
-    body = add_body("n-6a0f93", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now())
+    body = add_body("n-6a0f93", chat_id="chat-5f1c", sent_at=fake_clock.now())
 
     with serving(socket_path, drainer):
         outcome = SocketOutboxClient(socket_path, workspace_root).deliver(OutboxRoute.NOTIFICATIONS, body)
@@ -109,20 +106,20 @@ def test_the_drain_sends_what_the_drop_box_holds_on_each_pass_until_the_service_
     workspace_root: Path,
     drainer: OutboxDrainer,
     outbox_store: OutboxStore,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
 ) -> None:
     writer = drop_box_writer_for(workspace_root)
     passes = _PassCounter(pass_count=1)
     writer.deliver(
         OutboxRoute.NOTIFICATIONS,
-        add_body("n-1c7e40", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now()),
+        add_body("n-1c7e40", chat_id="chat-5f1c", sent_at=fake_clock.now()),
     )
 
     drain_until_stopped(drainer, passes.wait_for_next_pass)
 
     assert passes.waits == 2
-    assert [call.body["notification_id"] for call in fake_connector.calls] == ["n-1c7e40"]
+    assert [call.body["notification_id"] for call in fake_inbox.calls] == ["n-1c7e40"]
     assert outbox_store.list_pending() == []
     assert outbox_store.list_incoming() == []
 
@@ -131,33 +128,33 @@ def test_a_pass_that_fails_unexpectedly_is_logged_and_the_next_pass_delivers(
     workspace_root: Path,
     drainer: OutboxDrainer,
     outbox_store: OutboxStore,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
     loguru_records: list[str],
 ) -> None:
     drop_box_writer_for(workspace_root).deliver(
         OutboxRoute.NOTIFICATIONS,
-        add_body("n-8d52b9", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now()),
+        add_body("n-8d52b9", chat_id="chat-5f1c", sent_at=fake_clock.now()),
     )
-    fake_connector.error_for_next_request = RuntimeError("the connector client broke")
+    fake_inbox.error_for_next_request = RuntimeError("the inbox client broke")
     passes = _PassCounter(pass_count=2)
 
     drain_until_stopped(drainer, passes.wait_for_next_pass)
 
     assert passes.waits == 3
-    assert [call.body["notification_id"] for call in fake_connector.calls] == ["n-8d52b9", "n-8d52b9"]
+    assert [call.body["notification_id"] for call in fake_inbox.calls] == ["n-8d52b9", "n-8d52b9"]
     assert outbox_store.list_pending() == []
     errors = [record for record in loguru_records if record.startswith("ERROR ")]
     assert errors == ["ERROR Failed to drain the outbox, which the next pass tries again"]
 
 
-def test_the_service_drainer_reads_the_share_and_keeps_the_outbox_under_the_workspace_root(
+def test_the_service_drainer_keeps_the_outbox_under_the_workspace_root(
     workspace_root: Path, outbox_store: OutboxStore
 ) -> None:
-    # With web access off (share.env not found) the drop box is dropped unsent rather than queued.
+    # Breaks: the service reads and writes an outbox the library's drop box writer does not use.
     drop_box_writer_for(workspace_root).deliver(
         OutboxRoute.NOTIFICATIONS,
-        add_body("n-c61f08", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=datetime.now(UTC)),
+        add_body("n-c61f08", chat_id="chat-5f1c", sent_at=datetime.now(UTC)),
     )
 
     build_drainer(workspace_root).ingest_drop_box()

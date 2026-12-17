@@ -2834,11 +2834,11 @@ version = "0.1.0"
 source = { editable = "system/services/notification_outbox" }
 dependencies = [
     { name = "httpx" },
+    { name = "imbue-app-sdk" },
     { name = "imbue-common" },
     { name = "loguru" },
     { name = "notification-sender" },
     { name = "pydantic" },
-    { name = "share-gateway" },
 ]
 
 [package.dev-dependencies]
@@ -2850,11 +2850,11 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
+    { name = "imbue-app-sdk", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fapp_sdk&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=b2c468615c46ff9340257ff3a0448f893f8e660a" },
     { name = "loguru", specifier = ">=0.7" },
     { name = "notification-sender", editable = "system/libs/notification_sender" },
     { name = "pydantic", specifier = ">=2.0" },
-    { name = "share-gateway", editable = "system/services/share_gateway" },
 ]
 
 [package.metadata.requires-dev]

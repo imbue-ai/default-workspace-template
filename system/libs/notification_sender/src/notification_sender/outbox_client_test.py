@@ -24,7 +24,6 @@ from notification_sender.testing import stub_outbox_service
 
 _BODY = {
     "notification_id": "msg-1",
-    "kind": "agent_message",
     "message": "The report is ready.",
 }
 
@@ -34,6 +33,11 @@ _DROP_BOX_NAME = re.compile(r"[0-9]{20}-[0-9a-f]{32}\.json")
 def test_the_outbox_lives_under_data_system_because_nothing_can_rebuild_it() -> None:
     assert OUTBOX_DIR == Path("data/system/notification_outbox")
     assert Path("data/.state") not in OUTBOX_DIR.parents
+
+
+def test_the_outbox_has_no_route_for_settled_permission_requests() -> None:
+    # Breaks: a sender still reports settled permission requests, which the inbox app has no route for.
+    assert {route.value for route in OutboxRoute} == {"/notifications", "/chat-reads"}
 
 
 def _incoming(workspace_root: Path) -> Path:
@@ -118,16 +122,18 @@ def test_with_no_service_the_request_is_queued_in_the_drop_box(tmp_path: Path) -
 
 
 def test_drop_box_files_sort_in_the_order_they_were_written(tmp_path: Path) -> None:
-    # Breaks: a settled report is ingested before the filing written to the drop box ahead of it.
+    # Breaks: the service ingests a sender's requests in another order than the sender wrote them.
     client = SocketOutboxClient(_absent_socket(tmp_path), tmp_path)
 
-    client.deliver(OutboxRoute.NOTIFICATIONS, {"notification_id": "first"})
-    client.deliver(OutboxRoute.SETTLED, {"notification_ids": ["first"]})
+    client.deliver(OutboxRoute.CHAT_READS, {"chat_id": "first"})
+    client.deliver(OutboxRoute.NOTIFICATIONS, {"notification_id": "second"})
+    client.deliver(OutboxRoute.CHAT_READS, {"chat_id": "third"})
 
     files = _drop_box_files(tmp_path)
     assert [json.loads(path.read_text())["route"] for path in files] == [
+        "/chat-reads",
         "/notifications",
-        "/permission-requests/settled",
+        "/chat-reads",
     ]
 
 

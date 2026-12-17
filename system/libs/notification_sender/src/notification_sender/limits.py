@@ -1,4 +1,4 @@
-"""The limits the connector's inbox puts on what a workspace sends (its README, "Notification inbox"), and the
+"""The limits the inbox app's contract puts on what a sender sends (``system/apps/inbox/README.md``), and the
 fitting of a notification's inbox copy to them. The desktop copy is never fitted."""
 
 import re
@@ -20,7 +20,7 @@ _ELLIPSIS: Final = "…"
 
 
 def is_valid_id(value: str) -> bool:
-    """Whether ``value`` passes the connector's id rule."""
+    """Whether ``value`` passes the inbox's id rule."""
     # fullmatch, since $ would also accept a trailing newline.
     return ID_PATTERN.fullmatch(value) is not None
 

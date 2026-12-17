@@ -211,7 +211,6 @@ def test_notify_mention_adds_an_unwatched_agent_message_to_the_inbox_under_the_d
     assert delivery.route is OutboxRoute.NOTIFICATIONS
     assert _without_sent_at(delivery) == {
         "notification_id": received.body["notification_id"],
-        "kind": "agent_message",
         "chat_id": "agent-lounge",
         "title": "Bob mentioned you in Lounge",
         "message": "@Josh look",

@@ -21,8 +21,8 @@ from notification_sender.limits import destination_for_inbox, is_valid_id, trim_
         ("a\n", False),
     ],
 )
-def test_an_id_follows_the_connectors_rule(value: str, is_valid: bool) -> None:
-    # Breaks: an id the connector refuses with 422 is queued anyway, or a path-like id reaches a file name.
+def test_an_id_follows_the_inboxs_rule(value: str, is_valid: bool) -> None:
+    # Breaks: an id the inbox app refuses is queued anyway, or a path-like id reaches a file name.
     assert is_valid_id(value) is is_valid
 
 

@@ -1,4 +1,4 @@
-"""Stand-ins for the connector, the clock and the share's materials, for the package's tests."""
+"""Stand-ins for the inbox app, the shell's inventory and the clock, for the package's tests."""
 
 import http.client
 import socket
@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
+from http.server import BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Final
 
@@ -19,24 +21,21 @@ from pydantic import PrivateAttr
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
-from notification_outbox.connector import ConnectorAnswer
-from notification_outbox.connector import ConnectorClientInterface
-from notification_outbox.connector import ConnectorReply
-from notification_outbox.connector import answer_for_status
 from notification_outbox.errors import OutboxStoreError
+from notification_outbox.inbox_client import InboxAnswer
+from notification_outbox.inbox_client import InboxClientInterface
+from notification_outbox.inbox_client import InboxOperation
+from notification_outbox.inbox_client import InboxReply
+from notification_outbox.inbox_client import answer_for_status
+from notification_outbox.store import IncomingRequest
 from notification_outbox.store import OutboxStore
 from notification_outbox.store import PendingEntry
 from notification_sender.outbox_client import SocketOutboxClient
 from notification_sender.sender import Notification
-from notification_sender.sender import NotificationKind
-from share_gateway.materials import MATERIALS_FILE
-from share_gateway.materials import ShareMaterials
-from share_gateway.materials import parse_share_materials
 
 # 12:00:00 UTC, where every drainer test's clock starts.
 TEST_NOON: Final[datetime] = datetime(2026, 12, 16, 12, 0, 0, tzinfo=UTC)
-TEST_RELAY_TOKEN: Final[str] = "relay-token-39184"
-TEST_CONNECTOR_URL: Final[str] = "https://connector.test"
+TEST_INBOX_URL: Final[str] = "http://127.0.0.1:8471"
 # How long a held request waits to be released before it answers anyway, so a broken test cannot hang.
 _HELD_REQUEST_TIMEOUT_SECONDS: Final[float] = 5.0
 # How long a test waits for the outbox service's answer.
@@ -54,6 +53,46 @@ def served_on_a_thread(server: socketserver.BaseServer) -> Generator[None, None,
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+class LoopbackInbox:
+    """What a stand-in inbox app on loopback received: the path of each POST, which it answers 200."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.paths: list[str] = []
+
+
+class _LoopbackInboxHandler(BaseHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+    def do_POST(self) -> None:
+        assert isinstance(self.server, _LoopbackInboxServer)
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.server.inbox.paths.append(self.path)
+        answer = b'{"is_new": true, "is_viewed": false}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(answer)))
+        self.end_headers()
+        self.wfile.write(answer)
+
+
+class _LoopbackInboxServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _LoopbackInboxHandler)
+        self.inbox = LoopbackInbox(f"http://127.0.0.1:{self.server_address[1]}")
+
+
+@contextmanager
+def loopback_inbox() -> Generator[LoopbackInbox, None, None]:
+    """A stand-in for the inbox app on a loopback port, served on a thread for the block."""
+    server = _LoopbackInboxServer()
+    with served_on_a_thread(server):
+        yield server.inbox
 
 
 class SocketAnswer(FrozenModel):
@@ -85,40 +124,16 @@ def post_to_outbox_socket(
         unix_socket.close()
 
 
-def share_env_text(relay_token: str, connector_url: str) -> str:
-    """``share.env`` text holding every key ``parse_share_materials`` requires."""
-    return (
-        "export SHARE_WORKSPACE_DOMAIN=ws-5d2e.share.test\n"
-        f"export SHARE_RELAY_TOKEN={relay_token}\n"
-        f"export SHARE_CONNECTOR_URL={connector_url}\n"
-        "export SHARE_BROKER_URL=https://broker.test\n"
-    )
-
-
-def write_share_env(workspace_root: Path, relay_token: str) -> None:
-    """Turn web access on for the workspace, as the desktop does: write its ``share.env``."""
-    path = workspace_root / MATERIALS_FILE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(share_env_text(relay_token=relay_token, connector_url=TEST_CONNECTOR_URL))
-
-
-def make_share_materials(relay_token: str, connector_url: str) -> ShareMaterials:
-    materials = parse_share_materials(share_env_text(relay_token=relay_token, connector_url=connector_url))
-    assert materials is not None
-    return materials
-
-
 def drop_box_writer_for(workspace_root: Path) -> SocketOutboxClient:
     """The library's client with no service to reach, so everything it delivers is written to the drop box under
     ``workspace_root``, as a sender writes it while the service is down."""
     return SocketOutboxClient(workspace_root / "no-outbox-service.sock", workspace_root)
 
 
-def add_body(notification_id: str, kind: NotificationKind, chat_id: str, sent_at: datetime) -> dict[str, object]:
+def add_body(notification_id: str, chat_id: str, sent_at: datetime) -> dict[str, object]:
     """The body the library sends the outbox for a notification."""
     notification = Notification(
         notification_id=notification_id,
-        kind=kind,
         chat_id=chat_id,
         title="Build finished",
         message="All 31 checks passed.",
@@ -137,33 +152,60 @@ class FakeClock(MutableModel):
     def now(self) -> datetime:
         return self.current
 
+    def monotonic(self) -> float:
+        """The same time as seconds since noon, as a monotonic clock answers it."""
+        return (self.current - TEST_NOON).total_seconds()
+
     def advance(self, delta: timedelta) -> None:
         self.current = self.current + delta
 
 
-class RecordedConnectorCall(FrozenModel):
-    """One request the fake connector received."""
+class StandInResolver(MutableModel):
+    """A stand-in for ``resolve_app_url("inbox")``: answers ``url``, or raises ``error``, and counts its calls. With
+    a ``clock``, each call moves it on by ``seconds_per_call``, as a slow shell does."""
 
-    path: str = Field(description="The route it was posted to")
+    model_config = ConfigDict(arbitrary_types_allowed=True, extra="forbid", frozen=False)
+
+    url: str = Field(default=TEST_INBOX_URL, description="The inbox app's URL it answers")
+    error: Exception | None = Field(default=None, description="What it raises instead of answering")
+    clock: FakeClock | None = Field(default=None, description="A clock each call moves on")
+    seconds_per_call: float = Field(default=0.0, description="How far each call moves the clock on")
+    call_count: int = Field(default=0, description="How often it was called")
+
+    def resolve(self) -> str:
+        self.call_count += 1
+        if self.clock is not None:
+            self.clock.advance(timedelta(seconds=self.seconds_per_call))
+        if self.error is not None:
+            raise self.error
+        return self.url
+
+
+class RecordedInboxCall(FrozenModel):
+    """One request the fake inbox app received."""
+
+    operation: InboxOperation = Field(description="The route it was posted to")
     body: dict[str, object] = Field(description="What was posted")
-    relay_token: str = Field(description="The token it was posted with")
+    deadline_seconds: float = Field(description="How long the attempt was given")
 
 
-class FakeConnector(ConnectorClientInterface):
-    """A stand-in for the connector: answers each path with the status of the first part of
-    ``status_by_path_part`` the path contains, else ``default_status``, and records every request. A status of None
-    stands for a connector that cannot be reached or does not answer in time.
+class FakeInbox(InboxClientInterface):
+    """A stand-in for the inbox app: answers each operation with the status ``status_by_operation`` gives it, else
+    ``default_status``, and records every request. A status of None stands for an app that cannot be reached or does
+    not answer in time.
 
-    A request to ``held_path`` is answered only once ``release`` is called, which is how a test keeps a request in
-    flight. With a ``clock``, each request moves it on by ``seconds_per_request``, as a slow or timed-out request
+    A request to ``held_operation`` is answered only once ``release`` is called, which is how a test keeps a request
+    in flight. With a ``clock``, each request moves it on by ``seconds_per_request``, as a slow or timed-out request
     takes time.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, extra="forbid", frozen=False)
 
-    default_status: int | None = Field(default=200, description="The status of a path no part matches")
-    status_by_path_part: dict[str, int | None] = Field(default_factory=dict, description="Statuses by path part")
-    held_path: str | None = Field(default=None, description="The path whose requests wait for release()")
+    default_status: int | None = Field(default=200, description="The status of an operation with none of its own")
+    status_by_operation: dict[InboxOperation, int | None] = Field(
+        default_factory=dict, description="Statuses by operation"
+    )
+    held_operation: InboxOperation | None = Field(default=None, description="The operation whose requests wait")
     clock: FakeClock | None = Field(default=None, description="A clock each request moves on")
     seconds_per_request: float = Field(default=0.0, description="How far each request moves the clock on")
     error_for_next_request: Exception | None = Field(
@@ -171,17 +213,17 @@ class FakeConnector(ConnectorClientInterface):
     )
 
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
-    _calls: list[RecordedConnectorCall] = PrivateAttr(default_factory=list)
+    _calls: list[RecordedInboxCall] = PrivateAttr(default_factory=list)
     _held_request_received: threading.Event = PrivateAttr(default_factory=threading.Event)
     _release: threading.Event = PrivateAttr(default_factory=threading.Event)
 
     @property
-    def calls(self) -> list[RecordedConnectorCall]:
+    def calls(self) -> list[RecordedInboxCall]:
         with self._lock:
             return list(self._calls)
 
-    def paths(self) -> list[str]:
-        return [call.path for call in self.calls]
+    def operations(self) -> list[InboxOperation]:
+        return [call.operation for call in self.calls]
 
     def wait_for_held_request(self) -> bool:
         return self._held_request_received.wait(timeout=_HELD_REQUEST_TIMEOUT_SECONDS)
@@ -189,24 +231,24 @@ class FakeConnector(ConnectorClientInterface):
     def release(self) -> None:
         self._release.set()
 
-    def post(self, materials: ShareMaterials, path: str, body: Mapping[str, object]) -> ConnectorReply:
+    def post(self, operation: InboxOperation, body: Mapping[str, object], deadline_seconds: float) -> InboxReply:
         with self._lock:
-            self._calls.append(RecordedConnectorCall(path=path, body=dict(body), relay_token=materials.relay_token))
+            self._calls.append(
+                RecordedInboxCall(operation=operation, body=dict(body), deadline_seconds=deadline_seconds)
+            )
         error = self.error_for_next_request
         if error is not None:
             self.error_for_next_request = None
             raise error
-        if path == self.held_path:
+        if operation == self.held_operation:
             self._held_request_received.set()
             self._release.wait(timeout=_HELD_REQUEST_TIMEOUT_SECONDS)
         if self.clock is not None:
             self.clock.advance(timedelta(seconds=self.seconds_per_request))
-        status = next(
-            (status for part, status in self.status_by_path_part.items() if part in path), self.default_status
-        )
+        status = self.status_by_operation.get(operation, self.default_status)
         if status is None:
-            return ConnectorReply(answer=ConnectorAnswer.UNREACHABLE, status=None)
-        return ConnectorReply(answer=answer_for_status(status), status=status)
+            return InboxReply(answer=InboxAnswer.UNREACHABLE, status=None)
+        return InboxReply(answer=answer_for_status(operation, status), status=status)
 
 
 class UnwritableOutboxStore(OutboxStore):
@@ -216,15 +258,15 @@ class UnwritableOutboxStore(OutboxStore):
         raise OutboxStoreError(f"cannot write {entry.entry_id}.json: No space left on device")
 
 
-class FillingOutboxStore(OutboxStore):
-    """An outbox on a disk that fills partway: the entries named fail to be written, the rest are written."""
+class SlowDropBoxOutboxStore(OutboxStore):
+    """An outbox whose drop box takes ``seconds_per_listing`` on ``clock`` to list, as a slow disk would."""
 
-    unwritable_entry_ids: frozenset[str] = Field(frozen=True, description="The entries whose writes fail")
+    clock: FakeClock = Field(frozen=True, description="The clock each listing moves on")
+    seconds_per_listing: float = Field(frozen=True, description="How far each listing moves the clock on")
 
-    def put(self, entry: PendingEntry) -> None:
-        if entry.entry_id in self.unwritable_entry_ids:
-            raise OutboxStoreError(f"cannot write {entry.entry_id}.json: No space left on device")
-        super().put(entry)
+    def list_incoming(self) -> list[IncomingRequest]:
+        self.clock.advance(timedelta(seconds=self.seconds_per_listing))
+        return super().list_incoming()
 
 
 class ListingFailingOutboxStore(OutboxStore):

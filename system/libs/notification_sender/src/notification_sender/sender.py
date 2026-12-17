@@ -2,21 +2,19 @@
 
 A notification gets an id when it is made. Sending it posts it to the desktop through the latchkey gateway's
 ``minds-api-proxy``, as each sender did before, and at the same time hands its inbox copy to the notification outbox
-service, which delivers it to the connector's inbox and retries. It counts as sent when either took it.
+service, which delivers it to the workspace's inbox app and retries. It counts as sent when either took it.
 
 Stdlib-only: the notify skill imports it under a bare ``python3`` with no venv.
 """
 
 import http.client
 import json
-import logging
 import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from enum import StrEnum
 from typing import Final, NamedTuple
 
 from notification_sender.limits import (
@@ -48,9 +46,6 @@ _DESKTOP_DETAIL_LENGTH: Final = 200
 _UNSENDABLE_REQUEST_REASON: Final = (
     "the request could not be sent (a header or the URL is malformed)"
 )
-
-# With no handler configured (the notify skill's bare python3), a warning goes to stderr.
-_logger = logging.getLogger(__name__)
 
 
 class HttpClient:
@@ -96,21 +91,12 @@ class HttpClient:
             return None, str(exc)
 
 
-class NotificationKind(StrEnum):
-    """The inbox's two kinds: everything a sender sends is an agent message, except the chat app's filed permission
-    requests."""
-
-    AGENT_MESSAGE = "agent_message"
-    PERMISSION_REQUEST = "permission_request"
-
-
 class InvalidNotificationError(ValueError):
-    """A notification that must not be sent: an empty message, an id the connector would refuse, or the wrong kind
-    for the call."""
+    """A notification that must not be sent: an empty message, or an id the inbox would refuse."""
 
 
 class NaiveTimeError(ValueError):
-    """A time without a timezone, which the connector refuses and which could only be guessed at here."""
+    """A time without a timezone, which the inbox refuses and which could only be guessed at here."""
 
 
 def _utc_rfc3339(moment: datetime) -> str:
@@ -123,7 +109,6 @@ class Notification(NamedTuple):
     """One notification, as made by its sender. ``watched_by`` names the pages watching its chat when it was sent."""
 
     notification_id: str
-    kind: NotificationKind
     chat_id: str
     title: str
     message: str
@@ -132,10 +117,10 @@ class Notification(NamedTuple):
     watched_by: tuple[str, ...]
 
     def inbox_body(self) -> dict[str, object]:
-        """The body the connector's ``POST /workspace-notifications`` takes, fitted to its limits."""
+        """The body the inbox app's ``POST /api/notifications/v1/entries`` takes, its seven members, fitted to its
+        limits."""
         return {
             "notification_id": self.notification_id,
-            "kind": self.kind.value,
             "chat_id": self.chat_id if is_valid_id(self.chat_id) else "",
             "title": trim_text(self.title, MAX_TITLE_LENGTH),
             "message": trim_text(self.message, MAX_MESSAGE_LENGTH),
@@ -246,18 +231,15 @@ def new_agent_message(
     notification_id: str | None = None,
 ) -> Notification:
     """An agent message sent now, under a fresh id unless the sender gives the one it sent it under before; raises
-    InvalidNotificationError for an empty message or an id the connector would refuse."""
+    InvalidNotificationError for an empty message or an id the inbox would refuse."""
     if not message.strip():
         raise InvalidNotificationError("the message is empty")
     if notification_id is None:
         notification_id = new_message_id()
     elif not is_valid_id(notification_id):
-        raise InvalidNotificationError(
-            "the notification id breaks the connector's id rule"
-        )
+        raise InvalidNotificationError("the notification id breaks the inbox's id rule")
     return Notification(
         notification_id=notification_id,
-        kind=NotificationKind.AGENT_MESSAGE,
         chat_id=chat_id,
         title=(title or "").strip(),
         message=message.strip(),
@@ -311,8 +293,6 @@ def send_notification(
     http: HttpClient,
 ) -> SendResult:
     """Post an agent message to the desktop (when there is a route to it) and hand it to the inbox, at once."""
-    if notification.kind is not NotificationKind.AGENT_MESSAGE:
-        raise InvalidNotificationError("only an agent message is sent to the desktop")
     return _deliver_beside_desktop_post(
         outbox,
         OutboxRoute.NOTIFICATIONS,
@@ -322,21 +302,6 @@ def send_notification(
         desktop_path="/notifications",
         desktop_payload=notification.desktop_body(),
     )
-
-
-def file_permission_request(
-    notification: Notification, *, outbox: OutboxClientInterface
-) -> InboxOutcome:
-    """Hand a filed permission request to the inbox; the desktop has it from the gateway already. A request id that
-    breaks the connector's id rule gets no inbox entry, with a warning."""
-    if notification.kind is not NotificationKind.PERMISSION_REQUEST:
-        raise InvalidNotificationError("only a permission request is filed")
-    if not is_valid_id(notification.notification_id):
-        _logger.warning(
-            "A permission request's id breaks the connector's id rule, so it gets no inbox entry"
-        )
-        return InboxOutcome.NOT_SENT
-    return outbox.deliver(OutboxRoute.NOTIFICATIONS, notification.inbox_body())
 
 
 def report_chat_read(
@@ -357,29 +322,4 @@ def report_chat_read(
         desktop=desktop,
         desktop_path="/notifications/read",
         desktop_payload={},
-    )
-
-
-def report_permission_requests_settled(
-    notification_ids: Sequence[str], *, outbox: OutboxClientInterface
-) -> InboxOutcome | None:
-    """Tell the inbox that these permission requests were settled, as of now, and answer what became of the report;
-    nothing, and None, for no requests. An id that breaks the connector's id rule is dropped with a warning, since
-    the service would refuse the whole batch for it."""
-    valid_ids: list[str] = []
-    for notification_id in notification_ids:
-        if is_valid_id(notification_id):
-            valid_ids.append(notification_id)
-        else:
-            _logger.warning(
-                "A settled permission request's id breaks the connector's id rule, so it is not reported"
-            )
-    if not valid_ids:
-        return None
-    return outbox.deliver(
-        OutboxRoute.SETTLED,
-        {
-            "notification_ids": valid_ids,
-            "reported_at": _utc_rfc3339(datetime.now(UTC)),
-        },
     )

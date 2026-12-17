@@ -89,16 +89,16 @@ def test_list_incoming_answers_the_drop_box_in_the_order_it_was_written_and_leav
 ) -> None:
     drop_box_writer = drop_box_writer_for(tmp_path)
     drop_box_writer.deliver(OutboxRoute.NOTIFICATIONS, {"notification_id": "req-1"})
-    drop_box_writer.deliver(OutboxRoute.SETTLED, {"notification_ids": ["req-1"]})
     drop_box_writer.deliver(OutboxRoute.CHAT_READS, {"chat_id": "chat-9"})
+    drop_box_writer.deliver(OutboxRoute.NOTIFICATIONS, {"notification_id": "req-2"})
     file_names = sorted(path.name for path in (outbox_store.root / "incoming").iterdir())
 
     listed = outbox_store.list_incoming()
 
     assert listed == [
         IncomingRequest(file_name=file_names[0], route=OutboxRoute.NOTIFICATIONS, body={"notification_id": "req-1"}),
-        IncomingRequest(file_name=file_names[1], route=OutboxRoute.SETTLED, body={"notification_ids": ["req-1"]}),
-        IncomingRequest(file_name=file_names[2], route=OutboxRoute.CHAT_READS, body={"chat_id": "chat-9"}),
+        IncomingRequest(file_name=file_names[1], route=OutboxRoute.CHAT_READS, body={"chat_id": "chat-9"}),
+        IncomingRequest(file_name=file_names[2], route=OutboxRoute.NOTIFICATIONS, body={"notification_id": "req-2"}),
     ]
     assert outbox_store.list_incoming() == listed
 
@@ -149,29 +149,6 @@ def test_a_drop_box_file_still_being_written_is_left_for_its_writer(outbox_store
 
     assert outbox_store.list_incoming() == []
     assert partial.exists()
-
-
-def test_the_ledger_reads_back_what_was_written_and_is_empty_before_any_write(outbox_store: OutboxStore) -> None:
-    assert outbox_store.read_ledger() == {}
-    ledger = {"req-a1": _NOON, "req-b2": datetime(2026, 11, 20, 8, 30, 15, 250000, tzinfo=UTC)}
-
-    outbox_store.write_ledger(ledger)
-
-    assert outbox_store.read_ledger() == ledger
-    assert (outbox_store.root / "permission_requests.json").exists()
-
-
-@pytest.mark.parametrize(
-    "text", ["{not json", '["req-a1"]', '{"req-a1": "yesterday"}', '{"req-a1": "2026-12-16T12:00:00"}']
-)
-def test_a_ledger_that_cannot_be_read_as_one_reads_as_empty_with_a_warning(
-    outbox_store: OutboxStore, loguru_records: list[str], text: str
-) -> None:
-    outbox_store.root.mkdir(parents=True)
-    (outbox_store.root / "permission_requests.json").write_text(text)
-
-    assert outbox_store.read_ledger() == {}
-    assert any("WARNING" in record and "permission_requests.json" in record for record in loguru_records)
 
 
 def test_a_write_where_the_outbox_cannot_be_made_raises_the_store_error(outbox_store: OutboxStore) -> None:

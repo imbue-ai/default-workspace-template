@@ -1,4 +1,4 @@
-"""The hand-off of a notification's inbox copy, a chat read or a settled report to the notification outbox service.
+"""The hand-off of a notification's inbox copy or a chat read to the notification outbox service.
 
 The service listens for HTTP on a Unix socket and answers ``{"inbox": "accepted" | "queued" | "not_sent"}``, or 400
 for a body it refuses. When the socket cannot be reached, does not answer in time, or answers anything else, the
@@ -35,7 +35,7 @@ _REFUSED_STATUS: Final = 400
 
 
 class InboxOutcome(StrEnum):
-    """What became of a hand-off: the connector took it during the call, it waits in the outbox, or nothing holds
+    """What became of a hand-off: the inbox app took it during the call, it waits in the outbox, or nothing holds
     it."""
 
     ACCEPTED = "accepted"
@@ -48,7 +48,6 @@ class OutboxRoute(StrEnum):
 
     NOTIFICATIONS = "/notifications"
     CHAT_READS = "/chat-reads"
-    SETTLED = "/permission-requests/settled"
 
 
 class OutboxClientInterface(ABC):
@@ -124,7 +123,8 @@ def _write_atomically(path: Path, data: bytes) -> None:
 
 class SocketOutboxClient(OutboxClientInterface):
     """Hands requests to the outbox service on ``socket_path``, waiting up to ``timeout_seconds`` for its answer
-    (which includes the service's one connector attempt), and falls back to the drop box under ``workspace_root``."""
+    (which includes the service's one attempt to reach the inbox app), and falls back to the drop box under
+    ``workspace_root``."""
 
     def __init__(
         self, socket_path: Path, workspace_root: Path, timeout_seconds: float = 8.0

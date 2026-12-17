@@ -556,7 +556,7 @@ def test_a_notification_is_posted_to_the_studio_feed_and_the_inbox_and_opens_the
     (delivery,) = outbox.deliveries
     assert delivery.route == OutboxRoute.NOTIFICATIONS
     assert delivery.body["notification_id"] == _NOTIFICATION_ID
-    assert delivery.body["kind"] == "agent_message"
+    assert "kind" not in delivery.body
     assert delivery.body["chat_id"] == ""
     assert delivery.body["title"] == "Disk space is low: 3.2 GB left"
     assert delivery.body["destination"] == _SHOW_DISK

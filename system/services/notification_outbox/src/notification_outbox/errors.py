@@ -7,5 +7,5 @@ class OutboxStoreError(NotificationOutboxError, OSError):
 
 
 class InvalidOutboxRequestError(NotificationOutboxError, ValueError):
-    """A request the service will never accept: an id that breaks the connector's id rule, or a field the service
-    reads that is missing or malformed."""
+    """A request the service will never accept: an id that breaks the inbox's id rule, or a field the service reads
+    that is missing or malformed."""

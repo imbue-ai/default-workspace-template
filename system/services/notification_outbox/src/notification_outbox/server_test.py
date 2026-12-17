@@ -8,11 +8,11 @@ import pytest
 from loguru import logger
 
 from notification_outbox.drainer import OutboxDrainer
+from notification_outbox.inbox_client import InboxOperation
 from notification_outbox.server import build_server
 from notification_outbox.store import OutboxStore
 from notification_outbox.testing import FakeClock
-from notification_outbox.testing import FakeConnector
-from notification_outbox.testing import TEST_RELAY_TOKEN
+from notification_outbox.testing import FakeInbox
 from notification_outbox.testing import add_body
 from notification_outbox.testing import post_to_outbox_socket
 from notification_outbox.testing import served_on_a_thread
@@ -21,16 +21,15 @@ from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OUTBOX_DIR
 from notification_sender.outbox_client import OutboxRoute
 from notification_sender.outbox_client import SocketOutboxClient
-from notification_sender.sender import NotificationKind
 
 
 def _encoded_add_body(notification_id: str, fake_clock: FakeClock) -> bytes:
-    body = add_body(notification_id, NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now())
+    body = add_body(notification_id, chat_id="chat-5f1c", sent_at=fake_clock.now())
     return json.dumps(body).encode("utf-8")
 
 
-def test_a_notification_the_connector_takes_is_answered_accepted(
-    served_socket_path: Path, fake_connector: FakeConnector, fake_clock: FakeClock
+def test_a_notification_the_inbox_app_takes_is_answered_accepted(
+    served_socket_path: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
 ) -> None:
     notification_id = f"n-{uuid4().hex}"
 
@@ -40,38 +39,25 @@ def test_a_notification_the_connector_takes_is_answered_accepted(
 
     assert answer.status == 200
     assert json.loads(answer.body) == {"inbox": "accepted"}
-    assert [(call.path, call.body["notification_id"], call.relay_token) for call in fake_connector.calls] == [
-        ("/workspace-notifications", notification_id, TEST_RELAY_TOKEN)
+    assert [(call.operation, call.body["notification_id"]) for call in fake_inbox.calls] == [
+        (InboxOperation.ENTRIES, notification_id)
     ]
 
 
 def test_the_librarys_client_is_answered_accepted_on_every_route(
-    served_socket_path: Path, workspace_root: Path, fake_connector: FakeConnector, fake_clock: FakeClock
+    served_socket_path: Path, workspace_root: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
 ) -> None:
     client = SocketOutboxClient(served_socket_path, workspace_root)
     sent_at = fake_clock.now()
-    message_id, request_id = f"n-{uuid4().hex}", f"p-{uuid4().hex}"
+    message_id = f"n-{uuid4().hex}"
 
     outcomes = [
-        client.deliver(
-            OutboxRoute.NOTIFICATIONS,
-            add_body(message_id, NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=sent_at),
-        ),
+        client.deliver(OutboxRoute.NOTIFICATIONS, add_body(message_id, chat_id="chat-5f1c", sent_at=sent_at)),
         client.deliver(OutboxRoute.CHAT_READS, {"chat_id": "chat-5f1c", "looked_at": sent_at.isoformat()}),
-        client.deliver(
-            OutboxRoute.NOTIFICATIONS,
-            add_body(request_id, NotificationKind.PERMISSION_REQUEST, chat_id="chat-5f1c", sent_at=sent_at),
-        ),
-        client.deliver(OutboxRoute.SETTLED, {"notification_ids": [request_id], "reported_at": sent_at.isoformat()}),
     ]
 
-    assert outcomes == [InboxOutcome.ACCEPTED] * 4
-    assert fake_connector.paths() == [
-        "/workspace-notifications",
-        "/workspace-notifications/chat-read",
-        "/workspace-notifications",
-        f"/workspace-notifications/{request_id}/viewed",
-    ]
+    assert outcomes == [InboxOutcome.ACCEPTED] * 2
+    assert fake_inbox.operations() == [InboxOperation.ENTRIES, InboxOperation.CHAT_READS]
     assert not (workspace_root / OUTBOX_DIR / INCOMING_DIR_NAME).exists()
 
 
@@ -100,13 +86,13 @@ def test_each_answered_request_is_logged_through_loguru_with_its_route_and_statu
     ],
 )
 def test_a_body_that_is_not_a_json_object_is_refused_and_nothing_is_queued(
-    served_socket_path: Path, outbox_store: OutboxStore, fake_connector: FakeConnector, body: bytes
+    served_socket_path: Path, outbox_store: OutboxStore, fake_inbox: FakeInbox, body: bytes
 ) -> None:
     answer = post_to_outbox_socket(served_socket_path, "/notifications", body)
 
     assert answer.status == 400
     assert outbox_store.list_pending() == []
-    assert fake_connector.calls == []
+    assert fake_inbox.calls == []
 
 
 @pytest.mark.parametrize(
@@ -120,7 +106,7 @@ def test_a_body_that_is_not_a_json_object_is_refused_and_nothing_is_queued(
 def test_a_body_whose_declared_length_cannot_be_read_is_refused_and_nothing_is_queued(
     served_socket_path: Path,
     outbox_store: OutboxStore,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
     declared_length: str,
 ) -> None:
@@ -133,14 +119,23 @@ def test_a_body_whose_declared_length_cannot_be_read_is_refused_and_nothing_is_q
 
     assert answer.status == 400
     assert outbox_store.list_pending() == []
-    assert fake_connector.calls == []
+    assert fake_inbox.calls == []
 
 
-@pytest.mark.parametrize("path", ["/other", "/notifications/extra", "/notifications?kind=agent_message"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/other",
+        "/notifications/extra",
+        "/notifications?kind=agent_message",
+        # Breaks: a sender still reports settled permission requests, which nothing holds any more.
+        "/permission-requests/settled",
+    ],
+)
 def test_a_path_that_is_no_route_is_not_found_and_nothing_is_queued(
     served_socket_path: Path,
     outbox_store: OutboxStore,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
     path: str,
 ) -> None:
@@ -148,7 +143,7 @@ def test_a_path_that_is_no_route_is_not_found_and_nothing_is_queued(
 
     assert answer.status == 404
     assert outbox_store.list_pending() == []
-    assert fake_connector.calls == []
+    assert fake_inbox.calls == []
 
 
 def test_a_path_that_is_no_route_is_answered_after_its_whole_body_is_read(served_socket_path: Path) -> None:
@@ -164,7 +159,7 @@ def test_a_path_that_is_no_route_is_answered_after_its_whole_body_is_read(served
 @pytest.mark.parametrize(
     "replaced_fields",
     [
-        pytest.param({"notification_id": "../../.secrets/share.env"}, id="an id that breaks the id rule"),
+        pytest.param({"notification_id": "../../pending/n-4b0e7f"}, id="an id that breaks the id rule"),
         pytest.param({"chat_id": "chat 5f1c"}, id="a chat id that breaks the id rule"),
         pytest.param({"sent_at": "yesterday"}, id="a malformed time"),
     ],
@@ -172,12 +167,12 @@ def test_a_path_that_is_no_route_is_answered_after_its_whole_body_is_read(served
 def test_a_request_the_service_would_never_accept_is_refused_and_nothing_is_queued(
     served_socket_path: Path,
     outbox_store: OutboxStore,
-    fake_connector: FakeConnector,
+    fake_inbox: FakeInbox,
     fake_clock: FakeClock,
     loguru_records: list[str],
     replaced_fields: dict[str, str],
 ) -> None:
-    body = add_body(f"n-{uuid4().hex}", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now())
+    body = add_body(f"n-{uuid4().hex}", chat_id="chat-5f1c", sent_at=fake_clock.now())
 
     answer = post_to_outbox_socket(
         served_socket_path, "/notifications", json.dumps({**body, **replaced_fields}).encode("utf-8")
@@ -185,14 +180,14 @@ def test_a_request_the_service_would_never_accept_is_refused_and_nothing_is_queu
 
     assert answer.status == 400
     assert outbox_store.list_pending() == []
-    assert fake_connector.calls == []
+    assert fake_inbox.calls == []
     assert any(record.startswith("WARNING Refused a /notifications request") for record in loguru_records)
 
 
 def test_a_request_whose_ingest_fails_unexpectedly_is_answered_500_and_the_next_is_served(
-    served_socket_path: Path, fake_connector: FakeConnector, fake_clock: FakeClock, loguru_records: list[str]
+    served_socket_path: Path, fake_inbox: FakeInbox, fake_clock: FakeClock, loguru_records: list[str]
 ) -> None:
-    fake_connector.error_for_next_request = RuntimeError("the connector client broke")
+    fake_inbox.error_for_next_request = RuntimeError("the inbox client broke")
 
     failed = post_to_outbox_socket(served_socket_path, "/notifications", _encoded_add_body("n-4b0e7f", fake_clock))
     served = post_to_outbox_socket(served_socket_path, "/notifications", _encoded_add_body("n-9c21d3", fake_clock))
@@ -226,9 +221,9 @@ def test_a_sender_that_stalls_mid_body_is_let_go_and_the_next_is_served(
 
 
 def test_a_sender_that_gave_up_before_the_answer_is_logged_and_the_next_is_served(
-    served_socket_path: Path, workspace_root: Path, fake_connector: FakeConnector, fake_clock: FakeClock
+    served_socket_path: Path, workspace_root: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
 ) -> None:
-    fake_connector.held_path = "/workspace-notifications"
+    fake_inbox.held_operation = InboxOperation.ENTRIES
     gone_answered = threading.Event()
     sink_id = logger.add(
         lambda message: gone_answered.set() if "its sender had gone" in message.record["message"] else None,
@@ -236,9 +231,9 @@ def test_a_sender_that_gave_up_before_the_answer_is_logged_and_the_next_is_serve
     )
     impatient_client = SocketOutboxClient(served_socket_path, workspace_root, timeout_seconds=0.2)
     try:
-        body = add_body("n-71ea05", NotificationKind.AGENT_MESSAGE, chat_id="chat-5f1c", sent_at=fake_clock.now())
+        body = add_body("n-71ea05", chat_id="chat-5f1c", sent_at=fake_clock.now())
         outcome = impatient_client.deliver(OutboxRoute.NOTIFICATIONS, body)
-        fake_connector.release()
+        fake_inbox.release()
         is_gone_answered = gone_answered.wait(timeout=5)
     finally:
         logger.remove(sink_id)
@@ -247,3 +242,19 @@ def test_a_sender_that_gave_up_before_the_answer_is_logged_and_the_next_is_serve
     assert outcome is InboxOutcome.QUEUED
     assert is_gone_answered
     assert (served.status, json.loads(served.body)) == (200, {"inbox": "accepted"})
+
+
+def test_an_add_without_a_title_is_posted_with_the_members_it_has_and_the_next_request_is_served(
+    served_socket_path: Path, fake_inbox: FakeInbox, fake_clock: FakeClock
+) -> None:
+    # Breaks: a script's add that leaves out a member crashes its ingest, which the inbox app would refuse instead.
+    body = add_body("n-61c0d2", chat_id="chat-5f1c", sent_at=fake_clock.now())
+    del body["title"]
+
+    answer = post_to_outbox_socket(served_socket_path, "/notifications", json.dumps(body).encode("utf-8"))
+    served = post_to_outbox_socket(served_socket_path, "/notifications", _encoded_add_body("n-0b7e44", fake_clock))
+
+    assert (answer.status, json.loads(answer.body)) == (200, {"inbox": "accepted"})
+    assert (served.status, json.loads(served.body)) == (200, {"inbox": "accepted"})
+    assert [call.body["notification_id"] for call in fake_inbox.calls] == ["n-61c0d2", "n-0b7e44"]
+    assert fake_inbox.calls[0].body == body

@@ -1,5 +1,5 @@
-"""The outbox service's socket: HTTP on a Unix socket, where a sender hands over a notification's inbox copy, a chat
-read or a settled report, and is answered what became of it."""
+"""The outbox service's socket: HTTP on a Unix socket, where a sender hands over a notification's inbox copy or a chat
+read, and is answered what became of it."""
 
 import json
 import socketserver
@@ -17,7 +17,7 @@ from notification_outbox.errors import InvalidOutboxRequestError
 from notification_sender.outbox_client import OutboxRoute
 
 _ROUTE_BY_PATH: Final[Mapping[str, OutboxRoute]] = {route.value: route for route in OutboxRoute}
-# Far above the largest body the connector accepts, and small enough that no writer to the socket can exhaust memory.
+# Far above the largest body the inbox app accepts, and small enough that no writer to the socket can exhaust memory.
 _MAX_BODY_BYTES: Final[int] = 1024 * 1024
 # Longer than the 8 seconds a sender waits for its answer, so only a sender that already gave up is cut off.
 _READ_TIMEOUT_SECONDS: Final[float] = 10.0

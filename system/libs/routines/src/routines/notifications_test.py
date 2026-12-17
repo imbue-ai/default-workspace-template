@@ -59,7 +59,7 @@ def test_the_inbox_gets_the_same_notification_as_an_agent_message_with_no_chat(h
     assert delivery.route == OutboxRoute.NOTIFICATIONS
     assert http_server.requests[0].body is not None
     assert delivery.body["notification_id"] == http_server.requests[0].body["notification_id"]
-    assert delivery.body["kind"] == "agent_message"
+    assert "kind" not in delivery.body
     assert delivery.body["chat_id"] == ""
     assert delivery.body["title"] == "Morning digest"
     assert delivery.body["message"] == "Needs you."
