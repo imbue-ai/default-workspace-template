@@ -16549,6 +16549,30 @@ def test_a_worker_whose_stop_fails_after_a_recurrence_is_logged_and_the_rest_of_
     assert chat.pointer_store.read().chats[_DIGEST_KEY].in_flight is None
 
 
+def test_a_worker_stopped_after_a_recurrence_has_its_background_commands_ended_and_kept_for_it_to_be_told_of(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A runner left running would report its command's end into the stopped worker, which would start it again."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    reader = BackgroundTaskReader(root=tmp_path / "background_tasks")
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr, kept_recurrences=0, background_tasks=reader)
+    worker_id, worker = _seed_worker(chat.manager, chat.chat_id)
+    try:
+        with stand_in_runner() as runner:
+            markers.write_marker(
+                reader.root, worker_id, runner_task("wait", "2026-12-16T19:30:00+00:00", pid=runner.process.pid)
+            )
+
+            _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+            _wait_until_logged(mngr, f"stop {worker}")
+
+            assert runner.process.wait(timeout=5) == -signal.SIGTERM
+            assert runner.has_command_exited(5)
+    finally:
+        chat.manager.stop()
+    assert [ended.id for ended in reader.claim_unreported_runner_ends(ChatId(worker_id))] == ["wait"]
+
+
 class _TranscriptsWithPendingRequests(MutableModel):
     """The handoff capabilities' watcher, standing in for the app state's: building an agent's watcher folds the
     permission requests its transcript leaves pending, as the app state's fold of a new watcher's backlog does.
