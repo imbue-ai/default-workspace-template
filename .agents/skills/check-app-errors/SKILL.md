@@ -77,8 +77,8 @@ unreadable). The other parts' results above it still stand. A wrong
   `CRITICAL`, `FATAL` or `Fatal` anywhere, and lower-case `error`, `fatal`
   or `critical` where it names a level or leads a message (`error:`,
   `[error]`, `level=error`); soft lines match failure words such as `failed`,
-  `permission denied` and `falling back`, in any case (so not a zero count
-  such as `"failed": 0` or `failed=0`). A traceback is one
+  `permission denied` and `falling back`, in any case, but not as a zero
+  count such as `"failed": 0` or `failed=0`. A traceback is one
   entry at its first line, named by the exception that ends it; read the
   frames above that exception with `sed -n '<line>,+40p' <log>`, the end of a
   log with `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it
