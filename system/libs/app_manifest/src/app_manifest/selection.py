@@ -85,6 +85,9 @@ _SKILLS_DIRECTORY: Final[str] = ".agents/skills"
 _PYTHON_PROJECT_FILE: Final[str] = "pyproject.toml"
 # Agent prose, which only the always-run prose checks and the apps referencing it read.
 _AGENT_PROSE_DIRECTORY: Final[str] = ".agents"
+# Outside the apps, the code whose browser tests load the shell's real build: the UI sketch frame's
+# (``agents_shared.testing.opened_frame_page``, which the frame's own tests and build-app's use).
+_SHELL_BUILD_BROWSER_TEST_DIRECTORIES: Final[tuple[str, ...]] = (".agents/shared/scripts", ".agents/skills/build-app")
 
 # Root files every root-collected test reads: the pytest and workspace configuration.
 _ROOT_CONFIG_FILES: Final[frozenset[str]] = frozenset({"pyproject.toml", "conftest.py"})
@@ -1130,10 +1133,10 @@ def _browser_run_reasons(
     a run of an own-root suite with an npm package beneath it that includes its browser-marked
     tests, or one of its files named on their own (those tests skip, rather than fail, when the
     bundles are missing). When the tree lacks the shell's built modules or page kit, as a fresh
-    worktree does, also every root-collected run of an app, every run of a user-built app (a
-    user package under ``system/apps``), and the full root suite: an app's pages load those
-    files, so a browser test of its real right-click menu or page kit needs them built
-    (``app_manifest.testing.serving_built_shell_modules``)."""
+    worktree does, also every root-collected run of an app or of the UI sketch frame's code, every
+    run of a user-built app (a user package under ``system/apps``), and the full root suite: those
+    pages load those files, so a browser test of a real right-click menu or page kit needs them
+    built (``app_manifest.testing.serving_built_shell_modules``)."""
     runs_browser = [
         request
         for request in requests
@@ -1148,13 +1151,19 @@ def _browser_run_reasons(
         for member in layout.user_package_members
         if is_path_covered_by(_APPS_DIRECTORY, member.directory)
     }
-    app_runs = [
+    shell_build_runs = [
         request
         for request in requests
-        if (request.root == ROOT_DIRECTORY and is_path_covered_by(_APPS_DIRECTORY, request.group))
+        if (
+            request.root == ROOT_DIRECTORY
+            and any(
+                is_path_covered_by(directory, request.group)
+                for directory in (_APPS_DIRECTORY, *_SHELL_BUILD_BROWSER_TEST_DIRECTORIES)
+            )
+        )
         or request.root in user_app_directories
     ]
-    return tuple(dict.fromkeys((*_unique_reasons([*runs_browser, *app_runs]), *full_root_reasons)))
+    return tuple(dict.fromkeys((*_unique_reasons([*runs_browser, *shell_build_runs]), *full_root_reasons)))
 
 
 def select_tests(
