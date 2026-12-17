@@ -15,6 +15,7 @@ lands in.
 """
 
 import configparser
+import posixpath
 import re
 import shlex
 import tomllib
@@ -157,6 +158,16 @@ def _command_words(command: str, is_shell_script: bool) -> list[str]:
     return expanded
 
 
+@pure
+def _repo_path_of_word(word: str) -> str | None:
+    """The repo-relative path a program command's word names (``./a/../b`` as ``b``), or None for an
+    option, an absolute path, or one that leaves the repo."""
+    if word.startswith(("-", "/")):
+        return None
+    path = posixpath.normpath(word)
+    return None if path.split("/")[0] in (".", "..") else path
+
+
 def _program_code(
     repo_root: Path, commands: Sequence[str], python_packages: Sequence[PythonMember]
 ) -> tuple[str, ...]:
@@ -173,8 +184,10 @@ def _program_code(
                 directory = directory_by_script.get(script.group("script"))
                 if directory is not None:
                     code.append(directory)
-            elif not word.startswith(("-", "/")) and (repo_root / word).is_file():
-                code.append(_owning_directory(package_directories, word) or word)
+            else:
+                path = _repo_path_of_word(word)
+                if path is not None and (repo_root / path).is_file():
+                    code.append(_owning_directory(package_directories, path) or path)
     return tuple(dict.fromkeys(code))
 
 

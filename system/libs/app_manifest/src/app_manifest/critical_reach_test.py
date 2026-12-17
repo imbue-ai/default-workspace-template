@@ -188,13 +188,14 @@ def test_an_app_is_reached_through_the_code_its_program_runs_from_elsewhere(work
 
 def test_an_app_is_reached_through_the_code_a_shell_script_in_its_program_runs(workspace: Path) -> None:
     """app-install writes a user app's program as one ``bash -c`` script chaining its setup steps
-    and its server, so what that script runs reaches the app as its command's own words do."""
+    and its server, so what that script runs reaches the app as its command's own words do, a
+    file named through ``./`` as itself."""
     write_app_manifest(workspace, "board", _critical_manifest("board"), is_icon_written=True)
     write_repo_file(
         workspace,
         "system/supervisord.conf.d/board.conf",
         "[program:board]\ncommand=python3 system/scripts/wrap.py board bash -c "
-        '"python3 system/scripts/link.py ensure && exec .venv/bin/pty-serve --port 2"\n',
+        '"python3 ./system/scripts/link.py ensure && exec .venv/bin/pty-serve --port 2"\n',
     )
     write_repo_file(workspace, "system/scripts/link.py", "")
 
