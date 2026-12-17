@@ -246,7 +246,9 @@ def test_a_workers_task_logs_are_found_through_the_work_dir_the_installed_mngr_l
         host_dir, "update-self", "claude/common_transcript", work_dir=str(worktree)
     )
     mngr_binary = _use_installed_mngr(host_dir, tmp_path, monkeypatch)
-    collector = Collector(mngr_binary=mngr_binary, workspace_dir=str(tmp_path / "workspace"))
+    collector = Collector(
+        mngr_binary=mngr_binary, workspace_dir=str(tmp_path / "workspace")
+    )
 
     members, dropped = collector.collect_task_log_members(60.0)
 
