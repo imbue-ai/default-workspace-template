@@ -25,7 +25,7 @@ export const RETRY_DELAY_MS = 30_000;
 const ACTION_BY_NAME: Record<SuggestionAction, SuggestionAction> = {
   new_chat_coach: "new_chat_coach",
   phone_access: "phone_access",
-  build_app_coach: "build_app_coach",
+  build_app_request: "build_app_request",
   connect_data_request: "connect_data_request",
 };
 const KNOWN_ACTIONS: ReadonlyMap<string, SuggestionAction> = new Map(Object.entries(ACTION_BY_NAME));

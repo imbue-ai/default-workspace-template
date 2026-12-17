@@ -2629,6 +2629,7 @@ class FakeHandoffWorkspace(MutableModel):
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
             recurrence=spec.recurrence,
+            work_dir=spec.work_dir,
         )
 
     def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:

@@ -1,3 +1,4 @@
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -78,7 +79,7 @@ _PROVIDER_ACTIVITY = ProviderActivityReport(
     credential_kind=ProviderCredentialKind.API_KEY,
 )
 _FIRST_CHAT_SUGGESTION = FirstChatSuggestionReport(
-    suggestion_id=FirstChatSuggestionId("start-features"), client_id=_CLIENT, is_owner=True
+    suggestion_id=FirstChatSuggestionId("start-learn"), client_id=_CLIENT, is_owner=True
 )
 
 
@@ -268,6 +269,23 @@ def test_a_shell_that_cannot_be_reached_raises_unreachable(loopback_shell: Loopb
         client.connected_clients()
 
 
+def test_an_op_waits_out_the_op_timeout_while_a_read_gives_up_at_the_request_timeout(silent_shell_url: str) -> None:
+    client = ShellLayoutClient(
+        shell_url=silent_shell_url, requester=_REQUESTER, timeout_seconds=0.1, op_timeout_seconds=0.5
+    )
+
+    read_started_at = time.monotonic()
+    with pytest.raises(ShellUnreachableError, match="timed out"):
+        client.desktops()
+    read_elapsed = time.monotonic() - read_started_at
+    op_started_at = time.monotonic()
+    with pytest.raises(ShellUnreachableError, match="timed out"):
+        client.show(_SHOW)
+    op_elapsed = time.monotonic() - op_started_at
+
+    assert read_elapsed < 0.5 <= op_elapsed
+
+
 def test_a_shell_url_without_a_scheme_raises_unreachable() -> None:
     with pytest.raises(ShellUnreachableError, match="unknown url type"):
         _client("").show(_SHOW)
@@ -417,7 +435,7 @@ def test_a_first_chat_pick_is_posted_to_the_shells_first_chat_activity_route(loo
     assert loopback_shell.posted == [
         (
             FIRST_CHAT_ACTIVITY_ROUTE,
-            {"suggestion_id": "start-features", "client_id": str(_CLIENT), "is_owner": True},
+            {"suggestion_id": "start-learn", "client_id": str(_CLIENT), "is_owner": True},
         )
     ]
 

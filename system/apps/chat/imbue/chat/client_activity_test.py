@@ -115,12 +115,12 @@ def test_an_account_index_that_cannot_be_read_skips_the_report_and_raises_nothin
 def test_a_first_chat_pick_is_reported_by_its_id_with_the_client_when_it_is_usable() -> None:
     shell = FakeShell()
 
-    report_first_chat_suggestion(shell, FirstChatSuggestionId("start-ideas"), "client-1", is_owner=True)
+    report_first_chat_suggestion(shell, FirstChatSuggestionId("start-showcase"), "client-1", is_owner=True)
     wait_until_true(lambda: len(shell.first_chat_suggestions) == 1, 5.0, "the first report")
     report_first_chat_suggestion(shell, FirstChatSuggestionId("idea-2"), "", is_owner=False)
     wait_until_true(lambda: len(shell.first_chat_suggestions) == 2, 5.0, "the second report")
 
     assert [report.model_dump(mode="json") for report in shell.first_chat_suggestions] == [
-        {"suggestion_id": "start-ideas", "client_id": "client-1", "is_owner": True},
+        {"suggestion_id": "start-showcase", "client_id": "client-1", "is_owner": True},
         {"suggestion_id": "idea-2", "client_id": None, "is_owner": False},
     ]

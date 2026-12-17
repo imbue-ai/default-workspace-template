@@ -69,6 +69,7 @@ def test_derive_recreate_labels_carries_what_an_app_finds_its_chat_by_and_nothin
             "assist": "true",
             "update_dispatch_attempt": "a-7f3e",
             "lead_agent": "agent-9c1d2e3f",
+            "lead_agent_id": "agent-4b7e0a91",
             "runtime_dir": "data/.tasks/launch-task/digest",
             "archived_at": "2026-11-30T18:04:11+00:00",
         },

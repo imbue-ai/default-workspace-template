@@ -86,6 +86,12 @@ observed = {
     "has_openai_api_key": "OPENAI_API_KEY" in os.environ,
     "has_codex_api_key": "CODEX_API_KEY" in os.environ,
     "cwd": os.getcwd(),
+    "cwd_entries": sorted(os.listdir(".")),
+    "instructions": [
+        open(json.loads(word.partition("=")[2])).read()
+        for word in sys.argv[1:]
+        if word.startswith("model_instructions_file=")
+    ],
     "stdin": sys.stdin.read(),
 }
 for event in (
@@ -654,11 +660,14 @@ def test_complete_runs_codex_on_the_default_openai_account(
     assert observed["codex_home"] == str(root / "o1")
     assert observed["has_openai_api_key"] is False
     assert observed["has_codex_api_key"] is False
-    assert observed["stdin"] == "Answer briefly.\n\nhello"
+    assert observed["stdin"] == "hello"
+    assert observed["instructions"] == ["Answer briefly."]
     argv = observed["argv"]
     assert argv[-2:] == ["--json", "-"]
     assert argv[argv.index("--sandbox") + 1] == "read-only"
+    assert "features.shell_tool=false" in argv
     assert Path(observed["cwd"]).resolve() != Path.cwd().resolve()
+    assert observed["cwd_entries"] == []
     assert result.provider is AIProvider.OPENAI
     assert result.account_id == "o1"
     assert result.billing is AIBilling.SUBSCRIPTION

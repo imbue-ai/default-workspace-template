@@ -38,6 +38,9 @@ export const SHOWCASE_TAGS = [
 
 export type ShowcaseTag = (typeof SHOWCASE_TAGS)[number];
 
+/** What a Showcase entry's repository publishes: one app (an ``app.toml`` at its root) or a whole workspace. */
+export type ShowcaseAppKind = "app" | "template";
+
 export interface ShowcaseImage {
   /** The screenshot, relative to ``SHOWCASE_MEDIA_BASE``. */
   file: string;
@@ -50,8 +53,10 @@ export interface ShowcaseApp {
   title: string;
   /** Who made it. */
   author: string;
-  /** The template repository it is published from; "" while it is not published yet. */
+  /** The repository it is published from; "" while it is not published yet. */
   repositoryUrl: string;
+  /** Whether that repository is a published app or a template, which decides the skill "Add to my workspace" runs. */
+  kind: ShowcaseAppKind;
   /** The one-line description, 80 characters at most: the card's text. */
   summary: string;
   /** The slightly longer description: the pop-over's lead. */
@@ -97,6 +102,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "To-do",
     author: "Lauren",
     repositoryUrl: "https://github.com/lauren-dash/todo-template",
+    kind: "template",
     summary: "A simple to-do app that gathers your tasks and does some of them for you.",
     description:
       "A simple, intuitive to-do app that pulls in tasks from other apps, completes tasks for you via an agent, and is endlessly customizable.",
@@ -130,6 +136,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Studio Town",
     author: "Ming",
     repositoryUrl: "https://github.com/mangonomnom/studio-town",
+    kind: "template",
     summary: "A hand-drawn town where each of your apps becomes a little building.",
     description:
       "A charming hand-drawn town that turns each of your apps into a building, nudges you about the ones you've forgotten, and has a tiny you to talk to.",
@@ -167,6 +174,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Apartment Hunt",
     author: "Gabriel",
     repositoryUrl: "https://github.com/gnguralnick/apartment-hunt",
+    kind: "app",
     summary: "A smart apartment finder that ranks every listing in town on one map.",
     description:
       "A smart apartment finder that pulls in listings from every site in town, scores them against what you care about, and pins them all on one map.",
@@ -204,6 +212,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Todoom",
     author: "Lauren",
     repositoryUrl: "https://github.com/lauren-dash/todoom",
+    kind: "template",
     summary: "All your doom in one place: every ask from every app, in one to-do list.",
     description:
       "All your doom in one place: a to-do list that digs up everything anyone has asked of you in texts, email, Slack, Notion, Docs and WhatsApp, and stacks it into one list.",
@@ -234,6 +243,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Talk to Write",
     author: "Kanjun",
     repositoryUrl: "https://github.com/kanjun/talk-to-write",
+    kind: "app",
     summary: "A thoughtful writing space where you talk through ideas and get edits back.",
     description:
       "A thoughtful writing space where you talk through your ideas, get questions and close readings back, and accept suggested edits one by one.",
@@ -265,8 +275,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
   {
     slug: "zenbox",
     title: "Zenbox",
-    author: "pseay",
+    author: "Preston",
     repositoryUrl: "https://github.com/imbue-ai/zenbox-mind-template",
+    kind: "template",
     summary: "A calm 3D garden that turns your unread Slack messages into plants.",
     description:
       "A calm 3D garden that turns your unread Slack messages into plants, shows at a glance what's been waiting, and never marks anything as read.",
@@ -300,6 +311,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "People CRM",
     author: "Matt",
     repositoryUrl: "https://github.com/matthewboulos/people-crm",
+    kind: "template",
     summary: "A simple people tracker that ranks everyone by how close you really are.",
     description:
       "A simple people tracker that reads your calendar and email, ranks everyone by how close you really are, and keeps your full history one click away.",
@@ -333,6 +345,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Alive Maps",
     author: "Maja",
     repositoryUrl: "https://github.com/majawilbrink/alive-maps",
+    kind: "template",
     summary: "A walking planner that finds routes past parks, views and street life.",
     description:
       "A walking planner that finds routes past parks, views and street life, fits them to the time you have, and sends them to your walking app.",
@@ -366,6 +379,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Personal CRM",
     author: "Kanjun",
     repositoryUrl: "https://github.com/kanjun/personal-crm",
+    kind: "template",
     summary: "A living address book that writes a profile of everyone you know.",
     description:
       "A living address book that reads your email, calendar and texts, writes a profile of everyone you know, and links every detail to its source.",
@@ -403,6 +417,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Contract Tracker",
     author: "Nick",
     repositoryUrl: "https://github.com/nicholasgjokaj-star/contract-tracker",
+    kind: "app",
     summary: "A tidy contract register that reads each agreement and pulls out the terms.",
     description:
       "A tidy contract register that reads each agreement for you, pulls out the key dates, values and terms, and keeps everything searchable.",
@@ -436,6 +451,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "What's Next",
     author: "Jean",
     repositoryUrl: "https://github.com/jean-imbue/whats-next",
+    kind: "template",
     summary: "A focused to-do app that shows you one thing at a time.",
     description:
       "A focused to-do app that gathers tasks from Slack, meetings, docs and your calendar, shows you one thing at a time, and breaks big ones into steps.",
@@ -469,6 +485,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Relay",
     author: "Rose",
     repositoryUrl: "https://github.com/roseshannon/relay",
+    kind: "template",
     summary: "A keyboard-first inbox for Gmail and Slack that drafts replies in your voice.",
     description:
       "A keyboard-first inbox that brings Gmail and Slack into one list, sorts it with rules you write in plain English, and drafts replies in your own voice.",
@@ -502,6 +519,7 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
     title: "Magic Deckbuilder",
     author: "Bowei",
     repositoryUrl: "https://github.com/boweiliu/magic-deckbuilder",
+    kind: "template",
     summary: "A quick deck list for Magic that finds any card as you type.",
     description:
       "A quick, hands-on deck list for Magic: The Gathering that brings up every card ever printed as you type, tags cards when you drag them onto a category, and keeps each deck as plain text.",
@@ -537,8 +555,9 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
   {
     slug: "orchard",
     title: "Orchard",
-    author: "Imbue",
+    author: "Ming",
     repositoryUrl: "https://github.com/imbue-ai/orchard-mind-template",
+    kind: "template",
     summary: "A simple outreach board that sends your emails and knows when they're opened.",
     description:
       "A simple cold-outreach board that tracks every candidate, sends templated emails from your own Gmail, and tells you the moment someone opens one.",
@@ -564,6 +583,118 @@ export const SHOWCASE_APPS: readonly ShowcaseApp[] = [
       {
         file: "apps/14-orchard/images/3-knows-when-they-open.png",
         caption: "Send from the app and see the moment they open it",
+      },
+    ],
+  },
+  {
+    slug: "margin",
+    title: "Margin",
+    author: "Rose",
+    repositoryUrl: "https://github.com/roseshannon/margin",
+    kind: "template",
+    summary: "A simple back office for freelancers that turns tracked hours into invoices.",
+    description:
+      "Time tracking, clients, contracts and monthly invoices for freelancers in one window: start a timer as you work, keep each client's rate and weekly cap straight, and on the first of the month get a correct invoice and its email ready to send.",
+    bullets: [
+      "Start a timer and watch your week fill in",
+      "Each contract's rate and weekly hour cap, kept straight",
+      "Invoices made from your hours on the first of the month",
+      "Describe a contract in plain words and it fills the form",
+    ],
+    tags: ["Work", "Finance"],
+    connectsTo: [],
+    cardImage: "apps/15-margin/card.png",
+    video: { file: "apps/15-margin/video.mp4", poster: "apps/15-margin/video-poster.png" },
+    images: [
+      {
+        file: "apps/15-margin/images/1-timer-and-week.png",
+        caption: "A timer running on a contract, and the week's hours filling in beside it",
+      },
+      {
+        file: "apps/15-margin/images/2-rates-and-caps.png",
+        caption: "Every client's contracts with their rate, weekly hour cap, end date and what's unpaid",
+      },
+      {
+        file: "apps/15-margin/images/3-fill-in-for-me.png",
+        caption: "Describe a contract in plain words and Fill in for me fills the form",
+      },
+      {
+        file: "apps/15-margin/images/4-invoice-from-your-hours.png",
+        caption: "November's invoice, made from the tracked hours and ready to send",
+      },
+    ],
+  },
+  {
+    slug: "reel-maker",
+    title: "Reel Maker",
+    author: "Bowei",
+    repositoryUrl: "https://github.com/boweiliu/reel-maker-template",
+    kind: "app",
+    summary: "Turn an app you built into a short vertical reel, script to final cut.",
+    description:
+      "A guided way to make a Reels, TikTok or Shorts video about an app you built: answer a few questions, watch the script play as a storyboard, film your take on your phone, and get the finished reel back ready to share.",
+    bullets: [
+      "Answer a few questions and pick a tone",
+      "Watch your script play as a storyboard",
+      "Film on your phone or webcam, script beside you",
+      "Get a finished reel back, ready to share",
+    ],
+    tags: ["Creativity", "Fun"],
+    connectsTo: ["Camera", "Microphone"],
+    cardImage: "apps/16-reel-maker/card.png",
+    video: { file: "apps/16-reel-maker/video.mp4", poster: "apps/16-reel-maker/video-poster.png" },
+    images: [
+      {
+        file: "apps/16-reel-maker/images/1-studio-guesses-your-answers.png",
+        caption:
+          "The interview: Studio finds your own first prompt and guesses each answer; one click takes the guess",
+      },
+      {
+        file: "apps/16-reel-maker/images/2-script-as-storyboard.png",
+        caption:
+          "The script plays as a phone-shaped storyboard, beat by beat, with captions and the line being said (here its last beat, the end card)",
+      },
+      {
+        file: "apps/16-reel-maker/images/3-check-the-footage.png",
+        caption: "Screen footage Studio filmed of your app on made-up data, to check before filming",
+      },
+      {
+        file: "apps/16-reel-maker/images/4-your-reel-on-your-phone.png",
+        caption: "The finished reel on your phone, ready to save and share",
+      },
+    ],
+  },
+  {
+    slug: "dither",
+    title: "Dither",
+    author: "Rose",
+    repositoryUrl: "https://github.com/roseshannon/dither",
+    kind: "template",
+    summary: "A simple drawing canvas where everything you draw comes out in crisp dots.",
+    description:
+      "An endless black-and-white drawing canvas made for iPad and Apple Pencil: every mark comes out in crisp dots like an old paint program, pressing harder lays down denser ink, and any drawing can switch to glyphs, a grid or new colours.",
+    bullets: [
+      "Press harder with Apple Pencil and the ink gets denser",
+      "Smudge with the blender to soften edges into dot gradients",
+      "Switch a whole drawing to glyphs, a grid or new colours",
+      "Export any drawing as a picture at up to 4x size",
+    ],
+    tags: ["Creativity", "Fun"],
+    connectsTo: ["iPad", "Apple Pencil"],
+    cardImage: "apps/17-dither/card.png",
+    video: { file: "apps/17-dither/video.mp4", poster: "apps/17-dither/video-poster.png" },
+    images: [
+      {
+        file: "apps/17-dither/images/1-draw-in-dots.png",
+        caption: "Every mark comes out as crisp black-and-white dots, shaded by density",
+      },
+      {
+        file: "apps/17-dither/images/2-gallery.png",
+        caption: "A gallery of drawings, each with its own texture and colours",
+      },
+      {
+        file: "apps/17-dither/images/3-change-the-texture.png",
+        caption: "Switch a drawing to glyphs or a grid, or new colours, and it all re-renders",
       },
     ],
   },

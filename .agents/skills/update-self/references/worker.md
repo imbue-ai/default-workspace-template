@@ -61,11 +61,8 @@ is present, and keep the merge base for the later steps, which run in fresh
 shells after the merge has moved it:
 
 ```bash
-# Complete a shallow clone's history (references/worker/older-workspaces.md).
-if [ -f "$(git rev-parse --git-common-dir)/shallow" ]; then
-    git fetch --unshallow upstream
-fi
-git fetch upstream --tags --force
+python3 data/.tasks/update-self/skill-at-target/.agents/skills/update-self/scripts/update_self.py \
+    fetch-upstream
 BASE=$(git merge-base HEAD "$TARGET_REF")
 echo "$BASE" > data/.tasks/update-self/base.txt
 ```

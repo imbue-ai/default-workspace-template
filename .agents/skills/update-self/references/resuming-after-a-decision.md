@@ -49,7 +49,7 @@ SKILL.md Step 4 cycle, not a new pass.
 
    ```bash
    MESSAGE="<their decision>. Then catch up to $(git rev-parse HEAD) per Step 7 of your worker guide, and report done."
-   WORKER_ID=$(sed -n 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
+   WORKER_ID=$(sed -n -e 's/^worker_chat_id: *//p' -e 's/^worker_agent_id: *//p' data/.tasks/update-self/task.md)
    python3 system/scripts/message_chat.py "$WORKER_ID" -m "$MESSAGE"
    ```
 
