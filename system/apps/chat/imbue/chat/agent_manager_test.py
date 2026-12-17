@@ -7080,9 +7080,11 @@ def test_a_finished_turn_stamps_the_chat_as_last_active_even_when_no_page_watche
         manager.stop()
 
 
-def _presence_of(state: PresenceState, sequence: int, is_input: bool = False) -> PresenceReport:
+def _presence_of(
+    state: PresenceState, sequence: int, is_input: bool = False, instance_id: str = "page-1"
+) -> PresenceReport:
     return PresenceReport(
-        instance_id="page-1",
+        instance_id=instance_id,
         client_id="client-1",
         state=state,
         is_focused=state is PresenceState.VISIBLE,
@@ -7120,16 +7122,7 @@ def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_wi
 
         manager.record_presence(chat_id, _presence_of(PresenceState.HIDDEN, 2), OWNER_VIEWER)
         manager.record_presence(
-            chat_id,
-            PresenceReport(
-                instance_id="page-9",
-                client_id="client-9",
-                state=PresenceState.VISIBLE,
-                is_focused=True,
-                is_input=True,
-                sequence=1,
-            ),
-            VISITOR_VIEWER,
+            chat_id, _presence_of(PresenceState.VISIBLE, 1, is_input=True, instance_id="page-9"), VISITOR_VIEWER
         )
         _run_one_turn(manager, state_dir)
         assert manager.unseen_chat_ids(OWNER_VIEWER) == (chat_id,)
