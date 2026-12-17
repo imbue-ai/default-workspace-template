@@ -3,11 +3,10 @@
 What an app, a service or a routine's command writes to its output is read by
 people and by the workspace's error scan: the `check-app-errors` skill, and
 the Caretaker's nightly check, which flags a routine whose successful runs
-keep logging failures. The scan judges each line
-by its wording alone. Word every line so that it says what happened and the
-scan reads it the same way: a line that only looks like a failure sends an
-agent to repair something that works, and a failure worded as anything else is
-never seen.
+keep logging failures. The scan judges each line by its wording alone. Word
+every line so that it says what happened and the scan reads it the same way:
+a line that only looks like a failure sends an agent to repair something that
+works, and a failure worded as anything else is never seen.
 
 ## A failure
 
