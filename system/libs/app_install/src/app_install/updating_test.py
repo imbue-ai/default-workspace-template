@@ -17,6 +17,7 @@ from app_install.operations import add_app
 from app_install.operations import check
 from app_install.operations import uninstall_app
 from app_install.testing import commit_all
+from app_install.testing import leave_new_checkouts_stale
 from app_install.testing import make_published_app_repository
 from app_install.testing import make_workspace_repository
 from app_install.testing import never_bound
@@ -91,6 +92,20 @@ def test_an_update_brings_the_new_version_over_the_workspaces_own_changes(tmp_pa
         "reload_programs",
         "restart_programs ['notes']",
     ]
+
+
+def test_an_update_is_merged_in_a_worktree_whose_index_holds_stale_stat_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace, published = _installed_notes(tmp_path)
+    released = _publish(published, "0.2.0", _notes_py("good morning", 10), "lock of 0.1.0\n")
+    leave_new_checkouts_stale(tmp_path / "stale-checkout-git", monkeypatch)
+
+    outcome = update_app(workspace, "notes", None, False, RecordingRuntime(repo_root=workspace))
+
+    assert outcome.result is UpdateResult.UPDATED
+    assert load_record(workspace, "notes").upstream_commit == released
+    assert _app_file(workspace, "notes.py").read_text() == _notes_py("good morning", 10)
 
 
 def test_an_app_already_at_the_newest_version_is_left_alone(tmp_path: Path) -> None:

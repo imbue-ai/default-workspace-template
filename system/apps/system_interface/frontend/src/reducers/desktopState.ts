@@ -79,7 +79,8 @@ export interface DesktopState {
 /** What the phone layout puts on the screen: the home grid, or one window's page. */
 export type PhoneShown = { readonly kind: "home" } | { readonly kind: "window"; readonly windowId: string };
 
-/** The phone's sheets: the windows sheet the pill opens, and the start sheet the plus opens. */
+/** The phone's sheets: the windows sheet the pill opens, and the start sheet its "Open something" row opens (the
+ *  bar's chat control too, in a workspace with no chat app). */
 export type PhoneSheet = "windows" | "start";
 
 export interface PhoneState {
@@ -418,6 +419,11 @@ export function appByName(state: DesktopState, name: string): AppRecord | undefi
   return state.apps.find((app) => app.name === name);
 }
 
+/** What users call the app: its display name, else its name. */
+export function appDisplayName(state: DesktopState, name: string): string {
+  return appByName(state, name)?.display_name ?? name;
+}
+
 /** The apps a user can open from: every non-internal row, in registry order. */
 export function openableApps(state: DesktopState): AppRecord[] {
   return state.apps.filter((app) => !app.internal);
@@ -474,6 +480,14 @@ export function windowSettingsOf(state: DesktopState, windowId: string): WindowS
 /** Whether an app registered for the Imbue Studio chrome's messages of ``type``, so the shell relays them. */
 export function isEmbedderMessageHandled(state: DesktopState, type: string): boolean {
   return state.apps.some((app) => app.message_handlers.some((handler) => handler.type === type));
+}
+
+/** The apps that registered a ``show`` handler for messages of ``type``: a relay of one shows windows of these alone. */
+export function appsShowingMessage(state: DesktopState, type: string): ReadonlySet<string> {
+  const showing = state.apps.filter((app) =>
+    app.message_handlers.some((handler) => handler.type === type && handler.show !== null),
+  );
+  return new Set(showing.map((app) => app.name));
 }
 
 /** Every window of the active desktop placed, back to front. */

@@ -37,6 +37,10 @@ class RoutineNotFoundError(RoutinesError, KeyError):
         return f"There is no routine called {self.routine_id!r}."
 
 
+class NoRunToReportOnError(RoutinesError, RuntimeError):
+    """A failure reported from outside any routine run and any routine's chat."""
+
+
 class RoutineExistsError(RoutinesError, ValueError):
     """A definition by that id already exists."""
 
@@ -60,6 +64,14 @@ class DuplicateRoutineError(RoutinesError, RuntimeError):
 
 class RunInFlightError(RoutinesError, RuntimeError):
     """A run of the routine is already going."""
+
+
+class RoutinesPausedError(RoutinesError, RuntimeError):
+    """Routines are paused while the workspace's update applies, so no run may start."""
+
+
+class UpdateNotInFlightError(RoutinesError, RuntimeError):
+    """A pause for the workspace's update was asked for while no update run is under way."""
 
 
 class DefinitionCommitError(RoutinesError, RuntimeError):

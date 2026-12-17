@@ -35,6 +35,7 @@ function reply(timestamp: string, isApiError = false): TranscriptEvent {
     is_api_error: isApiError,
     api_error_kind: null,
     is_provider_fault: false,
+    api_error_message: null,
   };
 }
 
@@ -88,6 +89,16 @@ describe("the done mark under the latest reply", () => {
     const root = document.createElement("div");
     m.render(root, m(TurnDoneMark, { chatId: CHAT_ID, events }));
     expect(root.querySelector(".turn-done-mark .turn-done-mark__label")?.textContent).toBe("Done in 23s");
+    // Set in the caption face like the last-message line under it, not the literal (mono) face: it is a sentence.
+    const mark = root.querySelector(".turn-done-mark");
+    expect(mark?.classList.contains("type-caption")).toBe(true);
+    expect(mark?.classList.contains("type-literal")).toBe(false);
+    // It leads with a check glyph set like a tool chip's, so its text starts level with the line under it.
+    const glyph = mark?.firstElementChild;
+    expect(glyph?.tagName.toLowerCase()).toBe("svg");
+    expect(glyph?.classList.contains("turn-done-mark__icon")).toBe(true);
+    expect(glyph?.getAttribute("width")).toBe("16");
+    expect(glyph?.getAttribute("stroke-width")).toBe("1.75");
   });
 
   it("says only Done for a wait under a second", () => {

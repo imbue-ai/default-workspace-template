@@ -166,6 +166,12 @@ def serve_connector(connector: FakeConnector) -> Generator[str, None, None]:
 
 def self_signed_dns_certificate(sans: list[str], days_valid: int) -> str:
     """The PEM of a self-signed certificate for ``sans``, valid from now for ``days_valid`` days."""
+    cert_pem, _ = self_signed_dns_certificate_and_key(sans, days_valid)
+    return cert_pem
+
+
+def self_signed_dns_certificate_and_key(sans: list[str], days_valid: int) -> tuple[str, str]:
+    """(certificate PEM, key PEM) of a self-signed certificate for ``sans``, valid from now for ``days_valid`` days."""
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
     now = datetime.now(timezone.utc)
@@ -180,7 +186,8 @@ def self_signed_dns_certificate(sans: list[str], days_valid: int) -> str:
         .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in sans]), critical=False)
         .sign(key, hashes.SHA256())
     )
-    return certificate.public_bytes(Encoding.PEM).decode("utf-8")
+    key_pem = key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()).decode("utf-8")
+    return certificate.public_bytes(Encoding.PEM).decode("utf-8"), key_pem
 
 
 def self_signed_ip_certificate(ip: str) -> tuple[str, str]:

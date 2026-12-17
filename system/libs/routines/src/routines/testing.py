@@ -1,6 +1,7 @@
 """What the library's tests and the Routines app's tests both build: a workspace root the stores can commit to,
 and a service over the real stores with the time, the chat app and the feed handed in."""
 
+import json
 import subprocess
 import threading
 import time
@@ -31,6 +32,8 @@ from routines.primitives import RoutineId
 from routines.registry import registry_path_of
 from routines.runner import Runner
 from routines.service import RoutinesService
+from routines.update_watch import WorkspaceUpdateWatch
+from workspace_update_control.protocol import RUN_RECORD_PATH
 
 # The tests' clock: a fixed zone eight hours behind UTC with no daylight saving, so the schedules read the
 # same everywhere, and a moment that is 07:00 local on a Tuesday.
@@ -128,6 +131,26 @@ def init_git_workspace(paths: RoutinesPaths) -> RoutinesPaths:
     return paths
 
 
+def update_watch_of(paths: RoutinesPaths) -> WorkspaceUpdateWatch:
+    """The real watch over the workspace's update run record, with an observer that lists no agents, so a run the
+    record names with no verdict counts as under way."""
+    return WorkspaceUpdateWatch(
+        repo_root=paths.repo_root, environ={"MNGR_HOST_DIR": str(paths.repo_root / "no-observed-agents")}
+    )
+
+
+def write_update_run_record(
+    paths: RoutinesPaths, chat_agent_name: str, started_at: float, verdict: str | None
+) -> None:
+    """The update's run record as its lead writes it: a run under way while it has no verdict."""
+    path = paths.repo_root / RUN_RECORD_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record: dict[str, object] = {"chat_agent_name": chat_agent_name, "started_at": started_at}
+    if verdict is not None:
+        record["verdict"] = verdict
+    path.write_text(json.dumps(record))
+
+
 def build_test_service(
     paths: RoutinesPaths,
     repository: RepositoryInterface,
@@ -147,6 +170,7 @@ def build_test_service(
         chat_app=chat_app,
         notifier=notifier,
         clock=clock,
+        update_watch=update_watch_of(paths),
     )
     return RoutinesService(
         paths=paths,

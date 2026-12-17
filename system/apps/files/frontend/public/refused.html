@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en-US">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Files</title>
+  <!-- The workspace's page kit, as 404.html loads it: this page is copied into the build as-is and carries no
+       stylesheet of its own. -->
+  <link rel="stylesheet"
+    href="/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/workspace_theme.css" />
+</head>
+
+<body>
+  <div id="failed"></div>
+  <template id="refusal-data">__REFUSAL_DATA__</template>
+  <script type="module">
+    // Files' page for a window opened on a path the server refused (a 404 is 404.html). The Files server fills in the
+    // refusal, base64 JSON of what the page shows: {title, message, details, isHelpOwed}.
+    import { connectToShell, mountFailureState } from
+      "/home/user/workspace/system/apps/system_interface/imbue/system_interface/static/_static/app_contract.js";
+
+    const encoded = document.getElementById("refusal-data").innerHTML.trim();
+    const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
+    const refusal = JSON.parse(new TextDecoder().decode(bytes));
+    document.title = refusal.title;
+
+    let failed = null;
+    const connection = connectToShell({ onHandshake: () => failed?.redraw() });
+    connection.location(location.pathname + location.search, refusal.title);
+    failed = mountFailureState(document.getElementById("failed"), connection, {
+      failure: { message: refusal.message, details: refusal.details, isHelpOwed: refusal.isHelpOwed },
+      action: { label: "Try again", onclick: () => location.reload() },
+      fillsWindow: true,
+    });
+  </script>
+</body>
+
+</html>

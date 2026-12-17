@@ -7,14 +7,14 @@ unless the call is allowed to think; an account offering none runs on its defaul
 """
 
 import re
-import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from ai_integration.codex_exec import CodexSandboxMode
-from ai_integration.codex_exec import run_codex_exec
+from ai_integration.codex_exec import CodexConfigError
+from ai_integration.codex_exec import read_codex_base_url
+from ai_integration.codex_exec import run_codex_completion
 from ai_integration.errors import AICallError
 from ai_integration.errors import ProviderTimeoutError
 from loguru import logger as _loguru_logger
@@ -114,8 +114,17 @@ def _account_models(account_dir: Path) -> tuple[CodexModel, ...]:
     return models
 
 
+def _account_base_url(account_dir: Path) -> str | None:
+    """The endpoint the account folder names for its key; None, logged, when its config cannot be read or names no http(s) URL."""
+    try:
+        return read_codex_base_url(account_dir)
+    except CodexConfigError as e:
+        logger.warning("Calling the codex account at {} without an endpoint: {}", account_dir, e)
+        return None
+
+
 class CodexOneShotCompletion(OneShotCompletion):
-    """Runs ``codex exec`` from an empty directory with no tools that can write, and no session kept."""
+    """Runs ``codex exec`` from an empty directory with no tool that acts, the system prompt as its instructions, and no session kept."""
 
     def complete(
         self,
@@ -129,29 +138,35 @@ class CodexOneShotCompletion(OneShotCompletion):
     ) -> str:
         """The answer on the account's model of the tier; on the default model when that one is refused."""
         choice = choose_codex_one_shot_model(_account_models(account_dir), model_tier, thinking_token_allowance)
-        # codex exec takes no system prompt of its own, so the instructions lead the prompt.
-        full_prompt = f"{system_prompt}\n\n{prompt}"
+        base_url = _account_base_url(account_dir)
         # The model list read earlier may name a model the account no longer offers.
         choices = (choice,) if choice.model is None else (choice, CodexOneShotChoice())
         return answer_on_first_model(
             choices,
-            lambda each: self._complete_on(each, account_dir, full_prompt, timeout_seconds),
+            lambda each: self._complete_on(each, account_dir, base_url, system_prompt, prompt, timeout_seconds),
             lambda each: describe_model_name(each.model),
         )
 
-    def _complete_on(self, choice: CodexOneShotChoice, account_dir: Path, prompt: str, timeout_seconds: float) -> str:
+    def _complete_on(
+        self,
+        choice: CodexOneShotChoice,
+        account_dir: Path,
+        base_url: str | None,
+        system_prompt: str,
+        prompt: str,
+        timeout_seconds: float,
+    ) -> str:
         started_at = time.monotonic()
         try:
-            with tempfile.TemporaryDirectory(prefix="chat_one_shot_") as isolated_dir:
-                outcome = run_codex_exec(
-                    prompt,
-                    account_dir=account_dir,
-                    model=choice.model,
-                    sandbox_mode=CodexSandboxMode.READ_ONLY,
-                    working_dir=Path(isolated_dir),
-                    timeout_seconds=timeout_seconds,
-                    reasoning_effort=choice.effort,
-                )
+            outcome = run_codex_completion(
+                prompt,
+                system=system_prompt,
+                account_dir=account_dir,
+                model=choice.model,
+                timeout_seconds=timeout_seconds,
+                reasoning_effort=choice.effort,
+                base_url=base_url,
+            )
         # Ahead of OSError, which a ProviderTimeoutError (a TimeoutError) also is.
         except ProviderTimeoutError as e:
             raise OneShotCompletionTimeoutError(str(e)) from e

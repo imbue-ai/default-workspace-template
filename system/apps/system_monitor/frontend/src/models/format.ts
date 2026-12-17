@@ -90,13 +90,31 @@ export const STOP_WORDS: Record<
   { verb: string; busy: string; ask: (name: string) => string; then: string }
 > = {
   chat: { verb: "Stop", busy: "Stopping…", ask: (name) => `Stop ${name}?`, then: "Its next message starts it again." },
+  worker: { verb: "Stop", busy: "Stopping…", ask: (name) => `Stop ${name}?`, then: "Its work so far is kept." },
   "code-helpers": {
     verb: "Stop",
     busy: "Stopping…",
     ask: (name) => `Stop the code helpers of ${name}?`,
     then: "The chat starts them again when it needs them.",
   },
-  app: { verb: "Quit", busy: "Quitting…", ask: (name) => `Quit ${name}?`, then: "Opening it starts it again." },
+  checks: {
+    verb: "Stop",
+    busy: "Stopping…",
+    ask: (name) => `Stop the tests and checks of ${name}?`,
+    then: "The chat sees them fail.",
+  },
+  app: {
+    verb: "Quit",
+    busy: "Quitting…",
+    ask: (name) => `Quit ${name}?`,
+    then: "Its windows close, and opening it starts it again.",
+  },
+  browser: {
+    verb: "Stop",
+    busy: "Stopping…",
+    ask: (name) => `Stop ${name}?`,
+    then: "Its tabs come back the next time it starts.",
+  },
 };
 
 const ADVICE_MIN_BYTES = 100 * 2 ** 20;
@@ -113,7 +131,8 @@ export function freeingAdvice(usage: readonly UsageRow[]): string {
       apps: "Your apps are using the most memory. Quitting apps you aren't using frees memory.",
       code_helpers:
         "Code helpers are using the most memory. Stopping a chat's code helpers, or the chat, frees memory.",
-      checks: "Tests and checks are using the most memory. They end on their own when they finish.",
+      checks:
+        "Tests and checks are using the most memory. They end on their own when they finish; stopping one ends it sooner.",
       scratch: `Temporary files are using ${size(top.bytes)}. They're cleared when the workspace restarts.`,
     }[top.id] ?? ""
   );

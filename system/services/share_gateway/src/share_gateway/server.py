@@ -45,6 +45,7 @@ from werkzeug.datastructures import Headers
 
 from share_gateway.agent_workspace import is_restarted_only_from_the_desktop
 from share_gateway.caddyfile import RegisteredApp
+from share_gateway.caddyfile import SHELL_SERVICE_NAME
 from share_gateway.caddyfile import build_grantable_service_names
 from share_gateway.caddyfile import build_internal_app_names
 from share_gateway.caddyfile import build_label_to_name
@@ -91,15 +92,6 @@ from share_gateway.web_client import is_web_client_route_request
 from share_gateway.web_client import split_expected_user_id
 
 _PENDING_LOGIN_TTL_SECONDS = 600.0
-
-# The workspace shell service name; used to report backend readiness in the
-# authenticated /_health detail.
-_SYSTEM_INTERFACE_SERVICE_NAME = "system_interface"
-
-# The workspace shell service; its label origin is the safe post-login landing
-# spot when a visitor's ``next`` cannot be honored (the bare domain no longer
-# routes).
-_SHELL_SERVICE_NAME = "system_interface"
 
 # The stylesheet the gateway's own pages inline; the page policy admits it by hash.
 _PAGE_STYLE = (
@@ -451,7 +443,7 @@ def build_gateway_app(
         return _html_page(_REGISTRY_UNAVAILABLE_PAGE, status=503)
 
     def _shell_url(registered_apps: Sequence[RegisteredApp]) -> str | None:
-        shell = next((entry for entry in registered_apps if entry.name == _SHELL_SERVICE_NAME), None)
+        shell = next((entry for entry in registered_apps if entry.name == SHELL_SERVICE_NAME), None)
         return f"https://{shell.label}.{workspace_domain}/" if shell is not None else None
 
     def _may_open_workspace(identity: RequesterIdentity, registered_apps: Sequence[RegisteredApp]) -> bool:
@@ -553,7 +545,7 @@ def build_gateway_app(
             # backend/service state is not leaked to an unauthenticated probe.
             return _apply_health_cors(Response(status=204))
         label_to_name = build_label_to_name(_registered_apps())
-        is_backend_registered = _SYSTEM_INTERFACE_SERVICE_NAME in label_to_name.values()
+        is_backend_registered = SHELL_SERVICE_NAME in label_to_name.values()
         detail = {
             "gateway": "ok",
             "backend": "ok" if is_backend_registered else "starting",
@@ -588,7 +580,7 @@ def build_gateway_app(
         waited_seconds, service_name, registered_apps = _unanswered_request()
         if waited_seconds < _UNRESPONSIVE_GIVE_UP_SECONDS:
             return _html_page(_LOADING_PAGE, status=503)
-        if service_name == _SHELL_SERVICE_NAME:
+        if service_name == SHELL_SERVICE_NAME:
             return _workspace_given_up(registered_apps)
         return _given_up(_STILL_NOT_AVAILABLE, service_name, registered_apps)
 
@@ -598,7 +590,7 @@ def build_gateway_app(
         waited_seconds, service_name, registered_apps = _unanswered_request()
         if waited_seconds < _UNRESPONSIVE_GIVE_UP_SECONDS:
             return _html_page(_UNRESPONSIVE_WAITING_PAGE, status=503)
-        if service_name == _SHELL_SERVICE_NAME:
+        if service_name == SHELL_SERVICE_NAME:
             return _workspace_given_up(registered_apps)
         app_entry = next((entry for entry in registered_apps if entry.name == service_name), None)
         if app_entry is not None and not is_started_on_demand(app_entry, registered_apps):

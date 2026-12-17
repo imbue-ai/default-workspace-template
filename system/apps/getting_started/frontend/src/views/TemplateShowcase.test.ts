@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import "@imbue/workspace-ui/src/testing/dom";
+import { mountView, unmountViews } from "@imbue/workspace-ui/src/testing/mount";
+import m from "mithril";
+import { afterEach, describe, expect, it } from "vitest";
+import { showcaseAppRecord } from "../testing/records";
+import type { ShowcaseApp } from "./showcaseApps";
+import { ShowcaseSection } from "./TemplateShowcase";
+
+afterEach(() => {
+  unmountViews();
+});
+
+function render(apps: readonly ShowcaseApp[]): { root: HTMLElement; picked: string[] } {
+  const picked: string[] = [];
+  const root = mountView(() =>
+    m(ShowcaseSection, {
+      sectionKey: "featured",
+      label: "Apps to start from",
+      apps,
+      onPick: (app) => picked.push(app.slug),
+      seeMore: { label: "See more", url: "https://imbue.com/inspirations" },
+    }),
+  );
+  return { root, picked };
+}
+
+describe("the Featured grid", () => {
+  it("draws each app with its still, title, tags and one-line description, and no maker, in order", () => {
+    const { root } = render([
+      showcaseAppRecord("relay", {
+        title: "Relay",
+        author: "Rose",
+        summary: "A unified inbox.",
+        tags: ["Productivity", "Collaboration"],
+      }),
+      showcaseAppRecord("zenbox"),
+    ]);
+    const cards = root.querySelectorAll<HTMLElement>(".getting-started-featured-card");
+    expect(Array.from(cards).map((card) => card.getAttribute("data-app"))).toEqual(["relay", "zenbox"]);
+    expect(cards[0].querySelector("img")!.getAttribute("src")).toBe(
+      "https://onboarding-media.imbueminds.com/showcase/apps/relay/card.png",
+    );
+    expect(cards[0].querySelector(".getting-started-card-title")!.textContent).toBe("Relay");
+    expect(cards[0].textContent).not.toContain("Rose");
+    expect(Array.from(cards[0].querySelectorAll(".getting-started-tag")).map((tag) => tag.textContent)).toEqual([
+      "Productivity",
+      "Collaboration",
+    ]);
+    expect(cards[0].textContent).toContain("A unified inbox.");
+  });
+
+  it("shows the card's still with no video, play button or hover playback, and a placeholder until it is uploaded", () => {
+    const { root } = render([showcaseAppRecord("relay")]);
+    const card = root.querySelector<HTMLElement>('[data-app="relay"]')!;
+    expect(card.querySelector(".getting-started-play")).toBeNull();
+    card.dispatchEvent(new MouseEvent("mouseenter"));
+    m.redraw.sync();
+    expect(card.querySelector("video")).toBeNull();
+    card.querySelector("img")!.dispatchEvent(new Event("error"));
+    m.redraw.sync();
+    expect(card.querySelector("[data-media-missing]")!.textContent).toBe("Image coming soon");
+  });
+
+  it("reports the picked app, and links See more in a new tab", () => {
+    const { root, picked } = render([showcaseAppRecord("relay")]);
+    root.querySelector<HTMLElement>('[data-app="relay"]')!.click();
+    expect(picked).toEqual(["relay"]);
+    const link = root.querySelector<HTMLAnchorElement>(".getting-started-see-more")!;
+    expect(link.getAttribute("href")).toBe("https://imbue.com/inspirations");
+    expect(link.getAttribute("target")).toBe("_blank");
+  });
+});
+
+describe("the category filters", () => {
+  const apps = [
+    showcaseAppRecord("a", { tags: ["Fun", "Work"] }),
+    showcaseAppRecord("b", { tags: ["Finance"] }),
+    showcaseAppRecord("c", { tags: ["Work"] }),
+  ];
+
+  function shown(root: HTMLElement): string[] {
+    return Array.from(root.querySelectorAll(".getting-started-featured-card")).map(
+      (card) => card.getAttribute("data-app") ?? "",
+    );
+  }
+
+  it("offer Everything with the count, then the eight categories, Everything selected", () => {
+    const { root } = render(apps);
+    const filters = Array.from(root.querySelectorAll<HTMLElement>(".getting-started-filter"));
+    expect(filters.map((filter) => filter.textContent)).toEqual([
+      "Everything (3)",
+      "Productivity",
+      "Fun",
+      "Organization",
+      "Wellness",
+      "Creativity",
+      "Finance",
+      "Collaboration",
+      "Work",
+    ]);
+    expect(filters[0].getAttribute("aria-pressed")).toBe("true");
+    expect(shown(root)).toEqual(["a", "b", "c"]);
+  });
+
+  it("narrow the grid to a category, and Everything brings every app back", () => {
+    const { root } = render(apps);
+    root.querySelector<HTMLElement>('[data-filter="Work"]')!.click();
+    m.redraw.sync();
+    expect(shown(root)).toEqual(["a", "c"]);
+    expect(root.querySelector('[data-filter="Work"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector('[data-filter="everything"]')!.getAttribute("aria-pressed")).toBe("false");
+    root.querySelector<HTMLElement>('[data-filter="Wellness"]')!.click();
+    m.redraw.sync();
+    expect(shown(root)).toEqual([]);
+    root.querySelector<HTMLElement>('[data-filter="everything"]')!.click();
+    m.redraw.sync();
+    expect(shown(root)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("the grid's heading", () => {
+  it("is none: the filters lead, and the section is named for assistive tech", () => {
+    const { root } = render([showcaseAppRecord("relay")]);
+    expect(root.querySelector("h2")).toBeNull();
+    expect(root.textContent).not.toContain("Hand-picked");
+    expect(root.querySelector("[data-showcase]")!.getAttribute("aria-label")).toBe("Apps to start from");
+  });
+});
