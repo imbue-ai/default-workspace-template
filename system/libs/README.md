@@ -7,7 +7,7 @@ README for details.
 
 - `agent_memory/` - The agent's memory notes (`data/memories/`): reading and
   writing them, the record of every change an agent made to them with undo, and
-  the note routes the chat's memory cards and the Memory app share, all behind
+  the note routes meant for the chat's memory cards and the Memory app, all behind
   one file lock so a user's edit is never shown as an agent's change.
 - `ai_integration/` - Calling a model from code on one of the workspace's
   signed-in AI accounts: `complete()` and `run_task()` through each account
