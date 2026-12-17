@@ -1,0 +1,3 @@
+`run_in_background.py` holds a report while its chat is stopped, instead of sending it: the chat app starts a stopped chat to take a message, so a report arriving after a Stop started the chat again within seconds. It delivers once the chat runs again, within the same hours-long budget; a handoff's next agent, and a chat shed for memory, get their reports at once as before. `message_chat.py <chat-id> --is-stopped` answers whether the chat app lists every agent of a chat as stopped.
+
+The System Monitor spec says a chat the stop rule never stops carries no Stop target, and that a chat or worker stop ends its background commands too.
