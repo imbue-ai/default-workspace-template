@@ -92,7 +92,7 @@ import { TranscriptPrefetch } from "./transcriptPrefetch";
 import { startInnerFrameRelay } from "./relay";
 import type { InnerFrameRelay } from "./relay";
 import { getMentionedChatIds, watchPendingMentions } from "../models/Mentions";
-import { getUnseenChatIds, noteChatPicked, watchUnseenChats } from "../models/Unseen";
+import { getUnseenChatIds, watchUnseenChats } from "../models/Unseen";
 import { ensureParticipants } from "../models/Participants";
 import { hasPendingDelete, settlePendingDeletes, withoutPendingDeletes } from "./pendingDeletes";
 import { settleAcceptedRenames, titleWithPendingRename, withPendingTitles } from "./pendingRenames";
@@ -637,19 +637,13 @@ const ChatRoot: m.Component = {
   },
 };
 
-/** The person picked a chat in the list: it is on screen because they asked for it, so they have seen it. */
-function pickByPerson(chatId: string | null): void {
-  select(chatId);
-  if (chatId !== null) noteChatPicked(chatId);
-}
-
 function railAttrs(rows: readonly ChatRow[], isCompact: boolean): ChatRailAttrs {
   return {
     rows,
     selectedChatId,
     isInDrawer: isCompact,
     isTouch: isCompact && touchQuery.matches,
-    onPick: pickByPerson,
+    onPick: select,
     onDeleteRefused: fillSlot,
     onNew: () => void openNewChat(),
     referenceScope: scopeOfHandshake(handshake),

@@ -50,6 +50,7 @@ import { NameTakenError, destroyChat, makeMainChat, renameChat, restartChat, sta
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { addChatsUpdatedListener, removeChatsUpdatedListener } from "../models/Chats";
 import { foldOwnerKey, getParticipant, participantName } from "../models/Participants";
+import { noteChatPicked } from "../models/Unseen";
 import { participantPicture } from "../views/participant-picture";
 import { isAgentStarted, isRoom, startsWithMainChat } from "./rows";
 import {
@@ -604,9 +605,12 @@ function railRow(attrs: ChatRailAttrs, row: ChatRow): m.Vnode {
       "data-main": row.isMain ? "true" : undefined,
       "aria-current": isSelected ? "true" : undefined,
       ...LIST_ROW_PART,
-      // In the drawer the chat on screen is picked again to close it.
+      // In the drawer the chat on screen is picked again to close it. The person's pick is their seeing the chat.
       onclick: () => {
-        if (!isSelected || attrs.isInDrawer) attrs.onPick(row.chatId);
+        if (!isSelected || attrs.isInDrawer) {
+          attrs.onPick(row.chatId);
+          noteChatPicked(row.chatId);
+        }
       },
       ondblclick: () => beginRename(row),
       oncontextmenu: (event: MouseEvent) => {
