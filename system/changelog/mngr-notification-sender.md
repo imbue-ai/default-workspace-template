@@ -1,0 +1,1 @@
+The workspace gains the `notification-sender` library and the `notification-outbox` service as uv workspace members, and the supervisord program `notification_outbox` that runs the service. The bare type check searches the library's `src/`, since the notify skill's script imports it under the system `python3`.

@@ -2168,13 +2168,29 @@ when the tag names no kind), and grok, pi and agy say it in their
 error text, which each one's parser reads in its own wording.
 
 A sign-in error only shows to someone looking at the chat, so the chat app also
-tells the Imbue Studio app's feed (`sign_in_notices.py`,
-`imbue_studio_notifications.py`). A chat's refusals form a run, from its first
+tells the Imbue Studio app's feed and the owner's notification inbox
+(`sign_in_notices.py`, `imbue_studio_notifications.py`). A chat's refusals form a run, from its first
 live reply flagged `is_auth_error` to its next reply that is not, and only the
 run's first refusal is posted: one notification as the chat's own agent, so a
 click opens the chat, carrying the chat's watchers as `watched_by`, so a reader
-already in the chat gets no toast. The backlog a watcher reads when it starts is
-history and is never announced.
+already in the chat gets no toast and the inbox stores it already viewed. The
+backlog a watcher reads when it starts is history and is never announced.
+
+Everything the chat app tells the Imbue Studio app goes through the workspace's
+shared sender (`system/libs/notification_sender`), one call at a time on a worker
+of its own, off the request thread. Each notification gets an id and goes to the
+desktop through the latchkey gateway as the chat's current agent and, at the same
+time, to the notification outbox service (`system/services/notification_outbox`),
+which delivers the inbox copy on the connector while the workspace has web access
+on, and drops it while it is off. A chat that runs on no agent tells only the
+inbox. The inbox also hears of the chat's permission requests: each one the agent
+manager reads being filed, and still pending after its batch, gets an entry of
+kind `permission_request` under the gateway's own request id, titled with the
+chat's name, with the message "Waiting for your permission." (the desktop already
+has it from the gateway, so nothing is posted there); each resolution it reads
+reports that request settled, which views its entry. The backlog a chat re-reads
+on start is reported too, and the outbox sends nothing for what it already sent. A
+secondary chat, or any chat app without the gateway env, sends nothing to either.
 
 Only the workspace's owner can deliver a relayed callback: the callback route
 answers 403 to a request whose `X-Imbue-Identity` says `owner: false`.
@@ -2477,7 +2493,8 @@ change: it follows the same observer, reads the live accounts, and tracks every
 agent the live chat tracks, but reconciles no accounts, writes no memory scores,
 runs no automatic compaction, resumes no unfinished switch, stops no archived
 agent it finds running, opens no windows, reports no client activity to the
-shell, marks no chat read in the Imbue Studio app, and registers nothing. Sends
+shell, marks no chat read in the Imbue Studio app or the inbox, sends no
+notification of its own, and registers nothing. Sends
 from it are real, but a switch to another account is refused, since it would write the chat's
 record into the scratch copy only, and so is an answer to a secret card, since the
 answer belongs to the live chat. Point `CHAT_DATA_DIR` at a scratch copy of
@@ -2500,10 +2517,12 @@ arrives after a later one from its page is dropped. A page is *watching* its cha
 while its last report is shown, focused, and under 90 seconds old;
 `GET /api/chats/<chat-id>/watchers` (loopback only) lists the watching instances, and
 the notify-user skill's script sends that list on with its notification so the Imbue
-Studio app shows nothing to a user already reading the chat. When a report turns a
-chat from unwatched to watched, the app is told the chat was read
-(`imbue_studio_notifications.py`, through the latchkey gateway as the chat's current
-agent, off the request thread).
+Studio app shows nothing to a user already reading the chat, and the inbox stores it
+already viewed. A page in a browser on the share counts the same as one on the
+desktop. When a report turns a chat from unwatched to watched, the app is told the
+chat was read, and the inbox when it was looked at, which views the chat's agent
+messages sent before then, never its permission requests
+(`imbue_studio_notifications.py`, through the shared sender, off the request thread).
 
 ## Who said what
 
@@ -2617,8 +2636,9 @@ A mention acts only in a room (`mentions.py`, section 7.4): a mentioned person's
 pending mentions (`data/.apps/chat/mentions/<key>.jsonl`; `GET /api/mentions/pending`
 answers the requester's own, `mentions_updated` on `/api/ws` says they changed) mark
 the room's row with an `@` until a page of theirs watches it, and the owner is told
-through the Imbue Studio app's feed as the room's own agent, so the notification opens
-the room (a room the app cannot post as sends none); `@agent` or a chat's title sends
+through the Imbue Studio app's feed as the room's own agent and through the inbox, so
+the notification opens the room (a room with no agent to post as tells only the
+inbox); `@agent` or a chat's title sends
 that chat (the main chat for `@agent`) the room's message as `[from: <name> in #<room>]
 <text>` through the ordinary send path, and the room's snapshot names the chat in
 `awaiting_chat_ids` (its row shows a working dot) until the workspace agent posts into

@@ -42,6 +42,11 @@ README for details.
 - `latchkey_access/` - The latchkey gateway as a workspace program reaches it: the
   environment and header names of the agent-to-gateway contract, and `GatewayAccess`,
   which reads the environment and builds a request's URL and headers.
+- `notification_sender/` - The one sender of the workspace's notifications:
+  it gives each an id, posts it to the desktop through the latchkey gateway,
+  and hands its inbox copy to the notification outbox service, or to the
+  outbox's drop box while the service is down. Stdlib-only, so the notify
+  skill's script imports it under a bare python3.
 - `routines/` - Everything that runs on a schedule: the routine definitions
   under `system/routines/`, the scheduler, the runner for command runs and
   skill runs (automations), the run ledger, the cron env wrapper, and the

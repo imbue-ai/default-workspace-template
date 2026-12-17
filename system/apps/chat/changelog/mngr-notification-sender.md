@@ -1,0 +1,1 @@
+The chat app's mention and sign-in notifications also reach the owner's inbox, a chat being watched (on the desktop or in a browser) views what it was sent before the look, and each permission request is filed in the inbox under its own id and viewed once it is settled.

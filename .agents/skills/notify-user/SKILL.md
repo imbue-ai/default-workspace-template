@@ -1,7 +1,7 @@
 ---
 name: notify-user
 description: "Notify the user in the Imbue Studio app. Use when a turn in this chat ends with something they will want to know about or act on: a finished deliverable, a result they were waiting for, or a question only they can answer. For chat agents only -- never for launch-task workers, whose results reach the user through their parent chat. Not for chitchat, acknowledgements, progress with no result yet, or trivial answers."
-compatibility: Requires the latchkey gateway env mngr injects into every agent (LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD); runs under the system `python3`, with no venv.
+compatibility: Reaches the app through the latchkey gateway env mngr injects into every agent (LATCHKEY_GATEWAY, LATCHKEY_GATEWAY_PASSWORD), and the inbox through the workspace's notification-outbox service when web access is on; either is enough. Runs under the system `python3`, with no venv.
 metadata:
   author: imbue
 ---
@@ -11,7 +11,9 @@ metadata:
 This skill posts a message from this chat to the Imbue Studio app's
 notification menu, and shows it as a bubble over the agent on the workspace's
 desktop for everyone not looking at this chat; clicking either brings them
-here. It is one-way: any answer comes back in this chat.
+here. When the workspace has web access on, it is also stored in the user's
+notification inbox on Imbue's servers, so it is no longer lost while every
+client is away. It is one-way: any answer comes back in this chat.
 
 ## When to use it
 
@@ -59,6 +61,9 @@ The script exits 0 when the Imbue Studio app or the notification inbox
 accepted the notification, and non-zero when neither did (the app was
 unreachable or the gateway refused, and the inbox did not take it either). A
 notification that did not go out is not something to tell the user: leave it
-out of your reply, and do not retry. A `could not check who is watching this
-chat` or `could not show the notification on the workspace's desktop` warning
-is not a failure: the notification still went out, and the exit code says so.
+out of your reply, and do not retry. On a run that exits 0, a warning is not
+a failure: the notification still went out, and the exit code says so. That
+covers `could not check who is watching this chat`, `could not show the
+notification on the workspace's desktop`, and any warning from the shared
+sender, such as one saying the inbox copy could not be handed to the
+notification outbox.

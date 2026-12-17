@@ -1,0 +1,1 @@
+New service that delivers the workspace's notifications, chat reads and settled permission requests to the owner's inbox on the connector with the share's relay token, retrying for up to 72 hours; with web access off it sends and keeps nothing. Its broad-exception ratchet is 2, since the drain loop and the socket handler must survive any error.

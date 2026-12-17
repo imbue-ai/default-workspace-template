@@ -3714,9 +3714,9 @@ class AgentManager:
             self._imbue_studio_notifications.mark_chat_read(chat_id, looked_at)
 
     def notify_owner_mentioned(self, mentioned_in: ChatId, title: str, message: str) -> None:
-        """Tell the Imbue Studio app's feed the owner was mentioned in ``mentioned_in`` (the multiplayer spec,
-        section 7.4), as that chat's own agent, so the notification opens that chat and no other; a chat whose
-        agent the app cannot post as sends nothing."""
+        """Tell the Imbue Studio app's feed and the owner's inbox that the owner was mentioned in ``mentioned_in``
+        (the multiplayer spec, section 7.4), as that chat's own agent, so the notification opens that chat and no
+        other; a chat with no agent to post as gets no desktop post and tells only the inbox."""
         self._imbue_studio_notifications.notify_mention(mentioned_in, title, message)
 
     def report_sign_in_failures(self, chat_id: ChatId, events: list[dict[str, Any]]) -> None:

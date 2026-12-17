@@ -13,6 +13,10 @@ needing to open them.
   present it terminates the share's TLS in-container (caddy), enforces the
   owner's grants on every request, and keeps the outbound relay tunnel (frpc)
   up.
+- `notification_outbox/` - The notification outbox: holds the inbox copy of
+  every notification the workspace sends and delivers it to the owner's inbox
+  on the connector with the share's relay token, retrying for up to 72 hours;
+  with web access off it sends and keeps nothing.
 - `host_backup/` - Continuous restic backup of the whole host directory to a
   remote repository.
 - `env_converge/` - One-shot environment convergence on boot (deferred
