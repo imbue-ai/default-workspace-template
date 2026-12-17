@@ -1,1 +1,1 @@
-The end-to-end tests that click "Connect your data" and "Build an app" in the checklist wait for its window to stop resizing first. A click while it moved could be lost, which failed the "Connect your data" test in about a quarter of CI runs.
+The end-to-end tests that click "Connect your data" and "Build an app" in the checklist wait for its window to stop resizing first: a click while it moved could be lost, and the test then timed out.
