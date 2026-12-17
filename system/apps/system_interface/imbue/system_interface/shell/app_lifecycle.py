@@ -521,8 +521,7 @@ class AppLifecycleManager(MutableModel):
         return True
 
     def _is_stopped_for_no_windows(self, app: str) -> bool:
-        """Whether the no-window rule is what stopped the app, and the app has not run since: what its starting
-        page says why for."""
+        """Whether the no-window rule is what stopped the app, and the app has not run since."""
         with self._lock:
             return app in self._apps_stopped_for_no_windows
 

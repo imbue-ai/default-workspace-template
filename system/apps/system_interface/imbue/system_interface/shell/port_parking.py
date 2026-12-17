@@ -71,9 +71,8 @@ def parking_target_of(url: str) -> ParkingTarget | None:
 # The page cannot load the workspace's stylesheet, so each value is a design token written with the token's default
 # as its fallback (system/libs/workspace_ui/src/tokens.css). The starting page is an empty state's shape, a line and
 # a quieter one, under the workspace's spinner; the failed one is the failure state's: one sentence, "See details",
-# and the way out as a primary button. The sizes are small enough to show whole in a small window. The button's
-# words stay in the reading face: the label face's files cannot load here, and the system face its stack ends in is
-# the browser's typewriter one.
+# and the way out as a primary button. The button's words stay in the reading face: the label face's files cannot
+# load here, and the system face its stack ends in is the browser's typewriter one.
 _PAGE_STYLE: Final[str] = (
     "body{box-sizing:border-box;min-height:100vh;margin:0;padding:16px;display:flex;flex-direction:column;\n"
     "align-items:center;justify-content:center;gap:4px;text-align:center;overflow-wrap:anywhere;\n"

@@ -43,8 +43,7 @@ _STARTING_PAGE_TOKENS = (
     (".spinner", "borderTopColor", "--color-content-subtlest"),
 )
 # The same for the page of an app that could not start: the failure state's sentence, its "See details" and its
-# primary button. The button's words are in the reading face: the label face's files cannot load on this page, and
-# the system face its stack ends in is the browser's typewriter one.
+# primary button.
 _FAILED_PAGE_TOKENS = (
     ("h1", "color", "--color-content-subtle"),
     ("h1", "fontFamily", "--font-sans"),
