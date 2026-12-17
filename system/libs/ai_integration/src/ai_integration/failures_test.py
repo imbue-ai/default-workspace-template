@@ -117,6 +117,11 @@ def test_an_error_signing_in_cannot_fix_is_not_an_auth_failure(text: str) -> Non
             AIFailureKind.OVERLOADED,
             id="embedded-error-type",
         ),
+        pytest.param(
+            '{"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}',
+            AIFailureKind.REQUEST_TOO_LARGE,
+            id="request-too-large-error-type",
+        ),
         # pi writes no `API Error:` prefix, just the status and the body.
         pytest.param(
             '529 {"type":"error","error":{"type":"overloaded_error"}}',

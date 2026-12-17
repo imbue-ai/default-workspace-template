@@ -117,7 +117,9 @@ _API_ERROR_STATUS_RE: Final = re.compile(r"API Error:\s*(\d{3})\b", re.IGNORECAS
 # pi's bare ``<status> {json}``, anchored to the start: unanchored, any message that quotes a
 # status code mid-sentence reads as a failure.
 _BARE_STATUS_RE: Final = re.compile(r"^\s*(\d{3})\s*[{\s]", re.IGNORECASE)
-_API_ERROR_TYPE_RE: Final = re.compile(r'"type"\s*:\s*"([a-z_]+error)"', re.IGNORECASE)
+_API_ERROR_TYPE_RE: Final = re.compile(
+    r'"type"\s*:\s*"([a-z_]+error|request_too_large)"', re.IGNORECASE
+)
 
 
 def is_auth_error_text(text: str) -> bool:
