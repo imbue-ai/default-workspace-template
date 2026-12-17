@@ -2196,6 +2196,42 @@ def test_a_secret_in_one_task_log_withholds_that_log_and_nothing_else(
         ) in _notes_lines(archive)
 
 
+def test_task_logs_past_the_file_cap_are_the_oldest_across_every_checkout(
+    tmp_path: Path,
+) -> None:
+    """The cap is applied to the workspace's and the workers' logs together, newest
+    first, and the files it leaves out count toward the class's drop note."""
+    workspace = tmp_path / "workspace"
+    worker_worktree = tmp_path / "worktrees" / "worker"
+    for index in range(diagnostics.MAX_LOG_FILES + 1):
+        _write_task_log(
+            workspace if index % 2 == 0 else worker_worktree,
+            f"run-in-background/run-{index:03d}/output.log",
+            content="ran\n",
+            age_seconds=60.0 + index,
+        )
+    collector = _collector(
+        mngr_binary=_write_mngr_stub(
+            tmp_path,
+            agents=("worker",),
+            work_dir_by_agent={"worker": worker_worktree},
+        ),
+        workspace_dir=workspace,
+    )
+
+    members, dropped = collector.collect_task_log_members(60.0)
+
+    names = [name for name, _content, _written_at in members]
+    assert len(names) == diagnostics.MAX_LOG_FILES
+    assert names[:2] == [
+        "task-logs/workspace/run-in-background/run-000/output.log",
+        "task-logs/worker/run-in-background/run-001/output.log",
+    ]
+    oldest = "run-{:03d}".format(diagnostics.MAX_LOG_FILES)
+    assert not any(oldest in name for name in names)
+    assert dropped == 1
+
+
 def test_main_reports_everything_scanner_unavailable_when_the_gate_is_missing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -1185,33 +1185,32 @@ class Collector:
 
         What a flow ran is often the whole account of why it failed, and the
         agent's transcript holds at most the excerpt it chose to read. Ordered
-        newest-first across every checkout, so the class budget keeps whatever
-        ran last.
+        newest-first across every checkout and capped before any is read, so the
+        class budget keeps whatever ran last.
         """
+        candidates: list[tuple[float, str, str, str]] = []
+        for owner, checkout in self.task_log_owners(timeout):
+            for path in self.select_task_log_files(checkout):
+                candidates.append((safe_mtime(path), owner, checkout, path))
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
         members: list[tuple[str, str, float]] = []
         used_names: set[str] = set()
-        for owner, checkout in self.task_log_owners(timeout):
+        for mtime, owner, checkout, path in candidates[:MAX_LOG_FILES]:
             tasks_dir = os.path.join(checkout, TASKS_DIR_REL)
-            for path in self.select_task_log_files(checkout):
-                relative_parts = os.path.relpath(path, tasks_dir).split(os.sep)
-                member = unique_member_name(
-                    "/".join(
-                        [
-                            TASK_LOG_MEMBER_DIR,
-                            safe_member_component(owner),
-                            *(safe_member_component(part) for part in relative_parts),
-                        ]
-                    ),
-                    used_names,
-                )
-                members.append(
-                    (member, read_tail(path, MAX_LINES_PER_LOG), safe_mtime(path))
-                )
-        members.sort(key=lambda item: item[2], reverse=True)
-        kept, dropped = take_within_byte_budget(
-            members[:MAX_LOG_FILES], MAX_TASK_LOG_CLASS_BYTES
-        )
-        return kept, dropped + max(0, len(members) - MAX_LOG_FILES)
+            relative_parts = os.path.relpath(path, tasks_dir).split(os.sep)
+            member = unique_member_name(
+                "/".join(
+                    [
+                        TASK_LOG_MEMBER_DIR,
+                        safe_member_component(owner),
+                        *(safe_member_component(part) for part in relative_parts),
+                    ]
+                ),
+                used_names,
+            )
+            members.append((member, read_tail(path, MAX_LINES_PER_LOG), mtime))
+        kept, dropped = take_within_byte_budget(members, MAX_TASK_LOG_CLASS_BYTES)
+        return kept, dropped + max(0, len(candidates) - MAX_LOG_FILES)
 
     def select_agent_log_files(self, agent_id: str) -> list[str]:
         """One agent's harness log files, newest first, within the same recency window as the services'.
