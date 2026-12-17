@@ -1,0 +1,1 @@
+The onboarding checklist's "Connect your data" and "Build an app" end-to-end tests wait for the checklist's window to finish moving into place before they click, so a click no longer misses an entry that is still moving.
