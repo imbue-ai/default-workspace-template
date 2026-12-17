@@ -206,13 +206,14 @@ run; rename or delete one of the files.
 
 ## How it runs
 
-One cron line, written at every boot, checks once a minute whether there may be
-work, and runs `routines tick` when there may. The tick starts every routine
-that is due, in a process of its own, and closes off runs whose process is gone. A run holds the routine's lock for its whole
-length, so a second run (scheduled or manual) is refused while one is going.
-Missed windows catch up once when the workspace is back, never replayed. Every
-run's output is streamed to `data/.state/routines/<id>/runs/<run id>/log`, and
-the run ledger is `data/.state/routines/events/runs/events.jsonl`. After
+One cron line, written at every boot, checks once a minute whether there may
+be work, and runs `routines tick` when there may. The tick starts every
+routine that is due, in a process of its own, and closes off runs whose
+process is gone. A run holds the routine's lock for its whole length, so a
+second run (scheduled or manual) is refused while one is going. Missed windows
+catch up once when the workspace is back, never replayed. Every run's output
+is streamed to `data/.state/routines/<id>/runs/<run id>/log`, and the run
+ledger is `data/.state/routines/events/runs/events.jsonl`. After
 `notify_after_failures` failures in a row the user is told once through the
 Imbue Studio feed, and once more when the routine works again.
 
