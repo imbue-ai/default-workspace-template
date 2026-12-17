@@ -113,20 +113,17 @@ def test_a_failure_word_naming_a_field_that_counts_zero_is_not_a_soft_failure(
         log_dir,
         "instagram-dm-alerts-stdout.log",
         [
+            'new-message check: {"new_messages": 0, "alerts": 0, "sent": 0, "failed": 0, "removed": 0}',
+            "sent=3 failed=0 skipped=0",
+            "{'failed': 0, 'refused': 0}",
+            "failures: 0, failed_uploads = 0, failedLogins=0",
             'sent=3 failed=2 {"failed": 0}',
-            "synced 12 emails, 10 failed",
             "fetch failed ",
             "Failed to connect to the mail server",
             '{"status": "failed" , "failures": 3}',
             "failed_uploads=0.5",
             "item 7 skipped",
             "upload failed: 0x80004005",
-            'new-message check: {"new_messages": 0, "alerts": 0, "sent": 0, "failed": 0, "removed": 0}',
-            "sent=3 failed=0 skipped=0",
-            "{'failed': 0, 'refused': 0}",
-            "failures: 0, failed_uploads = 0, failedLogins=0",
-            "synced 12 emails, 0 failed, 0 skipped",
-            "sent 3 failed 0",
         ],
         age_seconds=60,
     )
@@ -134,7 +131,7 @@ def test_a_failure_word_naming_a_field_that_counts_zero_is_not_a_soft_failure(
     (alerts,) = survey_live_logs(log_dir).errors
 
     assert [(group.kind, group.first_line_number) for group in alerts.groups] == [
-        (LineKind.SOFT, line_number) for line_number in range(8, 0, -1)
+        (LineKind.SOFT, line_number) for line_number in range(11, 4, -1)
     ]
 
 

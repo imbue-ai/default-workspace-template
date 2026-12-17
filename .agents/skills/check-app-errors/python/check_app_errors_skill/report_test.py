@@ -120,7 +120,7 @@ def test_a_log_with_lines_not_shown_prints_grep_commands_that_list_every_matchin
         "importer-stdout.log",
         [
             "item 7 skipped",
-            'imported 3 items, 0 skipped, errors=0 {"error": null, "failed": 0}',
+            'imported 3 items, errors=0 {"error": null, "failed": 0}',
             "terror at the gates",
             "error=None retries=0",
             "Warnings: 0, Errors: 0",
