@@ -108,6 +108,7 @@ from oom_priority.owners import (
     resolve_screen_service_url,
     resolve_shell_url,
 )
+from oom_priority.paths import shed_ledger_path
 from oom_priority.processes import (
     Owner,
     OwnerKind,
@@ -121,7 +122,6 @@ from oom_priority.processes import (
     read_processes,
     unowned_item,
 )
-from oom_priority.paths import shed_ledger_path
 from oom_priority.registry import agent_ids_by_pid
 from oom_priority.stopping import (
     CHECKS_VERDICT,
