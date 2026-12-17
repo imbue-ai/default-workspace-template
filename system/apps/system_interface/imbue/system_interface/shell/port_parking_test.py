@@ -2,8 +2,10 @@
 
 import base64
 import hashlib
+import re
 from collections.abc import Callable
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
@@ -148,3 +150,16 @@ def test_the_response_bytes_carry_a_policy_admitting_exactly_the_pages_styleshee
     digest = base64.b64encode(hashlib.sha256(style.encode()).digest()).decode()
     policy = f"default-src 'none'; style-src 'sha256-{digest}'; base-uri 'none'; form-action 'none'"
     assert f"Content-Security-Policy: {policy}".encode() in head
+
+
+@pytest.mark.frontend
+def test_every_token_the_pages_stylesheet_names_is_one_the_workspace_defines() -> None:
+    page = parked_page_html(ParkedPageKind.STARTING, "Docs", "docs")
+    style = page.split("<style>", 1)[1].split("</style>", 1)[0]
+    tokens_css = (Path(__file__).resolve().parents[5] / "libs" / "workspace_ui" / "src" / "tokens.css").read_text()
+
+    named = set(re.findall(r"var\((--[a-z0-9-]+)", style))
+    defined = set(re.findall(r"^\s*(--[a-z0-9-]+)\s*:", tokens_css, re.MULTILINE))
+
+    assert named != set()
+    assert named <= defined

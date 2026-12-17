@@ -68,13 +68,25 @@ def parking_target_of(url: str) -> ParkingTarget | None:
     return ParkingTarget(host=parsed.hostname, port=parsed.port)
 
 
-# The type scales with the window's width, so the page shows whole in a small window rather than scrolling.
+# The page cannot load the workspace's stylesheet, so each value is a design token written with the token's default
+# as its fallback (system/libs/workspace_ui/src/tokens.css). The starting page is an empty state's shape, a line and
+# a quieter one, under the workspace's spinner; the sizes are small enough to show whole in a small window.
 _PAGE_STYLE: Final[str] = (
-    "body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;\n"
-    "box-sizing:border-box;min-height:100vh;margin:0;padding:1rem;color:#334155}\n"
-    "div{text-align:center;max-width:32rem;overflow-wrap:anywhere}\n"
-    "h1{font-size:clamp(1rem,5vw,2rem);margin:0 0 0.5em}p{font-size:clamp(0.8125rem,3vw,1rem);margin:0}\n"
-    "code{font-size:0.9em}"
+    "body{box-sizing:border-box;min-height:100vh;margin:0;padding:16px;display:flex;flex-direction:column;\n"
+    "align-items:center;justify-content:center;gap:4px;text-align:center;overflow-wrap:anywhere;\n"
+    "color:var(--color-content-subtle,#524e46);font-weight:var(--text-body--font-weight,400);\n"
+    "font-size:var(--text-body,14.5px);line-height:var(--text-body--line-height,20px);\n"
+    'font-family:var(--font-sans,"ABC Diatype",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif)}\n'
+    "h1{max-width:480px;margin:0;font:inherit}\n"
+    "p{max-width:360px;margin:0;color:var(--color-content-subtlest,#706c64);\n"
+    "font-size:var(--text-caption,13px);line-height:var(--text-caption--line-height,18px);\n"
+    "font-weight:var(--text-caption--font-weight,400)}\n"
+    ".spinner{box-sizing:border-box;width:var(--icon,16px);height:var(--icon,16px);margin-bottom:4px;\n"
+    "color:var(--color-content-subtlest,#706c64);\n"
+    "border:2px solid color-mix(in oklab,currentColor 18%,transparent);border-top-color:currentColor;\n"
+    "border-radius:var(--radius-full,9999px);animation:spin 0.7s linear infinite}\n"
+    "@keyframes spin{to{transform:rotate(360deg)}}\n"
+    'code{font-family:var(--font-mono,"ABC Diatype Mono","SF Mono","Cascadia Code",ui-monospace,monospace)}'
 )
 _PAGE_CONTENT_SECURITY_POLICY: Final[str] = (
     f"default-src 'none'; style-src {inline_source(_PAGE_STYLE)}; base-uri 'none'; form-action 'none'"
@@ -84,7 +96,7 @@ _PAGE_TEMPLATE: Final[str] = """<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta http-equiv="refresh" content="{refresh}">
 <title>{title}</title>
 <style>{style}</style></head>
-<body><div><h1>{heading}</h1><p>{detail}</p></div></body></html>
+<body>{content}</body></html>
 """
 
 
@@ -110,18 +122,22 @@ def parked_page_html(kind: ParkedPageKind, display_name: str, program: str) -> s
                 style=_PAGE_STYLE,
                 refresh=parked_refresh_seconds(kind),
                 title=f"Starting {name}",
-                heading=f"Starting {name}&hellip;",
-                detail="The app was stopped while nothing showed it. This page opens it once it answers.",
+                content=(
+                    '<span class="spinner" aria-hidden="true"></span>'
+                    f"<h1>Starting {name}&hellip;</h1>"
+                    "<p>The app was stopped while nothing showed it. This page opens it once it answers.</p>"
+                ),
             )
         case ParkedPageKind.FAILED:
             return _PAGE_TEMPLATE.format(
                 style=_PAGE_STYLE,
                 refresh=parked_refresh_seconds(kind),
                 title=f"{name} could not start",
-                heading=f"{name} could not start",
-                detail=(
-                    f"The app's program did not stay up. Its log says why: "
-                    f"<code>supervisorctl tail {html.escape(program)} stderr</code>. This page tries again in a while."
+                content=(
+                    f"<h1>{name} could not start</h1>"
+                    "<p>The app's program did not stay up. Its log says why: "
+                    f"<code>supervisorctl tail {html.escape(program)} stderr</code>. "
+                    "This page tries again in a while.</p>"
                 ),
             )
         case _ as unreachable:
