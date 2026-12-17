@@ -196,6 +196,7 @@ The second is a full `PATH`, since cron's own `/usr/bin:/bin` misses the image's
 
 `tick_gate.py` runs first, on the system `python3` with the standard library only, because the tick's own Python start costs most of a second of CPU under gVisor.
 Each tick ends by writing `next-due.json` in the state directory: the soonest due moment of a switched-on routine, the tick's own moment while any defined routine's state names a `current_run` or cannot be read, and never more than 15 minutes ahead.
+The file's modification time is set to the tick's start, so a file changed while the tick was reading counts as newer than the record.
 The gate exits 3, and the tick is skipped, only while that moment is ahead by no more than those 15 minutes (a clock set back since the tick cannot stretch the wait), no definition file, directory listing them, routine state or zone file (`/etc/timezone`, `/etc/localtime`) is newer than the record, no pause for the update is on file (`update-pause.json`, which the tick may have to lift, section 6.6), and the housekeeping stamp names today's UTC date.
 Any other exit, a failure included, runs the tick; the 15-minute ceiling bounds the wait for a change the gate cannot see, such as a time zone set only in the agent environment.
 

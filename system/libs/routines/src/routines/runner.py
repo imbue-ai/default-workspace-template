@@ -573,12 +573,13 @@ class Runner(MutableModel):
         with tried_lock(self.paths.tick_lock_path) as is_held:
             if not is_held:
                 return TickReport(started=(), reaped=(), is_skipped=True, is_paused=False)
+            read_from_ns = self._touch_next_due_draft()
             routines = self.definitions.list_routines()
             reaped = self._reap_dead_runs(routines)
             is_paused = self.is_paused_for_update()
             started = [] if is_paused else self._start_due_runs(routines)
             self._housekeep()
-            self._record_next_due(routines)
+            self._record_next_due(routines, read_from_ns)
             return TickReport(started=tuple(started), reaped=tuple(reaped), is_skipped=False, is_paused=is_paused)
 
     def is_paused_for_update(self) -> bool:
@@ -779,11 +780,21 @@ class Runner(MutableModel):
             started.append(loaded.routine_id)
         return started
 
-    def _record_next_due(self, routines: list[LoadedRoutine]) -> None:
+    def _next_due_draft_path(self) -> Path:
+        return self.paths.next_due_path.with_suffix(".json.tmp")
+
+    def _touch_next_due_draft(self) -> int:
+        """The present by the filesystem's clock, which also dates the files ``tick_gate.py`` compares the record to."""
+        draft = self._next_due_draft_path()
+        draft.parent.mkdir(parents=True, exist_ok=True)
+        draft.touch()
+        return draft.stat().st_mtime_ns
+
+    def _record_next_due(self, routines: list[LoadedRoutine], read_from_ns: int) -> None:
         """Write when the tick next has work, which ``tick_gate.py`` reads to skip the minutes before it: the soonest
         due moment of a switched-on routine, now while a run is in flight or a state cannot be read, and never later
-        than ``NEXT_DUE_CEILING``. Written last, so a file changed after the tick read it is newer than the record;
-        a state changed while this method runs is not, and the ceiling bounds its wait."""
+        than ``NEXT_DUE_CEILING``. Dated ``read_from_ns``, from before the tick read anything, so a file changed after
+        the tick read it is newer than the record."""
         now = self.clock.now()
         zone = self.clock.local_zone()
         soonest = now + NEXT_DUE_CEILING
@@ -799,11 +810,10 @@ class Runner(MutableModel):
             due = next_due(definition, state, now, zone)
             if due is not None:
                 soonest = min(soonest, due)
-        path = self.paths.next_due_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(".json.tmp")
-        temporary.write_text(json.dumps({"next_due": soonest.isoformat()}) + "\n")
-        temporary.replace(path)
+        draft = self._next_due_draft_path()
+        draft.write_text(json.dumps({"next_due": soonest.isoformat()}) + "\n")
+        os.utime(draft, ns=(read_from_ns, read_from_ns))
+        draft.replace(self.paths.next_due_path)
 
     def _spawn_run(self, routine_id: RoutineId) -> None:
         logger.info("Starting a scheduled run of {}", routine_id)

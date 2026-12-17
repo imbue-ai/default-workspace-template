@@ -11,9 +11,12 @@ import pytest
 
 from imbue.imbue_common.model_update import to_update
 from routines.data_types import CurrentRun
+from routines.data_types import LoadedRoutine
 from routines.data_types import UpdatePause
 from routines.data_types import UpdateRunIdentity
+from routines.definitions import FileDefinitionStore
 from routines.mock_clock_test import FakeClock
+from routines.mock_repository_test import RecordingRepository
 from routines.paths import RoutinesPaths
 from routines.primitives import RoutineId
 from routines.primitives import RunId
@@ -128,6 +131,29 @@ def test_a_definition_changed_after_the_tick_needs_the_tick(
 
     _define(paths, "")
     _changed_after_the_tick(paths, paths.definitions_dir / f"{_DIGEST}.toml")
+
+    assert _is_needed(paths, clock, zone_file)
+
+
+class _DefinitionStoreChangedOnceListed(FileDefinitionStore):
+    """Writes a definition as soon as the tick has listed them, as a user adding a routine mid-tick does."""
+
+    def list_routines(self) -> list[LoadedRoutine]:
+        listed = super().list_routines()
+        _define(self.paths, "")
+        path = self.paths.definitions_dir / f"{_DIGEST}.toml"
+        # A filesystem may date the write the same as the tick's start.
+        changed_ns = path.stat().st_mtime_ns + 1_000
+        os.utime(path, ns=(changed_ns, changed_ns))
+        return listed
+
+
+def test_a_definition_changed_during_the_tick_needs_the_tick(
+    runner: Runner, paths: RoutinesPaths, repository: RecordingRepository, clock: FakeClock, zone_file: Path
+) -> None:
+    definitions = _DefinitionStoreChangedOnceListed(paths=paths, repository=repository)
+
+    runner.model_copy_update(to_update(runner.field_ref().definitions, definitions)).tick()
 
     assert _is_needed(paths, clock, zone_file)
 
