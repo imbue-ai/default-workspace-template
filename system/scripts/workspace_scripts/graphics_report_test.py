@@ -245,7 +245,13 @@ def test_a_report_over_the_budget_ranks_layers_by_what_their_visible_part_needs(
         ),
     )
 
-    assert graphics_report.render_graphics_report(report) == (
+    rendered = graphics_report.render_graphics_report(report)
+    # Out of memory in the frames the report drew, with nothing logged since the report before it.
+    rendered_with_nothing_logged = graphics_report.render_graphics_report(
+        report._replace(out_of_memory_count=0)
+    )
+
+    assert rendered == (
         "Graphics: OVER the tile-memory budget. The browser ran out of memory for what is on screen "
         "(210 times), so parts of the page will blink, go blank or show stale content.\n"
         "  Measured in a 1440x900 window: the share is what a full window takes of the smallest "
@@ -260,6 +266,11 @@ def test_a_report_over_the_budget_ranks_layers_by_what_their_visible_part_needs(
         "      3%  4 more layers\n"
         "  What uses it up and how to lower it: .agents/shared/references/apps/code/graphics.md"
     )
+    assert rendered_with_nothing_logged.splitlines() == [
+        "Graphics: OVER the tile-memory budget. The browser is out of memory for what is on screen, "
+        "so parts of the page will blink, go blank or show stale content.",
+        *rendered.splitlines()[1:],
+    ]
 
 
 def test_a_report_that_is_close_ranks_layers_by_what_they_hold_unless_the_page_ran_out_of_memory() -> (

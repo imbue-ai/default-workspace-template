@@ -296,8 +296,14 @@ def render_graphics_report(report: GraphicsReport) -> str:
         f"({_counted(report.out_of_memory_count, 'time')})"
     )
     if report.verdict is GraphicsVerdict.OVER:
+        # A page that stopped drawing logs nothing more, and is still out of memory.
+        out_of_memory = (
+            ran_out
+            if report.out_of_memory_count > 0
+            else "The browser is out of memory for what is on screen"
+        )
         headline = (
-            f"Graphics: OVER the tile-memory budget. {ran_out}, so parts of the page will blink, "
+            f"Graphics: OVER the tile-memory budget. {out_of_memory}, so parts of the page will blink, "
             "go blank or show stale content."
         )
     elif report.out_of_memory_count > 0:
@@ -312,7 +318,9 @@ def render_graphics_report(report: GraphicsReport) -> str:
     if report.layers is None:
         lines.append("  The page drew too slowly for its layers to be read.")
     else:
-        is_ranking_by_need = report.out_of_memory_count > 0
+        is_ranking_by_need = (
+            report.verdict is GraphicsVerdict.OVER or report.out_of_memory_count > 0
+        )
         lines.append(
             "  Layers, by the share of the budget their visible part needs:"
             if is_ranking_by_need
