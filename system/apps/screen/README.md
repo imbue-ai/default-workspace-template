@@ -372,7 +372,8 @@ session's band, the stack's own, so the service runs a raise-only sweep every te
 seconds (`band_sweep.py`, spec section 9.4): every descendant of `screen-session` below
 its two children (the D-Bus bus `dbus-run-session` starts and the XFCE session it
 runs, which keep the stack's band) whose executable is not one of the session's own
-(`startxfce4`, `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, the D-Bus daemon) is raised to
+(`startxfce4`, `xfce4-session`, `xfwm4`, `xfce4-panel`, `xfdesktop`, `xfsettingsd`,
+`xfconfd`, the D-Bus daemon) is raised to
 `AGENT_SUBPROCESS` (900), and Chromium's processes, under the session or under the
 Chromium the fleet launched, are remapped into the shared-browser band (910 to 960,
 renderers at the ceiling) as the browser app's `oom_retag` did; a launch or a new tab
