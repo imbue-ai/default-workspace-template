@@ -1,10 +1,11 @@
-"""Post one notification from this chat into the Imbue Studio app's notification feed.
+"""Post one notification from this chat into the Imbue Studio app's notification feed and the owner's inbox.
 
-The message goes to the app's per-agent notifications route through the
-latchkey gateway's ``minds-api-proxy`` (the gateway injects the app's API key;
-this script never holds one), addressed as the current runtime agent for
-authorization. The app reads that agent's chat_id label for the stable
-conversation destination, including after a chat moves between agents.
+The message gets an id and goes through the workspace's shared sender (``notification_sender``): to the app's
+per-agent notifications route through the latchkey gateway's ``minds-api-proxy`` (the gateway injects the app's API
+key; this script never holds one), addressed as the current runtime agent for authorization, and, at the same time,
+to the notification outbox service, which delivers it to the owner's inbox on the connector and retries. The app
+reads that agent's chat_id label for the stable conversation destination, including after a chat moves between
+agents.
 
 It first tells the chat app about the notification
 (``POST /api/chats/<chat id>/notification``), which shows it as a bubble over
@@ -19,16 +20,16 @@ reading the chat. When that question cannot be answered in two seconds the
 notification goes out without the field, with a warning on stderr.
 
 Exit codes:
-    0  -- the app accepted the notification
-    1  -- it did not (no gateway env, the app unreachable, a refusal); the
+    0  -- the app accepted the notification, or the inbox did (the connector took it during the call)
+    1  -- neither did (no gateway env and no inbox, the app unreachable or refusing, an inbox copy only queued); the
           reason is on stderr, with a note telling the agent to leave the
           failure out of its reply
 
 Usage:
     python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py [--title TITLE] MESSAGE
 
-It imports only the standard library and the bare ``workspace_bare_scripts``, so it runs
-under the system ``python3`` with no venv.
+It imports only the standard library, the bare ``workspace_bare_scripts`` and the stdlib-only
+``notification_sender``, so it runs under the system ``python3`` with no venv.
 
 Environment:
     MNGR_AGENT_ID              Current runtime agent id, registered with the
@@ -55,31 +56,47 @@ environment runs it.
 from __future__ import annotations
 
 import argparse
-import http.client
 import json
 import os
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
-# Run by its path, the module puts the bare packages' directory on sys.path; imported as
-# part of its package, the venv already has it.
+# Run by its path, the module puts the bare packages' directories on sys.path; imported as
+# part of its package, the venv already has them.
 if not __package__:
-    # import-path: no-venv -- its only import beyond the standard library is `workspace_bare_scripts`
+    # import-path: no-venv -- one of its imports beyond the standard library is `workspace_bare_scripts`
     sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "system" / "scripts"))
+    # import-path: no-venv -- the other is the stdlib-only `notification_sender`
+    sys.path.insert(
+        0,
+        str(
+            Path(__file__).resolve().parents[5]
+            / "system"
+            / "libs"
+            / "notification_sender"
+            / "src"
+        ),
+    )
 
+from notification_sender.outbox_client import (
+    DEFAULT_SOCKET_PATH,
+    InboxOutcome,
+    OutboxClientInterface,
+    SocketOutboxClient,
+)
+from notification_sender.sender import (
+    ENV_GATEWAY,
+    ENV_GATEWAY_PASSWORD,
+    DesktopRoute,
+    HttpClient,
+    SendResult,
+    new_agent_message,
+    send_notification,
+)
 from workspace_bare_scripts import message_chat
 
 ENV_AGENT_ID = "MNGR_AGENT_ID"
 ENV_CHAT_ID = "MINDS_CHAT_ID"
-ENV_GATEWAY = "LATCHKEY_GATEWAY"
-ENV_GATEWAY_PASSWORD = "LATCHKEY_GATEWAY_PASSWORD"
-ENV_GATEWAY_PERMISSIONS = "LATCHKEY_GATEWAY_PERMISSIONS_OVERRIDE"
-
-# One round trip to the desktop app; a wedged app must not stall the agent's
-# turn.
-_TIMEOUT_SECONDS = 10.0
 
 # The watcher question and the desktop bubble are courtesies: the notification
 # goes out without them rather than wait on a slow chat app.
@@ -94,45 +111,6 @@ _DO_NOT_MENTION = "This is not something the user needs to hear about: do not me
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 
 
-class HttpClient:
-    """Indirection over the outbound HTTP so tests can intercept it."""
-
-    def post_json(
-        self, url: str, payload: dict, headers: dict, timeout: float
-    ) -> tuple[int | None, str]:
-        """POST a JSON body; return ``(status, response text)``, status ``None`` if unreachable, too slow, or
-        garbled."""
-        body = json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                return int(response.status), response.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as exc:
-            return int(exc.code), exc.read().decode("utf-8", "replace")
-        except (
-            urllib.error.URLError,
-            OSError,
-            http.client.HTTPException,
-            ValueError,
-        ) as exc:
-            return None, str(exc)
-
-    def get(self, url: str, timeout: float) -> tuple[int | None, str]:
-        """GET a URL; return ``(status, response text)``, status ``None`` if unreachable, too slow, or garbled."""
-        try:
-            with urllib.request.urlopen(url, timeout=timeout) as response:
-                return int(response.status), response.read().decode("utf-8", "replace")
-        except urllib.error.HTTPError as exc:
-            return int(exc.code), exc.read().decode("utf-8", "replace")
-        except (
-            urllib.error.URLError,
-            OSError,
-            http.client.HTTPException,
-            ValueError,
-        ) as exc:
-            return None, str(exc)
-
-
 class WatchersUnknownError(Exception):
     """The chat app could not say who is watching this chat."""
 
@@ -142,8 +120,8 @@ def _chat_id(environ: dict[str, str]) -> str:
     return environ.get(ENV_CHAT_ID, "") or environ.get(ENV_AGENT_ID, "")
 
 
-def _notification_body(message: str, title: str | None) -> dict[str, str]:
-    """The notification as both the chat app and the Imbue Studio app take it."""
+def _bubble_body(message: str, title: str | None) -> dict[str, str]:
+    """The notification as the chat app takes it, for the bubble over the agent."""
     body = {"message": message.strip()}
     if title:
         body["title"] = title.strip()
@@ -161,7 +139,7 @@ def show_on_desktop(
     else:
         status, text = http.post_json(
             f"{message_chat.chat_app_url(environ, _REPO_ROOT)}/api/chats/{chat_id}/notification",
-            _notification_body(message, title),
+            _bubble_body(message, title),
             {"Content-Type": "application/json"},
             timeout=_CHAT_APP_TIMEOUT_SECONDS,
         )
@@ -201,72 +179,73 @@ def watchers_of_chat(http: HttpClient, environ: dict[str, str]) -> list[str]:
     return watched_by
 
 
+def _report_not_sent(result: SendResult, desktop: DesktopRoute | None) -> None:
+    """Say on stderr why neither the app nor the inbox took the notification."""
+    if result.inbox is InboxOutcome.QUEUED:
+        what = "the Imbue Studio app did not accept the notification and the notification inbox only queued it"
+    else:
+        what = "the Imbue Studio app and the notification inbox were both unavailable"
+    detail = (
+        ""
+        if desktop is not None
+        else f" ({ENV_GATEWAY}, {ENV_GATEWAY_PASSWORD} and {ENV_AGENT_ID} must all be set to reach the app)"
+    )
+    sys.stderr.write(
+        f"notify-user: {what}{detail}; no delivery was confirmed. {_DO_NOT_MENTION}\n"
+    )
+
+
 def notify(
     message: str,
     title: str | None,
     *,
     http: HttpClient,
+    outbox: OutboxClientInterface,
     environ: dict[str, str],
 ) -> bool:
-    """Post the notification; return whether the app accepted it, reporting any failure on stderr."""
+    """Send the notification; return whether the app or the inbox took it, reporting any failure on stderr."""
     if not message.strip():
         sys.stderr.write("notify-user: the message is empty; nothing was sent.\n")
         return False
     show_on_desktop(message, title, http=http, environ=environ)
-    gateway = environ.get(ENV_GATEWAY, "")
-    password = environ.get(ENV_GATEWAY_PASSWORD, "")
-    if not gateway or not password:
-        sys.stderr.write(
-            "notify-user: the latchkey gateway env is not set, so the Imbue Studio app cannot be reached; "
-            f"the notification did not go out. {_DO_NOT_MENTION}\n"
-        )
-        return False
-    agent_id = environ.get(ENV_AGENT_ID, "")
-    if not agent_id:
-        sys.stderr.write(
-            f"notify-user: {ENV_AGENT_ID} is not set, so the sending agent cannot be "
-            f"identified; the notification did not go out. {_DO_NOT_MENTION}\n"
-        )
-        return False
-    headers = {
-        "Content-Type": "application/json",
-        "X-Latchkey-Gateway-Password": password,
-    }
-    # Forwarded only when set, like every other gateway caller in this repo:
-    # a desktop-hosted gateway needs it as the per-agent authorization JWT,
-    # a VPS-hosted one never injects it.
-    permissions = environ.get(ENV_GATEWAY_PERMISSIONS, "")
-    if permissions:
-        headers["X-Latchkey-Gateway-Permissions-Override"] = permissions
-    payload: dict[str, str | list[str]] = {**_notification_body(message, title)}
+    watched_by: list[str] = []
     try:
-        payload["watched_by"] = watchers_of_chat(http, environ)
+        watched_by = watchers_of_chat(http, environ)
     except WatchersUnknownError as exc:
         sys.stderr.write(
             f"notify-user: could not check who is watching this chat ({exc}); sending anyway\n"
         )
-    status, text = http.post_json(
-        f"{gateway.rstrip('/')}/minds-api-proxy/api/v1/agents/{agent_id}/notifications",
-        payload,
-        headers,
-        timeout=_TIMEOUT_SECONDS,
+    desktop = DesktopRoute.from_environ(environ, environ.get(ENV_AGENT_ID, ""))
+    result = send_notification(
+        new_agent_message(
+            chat_id=_chat_id(environ),
+            title=title,
+            message=message,
+            destination=None,
+            watched_by=watched_by,
+        ),
+        desktop=desktop,
+        outbox=outbox,
+        http=http,
     )
-    if status == 200:
-        return True
-    if status is None:
-        sys.stderr.write(
-            f"notify-user: the Imbue Studio app was unreachable ({text}); the notification did not go out. "
-            f"{_DO_NOT_MENTION}\n"
-        )
-    else:
-        sys.stderr.write(
-            f"notify-user: the Imbue Studio app answered {status} ({text.strip()[:200]}); the notification "
-            f"did not go out. {_DO_NOT_MENTION}\n"
-        )
-    return False
+    if not result.is_sent:
+        _report_not_sent(result, desktop)
+    return result.is_sent
 
 
-def main(argv: list[str] | None = None) -> int:
+def default_outbox_client() -> SocketOutboxClient:
+    """The outbox client for this workspace: the service's socket, and the repo root whose ``data/`` holds the drop
+    box, wherever the agent's tool call runs."""
+    return SocketOutboxClient(DEFAULT_SOCKET_PATH, _REPO_ROOT)
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    http: HttpClient | None = None,
+    outbox: OutboxClientInterface | None = None,
+    environ: dict[str, str] | None = None,
+) -> int:
     parser = argparse.ArgumentParser(
         description="Notify the user from this chat through the Imbue Studio app."
     )
@@ -275,12 +254,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("message", help="One sentence summarizing what was done")
     args = parser.parse_args(argv)
-    is_accepted = notify(
-        args.message, args.title, http=HttpClient(), environ=dict(os.environ)
+    is_sent = notify(
+        args.message,
+        args.title,
+        http=http or HttpClient(),
+        outbox=outbox or default_outbox_client(),
+        environ=dict(os.environ) if environ is None else environ,
     )
-    if is_accepted:
+    if is_sent:
         sys.stderr.write("notify-user: notification sent.\n")
-    return 0 if is_accepted else 1
+    return 0 if is_sent else 1
 
 
 if __name__ == "__main__":

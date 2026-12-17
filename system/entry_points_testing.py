@@ -61,6 +61,7 @@ BARE_SEARCH_PATHS = (
     SYSTEM_SCRIPTS,
     UPDATE_SELF_SCRIPTS.parent / "python",
     REPO_ROOT / "system" / "libs" / "tk_command_parsing" / "src",
+    REPO_ROOT / "system" / "libs" / "notification_sender" / "src",
     REPO_ROOT / "system" / "services" / "oom_priority" / "src",
     REPO_ROOT / "system" / "libs" / "supervisord_client" / "src",
     REPO_ROOT / "system" / "libs" / "chat_background_tasks" / "src",

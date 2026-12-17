@@ -55,9 +55,10 @@ An optional `--title` becomes a prefix on the message (`Title: message`):
 python3 .agents/skills/notify-user/python/notify_user_skill/notify_user.py --title "Test run" "All 412 tests passed."
 ```
 
-The script exits 0 when the app accepted the notification and non-zero when
-it did not (the app was unreachable, or the gateway refused). A notification
-that did not go out is not something to tell the user: leave it out of your
-reply, and do not retry. A `could not check who is watching this chat` or
-`could not show the notification on the workspace's desktop` warning is not a
-failure: the notification still went out, and the exit code says so.
+The script exits 0 when the Imbue Studio app or the notification inbox
+accepted the notification, and non-zero when neither did (the app was
+unreachable or the gateway refused, and the inbox did not take it either). A
+notification that did not go out is not something to tell the user: leave it
+out of your reply, and do not retry. A `could not check who is watching this
+chat` or `could not show the notification on the workspace's desktop` warning
+is not a failure: the notification still went out, and the exit code says so.

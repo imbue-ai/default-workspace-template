@@ -64,6 +64,7 @@ _SYSTEM_IMPORTABLE = frozenset(
     {
         "workspace_bare_scripts",
         "tk_command_parsing",
+        "notification_sender",
         "oom_priority",
         "supervisord_client",
         "chat_background_tasks",
@@ -306,7 +307,9 @@ def test_a_bare_skill_is_type_checked_in_its_script_and_its_test(
     script_result = _check_bare([script], BARE_SEARCH_PATHS, tmp_path)
     test_result = _check_bare_skill_test(test_file)
 
-    assert "fruit_report.py:6:12: error[invalid-explicit-return]" in script_result.stdout
+    assert (
+        "fruit_report.py:6:12: error[invalid-explicit-return]" in script_result.stdout
+    )
     assert "fruit_report_test.py:5:17: error[invalid-assignment]" in test_result.stdout
     assert "import-not-found" not in test_result.stdout
 
