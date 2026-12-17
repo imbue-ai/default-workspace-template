@@ -210,6 +210,21 @@ def test_an_app_is_reached_through_the_code_a_shell_script_in_its_program_runs(w
     }
 
 
+def test_a_program_word_too_long_to_be_a_file_name_names_no_file(workspace: Path) -> None:
+    """A word past the file-name limit (an inline ``python3 -c`` body, say) is not a path, so the
+    files the rest of the command names still reach the app."""
+    inline_code = "VALUE=" + "1" * 300
+    write_app_manifest(workspace, "board", _critical_manifest("board"), is_icon_written=True)
+    write_repo_file(
+        workspace,
+        "system/supervisord.conf.d/board.conf",
+        f"[program:board]\ncommand=bash -c \"python3 -c '{inline_code}' && exec python3 system/scripts/link.py\"\n",
+    )
+    write_repo_file(workspace, "system/scripts/link.py", "")
+
+    assert ("board", "system/scripts/link.py", ReachReason.PROGRAM) in _reached(workspace, ["system/scripts"])
+
+
 def test_a_directory_path_reaches_every_source_inside_it(workspace: Path) -> None:
     assert {(app, source) for app, source, _ in _reached(workspace, ["system/libs/"])} == {
         ("chat", "system/libs/corelib"),

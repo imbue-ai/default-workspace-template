@@ -13,6 +13,7 @@ the tree, so a critical app or a library a change adds is reached from the tree 
 """
 
 import configparser
+import errno
 import posixpath
 import re
 import shlex
@@ -166,6 +167,16 @@ def _repo_path_of_word(word: str) -> str | None:
     return None if path.split("/")[0] in (".", "..") else path
 
 
+def _names_repo_file(repo_root: Path, path: str) -> bool:
+    """Whether ``path`` is a file of the repo; a word too long to be a file name names none."""
+    try:
+        return (repo_root / path).is_file()
+    except OSError as e:
+        if e.errno == errno.ENAMETOOLONG:
+            return False
+        raise CriticalReachError(f"cannot tell whether the program command's {path!r} is a file: {e}") from e
+
+
 def _program_code(
     repo_root: Path, commands: Sequence[str], python_packages: Sequence[PythonMember]
 ) -> tuple[str, ...]:
@@ -184,7 +195,7 @@ def _program_code(
                     code.append(directory)
             else:
                 path = _repo_path_of_word(word)
-                if path is not None and (repo_root / path).is_file():
+                if path is not None and _names_repo_file(repo_root, path):
                     code.append(_owning_directory(package_directories, path) or path)
     return tuple(dict.fromkeys(code))
 
