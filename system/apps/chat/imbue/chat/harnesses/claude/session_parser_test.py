@@ -631,6 +631,42 @@ def test_tool_input_stays_off_the_event() -> None:
     assert tool_call["input_chars"] > 300
 
 
+def test_a_call_writing_a_memory_carries_its_file_name_and_none_of_its_text() -> None:
+    write = {"file_path": "/home/user/workspace/data/memories/tea.md", "content": "SECRET-TEXT"}
+    lines = [
+        _make_assistant_line(
+            "uuid-1",
+            "2026-01-01T00:00:00Z",
+            "Saving that.",
+            tool_calls=[
+                {"id": "toolu_write", "name": "Write", "input": write},
+                {"id": "toolu_read", "name": "Read", "input": {"file_path": "/home/user/workspace/docs/tea.md"}},
+            ],
+        ),
+    ]
+    events = parse_lines(lines)
+    writing, reading = events[0]["tool_calls"]
+    assert writing["memory_files"] == ["tea.md"]
+    assert "memory_files" not in reading
+    dumped = json.dumps(events)
+    assert "tea.md" in dumped
+    assert "SECRET-TEXT" not in dumped
+
+
+def test_reading_a_memory_does_not_name_it_but_a_shell_command_reading_one_does() -> None:
+    memory = "/home/user/workspace/data/memories/tea.md"
+    tool_calls = [
+        {"id": "toolu_read", "name": "Read", "input": {"file_path": memory}},
+        {"id": "toolu_grep", "name": "Grep", "input": {"pattern": "tea", "path": memory}},
+        {"id": "toolu_glob", "name": "Glob", "input": {"pattern": "data/memories/tea.md"}},
+        {"id": "toolu_bash", "name": "Bash", "input": {"command": f"cat {memory}"}},
+    ]
+    events = parse_lines([_make_assistant_line("uuid-1", "2026-01-01T00:00:00Z", "Looking.", tool_calls=tool_calls)])
+    read, grep, glob, bash = events[0]["tool_calls"]
+    assert [("memory_files" in call) for call in (read, grep, glob)] == [False, False, False]
+    assert bash["memory_files"] == ["tea.md"]
+
+
 def test_tool_output_stays_off_the_event() -> None:
     long_output = "x" * 3000
     tool_name_by_call_id: dict[str, str] = {"toolu_1": "Bash"}

@@ -7,10 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const providers = vi.hoisted(() => ({ loadAccounts: vi.fn(async () => undefined) }));
 const chatSettings = vi.hoisted(() => ({ rereadChatSettings: vi.fn() }));
+const memoryChanges = vi.hoisted(() => ({ rereadMemoryChanges: vi.fn() }));
 
 vi.mock("mithril", () => ({ default: { redraw: vi.fn(), request: vi.fn() } }));
 vi.mock("./Providers", () => ({ loadAccounts: providers.loadAccounts }));
 vi.mock("./ChatSettings", () => ({ rereadChatSettings: chatSettings.rereadChatSettings }));
+vi.mock("./MemoryChanges", () => ({ rereadMemoryChanges: memoryChanges.rereadMemoryChanges }));
 vi.mock("@imbue/workspace-ui/src/base-path", () => ({
   apiUrl: (path: string) => path,
   wsUrl: (path: string) => `ws://test${path}`,
@@ -462,5 +464,35 @@ describe("the settings over the socket", () => {
     open();
 
     expect(chatSettings.rereadChatSettings).toHaveBeenCalledOnce();
+  });
+});
+
+describe("the memory changes over the socket", () => {
+  beforeEach(async () => {
+    vi.resetModules();
+    vi.stubGlobal("WebSocket", FakeSocket);
+    memoryChanges.rereadMemoryChanges.mockClear();
+    (await import("./Chats")).initChats();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    FakeSocket.latest = null;
+  });
+
+  it("reads the memory changes of the chats the page shows again when the app says the memory changed", () => {
+    open();
+    expect(memoryChanges.rereadMemoryChanges).not.toHaveBeenCalled();
+
+    push({ type: "memory_changes_updated" });
+
+    expect(memoryChanges.rereadMemoryChanges).toHaveBeenCalledOnce();
+  });
+
+  it("reads the memory changes again on a reconnect, since a change while it was down reached no one", () => {
+    open();
+    open();
+
+    expect(memoryChanges.rereadMemoryChanges).toHaveBeenCalledOnce();
   });
 });

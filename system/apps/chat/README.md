@@ -181,8 +181,12 @@ observe`, its own supervised service) writes, and serves:
   so the page that sent them puts them back in the box), `accounts_updated`
   whenever the account index changes, whichever process wrote it,
   `settings_updated` whenever a settings route writes the workspace's chat
-  settings, and `suggestions_updated` (`{"chat_id"}`) whenever a chat's stored
-  next-step suggestions are replaced or removed.
+  settings, `suggestions_updated` (`{"chat_id"}`) whenever a chat's stored
+  next-step suggestions are replaced or removed, and `memory_changes_updated`
+  (no payload) whenever an agent's memory change is recorded or the memory notes
+  change (see "Memory changes").
+- `GET /api/chats/<chat-id>/memory-changes`, `POST /api/memory-changes/<change-id>/undo`
+  and `/api/memory/notes/<note-id>`: the memory cards (see "Memory changes").
 - `/api/recurring-chats/<key>`: the recurring chats (below). `POST
   .../recurrences` starts the key's next recurrence, `GET` names the key's chat
   and its current recurrence, and `DELETE` removes the key. Only the
@@ -1601,6 +1605,59 @@ opens workspace settings the link opens them on their Suggestions group, whose s
 through the same route. Every write through either settings route is pushed to every page as
 `settings_updated` on `/api/ws`, and each page reads the settings again, so a strip switched off
 on one page goes at once on all of them.
+
+## Memory changes
+
+Agents save memories as notes in `data/memories/`, indexed by `MEMORY.md`. The chat app records
+each change an agent makes to them in the chat that made it, and serves the changes as cards in
+that chat; the notes, the change records and the undo are the `agent_memory` library's
+(`system/libs/agent_memory/README.md`), which the Memory app shares.
+
+Every transcript parser stamps a tool call with the memory notes it names, as `memory_files` (a
+list of file names, absent when it names none; `harnesses/tool_output.memory_files_named`): every
+`*.md` directly under a `memories/` folder, and the bare `*.md` names after a `cd` into one.
+Only the names cross the wire, never the call's input. A harness's tools that only read files
+(its read, view, grep, glob and list tools) are not stamped, since reading a memory does not
+name it; shell commands and every writing tool are.
+
+The recorder (`memory_recorder.py`) watches the folder (on each change to it, and at least once a
+second) and on each look first gives every line written straight into the index a note file of its
+own. The first start with no state takes the folder as it is and records nothing; a start with
+state records what changed while the app was down with no chat. A change found later goes to a
+chat by these rules, over the chats mid-turn (a chat counts for 10 seconds after its turn ends,
+and a chat is mid-turn while its agent, or a worker below it, has a turn in flight; a room never
+is):
+
+- the one chat whose current turn's tool calls name the changed file;
+- else, for a note the recorder's look just gave a file from a line an agent wrote straight into
+  the index, the one chat whose turn names `MEMORY.md` (any other note no chat names may be
+  another writer's, such as a worker's, so it never falls back to the index);
+- else the only chat mid-turn, while the change is still waiting;
+- else, after up to 10 seconds of waiting for a transcript to name it, no chat, even if only one
+  chat is still mid-turn by then.
+
+Two chats naming the file (or, for such a converted note that none names, `MEMORY.md`) give no
+chat at once. A look that fails for any reason is logged and recording carries on at the next
+one; until a first look has completed, every change found counts as made while the app was down. The card is drawn after the newest agent message of that chat's current turn (a chat whose turn
+has none yet is waited for under the same 10 seconds). A change with no chat is in no chat's
+listing; the Memory app lists it. Each record, and each change to the folder, is pushed as
+`memory_changes_updated` on `/api/ws`, and each page reads the listings of the chats it shows
+again. A secondary chat records nothing.
+
+`GET /api/chats/<chat-id>/memory-changes` answers `{"changes", "memory_app_label",
+"is_read_only"}`: the chat's changes, oldest first, each with its kind (`added`, `changed`,
+`deleted`, `index`), title, the agent message it follows, the note's id while the note is there,
+whether it can be undone, when it was undone, and the note's text (or the index lines) before and
+after. `memory_app_label` is the Memory app's origin label, for opening a note in it. `POST
+/api/memory-changes/<change-id>/undo` (`{"is_forced"}`) puts the note back as it was before the
+change and answers the card: `409` with the reason when the note changed since (unless forced),
+`400` for a change that cannot be undone (it added a note, or its note was removed), `404` for a
+change no chat holds, `503` when an agent kept writing the index meanwhile. The cards edit and remove a note through `/api/memory/notes/<note-id>`
+(`agent_memory.note_routes`).
+
+A visitor sees each card's line with its title, but not the note's text, and can open, edit, undo
+or remove nothing: the listing answers them with no texts or note ids and `is_read_only`, and the
+other routes refuse them `403`. A secondary chat answers every change with `403`.
 
 ## Telling the shell a reply is under way
 

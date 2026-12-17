@@ -603,6 +603,29 @@ def test_a_subagents_turn_end_marks_no_call_interrupted() -> None:
     assert [event["type"] for event in events] == ["assistant_message", "assistant_message"]
 
 
+def test_a_call_writing_a_memory_carries_its_file_name() -> None:
+    command = "cd data/memories && printf 'Likes tea' > tea.md"
+    records = [step_record("line-1-agent", "agent", tool_calls=[tool_call("call-1", "Shell", {"command": command})])]
+
+    (calls,) = parse_records(records)
+
+    (call,) = calls["tool_calls"]
+    assert call["memory_files"] == ["tea.md"]
+
+
+def test_reading_a_memory_does_not_name_it() -> None:
+    memory = "data/memories/tea.md"
+    calls = [
+        tool_call("call-1", "Read", {"path": memory}),
+        tool_call("call-2", "Grep", {"pattern": "tea", "path": memory}),
+        tool_call("call-3", "Glob", {"glob_pattern": memory}),
+    ]
+
+    (event,) = parse_records([step_record("line-1-agent", "agent", tool_calls=calls)])
+
+    assert [("memory_files" in call) for call in event["tool_calls"]] == [False, False, False]
+
+
 def test_a_tk_step_command_is_a_hidden_marker_and_its_output_is_stamped_for_the_progress_view() -> None:
     command = 'tk create --step "Look into it"'
     records = [

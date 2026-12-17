@@ -90,6 +90,8 @@ import { TurnDoneMark } from "./TurnDoneMark";
 import { LastMessageMark } from "./LastMessageMark";
 import type { AssistantMessageEvent, TranscriptEvent } from "../models/Response";
 import { getResentSendsKey, resentTurnsIn } from "../models/ResentSends";
+import { getMemoryChangesKey } from "../models/MemoryChanges";
+import { MemoryRemoveDialog, memoryCardsOf } from "./memory-card";
 import { isWelcomeComingIn } from "../models/FirstRunWelcome";
 import { requestFrameFocus } from "@imbue/workspace-ui/src/terminalFocus";
 import { renderQueuedMessages } from "./QueuedMessageView";
@@ -999,8 +1001,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
     // render version (bumped on any data mutation) plus those two -- so a
     // scroll-only redraw reuses the cached rows.
     const renderKey =
-      `${chatId}|${getRenderVersion(chatId)}|${getResentSendsKey(chatId)}|${tailTurnSettled ? 1 : 0}|` +
-      `${liveCompaction === null ? "-" : (liveCompaction.cause ?? "unknown")}`;
+      `${chatId}|${getRenderVersion(chatId)}|${getResentSendsKey(chatId)}|${getMemoryChangesKey(chatId)}|` +
+      `${tailTurnSettled ? 1 : 0}|${liveCompaction === null ? "-" : (liveCompaction.cause ?? "unknown")}`;
     if (renderKey !== rowsCacheKey) {
       // Both structure and decoration come from the transcript walk; there is no
       // side-channel enrichment. The same pipeline feeds the subagent view, so a
@@ -1024,6 +1026,7 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
         // tell from the chat's turn.
         (eventIds) => (isWelcomeComingIn(chatId) ? null : answeredReplySuggestions(chatId, eventIds)),
         (anchorEventId) => welcomeStaging(chatId, anchorEventId, isChatOnScreen()),
+        memoryCardsOf(chatId),
       );
       cachedRows = view.rows;
       isReplyDraftInStep = view.isReplyDraftInStep;
@@ -1221,6 +1224,8 @@ export function ChatPanel(): m.Component<{ chatId: string; isVisible?: boolean; 
                 // What a permission card's review button asks first, while the account's own
                 // cloud connections are on offer.
                 m(CloudConnectionsDialog, { chatId }),
+                // What a memory card's Remove asks first; here, so it stays up while the card scrolls away.
+                m(MemoryRemoveDialog, { chatId }),
                 m(HandoffFailedNotice, { chatId }),
                 m(AgentWorkingReport, { chatId }),
                 m(InterruptedNotice, { chatId }),

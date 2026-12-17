@@ -34,6 +34,7 @@ from imbue.chat.harnesses.tool_output import error_snippet
 from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
+from imbue.chat.harnesses.tool_output import stamp_memory_files
 from imbue.chat.harnesses.tool_output import tk_stamp
 
 # "common" here means the normalized/common event *form*, matching the
@@ -43,6 +44,12 @@ SOURCE: Final[str] = "antigravity/common_transcript"
 # agy steps carry no per-message model slug; surface the same placeholder codex uses so the
 # frontend's non-optional ``model`` field stays populated.
 _UNKNOWN_MODEL: Final[str] = "unknown"
+
+# agy's tools that only read files, current and legacy names: reading a memory does not name it for the memory
+# recorder.
+_READ_ONLY_TOOL_NAMES: Final[frozenset[str]] = frozenset(
+    {"read_file", "view_file", "grep_search", "list_dir", "find_by_name"}
+)
 
 # Only an explicit human turn becomes a user bubble; USER_IMPLICIT / SYSTEM inputs are
 # framework-injected context (history, checkpoints), not a turn.
@@ -166,6 +173,8 @@ def _tool_events(step: DecodedStep) -> list[dict[str, Any]]:
     # itself, so that one command is stamped resident.
     if command is not None and is_tk_lifecycle_anywhere(command):
         tool_call["tk_command"] = command
+    if call.name not in _READ_ONLY_TOOL_NAMES:
+        stamp_memory_files(tool_call, call.args)
     events: list[dict[str, Any]] = [
         _assistant_message(step, text="", tool_calls=[tool_call], suffix="toolcall", timestamp=_issued_at(step))
     ]

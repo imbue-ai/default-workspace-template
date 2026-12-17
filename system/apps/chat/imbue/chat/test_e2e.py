@@ -34,6 +34,9 @@ from typing import Final
 from uuid import uuid4
 
 import pytest
+from agent_memory.paths import MemoryPaths
+from agent_memory.testing import every_file_text_under
+from agent_memory.testing import note_text
 from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
@@ -88,6 +91,7 @@ from imbue.chat.harnesses.lanes import LANES
 from imbue.chat.harnesses.message_display import ACCOUNT_SWITCH_NOTE_TAG
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
+from imbue.chat.main import install_memory_recorder
 from imbue.chat.main import install_suggestion_generator
 from imbue.chat.main_chat import MAIN_CHAT_NAME
 from imbue.chat.models import ChatSnapshot
@@ -118,6 +122,7 @@ from imbue.chat.testing import remove_background_task_marker
 from imbue.chat.testing import running_workspace
 from imbue.chat.testing import scripted_send_mngr_messenger
 from imbue.chat.testing import seed_agent_state
+from imbue.chat.testing import tool_call_record
 from imbue.chat.testing import tool_result_record
 from imbue.chat.testing import user_record
 from imbue.chat.testing import wait_until_true
@@ -3601,6 +3606,289 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
         assert sent == [text, text]
 
 
+# What the memory index holds before the agent saves anything.
+_MEMORY_INDEX_HEADING = "# Memory\n"
+_TEA_INDEX_LINE = "- [Tea](tea.md) — Takes tea black\n"
+
+
+def _record_memory_changes(server: RunningWorkspace) -> MemoryPaths:
+    """Have the chat app record each change an agent makes to the memory notes, as ``main`` does. The folder starts
+    with only the index's heading, and the recorder's first look takes it as it is before it starts watching, so
+    every later write is an agent's change."""
+    folder = server.chat_state.memory_folder
+    folder.paths.memory_dir.mkdir(parents=True, exist_ok=True)
+    folder.paths.index_path.write_text(_MEMORY_INDEX_HEADING)
+    install_memory_recorder(server.chat_state)
+    recorder = server.chat_state.memory_recorder
+    assert recorder is not None
+    recorder.look()
+    assert folder.has_last_seen()
+    recorder.start()
+    return folder.paths
+
+
+def _tea_memory_calls(uuid: str, paths: MemoryPaths, prose: str | None) -> dict[str, Any]:
+    """The agent's message that saves the tea note, as Claude records it: any ``prose``, then a Write of the note and
+    an Edit of the index."""
+    content: list[dict[str, Any]] = [] if prose is None else [{"type": "text", "text": prose}]
+    content.append(
+        {
+            "type": "tool_use",
+            "id": f"{uuid}-write",
+            "name": "Write",
+            "input": {"file_path": str(paths.memory_dir / "tea.md"), "content": "Takes tea black"},
+        }
+    )
+    content.append(
+        {
+            "type": "tool_use",
+            "id": f"{uuid}-edit",
+            "name": "Edit",
+            "input": {
+                "file_path": str(paths.index_path),
+                "old_string": _MEMORY_INDEX_HEADING,
+                "new_string": _MEMORY_INDEX_HEADING + _TEA_INDEX_LINE,
+            },
+        }
+    )
+    return assistant_record(uuid, datetime.now(UTC).isoformat(), content, "tool_use")
+
+
+def _tea_memory_results(uuid: str) -> list[dict[str, Any]]:
+    now = datetime.now(UTC).isoformat()
+    return [
+        tool_result_record(f"{uuid}-r1", now, f"{uuid}-write", "File created"),
+        tool_result_record(f"{uuid}-r2", now, f"{uuid}-edit", "File updated"),
+    ]
+
+
+def _save_tea_memory_as_the_agent(paths: MemoryPaths) -> None:
+    """What those calls do: the note and its index line, written straight to disk."""
+    (paths.memory_dir / "tea.md").write_text(note_text("Tea", "Takes tea black", "The user takes their tea black."))
+    with paths.index_path.open("a") as index:
+        index.write(_TEA_INDEX_LINE)
+
+
+def _append_records(session_file: Path, records: Sequence[Mapping[str, Any]]) -> None:
+    with open(session_file, "a") as handle:
+        for record in records:
+            handle.write(json.dumps(record) + "\n")
+
+
+def _closing_reply(uuid: str, text: str) -> dict[str, Any]:
+    return assistant_record(uuid, datetime.now(UTC).isoformat(), [{"type": "text", "text": text}], "end_turn")
+
+
+def _wait_until_stacked(parts: Sequence[tuple[str, Locator]]) -> None:
+    """Wait until each part stands below the one named before it: the page lays out a turn again as its events land."""
+
+    def _is_stacked() -> bool:
+        boxes = [_box(locator) for _, locator in parts]
+        return all(upper["bottom"] <= lower["top"] for upper, lower in zip(boxes, boxes[1:], strict=False))
+
+    wait_for(
+        _is_stacked,
+        timeout=5.0,
+        poll_interval=0.1,
+        error_message="the page never drew " + ", then ".join(name for name, _ in parts) + ", one under the other",
+    )
+
+
+# The pieces of the agent's line that cross the card's box, each as "left,top widthxheight".
+_RAIL_SEGMENTS_CROSSING_JS = """
+(card) => {
+  const box = card.getBoundingClientRect();
+  return [...card.closest('[data-agent-stretch]').querySelectorAll('.agent-rail-segment')]
+    .map((segment) => segment.getBoundingClientRect())
+    .filter((s) => s.left < box.right && s.right > box.left && s.top < box.bottom && s.bottom > box.top)
+    .map((s) => `${s.left},${s.top} ${s.width}x${s.height}`);
+}
+"""
+
+
+def _wait_until_the_line_stays_out_of(card: Locator) -> None:
+    """Wait until no piece of the agent's line crosses the card: the line is measured again as the turn lays out."""
+    try:
+        wait_for(lambda: card.evaluate(_RAIL_SEGMENTS_CROSSING_JS) == [], timeout=5.0, poll_interval=0.1)
+    except TimeoutError:
+        crossing = card.evaluate(_RAIL_SEGMENTS_CROSSING_JS)
+        raise AssertionError(f"the agent's line crosses the card: {crossing}") from None
+
+
+# Once the dialog has risen into place, the parts of it that something else is drawn over: for each title, line and
+# button, what the page finds at its centre when that is not inside the dialog.
+_DIALOG_PARTS_COVERED_JS = """
+async (dialog) => {
+  await Promise.all(dialog.closest('.modal-overlay').getAnimations({ subtree: true }).map((a) => a.finished));
+  const covered = [];
+  for (const part of dialog.querySelectorAll('.modal-title, .modal-message, button')) {
+    const r = part.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (hit === null || !dialog.contains(hit)) {
+      covered.push(`${part.textContent.trim()}: ${hit === null ? 'nothing' : hit.className}`);
+    }
+  }
+  return covered;
+}
+"""
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_memory_saved_mid_turn_shows_as_a_card_the_user_edits_and_removes(tmp_path: Path, page: Page) -> None:
+    """A note the agent saves while its turn runs shows as a card right after the message that saved it, without a
+    reload. The user's edit from the card lands in the note and its index line and is not an agent's change; the
+    card survives a reload; and Remove, once confirmed, deletes the note and its line, leaves the card with no title,
+    and keeps the note's text nowhere in the change history."""
+    with _running_e2e_server(tmp_path) as server:
+        paths = _record_memory_changes(server)
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        expect(chat.locator(".message-assistant").first).to_contain_text("Hello! How can I help you?", timeout=15000)
+
+        _append_user_turn(server.session_file, "mem-u-1", "Remember that I take my tea black.")
+        _set_fixture_agent(server, "RUNNING", ActivityState.TOOL_RUNNING)
+        _append_records(server.session_file, [_tea_memory_calls("mem-a-1", paths, "I'll remember that.")])
+        saving_bubble = chat.locator("[data-machine-bubble]", has_text="I'll remember that.")
+        expect(saving_bubble).to_be_visible(timeout=15000)
+        _save_tea_memory_as_the_agent(paths)
+
+        card = chat.locator(".memory-card")
+        expect(card).to_have_count(1, timeout=15000)
+        expect(card.locator(".memory-card-line")).to_have_text("Saved to memory: Tea")
+
+        _append_records(server.session_file, [*_tea_memory_results("mem-a-1"), _closing_reply("mem-a-2", "Noted.")])
+        _set_fixture_agent(server, "WAITING", ActivityState.IDLE)
+        closing_bubble = chat.locator("[data-machine-bubble]", has_text="Noted.")
+        expect(closing_bubble).to_be_visible(timeout=15000)
+        _wait_until_stacked(
+            [
+                ("the message that saved it", saving_bubble),
+                ("the card", card),
+                ("the agent's later reply", closing_bubble),
+            ]
+        )
+        _wait_until_the_line_stays_out_of(card)
+        page.screenshot(path=str(tmp_path / "1-memory-card-saved.png"))
+
+        card.locator(".memory-card-edit").click()
+        editor = card.locator(".memory-card-editor")
+        summary = editor.locator('[data-field="summary"]')
+        expect(summary).to_have_value("Takes tea black", timeout=15000)
+        summary.fill("Takes tea black with lemon")
+        editor.locator('[data-field="body"]').fill("The user takes their tea black, with a slice of lemon.")
+        editor.get_by_role("button", name="Save").click()
+        expect(editor).to_have_count(0, timeout=15000)
+        expect(card.locator(".memory-card-line")).to_have_text("Saved to memory: Tea")
+        note_path = paths.memory_dir / "tea.md"
+        wait_for(
+            lambda: "with a slice of lemon" in note_path.read_text(),
+            timeout=5.0,
+            error_message="the note never took the edited text",
+        )
+        assert "- [Tea](tea.md) — Takes tea black with lemon" in paths.index_path.read_text().splitlines()
+        # A look after the save records whatever it finds, so an edit left for the recorder is in the history now:
+        # folded into the agent's record while the chat still counts as mid-turn, or a record of its own after.
+        recorder = server.chat_state.memory_recorder
+        assert recorder is not None
+        recorder.look()
+        assert server.chat_state.memory_folder.pending() == ()
+        assert "lemon" not in every_file_text_under(paths.changes_dir), "the user's edit was recorded as an agent's"
+        listing = get_json(f"{server.chat_url}/api/chats/{FIXTURE_AGENT_ID}/memory-changes")
+        assert [change["kind"] for change in listing["changes"]] == ["added"]
+        assert "lemon" not in (listing["changes"][0]["after_text"] or "")
+
+        _wait_for_chat_window_path(server, lambda path: path == _FIXTURE_ROOT_PATH, "the fixture chat's selection")
+        page.reload()
+        chat = _chat(page)
+        card = chat.locator(".memory-card")
+        expect(card.locator(".memory-card-line")).to_have_text("Saved to memory: Tea", timeout=15000)
+
+        card.locator(".memory-card-remove").click()
+        dialog = chat.locator(".modal-card")
+        expect(dialog).to_contain_text("Remove Tea from memory? This cannot be undone.", timeout=15000)
+        expect(dialog).to_contain_text("Backups and earlier conversations may still contain it.")
+        assert dialog.evaluate(_DIALOG_PARTS_COVERED_JS) == [], "the conversation is drawn over the dialog"
+        page.screenshot(path=str(tmp_path / "2-memory-remove-asked.png"))
+        dialog.locator(".destroy-dialog-btn-destroy").click()
+
+        expect(card.locator(".memory-card-line")).to_have_text("Removed from memory", timeout=15000)
+        expect(card.locator(".memory-card-title")).to_have_count(0)
+        expect(card.get_by_role("button")).to_have_count(0)
+        assert not note_path.exists()
+        assert "tea.md" not in paths.index_path.read_text()
+        state = every_file_text_under(paths.state_dir)
+        for text in ("black", "lemon"):
+            assert text not in state, f"the memory state still holds the note's text {text!r}"
+        history = every_file_text_under(paths.changes_dir)
+        for text in ("Tea", "tea.md"):
+            assert text not in history, f"the change history still names the note as {text!r}"
+        page.screenshot(path=str(tmp_path / "3-memory-card-removed.png"))
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_memory_saved_inside_a_step_shows_as_a_card_under_the_folded_step(tmp_path: Path, page: Page) -> None:
+    """A note the agent saves while working in a step shows as a card right under that step, which stays folded,
+    and above the agent's closing reply."""
+    with _running_e2e_server(tmp_path) as server:
+        paths = _record_memory_changes(server)
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        expect(chat.locator(".message-assistant").first).to_contain_text("Hello! How can I help you?", timeout=15000)
+
+        _append_user_turn(server.session_file, "mem-st-u-1", "Remember that I take my tea black.")
+        _set_fixture_agent(server, "RUNNING", ActivityState.TOOL_RUNNING)
+        now = datetime.now(UTC).isoformat()
+        _append_records(
+            server.session_file,
+            [
+                bash_call_record("mem-st-a-1", now, "toolu_mem_st1", "tk start ws-step-tea"),
+                tool_result_record(
+                    "mem-st-r-1",
+                    now,
+                    "toolu_mem_st1",
+                    "Updated ws-step-tea -> in_progress\ntk-step ws-step-tea title: Remember how you take your tea",
+                ),
+                _tea_memory_calls("mem-st-a-2", paths, None),
+            ],
+        )
+        step = chat.locator(".pv-tl-node--step", has_text="Remember how you take your tea")
+        expect(step).to_be_visible(timeout=15000)
+        _save_tea_memory_as_the_agent(paths)
+        card = chat.locator(".memory-card")
+        expect(card.locator(".memory-card-line")).to_have_text("Saved to memory: Tea", timeout=15000)
+
+        _append_records(
+            server.session_file,
+            [
+                *_tea_memory_results("mem-st-a-2"),
+                tool_call_record(
+                    "mem-st-a-3",
+                    datetime.now(UTC).isoformat(),
+                    "toolu_mem_st2",
+                    "Bash",
+                    {"command": 'tk close ws-step-tea "Saved it."'},
+                ),
+                tool_result_record(
+                    "mem-st-r-3",
+                    datetime.now(UTC).isoformat(),
+                    "toolu_mem_st2",
+                    "Updated ws-step-tea -> closed\ntk-step ws-step-tea title: Remember how you take your tea\n"
+                    "tk-step ws-step-tea summary: Saved it.",
+                ),
+                _closing_reply("mem-st-a-4", "I'll keep that in mind."),
+            ],
+        )
+        _set_fixture_agent(server, "WAITING", ActivityState.IDLE)
+        closing_bubble = chat.locator("[data-machine-bubble]", has_text="I'll keep that in mind.")
+        expect(closing_bubble).to_be_visible(timeout=15000)
+        expect(step).to_contain_text("Saved it.")
+        expect(step.locator(".pv-tl-expanded")).to_have_count(0)
+        expect(card).to_be_visible()
+        _wait_until_stacked([("the step", step), ("the card", card), ("the agent's closing reply", closing_bubble)])
+        _wait_until_the_line_stays_out_of(card)
+        page.screenshot(path=str(tmp_path / "memory-card-under-a-folded-step.png"))
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_a_chat_awaiting_its_first_send_with_nothing_signed_in_offers_a_provider_in_place_of_the_composer(
     tmp_path: Path, page: Page
@@ -5198,8 +5486,10 @@ def test_the_phone_header_kebab_renames_the_chat_on_screen(e2e_server: RunningWo
     expect(page.locator(".chat-header-title")).to_have_text("Phone rename", timeout=15000)
     # The header shows the name at once; the chat takes it when the rename lands.
     wait_until_true(
-        lambda: (snapshot := e2e_server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)) is not None
-        and snapshot.title == "Phone rename",
+        lambda: (
+            (snapshot := e2e_server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)) is not None
+            and snapshot.title == "Phone rename"
+        ),
         timeout_seconds=15.0,
         what="the chat to take the name typed in the header",
     )

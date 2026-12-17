@@ -135,6 +135,32 @@ def test_tk_lifecycle_command_is_stamped_resident() -> None:
     assert tool_call["tk_command"] == command
 
 
+def test_a_call_writing_a_memory_carries_its_file_name() -> None:
+    arguments = {"path": "data/memories/tea.md", "content": "Likes tea"}
+    message = {
+        "role": "assistant",
+        "content": [{"type": "toolCall", "id": "t", "name": "write", "arguments": arguments}],
+    }
+    tool_call = parse_record(_message_record("m", message))[0]["tool_calls"][0]
+    assert tool_call["memory_files"] == ["tea.md"]
+
+
+def test_reading_a_memory_does_not_name_it() -> None:
+    content = [
+        {"type": "toolCall", "id": "t1", "name": "read", "arguments": {"path": "data/memories/tea.md"}},
+        {
+            "type": "toolCall",
+            "id": "t2",
+            "name": "grep",
+            "arguments": {"pattern": "tea", "path": "data/memories/tea.md"},
+        },
+        {"type": "toolCall", "id": "t3", "name": "find", "arguments": {"path": "data/memories/tea.md"}},
+        {"type": "toolCall", "id": "t4", "name": "ls", "arguments": {"path": "data/memories/tea.md"}},
+    ]
+    tool_calls = parse_record(_message_record("m", {"role": "assistant", "content": content}))[0]["tool_calls"]
+    assert [("memory_files" in call) for call in tool_calls] == [False, False, False, False]
+
+
 def test_tool_input_stays_off_the_event() -> None:
     command = "echo " + "a" * 400
     message = {

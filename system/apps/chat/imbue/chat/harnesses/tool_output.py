@@ -282,6 +282,55 @@ def stamp_echoed_requests(event: dict[str, Any], content: str) -> None:
         event["secret_request"] = secret_request.details
 
 
+_MEMORY_FOLDER_NAME: Final[str] = "memories"
+_MEMORY_FILE_PATH_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w.-])memories/([\w.-]+\.md)(?![\w./-])")
+_CD_RE: Final[re.Pattern[str]] = re.compile(r"(?<![\w.-])cd\s+[\"']?([^\s;&|)\\\"']+)")
+# A double quote no backslash escapes: where the string literal a ``cd`` sits in ends, in a JSON input and in a codex
+# program alike, so a ``cd`` in one argument never reaches the names in another (a note's own text).
+_STRING_END_RE: Final[re.Pattern[str]] = re.compile(r'(?<!\\)"')
+# A bare file name: not part of a longer path, though it may follow an escaped newline or tab of the input's own
+# source text (a JSON string, or a codex program's string literal).
+_BARE_MARKDOWN_NAME_RE: Final[re.Pattern[str]] = re.compile(r"(?:(?<=\\[nrt])|(?<![\w./\\-]))([\w.-]+\.md)(?![\w./-])")
+
+
+def _is_memory_folder(cd_target: str) -> bool:
+    folder = cd_target.rstrip("/")
+    return folder == _MEMORY_FOLDER_NAME or folder.endswith(f"/{_MEMORY_FOLDER_NAME}")
+
+
+def memory_files_named(raw_input: str) -> tuple[str, ...]:
+    """The memory notes a tool call names, in order and without repeats: every ``*.md`` directly under a
+    ``memories/`` folder, and the bare ``*.md`` names after a ``cd`` into that folder, up to the next ``cd`` or the
+    end of the string the ``cd`` is in.
+
+    The input is read as the harness recorded it (JSON for most, a program or patch for codex), never decoded. Only
+    the names are kept: the call's input stays off the wire.
+    """
+    if _MEMORY_FOLDER_NAME not in raw_input:
+        return ()
+    found = [(match.start(1), match.group(1)) for match in _MEMORY_FILE_PATH_RE.finditer(raw_input)]
+    cds = list(_CD_RE.finditer(raw_input))
+    for index, cd in enumerate(cds):
+        if not _is_memory_folder(cd.group(1)):
+            continue
+        next_cd_start = cds[index + 1].start() if index + 1 < len(cds) else len(raw_input)
+        string_end = _STRING_END_RE.search(raw_input, cd.end())
+        region_end = next_cd_start if string_end is None else min(next_cd_start, string_end.start())
+        found.extend(
+            (match.start(1), match.group(1))
+            for match in _BARE_MARKDOWN_NAME_RE.finditer(raw_input, cd.end(), region_end)
+        )
+    return tuple(dict.fromkeys(name for _, name in sorted(found)))
+
+
+def stamp_memory_files(tool_call: dict[str, Any], raw_input: str) -> None:
+    """Stamp the memory notes a tool call names onto it as ``memory_files``, which the chat app's memory recorder
+    reads to tie a saved note to the chat that saved it; no key when it names none."""
+    names = memory_files_named(raw_input)
+    if names:
+        tool_call["memory_files"] = list(names)
+
+
 # A token that looks like a tk step id (``cod-step-f1zl``). Lines carrying one are kept in
 # the tk stamp even without the decoration shapes: the progress view's historical input
 # fallback zips create titles positionally onto the step ids echoed anywhere in the

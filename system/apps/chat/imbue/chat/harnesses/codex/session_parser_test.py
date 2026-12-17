@@ -565,6 +565,16 @@ def test_two_permission_requests_in_one_program_render_no_card() -> None:
     assert _display(_exec(post.format("a")) + "\n" + _exec(post.format("b"))) is None
 
 
+def test_a_batched_program_writing_a_memory_still_carries_its_file_name() -> None:
+    """Unlike the render verdicts, the memory files a program names are a fact of the whole program, so a batch is
+    stamped too."""
+    lone = _exec("cat data/memories/tea.md")
+    batched = _exec("ls") + "\n" + _exec("echo green >> data/memories/tea.md")
+    assert _labelled_tool_call("c1", CODE_MODE_TOOL_NAME, lone)["memory_files"] == ["tea.md"]
+    assert _labelled_tool_call("c1", CODE_MODE_TOOL_NAME, batched)["memory_files"] == ["tea.md"]
+    assert "memory_files" not in _labelled_tool_call("c1", CODE_MODE_TOOL_NAME, _exec("pytest -q"))
+
+
 def test_ordinary_work_is_unaffected() -> None:
     assert _display(_exec("pytest -q")) is None
     assert _display(_exec("pytest -q") + "\n" + _exec("ruff check .")) is None

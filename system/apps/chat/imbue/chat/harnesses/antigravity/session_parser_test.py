@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from imbue.chat.harnesses.antigravity.agy_transcript import DecodedStep
 from imbue.chat.harnesses.antigravity.agy_transcript import DecodedToolCall
 from imbue.chat.harnesses.antigravity.agy_transcript import decode_step
@@ -183,6 +185,27 @@ def test_pure_tk_lifecycle_call_is_hidden() -> None:
     step = _named_tool_step(name="run_command", args=json.dumps({"CommandLine": 'tk create --step "do a thing"'}))
     call = parse_step(step)[0]["tool_calls"][0]
     assert call["display"] == "hidden"
+
+
+def test_a_call_writing_a_memory_carries_its_file_name() -> None:
+    args = json.dumps({"TargetFile": "/home/user/workspace/data/memories/tea.md", "CodeContent": "Likes tea"})
+    call = parse_step(_named_tool_step(name="write_to_file", args=args))[0]["tool_calls"][0]
+    assert call["memory_files"] == ["tea.md"]
+
+
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("read_file", {"Path": "/home/user/workspace/data/memories/tea.md"}),
+        ("view_file", {"AbsolutePath": "/home/user/workspace/data/memories/tea.md"}),
+        ("grep_search", {"Query": "tea", "SearchPath": "/home/user/workspace/data/memories/tea.md"}),
+        ("list_dir", {"DirectoryPath": "/home/user/workspace/data/memories/tea.md"}),
+        ("find_by_name", {"Pattern": "tea.md", "SearchDirectory": "/home/user/workspace/data/memories/tea.md"}),
+    ],
+)
+def test_reading_a_memory_does_not_name_it(name: str, args: dict[str, str]) -> None:
+    call = parse_step(_named_tool_step(name=name, args=json.dumps(args)))[0]["tool_calls"][0]
+    assert "memory_files" not in call
 
 
 def test_an_ordinary_command_gets_no_display_override() -> None:

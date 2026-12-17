@@ -55,6 +55,7 @@ from imbue.chat.harnesses.tool_output import error_snippet
 from imbue.chat.harnesses.tool_output import is_pure_tk_lifecycle_command
 from imbue.chat.harnesses.tool_output import is_tk_lifecycle_anywhere
 from imbue.chat.harnesses.tool_output import stamp_echoed_requests
+from imbue.chat.harnesses.tool_output import stamp_memory_files
 from imbue.chat.harnesses.tool_output import tk_stamp
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
@@ -69,6 +70,9 @@ SOURCE: Final[str] = "grok/common_transcript"
 MAIN_LANE_ID: Final[str] = "main"
 
 _UNKNOWN_MODEL: Final[str] = "unknown"
+
+# Grok's tools that only read files: reading a memory does not name it for the memory recorder.
+_READ_ONLY_TOOL_NAMES: Final[frozenset[str]] = frozenset({"Read", "Grep", "Glob"})
 # How grok names the end of a turn that ran to its end.
 _COMPLETED_FINISH_REASON: Final[str] = "end_turn"
 # How grok names a turn that failed because the credential was rejected.
@@ -216,6 +220,8 @@ def _labelled_tool_call(tool_call: dict[str, Any]) -> dict[str, Any]:
         labelled["display"] = display.value
     if command is not None and is_tk_lifecycle_anywhere(command):
         labelled["tk_command"] = command
+    if tool_name not in _READ_ONLY_TOOL_NAMES:
+        stamp_memory_files(labelled, raw_input)
     description = _as_text(tool_input.get("description"))
     if tool_name == SUBAGENT_TOOL_NAME and description is not None:
         labelled["description"] = description

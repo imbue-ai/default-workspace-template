@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type m from "mithril";
+import m from "mithril";
 import type { TranscriptScrollEngineConfig } from "./transcript-scroll-engine";
 
 // vi.mock factories are hoisted above module scope, so anything they close over must come from
@@ -34,6 +34,9 @@ const mocks = vi.hoisted(() => {
     startChat: vi.fn(async (_chatId: string) => undefined),
     // What the panel last made its scroll engine from.
     engineConfig: null as TranscriptScrollEngineConfig | null,
+    // The transcript the page holds, and whether the engine mounts every row of it (else none).
+    events: [] as unknown[],
+    isEveryRowMounted: false,
     // The ids the account list holds, and the one a new chat would start on.
     accountIds: ["acct-1"] as string[],
     selectedAccountId: "acct-1" as string | null,
@@ -64,7 +67,9 @@ vi.mock("../models/Chats", () => ({
   getTerminalUrl: () => "",
   isRoomChat: () => false,
 }));
-vi.mock("../models/Response", () => ({
+// The rest of the module is its own, for the rows a transcript's messages are drawn in.
+vi.mock("../models/Response", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../models/Response")>()),
   addMessageSentListener: () => undefined,
   removeMessageSentListener: () => undefined,
   evictEvents: () => undefined,
@@ -73,7 +78,7 @@ vi.mock("../models/Response", () => ({
   fetchForwardEvents: async () => undefined,
   fetchWindowAtOffset: async () => undefined,
   getConversationLoadState: () => mocks.loadState,
-  getEventsForChat: () => [],
+  getEventsForChat: () => mocks.events,
   getEventCount: () => 0,
   getFirstOffset: () => 0,
   getRenderVersion: () => 0,
@@ -101,7 +106,12 @@ vi.mock("./transcript-scroll-engine", () => ({
       detach: () => undefined,
       noteMessageSent: () => undefined,
       afterRender: () => undefined,
-      computeRenderPlan: () => ({ topPadPx: 0, startIndex: 0, endIndex: 0, bottomPadPx: 0 }),
+      computeRenderPlan: () => ({
+        topPadPx: 0,
+        startIndex: 0,
+        endIndex: mocks.isEveryRowMounted ? config.dataSource.getRows().length : 0,
+        bottomPadPx: 0,
+      }),
       isViewportInSpacer: () => false,
     };
   },
@@ -112,7 +122,10 @@ vi.mock("./TranscriptScrollbar", () => ({ TranscriptScrollbar: { view: () => nul
 vi.mock("./MessageInput", () => ({ MessageInput: { view: () => null } }));
 vi.mock("./ModelProviderMenu", () => ({ ModelProviderMenu: { view: () => null } }));
 vi.mock("./AgentTerminalPanel", () => ({ AgentTerminalPanel: { view: () => null } }));
-vi.mock("./ActivityIndicator", () => ({ ActivityIndicator: { view: () => null } }));
+vi.mock("./ActivityIndicator", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./ActivityIndicator")>()),
+  ActivityIndicator: { view: () => null },
+}));
 vi.mock("./TerminalViewToggle", () => ({ TerminalViewToggle: { view: () => null } }));
 vi.mock("./EmptySlot", () => ({ EmptySlot: { view: () => null } }));
 vi.mock("./QueuedMessageView", () => ({ renderQueuedMessages: () => [] }));
@@ -135,6 +148,18 @@ import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons"
 import { describeRequestFailure } from "@imbue/workspace-ui/src/models/request-error";
 import { ChatSuggestions } from "./ChatSuggestions";
 import { MESSAGE_LIST_CLASS } from "./conversation-rows";
+import { DestroyConfirmDialog } from "@imbue/workspace-ui/src/DestroyConfirmDialog";
+import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { type ChatMemoryChange, rereadMemoryChanges, resetMemoryChangesForTests } from "../models/MemoryChanges";
+import {
+  FakeChatApp,
+  jsonResponse,
+  memoryChangeFixture,
+  memoryListingFixture,
+  settleMemoryRequests,
+} from "../models/memoryChangesFixture";
+import { assistantMessageFixture, userMessageFixture } from "../models/transcriptEventFixture";
+import { MemoryCard, MemoryRemoveDialog } from "./memory-card";
 import { SuggestionLayer } from "./SuggestionLayer";
 
 type AnyVnode = { tag?: unknown; key?: unknown; attrs?: Record<string, unknown>; children?: unknown };
@@ -765,5 +790,86 @@ describe("ChatPanel's scroll engine", () => {
       vi.stubGlobal("matchMedia", (query: string) => ({ matches: isTouchscreen && query === TOUCH_MEDIA_QUERY }));
       expect(mocks.engineConfig?.isBottomKeptOnViewportResize?.()).toBe(isTouchscreen);
     }
+  });
+});
+
+describe("the memory cards ChatPanel draws", () => {
+  const LIST_ROUTE = `GET /api/chats/${AGENT_ID}/memory-changes`;
+  const REPLY_ID = "reply-1";
+  let app: FakeChatApp;
+
+  /** The chat app answers the chat's memory changes with ``changes``. */
+  function listed(changes: ChatMemoryChange[]): void {
+    app.answer(LIST_ROUTE, async () => jsonResponse(memoryListingFixture(changes)));
+  }
+
+  /** The changes whose cards the panel's rows hold. */
+  function cardsIn(tree: unknown): string[] {
+    return flatten(tree)
+      .filter((vnode) => vnode.tag === MemoryCard)
+      .map((vnode) => (vnode.attrs!.change as ChatMemoryChange).change_id);
+  }
+
+  /** A component vnode's own view, drawn: what the panel's tree holds of it is only its attrs. */
+  function drawComponent(vnode: AnyVnode): unknown {
+    const component = (vnode.tag as () => m.Component)();
+    return component.view.call(component as never, vnode as never);
+  }
+
+  beforeEach(() => {
+    resetMemoryChangesForTests();
+    app = new FakeChatApp();
+    vi.stubGlobal("fetch", app.fetch);
+    vi.spyOn(m, "redraw").mockImplementation(() => undefined);
+    mocks.proto = undefined;
+    mocks.chat = chatSnapshotFixture(AGENT_ID);
+    mocks.isConversationNotFound = false;
+    mocks.isHistoryMissing = false;
+    mocks.events = [
+      userMessageFixture("user-1", "remember that I like tea"),
+      assistantMessageFixture(REPLY_ID, "Saved."),
+    ];
+    mocks.isEveryRowMounted = true;
+  });
+
+  afterEach(() => {
+    mocks.events = [];
+    mocks.isEveryRowMounted = false;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // The transcript stays as it was: nothing but the pushed read can bring the card to the rows the panel keeps.
+  it("draws a card pushed to a chat whose transcript then stays quiet", async () => {
+    listed([]);
+    const render = mountPanel();
+    render();
+    await settleMemoryRequests();
+    expect(cardsIn(render())).toEqual([]);
+
+    listed([memoryChangeFixture({ after_event_id: REPLY_ID })]);
+    rereadMemoryChanges();
+    await settleMemoryRequests();
+
+    expect(cardsIn(render())).toEqual(["change-1"]);
+  });
+
+  it("asks whether to remove a memory, from its card's Remove, in a question the panel holds", async () => {
+    listed([memoryChangeFixture({ after_event_id: REPLY_ID })]);
+    const render = mountPanel();
+    render();
+    await settleMemoryRequests();
+    const card = flatten(render()).find((vnode) => vnode.tag === MemoryCard)!;
+    const remove = flatten(drawComponent(card)).find(
+      (vnode) => vnode.tag === Button && Array.isArray(vnode.children) && vnode.children.includes("Remove"),
+    );
+
+    click(remove);
+
+    const question = flatten(render()).find((vnode) => vnode.tag === MemoryRemoveDialog);
+    expect(question, "the panel should hold the removal question").toBeTruthy();
+    const dialog = drawComponent(question!) as AnyVnode | null;
+    expect(dialog?.tag).toBe(DestroyConfirmDialog);
+    expect(dialog?.attrs?.title).toBe("Remove memory");
   });
 });

@@ -76,6 +76,7 @@ from imbue.chat import cloud_connections_endpoints
 from imbue.chat import focus_chat
 from imbue.chat import keybindings_endpoints
 from imbue.chat import latchkey_endpoints
+from imbue.chat import memory_endpoints
 from imbue.chat import mentions_endpoints
 from imbue.chat import new_chat_pointer
 from imbue.chat import secret_requests_endpoints
@@ -4350,6 +4351,7 @@ ROUTE_TABLE: Final[RouteTable] = merge_route_tables(
     secret_requests_endpoints.ROUTE_TABLE,
     cloud_connections_endpoints.ROUTE_TABLE,
     mentions_endpoints.ROUTE_TABLE,
+    memory_endpoints.ROUTE_TABLE,
     THEME_STATIC_ROUTE_TABLE,
 )
 
@@ -4521,6 +4523,7 @@ def create_application(state: ChatAppState) -> Flask:
         on_pending_changed=state.broadcaster.broadcast_mentions_updated,
     )
     mentions_endpoints.register_routes(application)
+    memory_endpoints.register_routes(application, state)
 
     application.add_url_rule("/<path:path>", view_func=_serve_file_or_document, methods=["GET"])
 
