@@ -663,7 +663,8 @@ is recorded. The lease is checkpointed to `data/.state/screen/control.json`.
 
 `data/.state/screen/`: `xorg.conf`, `neko.yaml` (mode 600, this start's passwords and
 API token), `pulse.pa`, `session-bus.conf` (the session's D-Bus configuration: the
-system's, also listening at `/tmp/screen-runtime/bus`), `control.json`, `modes.json` (the RANDR modes added this stack
+system's, also listening at `/tmp/screen-runtime/bus`), `control.json`, `modes.json` (the
+RANDR modes added this stack
 life), `stop_reason` and `stop_cause` (why the stack last ended and what kind of end it was,
 shown by the next service life until the next start, since a service restart ends the
 stack), `events/screen/events.jsonl` (the
