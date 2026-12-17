@@ -132,9 +132,10 @@ and rendered-page rules. App specifics:
   `app_manifest.testing.built_shell_modules`. A built-in app may instead read
   them from the shell's `static/` directory by a path relative to the repo
   root, where its suite runs; a user-built app may not. That build is
-  gitignored and a fresh worktree lacks it, so the gate builds it first
-  (`uv run --no-sync app-manifest ensure-frontends`) before a built-in app's
-  browser tests and before any run of a user-built app's suite.
+  gitignored and a fresh worktree lacks it: build it once before you run
+  those tests yourself (`uv run --no-sync app-manifest ensure-frontends`), as
+  the gate does before a built-in app's browser tests and before any run of a
+  user-built app's suite.
 
   The gate is `harden-creation.md`'s "The test gate": `select-tests` turns the
   app's references into the suites that exercise them (a referenced
