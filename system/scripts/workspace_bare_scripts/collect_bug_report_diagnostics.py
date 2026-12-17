@@ -1044,11 +1044,9 @@ class Collector:
         program that has been silent for over a day describes some earlier state of
         the workspace, not the one the bug was filed from.
         """
-        candidates = list(glob.glob(self.supervisor_log_dir + "/*.log"))
-        cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
-        candidates = [p for p in candidates if safe_mtime(p) >= cutoff]
-        candidates.sort(key=safe_mtime, reverse=True)
-        return candidates[:MAX_LOG_FILES]
+        return recent_files_matching(self.supervisor_log_dir, ("*.log",))[
+            :MAX_LOG_FILES
+        ]
 
     def build_metadata(self) -> dict[str, object]:
         """The report's structured context: what this workspace is and how it is doing.
