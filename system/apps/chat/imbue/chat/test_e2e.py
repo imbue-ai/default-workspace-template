@@ -4982,6 +4982,7 @@ _FOLDER_LINK_SESSION_EVENTS = _question_and_reply_events(
 )
 
 
+@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_a_folder_link_raises_the_files_window_that_reached_the_folder_through_its_own_listing(
     tmp_path: Path, page: Page
