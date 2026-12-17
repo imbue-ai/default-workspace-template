@@ -1,0 +1,1 @@
+The gateway's loading page reads "This page will load when startup finishes." under "Starting up…", which is now its tab's title too, in place of "This service is not ready yet. The page retries automatically." under a tab titled "Loading...".
