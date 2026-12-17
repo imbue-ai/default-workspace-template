@@ -20,8 +20,6 @@ from typing import Final
 
 from flask import Flask
 from flask import Response
-from flask import abort
-from flask import send_file
 from flask.typing import ResponseReturnValue
 from loguru import logger
 from werkzeug.serving import run_simple
@@ -35,6 +33,8 @@ from imbue.app_sdk.api_schema import SchemalessRoute
 from imbue.app_sdk.api_schema import register_api_schema_route
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import model_response
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY
+from imbue.app_sdk.shell_modules import register_shell_module_routes
 from imbue.imbue_common.logging import setup_logging
 from style_guide_app.data_types import HealthResponse
 from workspace_themes.flask_routes import THEME_STATIC_ROUTE_TABLE
@@ -54,18 +54,6 @@ HEALTH_PATH: Final[str] = "/api/health"
 PAGE_KIT_SAMPLE_PATH: Final[str] = "/page-kit-sample"
 # The plain-HTML page the catalog frames to show the page kit, shipped beside this module.
 PAGE_KIT_SAMPLE_FILE: Final[Path] = Path(__file__).parent / "page_kit_sample.html"
-# The page kit (docs/system/blueprint/workspace-themes/, section 5.3), which the shell's build writes and every app
-# serves from its own origin. Relative to the repo root, where the supervised app runs.
-SHELL_STATIC_MODULES_DIR: Final[Path] = Path("system/apps/system_interface/imbue/system_interface/static/_static")
-PAGE_KIT_FILES: Final[dict[str, str]] = {
-    "workspace_theme.js": "text/javascript",
-    "workspace_theme.css": "text/css",
-    # The app contract module, whose mountFailureState the sample draws the failure state with.
-    "app_contract.js": "text/javascript",
-}
-
-HTTP_NOT_FOUND: Final[int] = 404
-
 _NOT_BUILT_PAGE: Final[str] = (
     '<!doctype html><html><head><meta charset="utf-8"><title>Style Guide</title></head>'
     "<body><p>The Style Guide has not been built yet (run <code>npm run build</code> in <code>system/</code>).</p>"
@@ -79,12 +67,15 @@ ROUTE_TABLE: RouteTable = {
     ("GET", PAGE_KIT_SAMPLE_PATH): SchemalessRoute(
         reason="a plain-HTML page wearing the page kit, which the catalog frames"
     ),
-    ("GET", "/_static/{filename}"): SchemalessRoute(reason="one file of the page kit the shell builds"),
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(
+        reason="a browser-side file the shell builds: the page kit, or the app contract the sample draws its failure "
+        "state with"
+    ),
     **THEME_STATIC_ROUTE_TABLE,
 }
 
 
-def create_app(static_directory: Path, shell_static_directory: Path = SHELL_STATIC_MODULES_DIR) -> Flask:
+def create_app(static_directory: Path) -> Flask:
     app = Flask("style_guide_app", static_folder=None)
     install_request_guard(app, exempt_rules=frozenset())
     register_api_schema_route(
@@ -119,17 +110,6 @@ def create_app(static_directory: Path, shell_static_directory: Path = SHELL_STAT
             headers={"Cache-Control": "no-cache"},
         )
 
-    @app.get("/_static/<filename>")
-    def page_kit_file(filename: str) -> ResponseReturnValue:
-        """The page kit's script or stylesheet, as the shell's build wrote it."""
-        mimetype = PAGE_KIT_FILES.get(filename)
-        path = shell_static_directory / filename
-        if mimetype is None or not path.is_file():
-            abort(HTTP_NOT_FOUND)
-        response = send_file(path.absolute(), mimetype=mimetype)
-        response.headers["Cache-Control"] = "no-cache"
-        return response
-
     @app.get(HEALTH_PATH)
     def health() -> ResponseReturnValue:
         """Whether the app is up, and whether its page has been built."""
@@ -137,6 +117,8 @@ def create_app(static_directory: Path, shell_static_directory: Path = SHELL_STAT
             HealthResponse(status="ok", is_frontend_built=(static_directory / PAGE_DOCUMENT_FILENAME).is_file())
         )
 
+    # The page kit (docs/system/blueprint/workspace-themes/, section 5.3) and the app contract, from the shell.
+    register_shell_module_routes(app)
     return app
 
 

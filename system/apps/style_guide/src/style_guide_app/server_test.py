@@ -3,8 +3,10 @@ from pathlib import Path
 import pytest
 from flask.testing import FlaskClient
 
+from app_manifest.testing import serving_shell_files
 from imbue.app_sdk.app_testing import assert_api_schema_describes_app
 from imbue.app_sdk.app_testing import assert_request_guard_refuses_unknown_provenance
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from style_guide_app.server import create_app
 from workspace_themes.testing import write_standard_theme
 
@@ -90,30 +92,17 @@ def test_the_page_kit_sample_shows_the_kits_contract_2_pieces(client: FlaskClien
     assert 'class="toast"' in page
 
 
-def test_the_page_kit_files_are_served_from_the_shells_build_and_nothing_else_is(
-    static_directory: Path, tmp_path: Path
-) -> None:
-    kit = tmp_path / "shell-static"
-    kit.mkdir()
-    (kit / "workspace_theme.js").write_text("/* kit */")
-    (kit / "workspace_theme.css").write_text(":root {}")
-    (kit / "app_contract.js").write_text("/* the contract */")
-    (kit / "context_menu.js").write_text("/* not the kit */")
-    client = create_app(static_directory, shell_static_directory=kit).test_client()
+def test_the_page_kit_files_are_served_from_the_shell(static_directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    shell_files = {"/_static/workspace_theme.js": b"/* kit */", "/_static/workspace_theme.css": b":root {}"}
+    with serving_shell_files(shell_files) as shell_url:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
+        client = create_app(static_directory).test_client()
+        script = client.get("/_static/workspace_theme.js")
+        stylesheet = client.get("/_static/workspace_theme.css")
 
-    script = client.get("/_static/workspace_theme.js")
     assert script.status_code == 200 and script.mimetype == "text/javascript"
     assert script.get_data(as_text=True) == "/* kit */"
-    assert client.get("/_static/workspace_theme.css").mimetype == "text/css"
-    assert client.get("/_static/app_contract.js").get_data(as_text=True) == "/* the contract */"
-    assert client.get("/_static/context_menu.js").status_code == 404
-    assert (
-        create_app(static_directory, shell_static_directory=tmp_path / "unbuilt")
-        .test_client()
-        .get("/_static/workspace_theme.js")
-        .status_code
-        == 404
-    )
+    assert stylesheet.mimetype == "text/css"
 
 
 def test_a_page_of_another_origin_and_a_header_less_request_off_loopback_are_refused(client: FlaskClient) -> None:
