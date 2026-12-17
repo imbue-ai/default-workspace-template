@@ -52,8 +52,9 @@ def format_gigabytes(byte_count: int) -> str:
 def read_disk_warning_level_gb(settings_path: Path) -> float | None:
     """The disk warning level the gauge's settings at ``settings_path`` hold, None when the user turned it off.
 
-    A file that is missing, unreadable, of another version or holding no valid level reads as the default, as the
-    shell reads it.
+    A file that is missing, unreadable, of another version or holding no valid level reads as the default. Only
+    the shell writes this file, and a level it wrote reads back as written; a hand-edited file can read differently
+    here than in the shell, which coerces a level such as ``"12"`` and drops the whole file over any invalid field.
     """
     try:
         document = json.loads(settings_path.read_text(encoding="utf-8"))
