@@ -135,8 +135,9 @@ The rules that follow from it:
   as the right-click menu, takes `url` from
   `with serving_built_shell_modules() as url:` in `app_manifest.testing`, a
   stand-in that serves this checkout's build of the shell; the test gate
-  builds it before the app's suite. That helper needs `app-manifest[testing]` in the dev group, installed editable
-  from the checkout under `[tool.uv.sources]`:
+  builds it before the app's suite. That helper needs `app-manifest[testing]`
+  in the dev group, installed editable from the checkout under
+  `[tool.uv.sources]`:
   `app-manifest = { path = "../../libs/app_manifest", editable = true }`.
   Never read the two modules from the shell's `static/` directory by path:
   `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on it.

@@ -129,9 +129,9 @@ and rendered-page rules. App specifics:
   runs, so its pages load without the shell's features. Its tests stand in for
   the shell, and a browser test of the real modules, such as the right-click
   menu, gets this checkout's build of them from the stand-in
-  `app_manifest.testing.serving_built_shell_modules`. A built-in app may instead read
-  them from the shell's `static/` directory by a path relative to the repo
-  root, where its suite runs; a user-built app may not. That build is
+  `app_manifest.testing.serving_built_shell_modules`. A built-in app may
+  instead read them from the shell's `static/` directory by a path relative to
+  the repo root, where its suite runs; a user-built app may not. That build is
   gitignored and a fresh worktree lacks it: build it once before you run
   those tests yourself (`uv run --no-sync app-manifest ensure-frontends`), as
   the gate does before a built-in app's browser tests and before any run of a
