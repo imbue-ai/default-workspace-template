@@ -713,8 +713,7 @@ def test_the_sessions_bus_ends_with_the_session_even_when_stopped_as_it_starts(
 ) -> None:
     """The session's D-Bus bus sits in the session program's process group, where the stop (supervisord's
     ``stopasgroup``, the harness's group signal) reaches it, so it ends with the session however early the stop
-    lands. A bus ``dbus-launch`` starts leaves the group (``setsid``), so a stop that lands before dbus-launch
-    hands its pid to its babysitter leaves it running with nothing to end it."""
+    lands."""
     supervisor = running.supervisor
     _stop_the_session_and_see_its_bus_end(supervisor)
     supervisor.start_program(SESSION_PROGRAM)
