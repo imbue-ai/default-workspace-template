@@ -280,7 +280,7 @@ def test_a_report_that_is_close_ranks_layers_by_what_they_hold_unless_the_page_r
 
     never_ran_out = graphics_report.render_graphics_report(close).splitlines()
     recovered = graphics_report.render_graphics_report(
-        close._replace(out_of_memory_count=3)
+        close._replace(out_of_memory_count=1)
     ).splitlines()
 
     assert never_ran_out[0] == (
@@ -293,7 +293,7 @@ def test_a_report_that_is_close_ranks_layers_by_what_they_hold_unless_the_page_r
     ]
     assert recovered[0] == (
         "Graphics: CLOSE to the tile-memory budget, using 75% of it. The browser ran out of memory "
-        "for what is on screen (3 times), then recovered."
+        "for what is on screen (1 time), then recovered."
     )
     assert recovered[2:5] == [
         "  Layers, by the share of the budget their visible part needs:",

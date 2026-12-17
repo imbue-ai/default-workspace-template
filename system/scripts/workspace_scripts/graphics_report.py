@@ -255,6 +255,10 @@ def _judge(
     return GraphicsVerdict.FITS
 
 
+def _counted(count: int, noun: str) -> str:
+    return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
+
+
 def _layer_lines(
     layers: tuple[LayerCost, ...], budget_bytes: int, is_ranking_by_need: bool
 ) -> list[str]:
@@ -270,23 +274,26 @@ def _layer_lines(
     rest = ranked[_SHOWN_LAYER_COUNT:]
     if rest:
         rest_share = sum(cost(layer) for layer in rest) / budget_bytes
-        lines.append(f"  {rest_share:>6.0%}  {len(rest)} more layers")
+        lines.append(f"  {rest_share:>6.0%}  {_counted(len(rest), 'more layer')}")
     return lines
 
 
 def render_graphics_report(report: GraphicsReport) -> str:
     in_use = f"{report.in_use_bytes / report.budget_bytes:.0%}"
     if report.verdict is GraphicsVerdict.FITS:
-        if report.layers is None:
-            in_layers = ""
-        else:
-            plural = "" if len(report.layers) == 1 else "s"
-            in_layers = f" in {len(report.layers)} layer{plural}"
+        in_layers = (
+            ""
+            if report.layers is None
+            else f" in {_counted(len(report.layers), 'layer')}"
+        )
         return (
             f"Graphics: fits the tile-memory budget, using {in_use} of it{in_layers}."
         )
 
-    ran_out = f"The browser ran out of memory for what is on screen ({report.out_of_memory_count} times)"
+    ran_out = (
+        "The browser ran out of memory for what is on screen "
+        f"({_counted(report.out_of_memory_count, 'time')})"
+    )
     if report.verdict is GraphicsVerdict.OVER:
         headline = (
             f"Graphics: OVER the tile-memory budget. {ran_out}, so parts of the page will blink, "
