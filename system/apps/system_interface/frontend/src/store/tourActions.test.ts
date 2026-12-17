@@ -86,6 +86,7 @@ describe("what the shell does for the tour", () => {
     expect(api.relayedMessages).toEqual([
       { type: "onboarding:show-checklist", clientId: CLIENT, payload: {}, sender: "system_interface" },
     ]);
+    expect(api.relayedTypesStartingAppFirst).toEqual(["onboarding:show-checklist"]);
     expect(store.getState().layout).toEqual(layoutBefore);
   });
 

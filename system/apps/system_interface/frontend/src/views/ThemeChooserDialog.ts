@@ -9,6 +9,7 @@
 import m from "mithril";
 import { tileClass } from "@imbue/workspace-ui/src/components/Card";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { Checkbox } from "@imbue/workspace-ui/src/components/Checkbox";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
@@ -146,7 +147,7 @@ export function ThemeChooserDialog(): m.Component<ThemeChooserDialogAttrs> {
         class: tileClass({ selected: isSelected, disabled: isDisabled, extra: THEME_TILE_LAYOUT }),
         "aria-pressed": isSelected ? "true" : "false",
         "aria-disabled": isDisabled ? "true" : undefined,
-        title: unavailableReason ?? undefined,
+        ...hoverTooltipAttrs(unavailableReason, "below", { tone: "danger" }),
         onclick() {
           if (isDisabled) return;
           theme = value;

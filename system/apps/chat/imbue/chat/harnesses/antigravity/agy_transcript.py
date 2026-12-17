@@ -26,17 +26,23 @@ from typing import Final
 
 from imbue.imbue_common.frozen_model import FrozenModel
 
-# --- gemini_coder.Step field numbers (recovered) -----------------------------------------
+# gemini_coder.Step field numbers (recovered).
 _STEP_STATUS: Final[int] = 4
 _STEP_METADATA: Final[int] = 5
 _STEP_USER_INPUT: Final[int] = 19
 _STEP_PLANNER_RESPONSE: Final[int] = 20
 _STEP_ERROR_MESSAGE: Final[int] = 24
-# CortexStepMetadata. created_at (f1) is a google.protobuf.Timestamp { f1 seconds; f2 nanos }.
-# f4 is a ChatToolCall present on tool steps. agy also declares caption fields at f30/f31, but
-# they are absent on every row of both live stores measured (0 of 41) -- the captions live in
-# the step BODY instead, as ``toolSummary``/``toolAction`` argument pairs.
+# CortexStepMetadata. created_at (f1), finished_generating_at (f7) and completed_at (f8) are
+# google.protobuf.Timestamps { f1 seconds; f2 nanos }. created_at is when agy opened the step: for
+# a planner step that is when the model request went out, seconds before the reply. A tool step
+# gets f7 as the call is issued, before it runs; any step gets f8 as it settles, and on a planner
+# step that is when the model finished generating. f4 is a ChatToolCall present on tool steps.
+# agy also declares caption fields at f30/f31, but they are absent on every row of both live
+# stores measured (0 of 41) -- the captions live in the step BODY instead, as
+# ``toolSummary``/``toolAction`` argument pairs.
 _METADATA_CREATED_AT: Final[int] = 1
+_METADATA_FINISHED_GENERATING_AT: Final[int] = 7
+_METADATA_COMPLETED_AT: Final[int] = 8
 _METADATA_SOURCE: Final[int] = 3
 _METADATA_TOOL_CALL: Final[int] = 4
 
@@ -53,6 +59,7 @@ _RESULT_TEXT: Final[int] = 1
 _ARG_TOOL_SUMMARY: Final[str] = "toolSummary"
 _ARG_TOOL_ACTION: Final[str] = "toolAction"
 _TIMESTAMP_SECONDS: Final[int] = 1
+_TIMESTAMP_NANOS: Final[int] = 2
 # CortexStepUserInput: the typed message lands in query (f1) or user_response (f2).
 _USER_INPUT_QUERY: Final[int] = 1
 _USER_INPUT_RESPONSE: Final[int] = 2
@@ -70,7 +77,7 @@ _ERROR_DETAILS_USER_MESSAGE: Final[int] = 1
 _ERROR_DETAILS_SHORT_ERROR: Final[int] = 2
 _ERROR_DETAILS_FULL_ERROR: Final[int] = 3
 
-# --- enum value -> unprefixed name (unknown -> ``<KIND>_<n>``) ----------------------------
+# Enum value -> unprefixed name (unknown -> ``<KIND>_<n>``).
 STEP_TYPE_USER_INPUT: Final[int] = 14
 STEP_TYPE_PLANNER_RESPONSE: Final[int] = 15
 STEP_TYPE_ERROR_MESSAGE: Final[int] = 17
@@ -160,6 +167,9 @@ class DecodedStep(FrozenModel):
     status_name: str
     source_name: str
     created_at: str
+    # "" until agy sets them; see the CortexStepMetadata field notes above.
+    finished_generating_at: str = ""
+    completed_at: str = ""
     is_terminal: bool
     # role-specific payload (all optional; which are set depends on step_type)
     user_text: str | None = None
@@ -245,22 +255,31 @@ def _first_varint(blob: bytes, field_number: int) -> int | None:
     return value if isinstance(value, int) else None
 
 
-def _iso_timestamp(metadata: bytes | None) -> str:
-    """Render ``metadata.created_at`` (a protobuf Timestamp) as ``YYYY-MM-DDTHH:MM:SSZ``."""
+def _iso_timestamp(metadata: bytes | None, field_number: int = _METADATA_CREATED_AT) -> str:
+    """Render one of ``metadata``'s protobuf Timestamps as ``YYYY-MM-DDTHH:MM:SS.ffffffZ``.
+
+    agy stamps to the microsecond, and the fraction is kept: the activity fold only moves
+    forward in time, so steps that land within one second must keep their order.
+    """
     if metadata is None:
         return ""
-    created_at = _first_message(metadata, _METADATA_CREATED_AT)
-    if created_at is None:
+    timestamp = _first_message(metadata, field_number)
+    if timestamp is None:
         return ""
-    seconds = _first_varint(created_at, _TIMESTAMP_SECONDS)
+    seconds = _first_varint(timestamp, _TIMESTAMP_SECONDS)
     if seconds is None:
         return ""
-    # created_at is informational; an out-of-range value (corrupt/truncated, not drift)
-    # degrades to empty rather than aborting the whole decode.
+    nanos = _first_varint(timestamp, _TIMESTAMP_NANOS) or 0
+    # Timestamps are informational; an out-of-range value (corrupt/truncated, not drift)
+    # degrades to empty rather than aborting the whole decode. Valid nanos are below 10**9.
+    if nanos >= 1_000_000_000:
+        return ""
     try:
-        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+        whole_seconds = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(seconds))
     except (OverflowError, OSError, ValueError):
         return ""
+    # Always six digits, so the stamps sort as strings too.
+    return f"{whole_seconds}.{nanos // 1000:06d}Z"
 
 
 def _decode_tool_call(metadata: bytes, body_args: dict[str, str]) -> DecodedToolCall | None:
@@ -396,6 +415,8 @@ def decode_step(conv_id: str, idx: int, step_type: int, status: int, payload: by
         status_name=status_name,
         source_name=_STEP_SOURCE_NAMES.get(source_value or 0, f"STEP_SOURCE_{source_value}"),
         created_at=_iso_timestamp(metadata),
+        finished_generating_at=_iso_timestamp(metadata, _METADATA_FINISHED_GENERATING_AT),
+        completed_at=_iso_timestamp(metadata, _METADATA_COMPLETED_AT),
         is_terminal=is_terminal,
         user_text=user_text,
         assistant_text=assistant_text,

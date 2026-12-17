@@ -83,7 +83,7 @@ def test_the_ask_sends_the_rebuild_request_and_draws_nothing_of_a_refusal(
         page.wait_for_function("window.posted.some((message) => message.type === 'shell:ask-agent')")
         (asked,) = page.evaluate("window.posted.filter((message) => message.type === 'shell:ask-agent')")
         assert asked["text"] == (
-            "Imbue Studio showed the user this failure: Getting Started isn't available right now.\n\n"
+            "Imbue Studio showed the user this failure: Showcase isn't available right now.\n\n"
             "Details:\n```\nIts built files are missing. They are rebuilt with npm run build in system/.\n```\n\n"
             "Rebuild it so the page comes back, then tell the user what was wrong and what you changed."
         )

@@ -30,6 +30,7 @@ from datetime import datetime
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
+from typing import Final
 from uuid import uuid4
 
 import pytest
@@ -37,6 +38,12 @@ from app_manifest.manifest import load_manifest
 from app_manifest.registry_location import registry_path
 from app_manifest.user_apps import has_user_built_app
 from flask import Flask
+from getting_started.main import DEFAULT_STATIC_DIRECTORY as GETTING_STARTED_STATIC_DIRECTORY
+from getting_started.pages import build_pages_app as build_getting_started_app
+from getting_started.template_catalog import build_template_catalog_store
+from getting_started.testing import FakeTemplateCatalogFetcher
+from getting_started.testing import catalog_document
+from getting_started.testing import catalog_template_document
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import mark
 from onboarding_checklist.items import read_checklist_items
@@ -62,17 +69,23 @@ from imbue.chat.activity_state import ActivityState
 from imbue.chat.agent_discovery import MngrMessenger
 from imbue.chat.authors import new_author_annotation
 from imbue.chat.auto_open import chat_root_path
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
+from imbue.chat.build_app_request import BUILD_APP_REQUEST_TEXT
 from imbue.chat.chat_recurrences import RecurrenceCall
 from imbue.chat.chat_recurrences import RecurrenceStarted
 from imbue.chat.chat_seed import FIRST_RUN_WELCOME
 from imbue.chat.chat_seed import SeedRole
 from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.first_run import finish_provider_step
-from imbue.chat.first_run_tree import SOMETHING_ELSE_LABEL
-from imbue.chat.first_run_tree import START_FEATURES_LABEL
-from imbue.chat.first_run_tree import START_IDEAS_LABEL
+from imbue.chat.first_run_tree import FirstConversationState
+from imbue.chat.first_run_tree import FirstRunTreeStep
+from imbue.chat.first_run_tree import START_DESCRIBE_LABEL
+from imbue.chat.first_run_tree import START_LEARN_LABEL
+from imbue.chat.first_run_tree import START_SHOWCASE_LABEL
+from imbue.chat.first_run_tree import write_first_run_tree
 from imbue.chat.harnesses.harness_type import HarnessType
 from imbue.chat.harnesses.lanes import LANES
+from imbue.chat.harnesses.message_display import ACCOUNT_SWITCH_NOTE_TAG
 from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
 from imbue.chat.harnesses.registry import get_model_state_path
 from imbue.chat.main import install_suggestion_generator
@@ -114,6 +127,8 @@ from imbue.mngr.utils.polling import wait_for
 from imbue.system_interface.app_context import DEFAULT_STATIC_DIRECTORY as SHELL_STATIC_DIRECTORY
 from imbue.system_interface.shell.desktops import DEFAULT_DESKTOP_NAME
 from imbue.system_interface.shell.desktops import slugify_desktop_name
+from imbue.system_interface.shell.onboarding_facts import LOG_OWNER_ARRIVAL_FILENAME
+from imbue.system_interface.shell.state import CLIENT_ACTIVITY_EVENTS_PATH
 from imbue.system_interface.shell.testing import files_registry_row
 from imbue.system_interface.shell.testing import message_handling_app
 from imbue.system_interface.shell.testing import registry_row_toml
@@ -154,6 +169,9 @@ _FIXTURE_ROOT_PATH = chat_root_path(ChatId(FIXTURE_AGENT_ID))
 _SECOND_AGENT_ID = "agent-5e2e5e2e5e2e5e2e5e2e5e2e5e2e5e2e"
 # The request for help connecting data the chat sends its agent (``CONNECT_DATA_REQUEST_TEXT`` in onboarding_pointers).
 _CONNECT_DATA_REQUEST_TEXT = "Can you help me connect my data?"
+# What the agent is handed for "Build an app", the checklist's or the chat's own: the block that asks for the
+# scripted reply, then the request's words.
+_BUILD_APP_DELIVERY = f"{BUILD_APP_REQUEST_BLOCK}{BUILD_APP_REQUEST_TEXT}"
 
 
 def _chat_root(page: Page) -> FrameLocator:
@@ -476,6 +494,49 @@ def test_conversation_and_composer_render(e2e_server: RunningWorkspace, page: Pa
     expect(send_button).to_be_enabled()
 
 
+# A quote's design tokens as the chat page resolves them.
+_QUOTE_TOKENS_JS = """
+() => {
+  const probe = document.createElement("div");
+  probe.style.color = "var(--color-content-subtle)";
+  probe.style.borderLeftColor = "var(--color-border-strong)";
+  document.body.appendChild(probe);
+  const style = getComputedStyle(probe);
+  const tokens = { text: style.color, rule: style.borderLeftColor };
+  probe.remove();
+  return tokens;
+}
+"""
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_heading_that_opens_a_reply_sits_close_to_the_top_of_its_bubble_and_a_quote_is_ruled_at_its_left(
+    e2e_server: RunningWorkspace, page: Page, tmp_path: Path
+) -> None:
+    """A heading is set off from the text above it by 20px; one that opens a reply has none above it, and keeps 4px.
+    A quote is subtle text behind a 2px rule at its left, 8px from it."""
+    text = "## Describe the problem\n\nGo ahead.\n\n> Example: I feel scattered.\n\n## Then what\n\nWe build it."
+    reply = [{"type": "text", "text": text}]
+    with open(e2e_server.session_file, "a") as handle:
+        handle.write(json.dumps(assistant_record("heading-a-1", "2026-01-01T00:02:00Z", reply, "end_turn")) + "\n")
+    _open_fixture_chat(page, e2e_server)
+
+    headings = _chat(page).locator(".message-assistant").last.locator(".markdown-content h2")
+    expect(headings).to_have_text(["Describe the problem", "Then what"], timeout=15000)
+    expect(headings.first).to_have_css("margin-top", "4px")
+    expect(headings.last).to_have_css("margin-top", "20px")
+
+    quote = _chat(page).locator(".message-assistant").last.locator(".markdown-content blockquote")
+    expect(quote).to_have_text("Example: I feel scattered.")
+    expect(quote).to_have_css("border-left-width", "2px")
+    expect(quote).to_have_css("border-left-style", "solid")
+    expect(quote).to_have_css("padding-left", "8px")
+    tokens = _chat_frame(page).evaluate(_QUOTE_TOKENS_JS)
+    expect(quote).to_have_css("color", tokens["text"])
+    expect(quote).to_have_css("border-left-color", tokens["rule"])
+    page.screenshot(path=str(tmp_path / "heading-and-quote.png"))
+
+
 def _set_fixture_agent(server: RunningWorkspace, agent_state: str, activity_state: ActivityState) -> None:
     """Put the fixture chat's agent in a state, and tell the pages."""
     manager = server.chat_state.agent_manager
@@ -513,8 +574,45 @@ def _offer_fixed_suggestions(server: RunningWorkspace, labels: Sequence[str]) ->
     return reply_event_id
 
 
-def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) -> None:
-    """One pill to a row, all as wide as the widest, their right edge on the column's."""
+# What a pill's number is drawn as, and where its words start: the number is the page's style, no part of its text.
+_PILL_NUMBERS_AND_LABEL_LEFTS_JS = """
+(pills) => pills.map((pill) => ({
+  number: getComputedStyle(pill, '::before').content,
+  labelLeft: pill.querySelector('.suggestion-pill-label').getBoundingClientRect().left,
+}))
+"""
+
+# The check drawn on a pill, against the pill and its label: where it is, and whether it has any size.
+_PILL_CHECK_JS = """
+(pill) => {
+  const check = pill.querySelector('.suggestion-pill-check svg').getBoundingClientRect();
+  const label = pill.querySelector('.suggestion-pill-label').getBoundingClientRect();
+  const box = pill.getBoundingClientRect();
+  return {
+    width: check.width,
+    dropBelowTheBaseline: getComputedStyle(pill.querySelector('.suggestion-pill-check')).top,
+    isInsideThePill: check.left >= box.left && check.top >= box.top && check.bottom <= box.bottom,
+    gapToTheLabel: label.left - check.right,
+  };
+}
+"""
+
+# Where what is drawn behind a piece of the strip ends: the piece's bottom edge, less the backdrop's own offset.
+_BACKDROP_BOTTOM_JS = """
+(piece) => piece.getBoundingClientRect().bottom - parseFloat(getComputedStyle(piece, '::before').bottom)
+"""
+
+# Where the composer's own text starts: the left edge of its text box, past that box's padding.
+_COMPOSER_TEXT_LEFT_JS = """
+(field) => field.getBoundingClientRect().left + parseFloat(getComputedStyle(field).paddingLeft)
+"""
+
+
+def _assert_pills_are_a_numbered_list_at_the_left(
+    pills: Locator, column: Locator, checked_index: int | None = None
+) -> None:
+    """One pill to a row, all as wide as the widest, each numbered, on the left half of the column. The pill at
+    ``checked_index`` is the one already picked: it carries a check where its number would be."""
     boxes = [_box(pills.nth(index)) for index in range(pills.count())]
     assert len(boxes) > 1
     column_box = _box(column)
@@ -522,19 +620,33 @@ def _assert_pills_are_a_list_on_the_users_side(pills: Locator, column: Locator) 
         assert lower["top"] >= upper["bottom"], "each pill has a row of its own"
     assert max(box["right"] - box["left"] for box in boxes) - min(box["right"] - box["left"] for box in boxes) < 1
     for box in boxes:
-        assert abs(column_box["right"] - box["right"]) < 1, "the pills end at the column's edge"
-        assert box["left"] > column_box["left"] + (column_box["right"] - column_box["left"]) / 3, (
-            "the pills sit on the user's side of the column"
+        assert abs(box["left"] - boxes[0]["left"]) < 1, "the pills start at one edge"
+        assert box["left"] < column_box["left"] + (column_box["right"] - column_box["left"]) / 3, (
+            "the pills sit at the left of the column"
         )
+    drawn = pills.evaluate_all(_PILL_NUMBERS_AND_LABEL_LEFTS_JS)
+    for index, pill in enumerate(drawn):
+        if index == checked_index:
+            assert pill["number"] == "none", "a check stands in for the picked pill's number"
+        else:
+            assert "counter(suggestion)" in pill["number"], "each pill is numbered"
+    assert max(pill["labelLeft"] for pill in drawn) - min(pill["labelLeft"] for pill in drawn) < 1
+
+
+def _assert_pill_words_start_where_the_composers_text_does(pills: Locator, chat: FrameLocator) -> None:
+    text_left = chat.locator(".message-input-textbox").evaluate(_COMPOSER_TEXT_LEFT_JS)
+    for pill in pills.evaluate_all(_PILL_NUMBERS_AND_LABEL_LEFTS_JS):
+        assert abs(pill["labelLeft"] - text_left) < 1, "a pill's words start where the composer's text does"
 
 
 @pytest.mark.timeout(120, func_only=False)
-def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_the_reply_once_answered(
+def test_a_replys_suggestions_float_above_the_composer_and_stay_under_the_reply_once_answered(
     e2e_server: RunningWorkspace, page: Page, tmp_path: Path
 ) -> None:
-    """The line above the composer keeps its height, so a set that arrives moves nothing. The chat app's own set
-    shows at once, as a list on the user's side; a model's waits behind "See N suggestions". Once the reply is
-    answered its set is the same line in the transcript, hidden, and a pill clicked there is sent."""
+    """A reply's suggestions float over the end of the transcript, so a set that arrives moves nothing in the
+    footer. The chat app's own set shows at once, as a numbered list at the left under a quiet line; a model's waits
+    behind "Suggestions (N)". Once the reply is answered its set is the same line in the transcript, folded, with
+    the suggestion it was answered with checked off, and another pill clicked there is sent."""
     state = e2e_server.chat_state
     manager = state.agent_manager
     messenger = manager._messenger
@@ -556,18 +668,20 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     _open_fixture_chat(page, e2e_server)
     chat = _chat(page)
     expect(chat.locator(".message-assistant").first).to_contain_text("Hello! How can I help you?")
-    column = chat.locator(".chat-suggestions")
+    column = chat.locator(".suggestion-layer .chat-suggestions")
+    strip = column.locator(".suggestion-strip")
     line = column.locator(".suggestion-line")
     toggle = column.locator(".suggestion-line-toggle")
     pills = chat.locator(".suggestion-layer .suggestion-pill")
     composer = chat.locator(".message-input-box")
+    footer = chat.locator(".app-footer")
     answered_lines = chat.locator(".answered-reply-suggestions")
 
-    # With no set, the line is there and empty.
-    expect(line).to_have_count(1)
-    expect(line).to_have_text("")
+    # With no set, nothing of the suggestions is drawn, in the footer or over the transcript.
+    expect(column).to_have_count(0)
+    expect(chat.locator(".suggestion-line")).to_have_count(0)
     expect(pills).to_have_count(0)
-    empty_line_box, composer_box = _box(line), _box(composer)
+    footer_box, composer_box = _box(footer), _box(composer)
 
     # The chat app's own set, under the fixture's reply, shows at once.
     fixed_labels = ["Describe what you want to make", "Get ideas for what to make", "See what Studio can do"]
@@ -575,32 +689,43 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
 
     expect(pills).to_have_text(fixed_labels, timeout=15000)
     expect(toggle).to_have_text("Hide")
+    expect(toggle).to_have_attribute("aria-expanded", "true")
+    expect(toggle).to_have_accessible_name("Hide suggestions")
     disable = column.locator(".suggestion-strip-disable")
     expect(disable).to_have_text("Disable")
-    _assert_pills_are_a_list_on_the_users_side(pills, column)
-    assert _box(pills.last)["bottom"] <= _box(line)["top"]
-    assert _box(line) == empty_line_box, "the line stays where it was"
+    expect(disable).to_have_accessible_name("Disable suggestions")
+    _chat_frame(page).wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
+    _assert_pills_are_a_numbered_list_at_the_left(pills, column)
+    _assert_pill_words_start_where_the_composers_text_does(pills, chat)
+    # The line is over the pills, the whole strip over the transcript and clear of the footer.
+    assert _box(line)["bottom"] <= _box(pills.first)["top"]
+    assert _box(pills.last)["bottom"] <= _box(footer)["top"]
+    assert _box(footer) == footer_box, "the footer keeps its box"
+    # What is drawn behind the pills stops short of the composer, whose focus ring stands 1px proud of its box.
+    assert _box(composer)["top"] - column.locator(".suggestion-strip-body").evaluate(_BACKDROP_BOTTOM_JS) >= 2
     assert _box(composer) == composer_box, "the composer does not move"
-    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
-        "the line's words end 16px in from the box's edge"
-    )
-    # The link sits immediately left of the button that hides the suggestions, 12px away, on the same line.
-    assert abs(_box(toggle)["left"] - _box(disable)["right"] - 12) < 1
-    assert abs(_box(toggle)["top"] - _box(disable)["top"]) < 1
+    # The button that hides the suggestions starts the line, and the word that switches them off ends it, where
+    # the pills end, 2px short of their edge. That word waits until the pointer is on the strip.
+    assert _box(toggle)["left"] < _box(disable)["left"]
+    assert abs(_box(pills.first)["right"] - 2 - _box(disable)["right"]) < 1
+    expect(disable).to_have_css("opacity", "0")
+    strip.hover()
+    expect(disable).to_have_css("opacity", "1")
     page.screenshot(path=str(tmp_path / "1-fixed-set-shown.png"))
 
-    # A turn starts: the set leaves the composer for the transcript, under its reply and hidden.
-    _append_user_turn(e2e_server.session_file, "sugg-u-1", "Plan my week")
+    # A turn starts, opened by the set's last suggestion: the set leaves the composer for the transcript, under
+    # its reply and hidden.
+    _append_user_turn(e2e_server.session_file, "sugg-u-1", fixed_labels[2])
     set_agent("RUNNING", ActivityState.THINKING)
 
     expect(answered_lines).to_have_count(1, timeout=15000)
     first_answered = chat.locator(f'.answered-reply-suggestions[data-after-event-id="{first_reply_event_id}"]')
     answered_toggle = first_answered.locator(".suggestion-line-toggle")
-    expect(answered_toggle).to_have_text("See 3 suggestions")
+    expect(answered_toggle).to_have_text("Suggestions (3)")
     expect(answered_toggle).to_have_attribute("aria-expanded", "false")
     expect(pills).to_have_count(0)
-    expect(line).to_have_text("")
-    assert _box(line) == empty_line_box
+    expect(column).to_have_count(0)
+    assert _box(footer) == footer_box
 
     # The reply lands, and a model's set for it waits behind the line.
     reply = [{"type": "text", "text": "Here is a plan for your week."}]
@@ -611,21 +736,24 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     composer_box_before_the_set = _box(composer)
     state.suggestion_generator.consider_turn_end(chat_id)
 
-    expect(toggle).to_have_text("See 5 suggestions", timeout=15000)
+    expect(toggle).to_have_text("Suggestions (5)", timeout=15000)
+    expect(toggle).to_have_attribute("aria-expanded", "false")
     expect(pills).to_have_count(0)
     expect(column.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(composer) == composer_box_before_the_set, "the set's arrival moves nothing"
-    assert abs(_box(composer)["right"] - 16 - _box(toggle)["right"]) < 1, (
-        "the line's words end 16px in from the box's edge"
-    )
+    assert _box(toggle)["bottom"] <= _box(footer)["top"]
+    assert _box(composer)["top"] - toggle.evaluate(_BACKDROP_BOTTOM_JS) >= 2
     page.screenshot(path=str(tmp_path / "2-generated-set-line.png"))
 
     toggle.click()
 
     expect(pills).to_have_text(generated_labels)
     expect(pills.first).to_have_class(re.compile(r"suggestion-pill--recommended"))
+    expect(pills.nth(1)).not_to_have_class(re.compile(r"suggestion-pill--recommended"))
     expect(toggle).to_have_text("Hide")
-    _assert_pills_are_a_list_on_the_users_side(pills, column)
+    _chat_frame(page).wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
+    _assert_pills_are_a_numbered_list_at_the_left(pills, column)
+    _assert_pill_words_start_where_the_composers_text_does(pills, chat)
     assert _box(composer) == composer_box_before_the_set
     page.screenshot(path=str(tmp_path / "3-generated-set-shown.png"))
 
@@ -640,7 +768,22 @@ def test_a_replys_suggestions_wait_on_a_line_above_the_composer_and_stay_under_t
     expect(answered_toggle).to_have_text("Hide")
     expect(first_answered.locator(".suggestion-strip-disable")).to_have_count(0)
     assert _box(answered_toggle)["bottom"] <= _box(answered_pills.first)["top"]
-    _assert_pills_are_a_list_on_the_users_side(answered_pills, chat.locator(".message-list"))
+    _assert_pills_are_a_numbered_list_at_the_left(answered_pills, chat.locator(".message-list"), checked_index=2)
+    # The suggestion the reply was answered with is checked off: a check before its words, which start where the
+    # others' do, and the pill dimmed and no longer to be clicked. The others are as they were.
+    picked = answered_pills.nth(2)
+    expect(first_answered.locator(".suggestion-pill--picked")).to_have_text([fixed_labels[2]])
+    expect(picked).to_be_disabled()
+    expect(picked).to_have_attribute("aria-pressed", "true")
+    expect(picked).to_have_css("opacity", "0.4")
+    expect(picked).to_have_css("pointer-events", "none")
+    check = picked.evaluate(_PILL_CHECK_JS)
+    assert check["width"] == 12
+    assert check["dropBelowTheBaseline"] == "1px"
+    assert check["isInsideThePill"]
+    assert 2 <= check["gapToTheLabel"] <= 6
+    expect(answered_pills.nth(1)).to_be_enabled()
+    expect(answered_pills.nth(1)).to_have_css("opacity", "1")
     page.screenshot(path=str(tmp_path / "4-answered-reply-line-shown.png"))
 
     answered_pills.nth(1).click()
@@ -657,34 +800,38 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
     tmp_path: Path, page: Page
 ) -> None:
     """With no first conversation under way, a chat nobody has spoken in shows the Things to try strip above the
-    composer: the things this page can point at, over a quiet line with the link that switches them off. The chat's
-    first message takes the strip away, and nothing is left to open it by."""
+    composer: a quiet line naming it, with the word that switches it off, over the things this page can point at.
+    The chat's first message takes the strip away, and nothing is left to open it by."""
     with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
         _open_fixture_chat(page, server)
         chat = _chat(page)
         expect(chat.locator(".message-list")).to_contain_text("Welcome! What shall we build?")
-        column = chat.locator(".chat-suggestions")
+        column = chat.locator(".suggestion-layer .chat-suggestions")
         strip = column.locator('.suggestion-strip[data-placement="new_chat"]')
-        shown = chat.locator('.suggestion-layer [data-placement="new_chat"]')
-        pills = shown.locator(".suggestion-strip-pills .suggestion-pill")
+        pills = strip.locator(".suggestion-strip-pills .suggestion-pill")
         line = column.locator(".suggestion-line")
         disable = strip.locator(".suggestion-line .suggestion-strip-disable")
-        composer = chat.locator(".message-input-box")
+        footer = chat.locator(".app-footer")
 
         # No Imbue Studio app frames this workspace, so the one suggestion that needs one is not offered.
         expect(pills).to_have_text(["Build an app", "Connect your data", "Work in parallel"], timeout=15000)
-        expect(shown).to_have_attribute("aria-label", "Things to try")
-        expect(disable).to_have_text("Disable new chat suggestions")
-        # The strip's line is the column's one quiet line, and holds the link alone.
+        expect(strip).to_have_attribute("aria-label", "Things to try")
+        expect(disable).to_have_text("Disable")
+        expect(disable).to_have_accessible_name("Disable new chat suggestions")
+        # The strip's line is the column's one quiet line: the strip's name as words, with nothing to fold the
+        # pills away by, and the word that switches the strip off.
         expect(line).to_have_count(1)
-        expect(line).to_have_text("Disable new chat suggestions")
-        expect(column.get_by_role("button")).to_have_count(1)
-        _assert_pills_are_a_list_on_the_users_side(pills, column)
-        assert _box(disable)["top"] >= _box(pills.last)["bottom"]
-        assert abs(_box(composer)["right"] - 16 - _box(disable)["right"]) < 1, (
-            "the line's words end 16px in from the box's edge"
-        )
-        assert _box(line)["bottom"] <= _box(composer)["top"]
+        expect(line.locator(".suggestion-line-label")).to_have_text("Things to try")
+        expect(line.locator(".suggestion-line-toggle")).to_have_count(0)
+        expect(line.get_by_role("button")).to_have_count(1)
+        _chat_frame(page).wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
+        _assert_pills_are_a_numbered_list_at_the_left(pills, column)
+        _assert_pill_words_start_where_the_composers_text_does(pills, chat)
+        assert _box(line)["bottom"] <= _box(pills.first)["top"]
+        assert abs(_box(pills.first)["right"] - 2 - _box(disable)["right"]) < 1
+        assert _box(pills.last)["bottom"] <= _box(footer)["top"]
+        strip.hover()
+        expect(disable).to_have_css("opacity", "1")
         page.screenshot(path=str(tmp_path / "new-chat-strip.png"))
 
         textbox = chat.locator(".message-input-textbox")
@@ -693,10 +840,9 @@ def test_things_to_try_are_offered_on_a_chat_nobody_has_spoken_in_and_go_for_goo
 
         expect(strip).to_have_count(0)
         expect(chat.locator(".suggestion-pill")).to_have_count(0)
-        # Nothing is left to bring the strip back: the column holds the line's kept height, with nothing to click.
-        expect(column.get_by_role("button")).to_have_count(0)
-        expect(line).to_have_count(1)
-        expect(line).to_have_text("")
+        # Nothing is left to bring the strip back: its line went with it.
+        expect(column).to_have_count(0)
+        expect(chat.locator(".suggestion-line")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "new-chat-strip-gone.png"))
 
 
@@ -721,6 +867,28 @@ def test_the_connect_your_data_suggestion_asks_the_chats_agent_for_help_connecti
         assert len(messenger.sent) == 1
         expect(chat.locator('.suggestion-strip[data-placement="new_chat"]')).to_have_count(0)
         expect(chat.locator(".message-input-textbox")).to_have_value("")
+
+
+@pytest.mark.timeout(90, func_only=False)
+def test_the_build_an_app_suggestion_asks_the_chats_agent_for_help_building_one(tmp_path: Path, page: Page) -> None:
+    """ "Build an app" among the Things to try sends the chat's agent "Can you help me build an app?" as the chat's
+    first message, behind the block that asks for its scripted reply, which takes the strip away and draws no coach
+    mark."""
+    with _running_e2e_server(tmp_path, session_events=_WELCOME_ONLY_SESSION_EVENTS) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        _open_fixture_chat(page, server)
+        chat = _chat(page)
+        pills = chat.locator('.suggestion-layer [data-placement="new_chat"] .suggestion-strip-pills .suggestion-pill')
+        build_app = pills.filter(has_text="Build an app")
+        expect(build_app).to_have_count(1, timeout=15000)
+
+        build_app.click()
+
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=10.0)
+        expect(chat.locator('.suggestion-strip[data-placement="new_chat"]')).to_have_count(0)
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
+        expect(chat.locator(".coach-mark")).to_have_count(0)
 
 
 # Whether the pills in the layer over the transcript have finished rising in, so their boxes are where they stay.
@@ -751,25 +919,25 @@ async () => {
 """
 
 # What lies under a point beside the pills and under the middle of the first pill: the point is inside the layer's
-# box, level with the first pill and 40px in from the layer's left edge.
+# box, level with the first pill and 40px in from the layer's right edge.
 _HITS_BESIDE_AND_ON_THE_FIRST_PILL_JS = """
 () => {
   const layer = document.querySelector('.suggestion-layer').getBoundingClientRect();
   const pill = document.querySelector('.suggestion-layer .suggestion-pill').getBoundingClientRect();
   const y = (pill.top + pill.bottom) / 2;
-  const beside = document.elementFromPoint(layer.left + 40, y);
+  const beside = document.elementFromPoint(layer.right - 40, y);
   const onPill = document.elementFromPoint((pill.left + pill.right) / 2, y);
   return {
-    isPointLeftOfThePill: layer.left + 40 < pill.left,
+    isPointRightOfThePill: layer.right - 40 > pill.right,
     isPointInTheLayerBox: layer.top <= y && y <= layer.bottom,
     isBesideInTheLayer: beside.closest('.suggestion-layer') !== null,
     isBesideInTheMessageList: beside.closest('.message-list') !== null,
-    isOnPillAPill: onPill.classList.contains('suggestion-pill'),
+    isOnPillAPill: onPill.closest('.suggestion-pill') !== null,
   };
 }
 """
 
-_START_LABELS = ["Describe what you want to make", "Get ideas for what to make", "See what Studio can do"]
+_START_LABELS = [START_DESCRIBE_LABEL, START_SHOWCASE_LABEL, START_LEARN_LABEL]
 
 
 def _open_long_idle_chat(page: Page, server: RunningWorkspace) -> None:
@@ -793,27 +961,30 @@ def _show_start_pills(page: Page, server: RunningWorkspace, labels: Sequence[str
 def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_the_footer_as_it_is(
     tmp_path: Path, page: Page
 ) -> None:
-    """At the end of a chat, the line under the last reply saying when it was ends some 20px above what follows it:
-    the footer's quiet line, or the first pill once pills are shown. The pills are drawn over the transcript's area,
-    above the footer, whose box and composer stay where they are as the pills come and go."""
+    """At the end of a chat, the line under the last reply saying when it was ends some 36px above the strip of
+    suggestions (room for what is drawn behind the strip to fade out): its quiet line, with the pills under it once
+    they are shown. The strip is drawn over the
+    transcript's area, above the footer, whose box and composer stay where they are as the strip comes and its
+    pills are folded away."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
         chat = _chat(page)
         frame = _chat_frame(page)
         area = chat.locator(".chat-transcript-area")
         footer = chat.locator(".app-footer")
-        line = chat.locator(".chat-suggestions .suggestion-line")
-        toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
+        line = chat.locator(".suggestion-layer .suggestion-line")
+        toggle = chat.locator(".suggestion-layer .suggestion-line-toggle")
         composer = chat.locator(".message-input-box")
         end_mark = chat.locator(".last-message-mark")
 
-        footer_box, composer_box, line_box = _box(footer), _box(composer), _box(line)
-        assert 12 <= line_box["top"] - _box(end_mark)["bottom"] <= 32
+        expect(line).to_have_count(0)
+        footer_box, composer_box = _box(footer), _box(composer)
 
         pills = _show_start_pills(page, server)
 
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
-        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
+        assert 24 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 44
+        assert _box(line)["bottom"] <= _box(pills.first)["top"]
         area_box = _box(area)
         for index in range(pills.count()):
             pill_box = _box(pills.nth(index))
@@ -821,17 +992,17 @@ def test_open_suggestion_pills_float_over_the_end_of_the_transcript_and_leave_th
             assert pill_box["bottom"] <= footer_box["top"]
         assert _box(footer) == footer_box, "the footer keeps its box with the pills shown"
         assert _box(composer) == composer_box
-        assert _box(line) == line_box
         page.screenshot(path=str(tmp_path / "1-pills-shown-at-the-end.png"))
 
         toggle.click()
 
         expect(pills).to_have_count(0)
-        expect(toggle).to_have_text("See 3 suggestions")
+        expect(toggle).to_have_text("Suggestions (3)")
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
         assert _box(footer) == footer_box, "the footer keeps its box with the pills hidden"
         assert _box(composer) == composer_box
-        assert 12 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 32
+        assert _box(line)["bottom"] <= footer_box["top"]
+        assert 24 <= _box(line)["top"] - _box(end_mark)["bottom"] <= 44
         page.screenshot(path=str(tmp_path / "2-pills-hidden-at-the-end.png"))
 
 
@@ -842,8 +1013,8 @@ _SUGGESTION_PILL_TOKENS_JS = """
   const probe = document.createElement("div");
   probe.style.backgroundColor = "var(--color-surface-raised)";
   probe.style.borderTopColor = "var(--color-neutral-8)";
-  probe.style.fontSize = "var(--text-caption)";
-  probe.style.lineHeight = "var(--text-caption--line-height)";
+  probe.style.fontSize = "var(--text-caption-tight)";
+  probe.style.lineHeight = "var(--text-caption-tight--line-height)";
   document.body.appendChild(probe);
   const resting = getComputedStyle(probe);
   const tokens = {
@@ -866,6 +1037,7 @@ _SUGGESTION_PILL_LOOKS_JS = """
     fill: style.backgroundColor,
     edge: style.borderTopColor,
     edgeStyle: style.borderTopStyle,
+    shadow: style.boxShadow,
     fontSize: style.fontSize,
     lineHeight: style.lineHeight,
   };
@@ -879,8 +1051,8 @@ _PRESSED_PILL_TRANSFORM = "matrix(0.98, 0, 0, 0.98, 0, 0)"
 def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_when_pressed(
     tmp_path: Path, page: Page
 ) -> None:
-    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral and caption-sized
-    text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
+    """A suggestion pill is drawn on the raised surface, with a dashed edge in the darker neutral, no shadow and
+    the tight caption's text. Pressed, it takes the neutral pressed fill and shrinks a little; under reduced motion it takes the fill and
     keeps its size."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _open_long_idle_chat(page, server)
@@ -889,7 +1061,7 @@ def test_suggestion_pills_are_raised_dashed_caption_pills_that_give_a_little_whe
         tokens = frame.evaluate(_SUGGESTION_PILL_TOKENS_JS)
         assert tokens["fill"] != tokens["pressedFill"]
 
-        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed"}
+        resting = {"fill": tokens["fill"], "edge": tokens["edge"], "edgeStyle": "dashed", "shadow": "none"}
         caption = {"fontSize": tokens["fontSize"], "lineHeight": tokens["lineHeight"]}
         assert pills.evaluate_all(_SUGGESTION_PILL_LOOKS_JS) == [resting | caption] * len(_START_LABELS)
 
@@ -931,7 +1103,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         frame = _chat_frame(page)
         transcript = chat.locator(".transcript-scroll")
         message_list = chat.locator(".message-list")
-        toggle = chat.locator(".chat-suggestions .suggestion-line-toggle")
+        toggle = chat.locator(".suggestion-layer .suggestion-line-toggle")
         end_mark = chat.locator(".last-message-mark")
         pills = _show_start_pills(page, server)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
@@ -966,7 +1138,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
+        assert 24 <= _box(toggle)["top"] - _box(end_mark)["bottom"] <= 44
 
         # A press on the transcript stops it following its end, and the reader there is still kept at the end.
         toggle.click()
@@ -976,7 +1148,7 @@ def test_suggestion_pills_come_and_go_without_moving_a_reader_who_scrolled_up_or
         expect(pills).to_have_count(3)
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         assert frame.evaluate(_MAX_TRANSCRIPT_BOTTOM_GAP_JS) <= 1
-        assert 12 <= _box(pills.first)["top"] - _box(end_mark)["bottom"] <= 32
+        assert 24 <= _box(toggle)["top"] - _box(end_mark)["bottom"] <= 44
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -1000,7 +1172,7 @@ def test_the_space_beside_floating_suggestion_pills_is_the_transcripts_and_a_pil
         frame.evaluate(_TRANSCRIPT_SCROLL_TOP_ONCE_STILL_JS)
 
         assert frame.evaluate(_HITS_BESIDE_AND_ON_THE_FIRST_PILL_JS) == {
-            "isPointLeftOfThePill": True,
+            "isPointRightOfThePill": True,
             "isPointInTheLayerBox": True,
             "isBesideInTheLayer": False,
             "isBesideInTheMessageList": True,
@@ -1055,8 +1227,8 @@ def test_a_tall_list_of_suggestion_pills_keeps_to_its_share_of_the_transcript_an
 def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_with_its_messages(
     tmp_path: Path, page: Page
 ) -> None:
-    """At a phone's width the pills float over the transcript the same way: ending at the edge of the
-    transcript's own column, above a footer that keeps its box, the last reply ending just above them."""
+    """At a phone's width the pills float over the transcript the same way: a numbered list at the left of the
+    transcript's own column, above a footer that keeps its box, the last reply ending just above their line."""
     with _running_e2e_server(tmp_path, session_events=_make_long_conversation_events(12)) as server:
         _set_fixture_agent(server, "WAITING", ActivityState.IDLE)
         _open_narrow_chat_root(page, server)
@@ -1067,7 +1239,6 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         footer = chat.locator(".app-footer")
         footer_box = _box(footer)
 
-        # Short enough to leave the far side of a phone's column clear.
         labels = ["Go ahead", "Change the plan", "Stop here"]
         _offer_fixed_suggestions(server, labels)
         pills = chat.locator(".suggestion-layer .suggestion-pill")
@@ -1075,11 +1246,13 @@ def test_suggestion_pills_float_over_the_transcript_in_the_phone_layout_in_line_
         frame.wait_for_function(_PILLS_HAVE_RISEN_JS, timeout=5000)
         frame.wait_for_function(_TRANSCRIPT_AT_BOTTOM_JS, timeout=5000)
 
-        _assert_pills_are_a_list_on_the_users_side(pills, chat.locator(".message-list"))
+        line = chat.locator(".suggestion-layer .suggestion-line")
+        _assert_pills_are_a_numbered_list_at_the_left(pills, chat.locator(".message-list"))
+        _assert_pill_words_start_where_the_composers_text_does(pills, chat)
         assert _box(pills.last)["bottom"] <= footer_box["top"]
-        assert _box(pills.first)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
+        assert _box(line)["top"] >= _box(chat.locator(".chat-transcript-area"))["top"]
         assert _box(footer) == footer_box
-        assert 12 <= _box(pills.first)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 32
+        assert 24 <= _box(line)["top"] - _box(chat.locator(".last-message-mark"))["bottom"] <= 44
         page.screenshot(path=str(tmp_path / "phone-pills-shown.png"))
 
 
@@ -1144,6 +1317,8 @@ def _assert_the_welcome_is_drawn_whole(chat: Frame | FrameLocator) -> None:
     its face beside the first message shown, and no character."""
     pills = chat.locator(".suggestion-layer .suggestion-pill")
     expect(pills).to_have_text(_START_LABELS, timeout=20000)
+    # The one that starts on something to make is the recommended one, and the only one.
+    expect(chat.locator(".suggestion-layer .suggestion-pill--recommended")).to_have_text([START_DESCRIBE_LABEL])
     messages = chat.locator(".message-assistant")
     expect(messages).to_have_count(len(_WELCOME_MESSAGE_STARTS))
     for index, text in enumerate(_WELCOME_MESSAGE_STARTS):
@@ -1169,7 +1344,7 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
 ) -> None:
     """With motion allowed the first-run chat's welcome is carried in. While it plays the character, in the
     workspace's colour, stands over the transcript, a message it has not reached keeps its place unseen, and the
-    start suggestions wait, neither open over the transcript nor on the line above the composer. Once it is done the
+    start suggestions wait: neither their pills nor their line is drawn. Once it is done the
     welcome is drawn whole, the character is gone, the suggestions rise, and the welcome is marked played."""
     with running_workspace(tmp_path) as server:
         main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
@@ -1181,7 +1356,7 @@ def test_the_first_run_welcome_is_carried_in_by_the_character_ahead_of_the_sugge
         assert fills["body"] == fills["primary"], "the character is not drawn in the workspace's colour"
         expect(chat.locator(".message-assistant").nth(2)).to_have_css("visibility", "hidden")
         expect(chat.locator(".suggestion-pill")).to_have_count(0)
-        expect(chat.locator(".chat-suggestions .suggestion-line-toggle")).to_have_count(0)
+        expect(chat.locator(".suggestion-line")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "1-welcome-playing.png"))
 
         _assert_the_welcome_is_drawn_whole(chat)
@@ -1598,7 +1773,9 @@ def test_the_first_run_welcome_plays_as_the_provider_page_is_left_while_the_chat
             else:
                 route.continue_()
 
-        page.route(re.compile(r".*/api/(accounts|first-run/provider-step/done)$"), hold_the_reads_after_the_step)
+        page.route(
+            re.compile(r".*/api/(accounts|first-run/provider-step/done)(\?.*)?$"), hold_the_reads_after_the_step
+        )
 
         _leave_the_provider_page_over_the_first_run_chat(page, server, page.main_frame, main_chat_id)
 
@@ -2329,7 +2506,7 @@ def test_another_persons_queued_message_is_drawn_under_their_name_without_the_pr
 
 @pytest.mark.timeout(60, func_only=False)
 def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page) -> None:
-    """A chat whose transcript fetch failed recovers on Refresh, without reloading the page."""
+    """A chat whose transcript fetch failed recovers on Try again, without reloading the page."""
     with _running_e2e_server(tmp_path) as server:
         events_url = "**/api/chats/*/events"
         page.route(
@@ -2340,10 +2517,10 @@ def test_chat_recovers_from_a_failed_transcript_load(tmp_path: Path, page: Page)
 
         error = _chat(page).locator(".message-list-error")
         expect(error).to_be_visible(timeout=15000)
-        expect(error.locator("p")).to_have_text("The workspace didn't answer. Try again in a moment.")
+        expect(error.locator(".failure-state-message")).to_have_text("The workspace didn't answer.")
 
         page.unroute(events_url)
-        error.locator(".message-list-reload").click()
+        error.get_by_role("button", name="Try again").click()
 
         expect(_chat(page).locator(".message-user", has_text="Hello agent!").first).to_be_visible(timeout=15000)
         expect(_chat(page).locator(".message-list-error")).to_have_count(0)
@@ -3061,7 +3238,7 @@ def test_a_new_chat_with_nothing_signed_in_offers_the_provider_chooser_over_the_
         chat_frame = _start_new_chat(page, server)
         expect(_chat_root(page).locator('[data-e2e="provider-chooser"]')).to_be_visible(timeout=15000)
         # Under the chooser, the composer's provider row already says there is no provider to start on.
-        expect(chat_frame.locator(".model-selector-not-connected")).to_have_text("Not connected", timeout=15000)
+        expect(chat_frame.locator(".model-selector-not-connected")).to_have_text("Add a provider", timeout=15000)
         # Neither the shell nor the chat's page draws a chooser of its own: the chat list's is the one that opens.
         assert page.locator('[data-e2e="provider-chooser"]').count() == 0
         assert chat_frame.locator('[data-e2e="provider-chooser"]').count() == 0
@@ -3129,6 +3306,49 @@ def test_a_chat_shows_its_account_was_removed_elsewhere_without_a_send(tmp_path:
         expect(chat.locator(".message-input-textbox")).to_be_disabled()
 
 
+# What Imbue Studio tells the shell it frames, as the desktop app does: here, that it opens the bug report. A shell
+# with no frame around it is its own embedder, so the word is posted to its own window; ``canPopOut`` is the one field
+# the contract requires.
+_STUDIO_OPENS_HELP_SCRIPT: Final[str] = (
+    '() => window.postMessage({ type: "minds:embedder-capabilities", canPopOut: false, opensHelp: true }, "*")'
+)
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_a_send_no_agent_could_be_asked_about_offers_a_bug_report_through_the_shell(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """Chat is a built-in app, so where an ask would meet what failed (here the chat app cannot read its agent list,
+    which an ask goes through too) the composer's notice offers Report a bug in its place, once Imbue Studio has said
+    it opens one."""
+    page.route(
+        f"**/api/chats/{FIXTURE_AGENT_ID}/message",
+        lambda route: route.fulfill(
+            status=503,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "detail": "mngr observe is down",
+                    "user_facing_message": "Chat couldn't load this workspace's chats.",
+                    "kind": "agent_list_unreadable",
+                }
+            ),
+        ),
+    )
+    _open_fixture_chat(page, e2e_server)
+    page.evaluate(_STUDIO_OPENS_HELP_SCRIPT)
+    chat = _chat(page)
+    expect(chat.locator(".message-input-textbox")).to_be_editable(timeout=15000)
+
+    chat.locator(".message-input-textbox").fill("hello")
+    chat.locator(".message-input-textbox").press("Enter")
+
+    notice = chat.locator(".composer-notice")
+    expect(notice).to_contain_text("Chat couldn't load this workspace's chats.", timeout=15000)
+    expect(notice.get_by_role("button", name="Report a bug")).to_be_visible(timeout=15000)
+    expect(notice.get_by_role("button", name="Ask an agent to fix this")).to_have_count(0)
+
+
 @pytest.mark.timeout(120, func_only=False)
 def test_a_send_refused_for_a_removed_account_offers_a_provider_instead_of_retry(tmp_path: Path, page: Page) -> None:
     """A message sent into a chat whose account was removed after the page read the account list is refused, and
@@ -3143,10 +3363,10 @@ def test_a_send_refused_for_a_removed_account_offers_a_provider_instead_of_retry
         chat.locator(".message-input-textbox").fill("are you still there?")
         chat.locator(".message-input-textbox").press("Enter")
 
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't send your message", timeout=15000)
-        expect(notice).to_contain_text("You signed out of the account this chat runs on.")
-        expect(notice.get_by_role("button", name="Retry")).to_have_count(0)
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("You signed out of the account this chat runs on.", timeout=15000)
+        expect(chat.locator(".modal-card")).to_have_count(0)
+        expect(notice.get_by_role("button", name="Try again")).to_have_count(0)
         expect(notice.get_by_role("button", name="Restart")).to_have_count(0)
         notice.get_by_role("button", name="Choose a provider").click()
         expect(chat.locator('[data-e2e="provider-chooser"]')).to_be_visible(timeout=15000)
@@ -3188,7 +3408,7 @@ def test_a_send_mngr_could_not_confirm_is_sent_again_and_says_so_under_the_messa
         chat.locator(".message-input-textbox").press("Enter")
         wait_for(lambda: len(sent) == 2, timeout=15.0, error_message="the unconfirmed send was never sent again")
         expect(chat.locator(".message-input-textbox")).to_have_value("")
-        expect(chat.locator(".modal-card")).to_have_count(0)
+        expect(chat.locator(".composer-notice")).to_have_count(0)
 
         _append_user_turn(server.session_file, "resent-u-first", text)
         bubble = chat.locator(".message-user", has_text=text)
@@ -3331,22 +3551,23 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
         chat.locator(".message-input-textbox").fill(text)
         chat.locator(".message-input-textbox").press("Enter")
 
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't confirm your message arrived", timeout=15000)
+        notice = chat.locator(".composer-notice")
         expect(notice).to_contain_text(
-            "The agent may already have it, so check its terminal before you send it again."
+            "Your message may not have arrived, and the agent may already have it. Check its terminal before you "
+            "send it again.",
+            timeout=15000,
         )
         # A closed <details> is not rendered, so the notice's inner text is what the user sees before opening it.
         expect(notice).not_to_contain_text("Timeout waiting", use_inner_text=True)
         expect(notice.locator(".see-details-text")).to_contain_text("Timeout waiting")
-        expect(notice.get_by_role("button", name="Retry")).to_have_count(0)
+        expect(notice.get_by_role("button", name="Try again")).to_have_count(0)
         expect(notice.get_by_role("button", name="Restart")).to_have_count(0)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
         assert sent == [text, text]
 
         notice.get_by_role("button", name="Send again").click()
         wait_for(lambda: len(sent) == 3, timeout=15.0, error_message="Send again never sent the message")
-        expect(chat.locator(".modal-card")).to_have_count(0, timeout=15000)
+        expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         assert sent == [text, text, text]
 
 
@@ -3369,13 +3590,13 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
         expect(chat.locator(".message-input-textbox")).to_be_editable(timeout=15000)
         chat.locator(".message-input-textbox").fill(text)
         chat.locator(".message-input-textbox").press("Enter")
-        notice = chat.locator(".modal-card")
-        expect(notice).to_contain_text("Couldn't confirm your message arrived", timeout=15000)
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("Your message may not have arrived", timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
 
         _append_user_turn(server.session_file, "unconfirmed-u-landed", text)
 
-        expect(chat.locator(".modal-card")).to_have_count(0, timeout=15000)
+        expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value("")
         assert sent == [text, text]
 
@@ -3581,8 +3802,8 @@ def test_a_first_message_sent_with_nothing_signed_in_waits_in_the_chat_composer(
 # draws, however briefly, into ``window.__placeholdersSeen``.
 _RECORD_PLACEHOLDERS_SEEN_SCRIPT = """
 (() => {
-  const texts = ["No conversation data", "Loading terminal output", "Starting the chat", "Loading events",
-    "No events yet", "Send a message to start this chat"];
+  const texts = ["This chat is no longer here", "This chat has nothing to show yet", "Loading terminal output",
+    "Starting the chat", "Loading events", "No events yet", "Send a message to start this chat"];
   const seen = new Set();
   window.__placeholdersSeen = [];
   const check = () => {
@@ -3667,6 +3888,40 @@ def test_a_message_sent_while_a_new_chat_starts_stays_where_it_is_and_is_the_cha
         box_once_landed = bubble.bounding_box()
         assert box_once_landed is not None
         assert box_once_landed["y"] == box_while_starting["y"]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_a_message_held_for_a_new_chat_deleted_elsewhere_comes_back_to_the_composer(
+    tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A message the chat app holds for a chat still being created goes back into the box, with the not-delivered
+    notice, when the chat is deleted from somewhere else before its agent lands: the chat app drops what it held."""
+    release_create = tmp_path / "release-create"
+    monkeypatch.setenv("FAKE_MNGR_CREATE_RELEASE_FILE", str(release_create))
+    messenger = RecordingMngrMessenger()
+    with running_workspace(tmp_path, messenger=messenger) as server:
+        try:
+            chat = _start_new_chat(page, server)
+            expect(chat.locator(".message-list-creating")).to_have_count(1, timeout=45000)
+            chat.locator(".message-input-textbox").fill("hello")
+            chat.locator(".message-input-textbox").press("Enter")
+            expect(chat.locator(".outgoing-message")).to_be_visible(timeout=5000)
+            agent_manager = server.chat_state.agent_manager
+            (provisional,) = agent_manager.get_provisional_chats()
+            wait_for(
+                lambda: [held.text for held in agent_manager.get_provisional_chats()[0].held_sends] == ["hello"],
+                timeout=10.0,
+                error_message="the chat app never held the message",
+            )
+            _post_chat_json(server, f"/api/chats/{provisional.chat_id}/destroy", {})
+        finally:
+            release_create.touch()
+
+        notice = chat.locator(".composer-notice")
+        expect(notice).to_contain_text("Your message wasn't delivered.", timeout=15000)
+        expect(chat.locator(".message-input-textbox")).to_have_value("hello")
+        expect(chat.locator(".outgoing-message")).to_have_count(0)
+        assert messenger.sent == []
 
 
 @pytest.mark.timeout(120, func_only=False)
@@ -3925,17 +4180,20 @@ def test_add_another_ai_shows_every_lane_on_a_short_laptop_window_and_a_tile_sta
 def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
     tmp_path: Path, page: Page, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A failed ``mngr create`` is a notice in the chat's own window, with what mngr printed and a
-    "Try again" on the same account, not a window that vanishes; the retry lands the chat under
+    """A failed ``mngr create`` is the in-page failure state in the chat's own window, with what mngr printed behind
+    See details and a "Try again" on the same account, not a window that vanishes; the retry lands the chat under
     the same id once mngr cooperates."""
     monkeypatch.setenv("FAKE_MNGR_CREATE_EXIT_CODE", "3")
     with _running_e2e_server(tmp_path) as server:
         chat = _start_new_chat(page, server)
         failed = chat.locator(".message-list-create-failed")
-        expect(failed).to_contain_text("This chat could not be started", timeout=45000)
-        expect(failed).to_contain_text("exited with code 3")
-        expect(failed).to_contain_text("create failed on purpose")
-        expect(failed.locator(".message-list-create-retry")).to_be_visible()
+        expect(failed.locator(".failure-state-message")).to_have_text(
+            "This chat's agent couldn't be started. If it fails again, start a new chat on a different provider.",
+            timeout=45000,
+        )
+        expect(failed.locator(".see-details-text")).to_contain_text("exited with code 3")
+        expect(failed.locator(".see-details-text")).to_contain_text("create failed on purpose")
+        expect(failed.get_by_role("button", name="Try again")).to_be_visible()
         # The composer stays under the notice: a message held through the failure is back in it.
         expect(chat.locator(".message-input-textbox")).to_be_visible()
         # The instance stays listed, in the error state, so the window survives a reload.
@@ -3950,7 +4208,7 @@ def test_a_create_that_fails_keeps_the_window_with_the_reason_and_a_retry(
         # The retry runs the create again on the same account (the fake mngr reads its exit
         # status per run), and the composer replaces the notice when the agent registers.
         monkeypatch.delenv("FAKE_MNGR_CREATE_EXIT_CODE")
-        chat.locator(".message-list-create-retry").click()
+        chat.locator(".message-list-create-failed").get_by_role("button", name="Try again").click()
         expect(chat.locator(".message-input-textbox")).to_be_visible(timeout=20000)
         expect(chat.locator(".message-list-create-failed")).to_have_count(0, timeout=15000)
 
@@ -4203,11 +4461,13 @@ def test_a_chat_changes_account_in_place_from_the_page(tmp_path: Path, page: Pag
         messenger = server.chat_state.agent_manager._messenger
         assert isinstance(messenger, RecordingMngrMessenger)
         wait_for(lambda: (FIXTURE_AGENT_ID, "Carry on on the other account") in messenger.sent, timeout=10.0)
-        # The pick reached the agent through the model bar's own commands before the message did.
-        assert messenger.sent[-4:] == [
+        # The pick reached the agent through the model bar's own commands, then the note of the move, then the
+        # message.
+        assert [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent[-5:]] == [
             (FIXTURE_AGENT_ID, "/model haiku"),
             (FIXTURE_AGENT_ID, "/effort high"),
             (FIXTURE_AGENT_ID, "/fast off"),
+            (FIXTURE_AGENT_ID, "<account-switch-note>"),
             (FIXTURE_AGENT_ID, "Carry on on the other account"),
         ]
         # The page keeps the transcript, no handoff node remains (the agent did not change), the held
@@ -4334,6 +4594,13 @@ _AUTH_FAILED_SESSION_EVENTS: list[dict[str, Any]] = [
 ]
 
 
+def _sent_only_the_switch_note(messenger: RecordingMngrMessenger) -> bool:
+    """Whether the fixture agent has been sent the note of its move and nothing else."""
+    return [(agent, text.split("\n", 1)[0]) for agent, text in messenger.sent] == [
+        (FIXTURE_AGENT_ID, f"<{ACCOUNT_SWITCH_NOTE_TAG}>")
+    ]
+
+
 def _backdate_sign_ins(server: RunningWorkspace) -> None:
     """Stamp every account as signed in before the fixture transcript's failed turn.
 
@@ -4359,7 +4626,7 @@ def _pick_from_auth_error_card(chat: FrameLocator, server: RunningWorkspace, acc
 @pytest.mark.timeout(90, func_only=False)
 def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp_path: Path, page: Page) -> None:
     """Picking another harness's account from the auth-error card moves this chat there through the handoff,
-    rather than opening a new chat."""
+    rather than opening a new chat, once its dialog is confirmed: nothing waits for the user's next send."""
     with _switched_workspace(
         tmp_path, messenger=SummaryWritingMngrMessenger(), session_events=_AUTH_FAILED_SESSION_EVENTS
     ) as server:
@@ -4370,11 +4637,10 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp
 
         dialog = chat.locator(".modal-card")
         expect(dialog).to_contain_text("Switch to Codex?")
-        dialog.get_by_role("button", name="Switch this chat").click()
-        expect(chat.locator(".message-input-switch-strip")).to_contain_text(
-            "Your next message switches this chat to OpenAI (Codex)"
+        expect(dialog).to_contain_text(
+            "Claude Code hands the conversation to OpenAI (Codex), which picks up where it stopped."
         )
-        _switch_and_send(chat, "Carry on in Codex")
+        dialog.get_by_role("button", name="Switch this chat").click()
 
         expect(chat.locator('[data-handoff-status="done"]')).to_contain_text(
             "Handed off from Claude Code to Codex", timeout=30000
@@ -4386,24 +4652,27 @@ def test_a_chat_whose_turn_failed_on_its_login_hands_off_from_the_error_card(tmp
 
 @pytest.mark.timeout(90, func_only=False)
 def test_a_chat_whose_turn_failed_on_its_login_rebinds_from_the_error_card(tmp_path: Path, page: Page) -> None:
-    """Picking another account on the chat's own harness and lane from the auth-error card arms a rebind of
-    this chat, with no dialog."""
+    """Picking another account on the chat's own harness and lane from the auth-error card rebinds this chat at
+    once, with no dialog, and the agent is told of the move, which has it carry on with what the failure
+    stopped."""
+    messenger = RecordingMngrMessenger()
     with _switched_workspace(
-        tmp_path, additional_accounts=(("anthropic", "Anthropic"),), session_events=_AUTH_FAILED_SESSION_EVENTS
+        tmp_path,
+        messenger=messenger,
+        additional_accounts=(("anthropic", "Anthropic"),),
+        session_events=_AUTH_FAILED_SESSION_EVENTS,
     ) as server:
         _backdate_sign_ins(server)
         _open_fixture_chat(page, server)
         chat = _chat(page)
         _pick_from_auth_error_card(chat, server, server.account_ids[1])
-
-        expect(chat.locator(".message-input-switch-strip")).to_contain_text(
-            "Your next message switches this chat to Anthropic 2 (Claude Code)"
-        )
         expect(chat.locator(".modal-card")).to_have_count(0)
-        _switch_and_send(chat, "Carry on on the other account")
 
         snapshot = _rebound_chat_snapshot(server, server.account_ids[1])
         assert snapshot.agent_ids == (FIXTURE_AGENT_ID,)
+        wait_for(lambda: _sent_only_the_switch_note(messenger), timeout=15.0)
+        expect(chat.locator(".message-input-switch-strip")).to_have_count(0)
+        expect(chat.locator(".message-input-textbox")).to_have_value("")
 
 
 @pytest.mark.timeout(90, func_only=False)
@@ -4535,8 +4804,9 @@ def test_a_failed_switch_shows_its_reason_and_retries_on_a_third_account(
 
         notice = chat.locator(".handoff-failed-notice")
         expect(notice).to_be_visible(timeout=30000)
-        expect(notice.locator(".handoff-failed-title")).to_have_text("Could not start Codex")
-        expect(notice.locator(".handoff-failed-reason")).to_contain_text("mngr create exited with code 3")
+        expect(notice.locator(".handoff-failed-title")).to_have_text("Couldn't start Codex")
+        expect(notice.locator(".handoff-failed-reason")).to_have_count(0)
+        expect(notice.locator(".see-details-text")).to_contain_text("mngr create exited with code 3")
         expect(chat.locator(".held-send", has_text="Carry on in Codex")).to_be_visible()
         snapshot = server.chat_state.agent_manager.get_chat_snapshot(FIXTURE_AGENT_ID)
         assert snapshot is not None and snapshot.handoff is not None
@@ -4760,6 +5030,17 @@ def test_a_folder_link_raises_the_files_window_that_reached_the_folder_through_i
 
 
 _PHONE_VIEWPORT: ViewportSize = {"width": 393, "height": 852}
+# A phone-shaped browser context, which the shell lays out as a phone: it reads the layout off the viewport's size
+# and touch off the coarse pointer (as ``system_interface``'s own browser tests emulate one).
+_MOBILE_CONTEXT_ARGS: dict[str, Any] = {
+    "user_agent": (
+        "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+    ),
+    "viewport": _PHONE_VIEWPORT,
+    "device_scale_factor": 2.625,
+    "is_mobile": True,
+    "has_touch": True,
+}
 
 
 def _open_narrow_chat_root(page: Page, server: RunningWorkspace, path: str = _FIXTURE_ROOT_PATH) -> None:
@@ -4957,9 +5238,9 @@ def _expect_window_title_to_follow_a_refused_rename(page: Page, row: Locator, ti
     expect(page).to_have_title("Typed name")
     _refuse_held_verb(page, held, "the name is taken")
     expect(page).to_have_title(title)
-    notice = page.locator(".modal-card")
-    expect(notice).to_contain_text(f'"{title}" was not renamed to "Typed name".')
-    expect(notice).to_contain_text("the name is taken")
+    toast = page.locator("[data-toast]")
+    expect(toast).to_contain_text(f'Couldn\'t rename "{title}" to "Typed name".')
+    expect(toast.locator(".see-details-text")).to_contain_text("the name is taken")
 
 
 @pytest.mark.timeout(60, func_only=False)
@@ -4987,20 +5268,45 @@ def test_a_chat_with_no_agent_yet_wears_its_name_and_a_rename_in_the_window_titl
 
 
 @pytest.mark.timeout(60, func_only=False)
+def test_a_refused_new_chat_is_told_in_a_toast_whose_try_again_is_its_only_retry_advice(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """New chat refused with no sentence of the chat app's own: the toast names what failed and offers Try again, so
+    its sentence does not say to try again too."""
+
+    def refuse(route: Route) -> None:
+        route.fulfill(status=500, content_type="application/json", body=json.dumps({"detail": "mngr create failed"}))
+
+    # With an account selected the button creates the chat, without one it asks for the chat awaiting a provider:
+    # either is refused.
+    page.route("**/api/chats/create", refuse)
+    page.route("**/api/chats/awaiting", refuse)
+    page.goto(f"{e2e_server.chat_url}{_FIXTURE_ROOT_PATH}")
+    expect(page.locator(".chat-rail-row")).to_have_count(1, timeout=15000)
+
+    page.locator(".chat-rail-new").first.click()
+
+    toast = page.locator("[data-toast]")
+    expect(toast.locator(".toast-message")).to_have_text("The new chat couldn't be started.")
+    expect(toast.get_by_role("button", name="Try again")).to_be_visible()
+
+
+@pytest.mark.timeout(60, func_only=False)
 def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_the_chat_back(
     e2e_server: RunningWorkspace, page: Page
 ) -> None:
     """The last chat leaves the list and the selection the moment its delete is confirmed, and no new chat is asked
     for while the delete is on its way, since the chat could yet come back. A refusal puts it back on screen and says
-    why in a notice rather than a browser alert."""
+    so in a lasting toast naming the chat, with the chat app's reason behind See details. The question before it is
+    the workspace's own dialog, not the browser's."""
     dialogs: list[str] = []
     awaiting_requests: list[str] = []
 
-    def record_and_accept(dialog: Dialog) -> None:
+    def record_and_dismiss(dialog: Dialog) -> None:
         dialogs.append(dialog.type)
-        dialog.accept()
+        dialog.dismiss()
 
-    page.on("dialog", record_and_accept)
+    page.on("dialog", record_and_dismiss)
     page.on(
         "request",
         lambda request: awaiting_requests.append(request.url) if request.url.endswith("/api/chats/awaiting") else None,
@@ -5012,6 +5318,8 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
 
     rows.first.click(button="right")
     page.locator('.chat-rail-menu [data-menu-row="delete"]').click()
+    expect(rows).to_have_count(1)
+    page.locator(".destroy-dialog-btn-destroy").click()
 
     expect(rows).to_have_count(0)
     expect(page.locator(".chat-root-empty")).to_be_visible()
@@ -5022,10 +5330,11 @@ def test_deleting_the_last_chat_empties_the_list_at_once_and_a_refusal_brings_th
     expect(rows).to_have_count(1)
     expect(page.locator(".chat-root-empty")).to_have_count(0)
     assert _selection_of(page.url) == FIXTURE_AGENT_ID
-    notice = page.locator(".modal-card")
-    expect(notice).to_contain_text("Couldn't delete the chat")
-    expect(notice).to_contain_text("mngr failed")
-    assert dialogs == ["confirm"]
+    toast = page.locator("[data-toast]")
+    expect(toast).to_contain_text("It's still here.")
+    expect(toast.locator(".see-details-text")).to_contain_text("mngr failed")
+    expect(page.locator(".modal-card")).to_have_count(0)
+    assert dialogs == []
     assert awaiting_requests == []
 
 
@@ -5036,7 +5345,6 @@ def test_deleting_the_only_chat_while_it_awaits_its_first_send_opens_a_new_one(
     """The chat an empty list opened can itself be deleted: the root asks again once it is gone, is handed a new chat
     rather than that one, and the deleted chat's frame goes with it."""
     e2e_server.chat_state.agent_manager.remove_agent(FIXTURE_AGENT_ID)
-    page.on("dialog", lambda dialog: dialog.accept())
     page.goto(f"{e2e_server.chat_url}/")
     rows = page.locator(".chat-rail-row")
     expect(rows).to_have_count(1, timeout=15000)
@@ -5045,6 +5353,7 @@ def test_deleting_the_only_chat_while_it_awaits_its_first_send_opens_a_new_one(
 
     rows.first.click(button="right")
     page.locator('.chat-rail-menu [data-menu-row="delete"]').click()
+    page.locator(".destroy-dialog-btn-destroy").click()
 
     new_row = page.locator(f'.chat-rail-row:not([data-chat-id="{deleted_chat_id}"])')
     expect(new_row).to_have_count(1, timeout=15000)
@@ -5305,8 +5614,8 @@ def test_the_phone_keyboard_keeps_what_sat_just_above_the_composer_there(tmp_pat
         _assert_keyboard_keeps_row_above_composer(page, chat, frame, frame.evaluate(_ROW_AT_TRANSCRIPT_BOTTOM_JS))
 
 
-# the onboarding checklist, opened by the shell as the agent first works and as the tour ends, and asking the shell
-# and the chat for its pointers and the tour
+# the onboarding checklist, opened by the shell once the agent has worked a while and as the tour ends, and asking the
+# shell and the chat for its pointers and the tour
 
 _CHECKLIST_APP_NAME = "onboarding-checklist"
 _CHECKLIST_LABELS = [
@@ -5325,16 +5634,12 @@ _TOUR_CARD_IDS_BEFORE_THE_LAST = [
     "share",
     "devices",
     "feedback",
-    "durable",
 ]
 _TOUR_LAST_CARD_PARAGRAPHS = [
-    "That\u2019s the tour.",
-    "You can take it again anytime from the launcher.",
-    "Click on any of the entries in the onboarding checklist to learn more!",
+    "You\u2019re all set!",
+    "Try something from your checklist, or just ask me anything.",
+    "Replay this anytime: \u201cShow me around\u201d, in the launcher.",
 ]
-_BUILD_APP_COACH_TEXT = (
-    "Provide some context on a problem you're facing and tell the agent to build an app to help with it."
-)
 _NEW_CHAT_COACH_TEXT = (
     "Start a new chat here any time. Each chat has its own agent, so several can work for you at once."
 )
@@ -5430,23 +5735,33 @@ def _new_onboarding_workspace(tmp_path: Path) -> Generator[RunningWorkspace, Non
     tour item is checked from the start."""
     with _running_onboarding_workspace(tmp_path) as server:
         server.state_dir.mkdir(parents=True, exist_ok=True)
-        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself.
+        # A new workspace: the bootstrap marked it on its first boot, so the checklist may come up by itself and
+        # the owner's first arrival is logged.
         (server.state_dir / OFFER_TOUR_FILENAME).touch()
+        (server.state_dir / LOG_OWNER_ARRIVAL_FILENAME).touch()
         # The owner has left the provider page, which holds the checklist and the tour for a reason of its own.
         finish_provider_step(server.chat_state.agent_manager.chat_files_root)
         yield server
 
 
 def _size_the_page_for_the_tour(page: Page) -> None:
-    """Give the page a desktop's size, and refuse the tour's pictures, the one thing a card loads from outside the
-    workspace."""
+    """Give the page a desktop's size, and refuse the pictures a card may show, the one thing a card can load from
+    outside the workspace."""
     page.set_viewport_size(_DESKTOP_VIEWPORT)
     page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
 
 
+# The shell's query parameter that sets how long the agent works before the checklist comes up by itself. The tests
+# here are about what comes up and what holds it back, so they have it come up as soon as the agent works; the
+# length of the wait is the shell's unit tests' to pin.
+_CHECKLIST_AT_ONCE_QUERY = "?checklist_wait_ms=0"
+# The shell's query parameter for how long the agent works before the checklist comes up (``checklistWaitFromSearch``).
+_CHECKLIST_WAIT_QUERY_PARAM = "checklist_wait_ms"
+
+
 def _land_on_the_desktop(page: Page, server: RunningWorkspace) -> None:
     _size_the_page_for_the_tour(page)
-    _land(page, server)
+    _land(page, server, _CHECKLIST_AT_ONCE_QUERY)
 
 
 def _start_the_tour(page: Page) -> Locator:
@@ -5464,8 +5779,8 @@ _TOUR_CARD_CHAT_CONTROLS = {"providers": "model-picker", "connect": "composer-pl
 
 def _wait_for_the_tour_card_at_what_it_is_about(page: Page, card_id: str) -> None:
     """A card about a control of the chat's stands by the chat's window until the chat's page says where the control
-    is, and slides to it then. Its Next is pressed once it is there, as a person would: a press sent as the card
-    leaves lands in the page that was under it, and no card follows."""
+    is, and slides to it then. Its Next is pressed once it is there with its words shown, as a person would: a press
+    sent as the card leaves lands in the page that was under it, and no card follows."""
     control = _TOUR_CARD_CHAT_CONTROLS.get(card_id)
     if control is not None:
         expect(page.locator(f'[data-tour-ring="{control}"]')).to_be_visible(timeout=10000)
@@ -5578,12 +5893,14 @@ def _run_the_tour_from_the_checklist_to_its_end(page: Page, checklist_id: str, t
     return card
 
 
-# Whether the tour's box (a card, the exit badge, the pause notice or a coach card) is drawn and has stopped sliding
-# to where it belongs.
+# Whether the tour's box (a card of the tour's or a page's coach card) is drawn, has stopped sliding to where it
+# belongs, and shows its words, which are away while its bubble travels from one card's place to the next.
 _TOUR_BOX_IS_IN_PLACE_JS = """
 () => {
-  const box = document.querySelector('[data-tour-card], [data-tour-badge], [data-tour-paused], [data-tour-coach]');
-  return box !== null && box.getAnimations().length === 0;
+  const box = document.querySelector('[data-tour-card], [data-tour-coach]');
+  if (box === null || box.getAnimations().length !== 0) return false;
+  const words = box.querySelector('[data-tour-words]');
+  return words !== null && !words.inert && getComputedStyle(words).opacity === '1';
 }
 """
 
@@ -5608,9 +5925,7 @@ def _gap_between(first: Locator, second: Locator) -> float:
     return max(across, down)
 
 
-# Flaky: in CI the tour's ring around the model picker has once not appeared within ten seconds, cause not found.
 @_needs_the_checklist_frontend
-@pytest.mark.flaky
 @pytest.mark.timeout(120, func_only=False)
 def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_with_the_tour_checked(
     tmp_path: Path, page: Page
@@ -5636,7 +5951,7 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         page.screenshot(path=str(tmp_path / "tour-card-about-the-chat.png"))
         _press_next_through_the_tour(page, card, "connect")
         expect(page.locator('[data-tour-ring="composer-plus"]')).to_be_visible(timeout=10000)
-        _press_next_through_the_tour(page, card, "durable")
+        _press_next_through_the_tour(page, card, "feedback")
         expect(page.locator("[data-tour-ring]")).to_have_count(0)
         boxes_before = page.evaluate(_WINDOW_BOXES_JS)
         assert set(boxes_before) == {*boxes_at_the_start, chat_id}
@@ -5652,6 +5967,9 @@ def test_the_tours_last_card_opens_the_onboarding_checklist_at_the_bottom_left_w
         expect(card).to_have_attribute("data-tour-card", "done")
         expect(card.locator("p")).to_have_text(_TOUR_LAST_CARD_PARAGRAPHS)
         expect(card.locator("[data-tour-next]")).to_have_text("Done")
+        # The last card has its one button alone, and the launcher's field it points at ringed.
+        expect(card.locator("[data-tour-exit], [data-tour-count]")).to_have_count(0)
+        expect(page.locator('[data-tour-ring="launcher"]')).to_be_visible()
         checklist_id = _checklist_window_id(server)
         checklist = _page_of_window(page, checklist_id)
         _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
@@ -5801,15 +6119,18 @@ def test_the_checklist_dragged_narrower_until_a_label_wraps_shows_its_whole_list
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is_done(
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_and_new_chat_points_once_the_tour_is_done(
     tmp_path: Path, page: Page
 ) -> None:
-    """Once the tour's last card is done, a click on "Build an app" has the avatar say a card, with the avatar's
-    window in front; Got it removes it, and a second click shows it again. A click on "Work in parallel" then has
+    """Once the tour's last card is done, a click on "Build an app" sends the main chat's agent the request for help
+    building one, behind the block that asks for its scripted reply, with the chat's window in front and no card at
+    the avatar; a second click sends it again. A click on "Work in parallel" then has
     the chat list point at its New chat button, with the chat's window in front again although the click raised the
     checklist's, and does so again once that mark is dismissed. The last card stands over the checklist, so its
     entries take a click once Done has put it away."""
     with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
         _land_on_the_desktop(page, server)
         chat_id = _pinned_chat_window_id(server)
         card = _start_the_tour(page)
@@ -5822,27 +6143,19 @@ def test_the_checklists_build_an_app_and_new_chat_entries_point_once_the_tour_is
         )
         checklist = _page_of_window(page, checklist_id)
         build_app = checklist.locator('button[data-checklist-item="build_app"]')
-        coach = page.locator('[data-tour-coach="avatar"]')
         card.locator("[data-tour-next]").click()
         expect(card).to_have_count(0)
 
         build_app.click()
 
-        expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
-        expect(coach.get_by_role("button")).to_have_text(["Got it"])
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
         _wait_for_window_in_front(page, chat_id)
-        expect(coach).to_be_visible()
-        _wait_for_the_tour_box_in_place(page)
-        assert _gap_between(coach, _avatar_entry(page)) < 24
-        page.screenshot(path=str(tmp_path / "build-app-card.png"))
-
-        coach.get_by_role("button", name="Got it").click()
-        expect(coach).to_have_count(0)
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
 
         # The chat's window may stand over the checklist's: its bar entry brings the checklist back in front.
         _bring_window_in_front(page, checklist_id)
         build_app.click()
-        expect(coach.locator("p")).to_have_text([_BUILD_APP_COACH_TEXT])
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)] * 2, timeout=15.0)
         _wait_for_window_in_front(page, chat_id)
 
         _bring_window_in_front(page, checklist_id)
@@ -5901,14 +6214,117 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_the_bottom_left(
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_for_help_and_shows_only_the_request(
     tmp_path: Path, page: Page
 ) -> None:
-    """Exit on the tour's first card leaves the badge pointing at the launcher's field and opens the checklist's
-    window at the desktop's bottom-left, in front, the badge over it and clear of the taskbar. Once Got it puts the
-    badge away, the checklist's new-chat entry brings up the chat list, which nothing had shown yet, pointing at its
-    New chat button; the checklist's taskbar entry brings it back, and its build-an-app entry has the avatar say a
-    card."""
+    """A click on "Build an app" sends the main chat's agent "Can you help me build an app?" behind the block that asks
+    for its scripted reply, and the chat's window comes to the front showing the main chat, with no card at the
+    avatar and nothing said in a notice. Once the transcript records the message as delivered, the user's bubble
+    shows the request's words alone."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        assert server.chat_state.agent_manager.get_main_chat_id() == ChatId(FIXTURE_AGENT_ID)
+        _land_on_the_desktop(page, server)
+        chat_window_id = _pinned_chat_window_id(server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        build_app = _page_of_window(page, checklist_id).locator('button[data-checklist-item="build_app"]')
+        expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+        _wait_for_window_in_front(page, checklist_id)
+
+        build_app.click()
+
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
+        _wait_for_window_in_front(page, chat_window_id)
+        chat = _page_of_window(page, chat_window_id).frame_locator(
+            f'iframe.chat-root-frame[data-chat-id="{FIXTURE_AGENT_ID}"]'
+        )
+        _append_user_turn(server.session_file, "build-app-request", _BUILD_APP_DELIVERY)
+        expect(chat.locator(".message-user-bubble .message-content").last).to_have_text(
+            BUILD_APP_REQUEST_TEXT, timeout=15000
+        )
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
+        expect(page.locator("[data-toast]")).to_have_count(0)
+        page.screenshot(path=str(tmp_path / "build-app-request-sent.png"))
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_from_a_phone(tmp_path: Path, page: Page) -> None:
+    """In the phone layout, where the shell draws no coach card, a click on "Build an app" in the checklist the phone
+    shows sends the main chat's agent the request, and the phone switches to the chat's window."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        assert page.context.browser is not None
+        context = page.context.browser.new_context(**_MOBILE_CONTEXT_ARGS)
+        try:
+            phone = context.new_page()
+            phone.goto(
+                f"{server.shell_url}/?"
+                + urllib.parse.urlencode({"open": f"{_CHECKLIST_APP_NAME}:/", _CHECKLIST_WAIT_QUERY_PARAM: 0})
+            )
+            expect(phone.locator("[data-phone-bar]")).to_be_visible(timeout=15000)
+            checklist_id = _checklist_window_id(server)
+            expect(phone.locator("[data-phone-pill]")).to_have_attribute(
+                "data-phone-pill", checklist_id, timeout=15000
+            )
+            build_app = phone.frame_locator(f'iframe[data-live-page="{checklist_id}"]').locator(
+                'button[data-checklist-item="build_app"]'
+            )
+            expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+
+            build_app.click()
+
+            wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
+            expect(phone.locator("[data-phone-pill]")).to_have_attribute(
+                "data-phone-pill", _pinned_chat_window_id(server), timeout=15000
+            )
+            expect(phone.locator("[data-toast]")).to_have_count(0)
+            phone.screenshot(path=str(tmp_path / "build-app-request-from-a-phone.png"))
+        finally:
+            context.close()
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklists_build_an_app_entry_asks_the_main_chat_from_a_pulled_out_window(
+    tmp_path: Path, page: Page
+) -> None:
+    """In a pulled-out checklist window, whose own shell draws no coach card, a click on "Build an app" sends the main
+    chat's agent the request."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        _land_on_the_desktop(page, server)
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        solo = page.context.new_page()
+        try:
+            solo.goto(
+                f"{server.shell_url}/?"
+                + urllib.parse.urlencode({"solo": checklist_id, _CHECKLIST_WAIT_QUERY_PARAM: 0})
+            )
+            build_app = solo.frame_locator(f'iframe[data-live-page="{checklist_id}"]').locator(
+                'button[data-checklist-item="build_app"]'
+            )
+            expect(build_app).to_have_text(_CHECKLIST_LABELS[1], timeout=15000)
+
+            build_app.click()
+
+            wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
+            expect(solo.locator("[data-toast]")).to_have_count(0)
+        finally:
+            solo.close()
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_leaving_the_tour_on_its_first_card_puts_it_away_and_opens_nothing(tmp_path: Path, page: Page) -> None:
+    """Exit on the tour's first card puts the tour away and nothing comes up in its place: no card, no ring, no
+    checklist and no notice. In the checklist, opened from the launcher, the new-chat entry then brings up the chat
+    list, which nothing had shown yet, pointing at its New chat button; the checklist's taskbar entry brings it back,
+    and its build-an-app entry sends the main chat's agent the request for help building one, with no card at the
+    avatar."""
     with _running_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         card = _start_the_tour(page)
@@ -5916,18 +6332,19 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
 
         card.locator("[data-tour-exit]").click()
 
-        badge = page.locator("[data-tour-badge]")
-        expect(badge).to_be_visible()
-        checklist_id = _checklist_window_id(server)
-        checklist = _page_of_window(page, checklist_id)
-        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
-        _wait_for_the_tour_box_in_place(page)
-        _assert_points_at_the_launcher_field(page, badge)
-        assert _gap_between(badge, page.locator("[data-taskbar]")) > 0
+        expect(card).to_have_count(0)
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_finished"] is True, 10.0, "the tour being finished"
+        )
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
         expect(page.locator("[data-toast]")).to_have_count(0)
         page.screenshot(path=str(tmp_path / "tour-left-early.png"))
-        badge.locator("[data-tour-next]").click()
-        expect(badge).to_have_count(0)
+
+        checklist_id = _open_the_checklist_from_the_launcher(page, server)
+        checklist = _page_of_window(page, checklist_id)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
 
         chat_id = _pinned_chat_window_id(server)
         expect(page.locator(f'[data-window-id="{chat_id}"]')).to_have_count(0)
@@ -5940,10 +6357,13 @@ def test_leaving_the_tour_on_its_first_card_opens_the_onboarding_checklist_at_th
 
         # The chat's window came up over the checklist: its bar entry brings the checklist back.
         _bring_window_in_front(page, checklist_id)
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
         checklist.locator('button[data-checklist-item="build_app"]').click()
 
-        expect(page.locator('[data-tour-coach="avatar"] p')).to_have_text([_BUILD_APP_COACH_TEXT])
+        wait_for(lambda: messenger.sent == [(FIXTURE_AGENT_ID, _BUILD_APP_DELIVERY)], timeout=15.0)
         _wait_for_window_in_front(page, chat_id)
+        expect(page.locator("[data-tour-coach], [data-tour-ring]")).to_have_count(0)
         expect(page.locator("[data-toast]")).to_have_count(0)
 
 
@@ -5958,14 +6378,12 @@ _LAST_FIRST_CONVERSATION_STEP_JS = "() => (window.firstConversationSteps ?? []).
 _FIRST_CONVERSATION_IS_PENDING_JS = "() => (window.firstConversationSteps ?? []).slice(-1)[0] === true"
 
 
-def _land_mid_first_conversation(page: Page, server: RunningWorkspace, said: Sequence[str] = ()) -> ChatId:
-    """Land on the desktop of a workspace whose first-run chat has taken each message of ``said``, and open the
+def _land_mid_first_conversation(page: Page, server: RunningWorkspace) -> ChatId:
+    """Land on the desktop of a workspace whose first-run chat still shows its welcome unanswered, and open the
     avatar's window: the first conversation is had there, and its page is the one that tells the shell where the
     conversation stands. Returns the chat's id once that page has said the conversation is under way."""
     manager = server.chat_state.agent_manager
     first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
-    for message in said:
-        manager.advance_first_run_tree(first_run_chat_id, message)
     page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
     _land_on_the_desktop(page, server)
     _avatar_entry(page).click()
@@ -5973,19 +6391,24 @@ def _land_mid_first_conversation(page: Page, server: RunningWorkspace, said: Seq
     return first_run_chat_id
 
 
-def _put_an_agent_to_work(server: RunningWorkspace) -> None:
-    """Have the shell's avatar read an agent as running, off the agent events it follows."""
+def _say_the_agents_are(server: RunningWorkspace, state: str) -> None:
+    """Have the shell's avatar read the workspace's agents in ``state``, off the agent events it follows."""
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f000Z")
     lines = [
         {
             "timestamp": now,
             "type": "AGENT_STATE",
-            "agent": {"id": "services", "state": "RUNNING", "labels": {"is_primary": "true"}},
+            "agent": {"id": "services", "state": state, "labels": {"is_primary": "true"}},
         },
-        {"timestamp": now, "type": "AGENT_STATE", "agent": {"id": "worker", "state": "RUNNING", "labels": {}}},
+        {"timestamp": now, "type": "AGENT_STATE", "agent": {"id": "worker", "state": state, "labels": {}}},
     ]
     with (server.state_dir / "agent-events.jsonl").open("a") as stream:
         stream.writelines(json.dumps(line) + "\n" for line in lines)
+
+
+def _put_an_agent_to_work(server: RunningWorkspace) -> None:
+    """Have the shell's avatar read an agent as running."""
+    _say_the_agents_are(server, "RUNNING")
 
 
 @_needs_the_checklist_frontend
@@ -5993,9 +6416,9 @@ def _put_an_agent_to_work(server: RunningWorkspace) -> None:
 def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left_and_no_tour(
     tmp_path: Path, page: Page
 ) -> None:
-    """In a new workspace, the first time an agent goes to work the checklist's window opens at the desktop's
-    bottom-left, fitted to its list and in front, and no tour card shows. The workspace's record says the checklist
-    was offered and no tour seen."""
+    """In a new workspace whose shell has no checklist wait, the first time an agent goes to work the checklist's
+    window opens at the desktop's bottom-left, fitted to its list and in front, and no tour card shows. The
+    workspace's record says the checklist was offered and no tour seen."""
     with _new_onboarding_workspace(tmp_path) as server:
         _land_on_the_desktop(page, server)
         assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is False
@@ -6015,6 +6438,72 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
             "is_checklist_offered": True,
         }
         page.screenshot(path=str(tmp_path / "checklist-on-the-agents-first-work.png"))
+
+
+# The window whose page frame holds the shell document's focus, or null when no page's frame does.
+_WINDOW_OF_THE_ACTIVE_FRAME_JS = "() => document.activeElement?.getAttribute('data-live-page') ?? null"
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_checklist_coming_up_by_itself_leaves_the_keyboard_in_the_chat_composer(
+    tmp_path: Path, page: Page
+) -> None:
+    """Someone typing a follow-up in the chat as the checklist comes up by itself keeps typing into the composer:
+    every key pressed before, while and after the checklist's window appears lands there, with no click, and the
+    checklist stands in front of the chat window it overlaps."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _size_the_page_for_the_tour(page)
+        query = urllib.parse.urlencode(
+            {"open": f"{CHAT_APP_NAME}:{_FIXTURE_ROOT_PATH}", _CHECKLIST_WAIT_QUERY_PARAM: "3000"}
+        )
+        _land(page, server, "?" + query)
+        textbox = _chat(page).locator(".message-input-textbox")
+        expect(textbox).to_be_editable(timeout=15000)
+        textbox.fill("Build me a tracker")
+        textbox.press("Enter")
+        expect(textbox).to_have_value("")
+        _put_an_agent_to_work(server)
+        textbox.click()
+        chat_frame = _chat_frame(page)
+
+        def has_keyboard_in_composer() -> bool:
+            # ``hasFocus``: the page holds the keyboard, which its own active element alone does not say.
+            return bool(
+                chat_frame.evaluate(
+                    "() => document.hasFocus() && document.activeElement?.classList.contains('message-input-textbox')"
+                )
+            )
+
+        assert has_keyboard_in_composer()
+        chat_window_id = page.evaluate(_WINDOW_OF_THE_ACTIVE_FRAME_JS)
+        assert chat_window_id is not None
+        # Typed a key at a time, as a person types, until the shell has opened the checklist's window and on after.
+        typed = ""
+        while len(_app_windows(server, _CHECKLIST_APP_NAME)) == 0:
+            assert len(typed) < 400, "the checklist never came up while typing"
+            page.keyboard.type("a")
+            typed += "a"
+            page.wait_for_timeout(50)
+        checklist_id = _checklist_window_id(server)
+        for letter in " as it came up":
+            page.keyboard.type(letter)
+            typed += letter
+            page.wait_for_timeout(50)
+        _wait_for_the_checklist_at_the_bottom_left(page, checklist_id)
+        page.keyboard.type(" and after")
+        typed += " and after"
+
+        expect(textbox).to_have_value(typed)
+        assert has_keyboard_in_composer()
+        assert page.evaluate(_WINDOW_OF_THE_ACTIVE_FRAME_JS) == chat_window_id
+        chat_box = _box(page.locator(f'[data-window-id="{chat_window_id}"]'))
+        checklist_box = _box(page.locator(f'[data-window-id="{checklist_id}"]'))
+        assert chat_box["left"] < checklist_box["right"] and checklist_box["top"] < chat_box["bottom"]
+        # In front still, with no click: the keyboard in the chat's page raised nothing back over it.
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert page.evaluate(_WINDOW_IS_IN_FRONT_JS, checklist_id) is True
+        page.screenshot(path=str(tmp_path / "checklist-up-while-typing-in-the-chat.png"))
 
 
 @_needs_the_checklist_frontend
@@ -6101,11 +6590,11 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
     tmp_path: Path, page: Page
 ) -> None:
     """In a new workspace whose first-run chat is still following its tree, an agent going to work opens nothing:
-    the chat root told the shell the conversation is under way. The message that ends the tree reaches the shell
-    through the chat list's push, and the checklist's window opens while that same stretch of work goes on, with no
-    tour card."""
+    the chat root told the shell the conversation is under way. The message that ends the tree, the pick "See what
+    others have made", reaches the shell through the chat list's push, and the checklist's window opens while that
+    same stretch of work goes on, with no tour card."""
     with _new_onboarding_workspace(tmp_path) as server:
-        first_run_chat_id = _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        first_run_chat_id = _land_mid_first_conversation(page, server)
         avatar = _avatar_entry(page)
         expect(_page_of_window(page, _pinned_chat_window_id(server)).locator(".chat-rail-new").first).to_be_visible(
             timeout=15000
@@ -6120,8 +6609,7 @@ def test_the_checklist_waits_for_the_first_conversation_to_leave_its_tree_and_op
         assert get_json(f"{server.shell_url}/api/tour") == _NEW_WORKSPACE_TOUR_RECORD
         page.screenshot(path=str(tmp_path / "checklist-held-by-the-first-conversation.png"))
 
-        for message in ("Sales", "Slack", SOMETHING_ELSE_LABEL):
-            server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, message)
+        server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, START_SHOWCASE_LABEL)
 
         checklist_id = _checklist_window_id(server)
         _wait_for_window_at_the_bottom_left(page, checklist_id)
@@ -6140,7 +6628,7 @@ def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_c
     first conversation. It brings nothing up until the page has spoken, so loading the shell again in the middle of
     that conversation opens no checklist and leaves the workspace's one offer of it unspent."""
     with _new_onboarding_workspace(tmp_path) as server:
-        _land_mid_first_conversation(page, server, said=[START_IDEAS_LABEL])
+        _land_mid_first_conversation(page, server)
         avatar = _avatar_entry(page)
         _put_an_agent_to_work(server)
         expect(avatar).to_have_attribute("data-mood", "working", timeout=15000)
@@ -6158,15 +6646,22 @@ def test_a_shell_loaded_again_in_the_middle_of_the_first_conversation_opens_no_c
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tour_instead_of_the_checklist(
+def test_a_first_conversation_an_older_build_ended_asking_for_the_tour_starts_the_tour_instead_of_the_checklist(
     tmp_path: Path, page: Page
 ) -> None:
-    """ "See what Studio can do" ends the first conversation asking for the tour: the agent's work on it starts the
-    tour's first card and opens no checklist, which opens as the tour ends."""
+    """An older build ended the first conversation asking for the tour as it took "See what Studio can do": the
+    agent's work on it starts the tour's first card and opens no checklist. Exit puts the tour away and opens none
+    either; the checklist comes with the agent's next stretch of work, as it would have had no tour been asked for (at
+    once here, where the shell's checklist wait is none)."""
     with _new_onboarding_workspace(tmp_path) as server:
-        first_run_chat_id = _land_mid_first_conversation(page, server)
+        manager = server.chat_state.agent_manager
+        first_run_chat_id = ChatId(manager.seed_chat("Main", FIRST_RUN_WELCOME, is_first_run=True).chat_id)
+        write_first_run_tree(manager.chat_files_root / first_run_chat_id, FirstRunTreeStep.DONE, is_tour_asked=True)
+        page.add_init_script(_RECORD_FIRST_CONVERSATION_STEPS_JS)
+        _land_on_the_desktop(page, server)
+        _avatar_entry(page).click()
+        page.wait_for_function(f"() => ({_LAST_FIRST_CONVERSATION_STEP_JS})() === false", timeout=15000)
 
-        server.chat_state.agent_manager.advance_first_run_tree(first_run_chat_id, START_FEATURES_LABEL)
         _put_an_agent_to_work(server)
 
         card = page.locator("[data-tour-card]")
@@ -6183,9 +6678,435 @@ def test_a_first_conversation_that_asks_to_see_what_studio_can_do_starts_the_tou
 
         card.locator("[data-tour-exit]").click()
 
+        expect(card).to_have_count(0)
+        wait_until_true(
+            lambda: get_json(f"{server.shell_url}/api/tour")["is_finished"] is True, 10.0, "the tour being finished"
+        )
+        page.wait_for_timeout(_HOLD_WATCH_MS)
+        assert get_json(f"{server.shell_url}/api/tour") == {
+            **_NEW_WORKSPACE_TOUR_RECORD,
+            "is_seen": True,
+            "is_finished": True,
+        }
+        assert _app_windows(server, _CHECKLIST_APP_NAME) == []
+
+        _say_the_agents_are(server, "WAITING")
+        expect(_avatar_entry(page)).to_have_attribute("data-mood", "idle", timeout=15000)
+        _put_an_agent_to_work(server)
+
         checklist_id = _checklist_window_id(server)
         _wait_for_window_at_the_bottom_left(page, checklist_id)
         assert get_json(f"{server.shell_url}/api/tour")["is_checklist_offered"] is True
+
+
+# what a person's use of the onboarding surfaces writes to the shell's client-activity log, from the click on the real
+# page to the line in the file
+
+_TOUR_EVENT_TYPES = ("tour_started", "tour_card_shown", "tour_paused", "tour_ended")
+_TOUR_CARD_COUNT = len(_TOUR_CARD_IDS_BEFORE_THE_LAST) + 1
+_GETTING_STARTED_APP_NAME = "getting-started"
+_CATALOG_URL = "https://catalog.test/catalog.json"
+_CATALOG_TEMPLATE_SLUG = "pantry"
+# A published app of Showcase's own list (``showcaseApps.ts``).
+_SHOWCASE_APP_SLUG = "laurens-todos"
+
+
+def _logged_activity(server: RunningWorkspace, *event_types: str) -> list[dict[str, Any]]:
+    """The events of ``event_types`` in the shell's client-activity log, oldest first."""
+    log_path = server.state_dir / CLIENT_ACTIVITY_EVENTS_PATH
+    if not log_path.is_file():
+        return []
+    events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [event for event in events if event["type"] in event_types]
+
+
+def _wait_for_logged_activity(server: RunningWorkspace, event_type: str, count: int = 1) -> list[dict[str, Any]]:
+    """Wait until the log holds ``count`` events of ``event_type``; those events. A page's report is a request it
+    does not wait on, so the line lands a moment after the click."""
+    wait_until_true(
+        lambda: len(_logged_activity(server, event_type)) >= count,
+        15.0,
+        f"{count} {event_type} event(s) reaching the client-activity log",
+    )
+    return _logged_activity(server, event_type)
+
+
+def _without_the_envelope(event: Mapping[str, Any]) -> dict[str, Any]:
+    """The event without what differs from run to run: its id and its timestamp."""
+    return {name: value for name, value in event.items() if name not in ("event_id", "timestamp")}
+
+
+def _tour_card_shown(client_id: str, card_index: int) -> dict[str, Any]:
+    """The ``tour_card_shown`` event of the card at ``card_index`` among the tour's cards."""
+    return {
+        "type": "tour_card_shown",
+        "source": "client_activity",
+        "client_id": client_id,
+        "card_id": [*_TOUR_CARD_IDS_BEFORE_THE_LAST, "done"][card_index],
+        "card_index": card_index,
+        "card_count": _TOUR_CARD_COUNT,
+    }
+
+
+def _assert_the_tour_run_is_logged(
+    server: RunningWorkspace, client_id: str, trigger: str, last_card_index: int, outcome: str | None
+) -> None:
+    """The log holds one run of the tour and nothing else of the tour: its start by ``trigger`` on the first card,
+    each card up to ``last_card_index`` in the order shown, and, for a run that ended, its end with ``outcome`` on
+    that card as the last of them. The start and the first card are reported in the same moment, so the log may
+    hold them in either order."""
+    events = [_without_the_envelope(event) for event in _logged_activity(server, *_TOUR_EVENT_TYPES)]
+    assert [event for event in events if event["type"] == "tour_started"] == [
+        {
+            "type": "tour_started",
+            "source": "client_activity",
+            "client_id": client_id,
+            "trigger": trigger,
+            "card_id": _TOUR_CARD_IDS_BEFORE_THE_LAST[0],
+        }
+    ]
+    assert [event for event in events if event["type"] == "tour_card_shown"] == [
+        _tour_card_shown(client_id, card_index) for card_index in range(last_card_index + 1)
+    ]
+    ended = [event for event in events if event["type"] == "tour_ended"]
+    if outcome is None:
+        assert ended == []
+    else:
+        assert ended == [{**_tour_card_shown(client_id, last_card_index), "type": "tour_ended", "outcome": outcome}]
+        assert events[-1] == ended[0]
+    assert [event for event in events if event["type"] == "tour_paused"] == []
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_tour_run_from_the_launcher_and_left_early_is_logged_card_by_card_with_its_exit(
+    tmp_path: Path, page: Page
+) -> None:
+    """ "Show me around" in the launcher, Next and Exit write the run to the shell's client-activity log: its start
+    from the launcher on the first card, each of the two cards shown with its place among the tour's, and its end
+    as exited on the card that was up."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        card = _start_the_tour(page)
+        _press_next_through_the_tour(page, card, "workspace")
+        _wait_for_the_tour_box_in_place(page)
+        _wait_for_logged_activity(server, "tour_card_shown", count=2)
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index=1, outcome=None)
+
+        card.locator("[data-tour-exit]").click()
+
+        # Exit puts the tour away and leaves nothing behind.
+        expect(card).to_have_count(0)
+        _wait_for_logged_activity(server, "tour_ended")
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index=1, outcome="exited")
+
+
+# Flaky: the tour's ring around the model picker has not appeared within ten seconds, cause not found.
+@_needs_the_checklist_frontend
+@pytest.mark.flaky
+@pytest.mark.timeout(120, func_only=False)
+def test_a_tour_run_from_the_launcher_to_its_end_is_logged_card_by_card_as_completed(
+    tmp_path: Path, page: Page
+) -> None:
+    """ "Show me around" in the launcher, Next on every card and Done on the last write the run to the shell's
+    client-activity log: its start from the launcher, every card of the tour in order, and its end as completed on
+    the last card, written by Done and not by the last card showing."""
+    with _running_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        card = _start_the_tour(page)
+        _press_next_through_the_tour(page, card, "done")
+        last_card_index = _TOUR_CARD_COUNT - 1
+        _wait_for_logged_activity(server, "tour_card_shown", count=_TOUR_CARD_COUNT)
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index, outcome=None)
+        _wait_for_the_tour_box_in_place(page)
+
+        card.locator("[data-tour-next]").click()
+
+        expect(card).to_have_count(0)
+        _wait_for_logged_activity(server, "tour_ended")
+        _assert_the_tour_run_is_logged(server, client_id, "launcher", last_card_index, outcome="completed")
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_a_click_on_the_checklists_tour_entry_is_logged_and_so_is_the_tour_it_starts(
+    tmp_path: Path, page: Page
+) -> None:
+    """A click on the checklist's "Take a quick tour", not yet done, writes a ``checklist_item_clicked`` naming the
+    entry, that it was not done and the checklist's app, and the tour the click starts is logged as started by the
+    checklist."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        _checklist_id, tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        assert _logged_activity(server, "checklist_item_clicked", *_TOUR_EVENT_TYPES) == []
+
+        tour_item.click()
+
+        expect(page.locator("[data-tour-card]")).to_have_attribute("data-tour-card", "agent", timeout=10000)
+        clicked = _wait_for_logged_activity(server, "checklist_item_clicked")
+        assert [_without_the_envelope(event) for event in clicked] == [
+            {
+                "type": "checklist_item_clicked",
+                "source": "client_activity",
+                "client_id": client_id,
+                "app": _CHECKLIST_APP_NAME,
+                "item_id": "tour",
+                "is_done": False,
+            }
+        ]
+        _wait_for_logged_activity(server, "tour_started")
+        _wait_for_logged_activity(server, "tour_card_shown")
+        _assert_the_tour_run_is_logged(server, client_id, "checklist", last_card_index=0, outcome=None)
+
+
+@_needs_the_checklist_frontend
+@pytest.mark.timeout(120, func_only=False)
+def test_the_owners_first_load_and_an_item_becoming_done_are_each_logged_once_by_the_shell(
+    tmp_path: Path, page: Page
+) -> None:
+    """A workspace nobody has opened has logged no arrival. The owner's page loading writes an ``owner_arrived``
+    naming its client, and the window it then opens is logged as the owner's. An onboarding item whose marker is
+    set while the checklist is open is written as a ``checklist_item_done`` by the shell, at once and once, and the
+    checklist shows it done when it next reads; loading the page again writes neither event again."""
+    with _new_onboarding_workspace(tmp_path) as server:
+        assert _logged_activity(server, "owner_arrived", "checklist_item_done", "window_opened") == []
+
+        _land_on_the_desktop(page, server)
+        client_id = _client_id(page)
+        owner_arrived = {"type": "owner_arrived", "source": "client_activity", "client_id": client_id}
+        arrived = _wait_for_logged_activity(server, "owner_arrived")
+        assert [_without_the_envelope(event) for event in arrived] == [owner_arrived]
+        checklist_id, _tour_item = _open_the_checklist_with_its_tour_item_not_done(page, server)
+        opened = [
+            event for event in _wait_for_logged_activity(server, "window_opened") if event["window_id"] == checklist_id
+        ]
+        assert [(event["client_id"], event["app"], event["is_owner"]) for event in opened] == [
+            (client_id, _CHECKLIST_APP_NAME, True)
+        ]
+        assert _logged_activity(server, "checklist_item_done") == []
+
+        mark(Marker.SECOND_CHAT_STARTED)
+
+        new_chat_done = {
+            "type": "checklist_item_done",
+            "source": "client_activity",
+            "client_id": "",
+            "app": _CHECKLIST_APP_NAME,
+            "item_id": "new_chat",
+        }
+        done = _wait_for_logged_activity(server, "checklist_item_done")
+        assert [_without_the_envelope(event) for event in done] == [new_chat_done]
+        # Putting the window away and bringing it back has the page read again; its slow timer would too.
+        _taskbar_entry(page, checklist_id).click()
+        expect(page.locator(f'[data-window-id="{checklist_id}"]')).to_have_count(0)
+        _taskbar_entry(page, checklist_id).click()
+        checklist = _page_of_window(page, checklist_id)
+        expect(checklist.locator('[data-checklist-item="new_chat"]')).to_have_attribute(
+            "data-done", "true", timeout=20000
+        )
+
+        _land_on_the_desktop(page, server)
+
+        expect(_page_of_window(page, checklist_id).locator('[data-checklist-item="new_chat"]')).to_have_attribute(
+            "data-done", "true", timeout=20000
+        )
+        logged = _logged_activity(server, "owner_arrived", "checklist_item_done")
+        assert [_without_the_envelope(event) for event in logged] == [owner_arrived, new_chat_done]
+
+
+@pytest.mark.parametrize(("pill_index", "suggestion_id"), [(1, "start-showcase"), (2, "start-learn")])
+@pytest.mark.timeout(120, func_only=False)
+def test_a_click_on_a_suggestion_of_the_first_conversation_is_logged_by_its_id_as_the_owners(
+    tmp_path: Path, page: Page, pill_index: int, suggestion_id: str
+) -> None:
+    """A click on one of the welcome's start suggestions in a new workspace's first chat writes a
+    ``first_chat_suggestion_clicked`` naming the client it came from, the suggestion by its id (never its words), and
+    that the owner picked it; the chat's first conversation ends at the pick, without asking for the tour."""
+    # Under reduced motion the welcome is drawn whole at once, with its suggestions open.
+    page.emulate_media(reduced_motion="reduce")
+    with running_workspace(tmp_path) as server:
+        main_chat_id = _open_first_run_chat_past_the_provider_page(page, server)
+        client_id = _client_id(page)
+        pills = _chat(page, main_chat_id).locator(".suggestion-layer .suggestion-pill")
+        expect(pills).to_have_text(_START_LABELS, timeout=15000)
+        assert _logged_activity(server, "first_chat_suggestion_clicked") == []
+        page.screenshot(path=str(tmp_path / "welcome-start-suggestions.png"))
+
+        pills.nth(pill_index).click()
+
+        clicked = _wait_for_logged_activity(server, "first_chat_suggestion_clicked")
+        assert [_without_the_envelope(event) for event in clicked] == [
+            {
+                "type": "first_chat_suggestion_clicked",
+                "source": "client_activity",
+                "client_id": client_id,
+                "suggestion_id": suggestion_id,
+                "is_owner": True,
+            }
+        ]
+        manager = server.chat_state.agent_manager
+        assert manager.get_first_run_tree_step(ChatId(main_chat_id)) is FirstRunTreeStep.DONE
+        assert manager.get_first_conversation_state() == FirstConversationState(is_pending=False, is_tour_asked=False)
+
+
+@contextmanager
+def _running_workspace_with_getting_started(tmp_path: Path) -> Generator[RunningWorkspace, None, None]:
+    """The shell and the chat with the Getting Started app served beside them, over a catalog of one template. Its
+    row leaves out the manifest's ``stop_when_no_windows``: no supervisor runs the app here."""
+    manifest = load_manifest(_TEMPLATE_ROOT / "system/apps/getting_started/app.toml")
+    catalog = build_template_catalog_store(
+        catalog_url=_CATALOG_URL,
+        state_directory=tmp_path / "getting-started-state",
+        fetcher=FakeTemplateCatalogFetcher(
+            body_by_url={_CATALOG_URL: catalog_document(catalog_template_document(_CATALOG_TEMPLATE_SLUG))}
+        ),
+    )
+    getting_started = build_getting_started_app(
+        GETTING_STARTED_STATIC_DIRECTORY, catalog, SHELL_STATIC_DIRECTORY / "_static" / "app_contract.js"
+    )
+    with serve_app(getting_started) as served:
+        row = registry_row_toml(
+            str(manifest.name),
+            served.http_url,
+            is_system=manifest.system,
+            display_name=str(manifest.display_name),
+            default_shortcuts=[("open", "focus")],
+        )
+        with running_workspace(tmp_path, extra_rows=(row,)) as server:
+            yield server
+
+
+def _getting_started_action(client_id: str, action_kind: str, action_key: str) -> dict[str, Any]:
+    return {
+        "type": "getting_started_action",
+        "source": "client_activity",
+        "client_id": client_id,
+        "app": _GETTING_STARTED_APP_NAME,
+        "action_kind": action_kind,
+        "action_key": action_key,
+    }
+
+
+@pytest.mark.skipif(
+    not (GETTING_STARTED_STATIC_DIRECTORY / "index.html").is_file(),
+    reason="The Getting Started frontend is not built (run `npm run build` in system/); skipping e2e.",
+)
+@pytest.mark.timeout(120, func_only=False)
+def test_a_showcase_card_opened_and_its_app_added_are_logged_by_the_apps_slug(tmp_path: Path, page: Page) -> None:
+    """Opening a card's pop-over on the Getting Started page writes a ``getting_started_action`` naming the page's app
+    and the Showcase app by its slug; its "Add to my workspace" writes a second one, and starts the adopting chat."""
+    with _running_workspace_with_getting_started(tmp_path) as server:
+        messenger = server.chat_state.agent_manager._messenger
+        assert isinstance(messenger, RecordingMngrMessenger)
+        # The page's media and the catalog live on origins that do not exist here.
+        page.route("https://onboarding-media.imbueminds.com/**", lambda route: route.abort())
+        page.route("https://catalog.test/**", lambda route: route.abort())
+        _land(page, server)
+        client_id = _client_id(page)
+        page.locator("[data-launcher-field] textarea").click()
+        page.locator(f'[data-launcher-overlay] [data-launch="{_GETTING_STARTED_APP_NAME}:open"]').click()
+        wait_until_true(
+            lambda: len(_app_windows(server, _GETTING_STARTED_APP_NAME)) == 1,
+            15.0,
+            "the Getting Started window opening",
+        )
+        window_id = str(_app_windows(server, _GETTING_STARTED_APP_NAME)[0]["id"])
+        getting_started = _page_of_window(page, window_id)
+        card = getting_started.locator(f'[data-showcase="featured"] [data-app="{_SHOWCASE_APP_SLUG}"]')
+        expect(card).to_be_visible(timeout=15000)
+        assert _logged_activity(server, "getting_started_action") == []
+
+        card.click()
+
+        popover = getting_started.locator(f'.modal-card[data-app="{_SHOWCASE_APP_SLUG}"]')
+        expect(popover).to_be_visible()
+        logged = _wait_for_logged_activity(server, "getting_started_action")
+        template_opened = _getting_started_action(client_id, "template_opened", _SHOWCASE_APP_SLUG)
+        assert [_without_the_envelope(event) for event in logged] == [template_opened]
+
+        popover.locator(".new-tab-template-adopt").click()
+
+        logged = _wait_for_logged_activity(server, "getting_started_action", count=2)
+        assert [_without_the_envelope(event) for event in logged] == [
+            template_opened,
+            _getting_started_action(client_id, "template_adopted", _SHOWCASE_APP_SLUG),
+        ]
+        # The action starts a chat with its message through the launcher, which here sends it to the main chat.
+        wait_for(lambda: len(messenger.sent) == 1, timeout=15.0, error_message="the action's message was never sent")
+
+
+@pytest.mark.timeout(60, func_only=False)
+def test_closing_a_window_by_its_close_control_is_logged_with_the_client_that_closed_it(
+    e2e_server: RunningWorkspace, page: Page
+) -> None:
+    """The close control of a window's title bar writes a ``window_closed`` naming the window, its app, its desktop
+    and the client whose person closed it, the owner's, with no requester: no op asked for it."""
+    _open_fixture_chat_root(page, e2e_server)
+    client_id = _client_id(page)
+    window_id = str(_the_chat_window(e2e_server)["id"])
+    assert _logged_activity(e2e_server, "window_closed") == []
+
+    page.locator(f'[data-window-id="{window_id}"] [data-window-control="close"]').click()
+
+    expect(page.locator(f'[data-window-id="{window_id}"]')).to_have_count(0, timeout=15000)
+    closed = _wait_for_logged_activity(e2e_server, "window_closed")
+    assert [_without_the_envelope(event) for event in closed] == [
+        {
+            "type": "window_closed",
+            "source": "client_activity",
+            "client_id": client_id,
+            "desktop_id": _HOME_DESKTOP_ID,
+            "app": str(CHAT_APP_NAME),
+            "window_id": window_id,
+            "requester": "",
+            "is_owner": True,
+        }
+    ]
+
+
+@pytest.mark.timeout(120, func_only=False)
+def test_the_first_run_provider_page_shown_and_skipped_is_logged_with_no_account_connected(
+    tmp_path: Path, page: Page
+) -> None:
+    """In a new workspace with no provider signed in, the provider page the shell frames over the desktop writes a
+    ``provider_step_shown`` as it comes up, and Skip writes a ``provider_step_done`` as skipped, each naming the
+    client the page was framed for and that no account was connected."""
+    with running_workspace(tmp_path, is_account_signed_in=False, is_chat_pinned=True) as server:
+        server.chat_state.agent_manager.seed_chat(MAIN_CHAT_NAME, FIRST_RUN_WELCOME, is_first_run=True)
+        _land(page, server)
+        client_id = _client_id(page)
+        # Entering the workspace, the Imbue Studio app asks for the chat list, whose page tells the shell the
+        # provider page is owed.
+        _post_chat_json(server, "/api/focus-chat", {"type": "minds:focus-chat", "client_id": client_id})
+        cover = page.locator("#first-run-cover")
+        skip = cover.content_frame.locator("#first-run-skip")
+        expect(skip).to_be_visible(timeout=30000)
+        shown = _wait_for_logged_activity(server, "provider_step_shown")
+        assert _logged_activity(server, "provider_step_done") == []
+
+        skip.click()
+
+        expect(cover).to_have_count(0, timeout=15000)
+        done = _wait_for_logged_activity(server, "provider_step_done")
+        assert [_without_the_envelope(event) for event in [*shown, *done]] == [
+            {
+                "type": "provider_step_shown",
+                "source": "client_activity",
+                "client_id": client_id,
+                "connected_account_count": 0,
+            },
+            {
+                "type": "provider_step_done",
+                "source": "client_activity",
+                "client_id": client_id,
+                "outcome": "skipped",
+                "connected_account_count": 0,
+            },
+        ]
+        assert len(_logged_activity(server, "provider_step_shown")) == 1
 
 
 @pytest.mark.timeout(120, func_only=False)

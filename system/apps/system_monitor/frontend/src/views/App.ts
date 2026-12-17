@@ -52,20 +52,21 @@ function stopDialog(model: MonitorModel, question: StopQuestion): m.Children {
   if (question.phase === "failed") {
     return m(StopDialog, {
       title: `Couldn't ${words.verb.toLowerCase()} ${question.name}`,
-      body: [question.failure],
+      body: [question.detail],
       dismissLabel: "OK",
       onDismiss: () => model.dismissStop(),
     });
   }
   const isStopping = question.phase === "stopping";
+  const isInUse = question.phase === "in use" || (isStopping && question.isForced);
   return m(StopDialog, {
-    title: words.ask(question.name),
-    body: [words.then],
+    title: isInUse ? `${words.verb} ${question.name} anyway?` : words.ask(question.name),
+    body: [isInUse ? question.detail : words.then],
     dismissLabel: "Cancel",
     isDismissable: !isStopping,
     actions: [
       {
-        label: isStopping ? words.busy : words.verb,
+        label: isStopping ? words.busy : isInUse ? `${words.verb} anyway` : words.verb,
         isDestructive: true,
         isDisabled: isStopping,
         run: () => void model.confirmStop(),

@@ -35,6 +35,7 @@ from app_install.git import land_commit
 from app_install.git import require_git_subtree
 from app_install.git import resolve_ref
 from app_install.git import run_git
+from app_install.git import run_git_subtree
 from app_install.interfaces import WorkspaceRuntimeInterface
 from app_install.paths import APP_DATA_DIRECTORY
 from app_install.paths import APPS_DIRECTORY
@@ -200,10 +201,9 @@ def _merge_new_version(
     _pending_path(repo_root, str(record.name)).write_text(pending.model_dump_json(), encoding="utf-8")
     prefix = (APPS_DIRECTORY / record.package).as_posix()
     try:
-        run_git(
+        run_git_subtree(
             worktree,
             [
-                "subtree",
                 "merge",
                 f"--prefix={prefix}",
                 pending.commit,

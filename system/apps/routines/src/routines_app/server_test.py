@@ -1,4 +1,5 @@
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from routines.testing import build_test_service
 from routines.testing import make_user_app
 from routines.testing import wait_for_last_run
 from routines.testing import write_app_definition
+from routines.testing import write_update_run_record
 from routines_app.mock_fix_chat_test import RecordingFixChatStarter
 from routines_app.server import APP_DISPLAY_NAME
 from routines_app.server import HEALTH_PATH
@@ -125,7 +127,7 @@ def test_the_switch_and_the_schedule_change_answer_the_updated_row(
 def test_a_run_and_its_log_are_read_back(
     client: FlaskClient, service: RoutinesService, sync_routine: RoutineId
 ) -> None:
-    event = service.runner.run(sync_routine, RunTrigger.MANUAL, None)
+    event = service.runner.run(sync_routine, RunTrigger.MANUAL, None, None)
 
     run = client.get(f"/api/routines/{sync_routine}/runs/{event.run_id}")
     assert run.status_code == 200
@@ -170,6 +172,19 @@ def test_run_now_answers_a_receipt_and_refuses_a_second_run_while_one_is_going(
     assert str(last_run.run_id) == receipt["run_id"]
     assert last_run.trigger == "MANUAL"
     assert client.post("/api/routines/nothing/run", json={}).status_code == 404
+
+
+def test_run_now_is_refused_while_routines_are_paused_for_the_workspaces_update(
+    client: FlaskClient, service: RoutinesService, sync_routine: RoutineId
+) -> None:
+    write_update_run_record(service.paths, "update-lead-90417", time.time(), verdict=None)
+    service.runner.pause_for_update()
+
+    refused = client.post(f"/api/routines/{sync_routine}/run", json={})
+
+    assert refused.status_code == 409
+    assert "paused while the workspace's update applies" in refused.get_json()["detail"]
+    assert service.states.read(sync_routine).last_started_at is None
 
 
 def test_the_switch_and_the_schedule_of_an_unknown_routine_are_not_found(client: FlaskClient) -> None:
@@ -365,7 +380,7 @@ def test_a_schedule_change_whose_commit_is_refused_is_a_conflict_in_the_reposito
 def test_the_fix_route_opens_a_chat_briefed_on_the_routine_and_answers_its_id(
     client: FlaskClient, service: RoutinesService, fix_chat_starter: RecordingFixChatStarter, sync_routine: RoutineId
 ) -> None:
-    service.runner.run(sync_routine, RunTrigger.MANUAL, None)
+    service.runner.run(sync_routine, RunTrigger.MANUAL, None, None)
     response = client.post(f"/api/routines/{sync_routine}/fix", json={})
     assert response.status_code == 200
     assert response.get_json() == {"chat_id": "agent-fix"}

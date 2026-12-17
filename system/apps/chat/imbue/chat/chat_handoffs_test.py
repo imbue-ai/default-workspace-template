@@ -16,7 +16,7 @@ from pydantic import Field
 from pydantic import PrivateAttr
 
 from imbue.chat.accounts import Account
-from imbue.chat.accounts import UnknownAccountError
+from imbue.chat.accounts import AccountSignedOutError
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.agent_discovery import SendFailedError
 from imbue.chat.background_tasks import BackgroundTask
@@ -158,6 +158,8 @@ def _runner(workspace: FakeHandoffWorkspace, **overrides: Any) -> HandoffRunner:
         drain_to_composer=workspace.drain_to_composer,
         ensure_watcher=workspace.ensure_watcher,
         get_background_tasks=lambda chat_id: (),
+        account_label=lambda account_id: f"label of {account_id}",
+        workers_left_behind=lambda chat_id, account_id: (),
         stop_agent=workspace.stop_agent,
         destroy_agent=workspace.destroy_agent,
         note_agent_renamed=workspace.note_agent_renamed,
@@ -1401,7 +1403,7 @@ class _SwitchJournal(MutableModel):
     def resolve_account(self, account_id: str) -> Account:
         self.note(f"resolved account {account_id}")
         if self.is_account_gone:
-            raise UnknownAccountError(f"no such account: {account_id}")
+            raise AccountSignedOutError(f"no such account: {account_id}")
         return _OPENAI_ACCOUNT
 
     def build_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
@@ -1686,3 +1688,58 @@ def test_the_delivery_step_hands_the_successor_the_held_sends_in_order_and_then_
     assert watched == [successor]
     assert workspace.record() == mid_delivery.model_copy_update(to_update(mid_delivery.field_ref().handoff, None))
     assert workspace.argv_lines() == [] and workspace.published_switches == []
+
+
+def test_the_prompt_names_the_account_left_and_the_workers_still_running_on_it(tmp_path: Path) -> None:
+    """A successor on another lane learns which account the chat left and which of its workers stayed there, with the
+    command that moves each, as a rebound agent does from its note."""
+    workspace, _, _ = _workspace(tmp_path, phase=HandoffPhase.SUMMARIZING)
+    asked: list[tuple[str, str]] = []
+
+    def workers_left_behind(chat_id: ChatId, account_id: str) -> tuple[str, ...]:
+        asked.append((str(chat_id), account_id))
+        return ("update-self",)
+
+    _runner(
+        workspace,
+        account_label=lambda account_id: {"acct-anthropic": "Anthropic"}[account_id],
+        workers_left_behind=workers_left_behind,
+    ).run(workspace.chat_id, "h-1")
+
+    prompt = workspace.delivered_prompt()
+    assert asked == [(str(workspace.chat_id), "acct-anthropic")]
+    assert "This chat moved from the anthropic lane (Anthropic) to the openai lane (account acct-openai)." in prompt
+    assert "still run on Anthropic: update-self." in prompt
+    assert "create_worker.py switch-account --name <name>" in prompt
+    assert "${" not in prompt
+
+
+def test_a_switch_with_no_message_tells_the_successor_to_carry_on_rather_than_answer_nothing(tmp_path: Path) -> None:
+    """``switch-account`` moves a worker with no message; on another lane its successor's prompt is all it gets, so
+    the prompt has to say what to do without a message instead of handing it an empty one to answer."""
+    workspace, _, successor = _workspace(tmp_path, phase=HandoffPhase.SUMMARIZING)
+    workspace.update_record(
+        workspace.chat_id,
+        "h-1",
+        lambda current: current.model_copy_update(
+            to_update(
+                current.field_ref().handoff,
+                current.handoff.model_copy_update(
+                    to_update(current.handoff.field_ref().trigger_text, ""),
+                    to_update(current.handoff.field_ref().held_sends, ()),
+                )
+                if current.handoff is not None
+                else None,
+            )
+        ),
+    )
+
+    _runner(workspace).run(workspace.chat_id, "h-1")
+
+    prompt = workspace.delivered_prompt()
+    assert prompt.rstrip().endswith(
+        "No message came with this switch. If your predecessor's work was unfinished, carry on with it now; "
+        "otherwise reply in one short line that you are ready to continue, and end your turn."
+    )
+    assert "The user's message" not in prompt
+    assert [target for target, _, _ in workspace.delivered[1:]] == [successor]

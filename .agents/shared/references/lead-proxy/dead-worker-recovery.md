@@ -20,6 +20,8 @@ Revival guidelines when a worker was shed (first free memory with the user per t
 - **Revive at most once** by nudging it to continue (`uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py reply --task-file <TASK_FILE> -m continue`); the send relaunches the shed agent. You do not need to resend the task: it survives in the worker's conversation history, and a SessionStart hook already tells the revived worker it was paused, so it re-checks state before continuing.
 - **If the same worker has already been shed twice** (two `process_shed` lines naming it): stop. Do not keep reviving -- surface to the user with the ledger details, because something about this worker's footprint is incompatible with the current memory budget. Reviving again will most likely just be shed a third time.
 
+A line with `"type": "memory_stop"` naming the worker means it was not shed: the user stopped it to free memory (the `free-workspace-memory` skill, or a Stop in the System Monitor). It is stopped on purpose, like an archived worker, whether or not its archive has run yet: do not revive it. Tell the user the work is stopped, and restart it only if they ask.
+
 If the worker was *not* in the ledger, it died for some other reason (e.g. a claude crash); proceed with the normal restart path below.
 
 ## Default: restart the worker and resume

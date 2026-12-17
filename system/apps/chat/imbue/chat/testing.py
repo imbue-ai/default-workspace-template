@@ -2273,6 +2273,7 @@ def running_workspace(
                 "chat",
                 chat_url,
                 is_critical=True,
+                is_system=True,
                 default_shortcuts=[("root", "focus")],
                 display_name="Chat",
                 launch_paths=(
@@ -2628,6 +2629,7 @@ class FakeHandoffWorkspace(MutableModel):
             extra_labels=spec.extra_labels,
             create_template=spec.create_template,
             recurrence=spec.recurrence,
+            work_dir=spec.work_dir,
         )
 
     def publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:

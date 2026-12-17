@@ -39,9 +39,11 @@ format. In brief:
   arrangement is scoped.
 - A **shortcut** is an icon on a desktop's backdrop that runs one app's launch
   path, in `focus` mode (raise the app's most recent window, opening one only
-  when it has none) or `new` mode (always open one). The shortcut of an app
-  that is internal at the moment (a UI sketch's app while its frame is up) is
-  not drawn, and is drawn again once the app is an ordinary one.
+  when it has none) or `new` mode (always open one). An internal app gets no
+  shortcut, and a shortcut a desktop already holds of an app that is internal
+  at the moment is not drawn, and is drawn again once the app is an ordinary
+  one. A new app built through `build-app` is internal until it goes real, so
+  its shortcut is added then.
 - Titles come from the pages, icons and launch paths from the manifests, and
   liveness from supervisord. The shell stores no status and no recency of its
   own.
@@ -53,6 +55,14 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 
 - `/` and the SPA catch-all: the desktop, built into
   `imbue/system_interface/static/`; `/assets/<path>` for its bundle.
+- On every response, `Origin-Agent-Cluster: ?1` (`documents.py`,
+  `attach_origin_isolation`): a browser that honors it draws the shell in a
+  process of its own, apart from the apps it frames, whose origins are the
+  same site. An app that runs the browser out of graphics memory then
+  degrades inside its own window and leaves the taskbar and window frames
+  alone. A browser decides this from the first document a tab loads on the
+  origin, so the desktop app's proxy and the share gateway send the header on
+  the pages they answer on the shell's origin too.
 - `/api/health`: `{"status", "is_frontend_built"}`, the probe the update
   apply and the preview flow poll.
 - `/recovery/desktops` and `POST /api/recovery/launch`: the recovery page for
@@ -79,7 +89,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `/api/browsers/<browser>/arrive` a page posts first, and
   `/api/browsers/<browser>/client`, which a page whose arrival failed asks
   which client it is), client activity
-  (`/api/client-activity`), the inventory (`/api/inventory`), each client's
+  (`/api/client-activity`, and the chat app's provider and first-conversation
+  reports and the page's own onboarding reports, `/api/provider-activity`,
+  `/api/first-chat-activity` and `/api/onboarding-activity`), the inventory (`/api/inventory`), each client's
   pinned-entry presentation
   (`/api/clients/<client>/entries/<app>`), what a client's phone shows
   (`/api/clients/<client>/shown`, which only the phone layout posts, so the
@@ -180,20 +192,27 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
 - The show-around tour's record (`GET` and `POST /api/tour`, `{"is_seen",
   "resume_card_id", "is_finished", "is_checklist_offered"}`): whether the tour
   of the desktop (`frontend/src/model/tourCards.ts`) has run in this
-  workspace, the id of the card it resumes at, whether it has nothing left to
+  workspace, the id of the card a tour was to resume at (which only a
+  release whose tour the agent's reply paused wrote: the page reads past it
+  and writes `null`), whether it has nothing left to
   show, and whether the shell has put the onboarding checklist on screen by
-  itself. A tour that waits to resume is not finished. A record written with
+  itself. A record written with
   `is_finished` true also sets the `tour_finished` marker (see the state
   paragraph below), which outlives a later record that asks for the tour
-  again. The first time the agent of a new workspace (one the bootstrap
-  marked with `offer_tour` on its first boot) goes to work, the page has the
-  onboarding checklist put on screen, once per workspace (so the owner has
-  something to try while waiting for a reply; the page's `tour_start_ms`
-  query parameter makes it wait for a task that is taking a while instead).
+  again. Once the agent of a new workspace (one the bootstrap marked with
+  `offer_tour` on its first boot) has worked for 15 seconds without a break,
+  the page has the onboarding checklist put on screen, once per workspace (so
+  the owner has something to try while waiting for a reply): a reply that
+  finishes sooner brings up nothing, and the next one waits again from the
+  start, so a workspace whose replies are all quick gets the checklist only
+  from its desktop shortcut, the launcher or the tour's end. The page's
+  `checklist_wait_ms` query parameter sets another wait for that visit. The
+  tour's own begin below waits for nothing.
   The tour begins by itself in the checklist's place only when the
   workspace's first conversation ended asking to see what Studio can do and
-  the tour has never run; the agent answering interrupts it, and the next
-  time the agent works it resumes from the card that would have come next.
+  the tour has never run; only an older build's welcome offered that pick, so
+  today the tour runs from the checklist or the launcher. A tour on screen stays there whatever the agent
+  does: the person taking it ends it, with Done or Exit.
   An agent is at work while the avatar's status says so or a page the shell
   frames does (`frontend/src/model/agentWorking.ts`): the status follows
   mngr's agent events, which are prompt only for an agent that reports its
@@ -210,15 +229,29 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   sooner than its chat page can say that conversation is under way, and a
   shell with no chat window on screen is never told. When a page says that
   conversation is over, or the wait ends with no page having spoken, the
-  shell acts right then if an agent is already at work, and with the next
-  work otherwise, while a word dropped with its page only stops holding it.
+  shell acts right then if an agent is already at work (the checklist's wait
+  starting there), and with the next work otherwise, while a word dropped
+  with its page only stops holding it.
   The launcher's "Show me around" row, and a page's `shell:start-tour` (the
   checklist's "Take a quick tour"), run the tour from the first card any time
   on the desktop layout; a page's request is ignored in the phone layout and
-  in a pulled-out window. Each card points an arrow at what it is about. A
-  card the avatar says stands beside the avatar, as a speech bubble. A card
+  in a pulled-out window. The tour only goes forward: a card has Exit and
+  Next, the last one Done alone. Each card is a speech bubble in an outline
+  of every hue, turning slowly, with a tail joined to it that points at what
+  the card is about; from one card to the next, where motion is welcome, the
+  bubble travels to the next card's place and takes its size, the last
+  card's words fading out as it sets off and the next card's coming in, with
+  the tail and the ring, once it is there. A card holds a title, a short
+  description, and what it carries under them: the row of service logos
+  (Imbue Studio's own icon set, fetched with the mngr assets), a code that
+  opens the workspace on a phone (the shell app's sharing address; a
+  workspace with none is told how to get one instead), or a link out with a
+  code to follow it from a phone. A
+  card the avatar says stands beside the avatar. A card
   about a control of the Imbue Studio chrome asks the chrome to ring it
-  (`minds:highlight-chrome`) and stands under it, its arrow at where the
+  (`minds:highlight-chrome`; once the card's bubble has arrived, when it
+  travelled there, `frontend/src/model/chromeRing.ts`) and stands under it,
+  its arrow at where the
   chrome says the control is (`minds:locate-chrome-anchor`, answered with
   `minds:chrome-anchor-box`; the shell asks about every control as the
   tour's box comes up and every 400 ms while it is up). A chrome that does
@@ -239,18 +272,26 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   (minimized, or pulled out), the avatar says the card and nothing is ringed.
   The page records the tour as finished as its last card shows and when Exit
   is pressed, and the owner's page does so for a record that reads seen with
-  nothing to resume, when it is a page the tour could begin on (the desktop
-  layout, not a pulled-out window). As the last card shows, and when
-  Exit is pressed on a card before it, the page writes the record and
+  no tour on screen, when it is a page the tour could begin on (the desktop
+  layout, not a pulled-out window). Exit puts the tour away and brings
+  nothing up in its place; a checklist the shell has yet to put up comes with
+  a later stretch of the agent's work, after the wait above. As the last card shows, the page writes the record and
   then relays `onboarding:show-checklist` to whichever app registered it, so
-  the checklist reads its tour item done. The page places nothing itself: the
+  the checklist reads its tour item done. The relay asks the shell to start
+  the checklist's app first when it is stopped, and to wait for it, so a
+  window nobody clicked for never comes up on a stopped app's loading page
+  (`ShellState.bring_up_stopped_app`). The page places nothing itself: the
   shell puts the window the relay shows on screen as it does any it opens or
   raises for this client, a new one in front where the checklist's manifest
   says its windows first open (the desktop's bottom-left corner), and one
   already open raised where this client has it
   (`frontend/src/store/tourActions.ts`, and the store's `showRegisteredPage`).
-  The last card and the exit badge stand above the launcher field, their
-  arrow at it, which puts them over the checklist window while they are up.
+  It comes in front without taking the keyboard from another window's page
+  or a field of the shell's own, so somebody typing in the chat keeps typing
+  there; with nothing holding the keyboard, its page takes it as any raised
+  window's does (the page layer's `leaveKeyboardWhileShowing`).
+  The last card stands above the launcher field, its tail at it, which puts
+  it over the checklist window while it is up, and rings the field.
   The shell holds the message's type, never an app's name, nothing happens
   when no app registered it, and a relay that fails is logged to the console
   with no notice.
@@ -283,9 +324,8 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   agent's avatar (`target: "avatar"`), beside it with its arrow at it, whose
   window the shell first brings forward. It is drawn in the tour's box: while
   the tour shows nothing, in place of a coach card that is up, and in place of
-  the tour's last card or its exit badge, which it closes as that card's own
-  button would. During any other tour card, or the pause notice, it is
-  dropped, and it gives way to a tour that starts. The phone layout and a
+  the tour's last card, which it closes as Done would. During any other tour
+  card it is dropped, and it gives way to a tour that starts. The phone layout and a
   pulled-out window's own shell draw no such box, so a request there is
   dropped. A text that is empty or longer than 500 characters, or a place
   that is not exactly one the shell knows, is dropped. The shell names no app
@@ -296,7 +336,7 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   `themes_changed`, `keybindings_changed`, and `layout_op` (contracts section
   6); it accepts each client's `client_state` report.
 
-Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, where it resumes, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself),
+Its state lives under `data/.state/system_interface/`: `desktops.json`, `tour.json` (whether the tour has run, whether it is finished, and whether the checklist has been put on screen), `offer_tour` (the bootstrap's mark on a new workspace, without which neither the checklist nor the tour comes up by itself), `log_owner_arrival` (the bootstrap's mark on a workspace created on a release that logs its owner's first arrival),
 `desktop_themes.json` (the workspace's default theme and each desktop's own),
 `default_shortcuts_offered.json` (the default shortcuts the shell has
 offered), `shortcut_names.json` (what each shortcut's app and launch path were
@@ -304,9 +344,27 @@ called while the app was registered), `placements/<desktop>/<client>.json`,
 `window_paths/<client>.json` (a client's own paths for independent windows),
 `clients.json`, `users.json` (the desktop made for each visiting user),
 `visitor_desktops_adopted` (the mark that the visitors' desktops from before desktop owners were given their visitors),
-`avatar_selection.json`, and the client-activity
+`avatar_selection.json`, `onboarding_facts.json` (the onboarding facts already
+written to the log below, so each is written once), and the client-activity
 event log (`events/client_activity/events.jsonl`, what `workspace-layout context`
-reads). Wallpapers are listed from `static/wallpapers/` (bundled) and
+reads). Beside messages and desktop switches the log records every window
+opened and closed and input in a window once a minute, each saying whether its
+client is the owner's (`is_owner`), and what was done with the
+onboarding surfaces: how the show-around tour ran, which entry of the
+onboarding checklist was clicked, which tile,
+template or app of Getting Started was used, the first run's provider page shown and left, an AI
+provider connected or removed (with the account's number among its lane's and
+whether its credential is a subscription's or an API key), and which
+suggestion of the first conversation was picked, by its fixed id. The shell also writes three facts itself, each
+once per workspace: an onboarding item becoming done (`checklist_item_done`,
+found as the shell starts, on a change of the registry or of the onboarding
+markers, which it watches, and as a client arrives), an app the user built
+first registered as one a person can open (`user_app_built`), and the owner's
+first arrival (`owner_arrived`, only in a workspace whose first boot left
+`log_owner_arrival`; one an update brought to this release never writes it). Those events hold members of fixed sets and
+short identifiers only (an app, a card's id, a kind of provider, a count),
+never a path, a title, text a person typed, or an account's name
+(`docs/system/blueprint/desktop-interface/contracts.md` section 6). Wallpapers are listed from `static/wallpapers/` (bundled) and
 `data/.apps/system_interface/wallpapers/` (files the user adds); avatar designs
 an agent registers live in `data/.apps/system_interface/avatars/catalog.json`
 beside the seven bundled ones (`docs/system/avatar-designs.md`). Presence lives
@@ -978,10 +1036,16 @@ through the workspace that is not answering.
 
 A phone-sized viewport (at most 500px one way and 1000px the other) gets the phone layout
 (`frontend/src/views/phone/`, `docs/system/blueprint/desktop-interface/plan-phone-interface.md`)
-over the same store: a bar of home, a pill naming what is on screen, and plus; a
-home grid of the apps on the first desktop's wallpaper; a windows sheet listing
-every desktop's windows, what this phone showed first; and a start sheet that is
-the launcher's menu made tappable. It shows one window at a time and writes no
+over the same store: a bar of home, a pill naming what is on screen, and the
+chat's control, the workspace's avatar, which shows the chat and, pressed again,
+goes back to what was on screen before it (with no chat window to show it
+launches the chat app, and in a workspace with no chat app opens the start sheet);
+a home grid of the apps on the first desktop's wallpaper; a windows sheet listing
+every desktop's windows, what this phone showed first, led by a row that opens
+the start sheet; and a start sheet that is the launcher's menu made tappable.
+Under a chrome it says whether the chrome's title bar is wanted
+(`minds:titlebar-wanted`): on the home grid, and not while a window fills the
+screen. It shows one window at a time and writes no
 placement for it, so a laptop sees nothing move: what it shows is recorded as the
 client's `shown_history`, where a reload lands. Every window it opens goes on the
 first desktop, placed minimized for itself alone, and it follows the `show`,
@@ -1081,9 +1145,7 @@ hardened by a background worker at approval, and applied through the general
 
 ```bash
 python3 .agents/skills/update-self/scripts/update_self.py apply \
-    --merge-ref "mngr/update-<slug>" \
-    --worker-bundle "system_interface=<work_dir>/system/apps/system_interface/imbue/system_interface/static" \
-    --worker-bundle "chat=<work_dir>/system/apps/chat/imbue/chat/static" \
+    --merge-ref "mngr/update-<slug>" --worker-tree "<work_dir>" \
     --keep-rollback-point --pass-scope "data/.tasks/harden/update-<slug>/pass-scope.json"
 ```
 

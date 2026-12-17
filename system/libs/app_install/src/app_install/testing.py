@@ -1,8 +1,11 @@
 """Test helpers: a throwaway workspace tree with user apps in it."""
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from app_install.git import COMMITTER_EMAIL
 from app_install.git import COMMITTER_NAME
@@ -119,6 +122,38 @@ def make_bare_repository(directory: Path) -> Path:
     directory.parent.mkdir(parents=True, exist_ok=True)
     run_git(directory.parent, ["init", "--quiet", "--bare", "--initial-branch=main", str(directory)])
     return directory
+
+
+_STALE_CHECKOUT_GIT = """\
+#!/bin/sh
+"{real_git}" "$@" || exit $?
+while [ "$1" = "-c" ]; do shift 2; done
+case "$1" in
+    clone) for argument; do checkout=$argument; done ;;
+    worktree)
+        [ "$2" = add ] || exit 0
+        # `worktree add [<option>...] <path> <commit>`: the path is the next to last argument.
+        for argument; do path=$checkout; checkout=$argument; done
+        checkout=$path ;;
+    *) exit 0 ;;
+esac
+find "$checkout" -name .git -prune -o -type f -exec touch -t 200001010000 {{}} +
+"""
+
+
+def leave_new_checkouts_stale(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have every checkout a git command makes from now on (``git clone``, ``git worktree add``) hold an index
+    whose stat data no longer matches its files, which are unchanged: a filesystem that reports other stat data
+    than git recorded as it wrote the files (gVisor's, in a workspace) leaves a fresh checkout so. The git found
+    first on PATH is a wrapper, written to ``directory``, that runs the real one and then moves the modification
+    time of every file in the checkout."""
+    real_git = shutil.which("git")
+    assert real_git is not None, "git is not on PATH"
+    directory.mkdir(parents=True, exist_ok=True)
+    wrapper = directory / "git"
+    wrapper.write_text(_STALE_CHECKOUT_GIT.format(real_git=real_git))
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
 
 
 def point_url_at(workspace: Path, url: str, repository: Path) -> None:

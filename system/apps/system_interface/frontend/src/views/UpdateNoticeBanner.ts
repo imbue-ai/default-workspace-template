@@ -238,15 +238,26 @@ export function UpdateNoticeBanner(): m.Component<UpdateNoticeBannerAttrs> {
       const marker = UPDATE_NOTICE_BANNER_MARKER;
       const tone = isNoticeSettled(notice) || isRollbackRunning(notice) ? "neutral" : "warning";
       return [
-        m("div", { class: `${bannerClass(marker, tone)} m-2 flex-none justify-between` }, [
-          m("div", { class: `${marker}-text min-w-0` }, [
-            text(state, notice),
-            isNoticeSettled(notice) && notice.needsSystemServicesRestart
-              ? m(SeeDetails, { details: SYSTEM_SERVICES_RESTART_SETTLED_DETAILS })
-              : null,
-          ]),
-          m("span", { class: "flex flex-none items-center gap-1.5" }, verbs(vnode.attrs.store, notice)),
-        ]),
+        // On a narrow screen (a phone) the text goes above the buttons, so it is not squeezed into a column.
+        m(
+          "div",
+          {
+            class: `${bannerClass(marker, tone)} m-2 flex-none justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2`,
+          },
+          [
+            m("div", { class: `${marker}-text min-w-0` }, [
+              text(state, notice),
+              isNoticeSettled(notice) && notice.needsSystemServicesRestart
+                ? m(SeeDetails, { details: SYSTEM_SERVICES_RESTART_SETTLED_DETAILS })
+                : null,
+            ]),
+            m(
+              "span",
+              { class: "flex flex-none items-center gap-1.5 max-sm:justify-end" },
+              verbs(vnode.attrs.store, notice),
+            ),
+          ],
+        ),
         dialog(vnode.attrs.store, state, notice),
       ];
     },

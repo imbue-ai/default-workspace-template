@@ -24,7 +24,8 @@ schedule. It is the user's view of the routines library
   has no Remove, and while the user's own schedule is in place of the app's the
   page shows the app's and offers "Back to the app's schedule".
 - **`/<id>/runs/<run id>`**, a run: the finished event's fields, the links it
-  left, and the end of its log, as is.
+  left, and the end of its log, as is. A run a chat's agent started says so and
+  links that chat.
 - **`/<id>/runs/<run id>/log`**, the run's whole log, with the same
   navigation header as every other page.
 
@@ -52,7 +53,7 @@ The routes:
 | `GET /api/routines` | The listing. |
 | `GET /api/routines/<id>` | One routine with recent runs. |
 | `GET /api/routines/<id>/runs/<run id>` | One run with the tail of its log; `/log` the whole log as text. |
-| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is going, 400 for a broken definition. |
+| `POST /api/routines/<id>/run` | Starts a manual run; 409 while one is going or routines are paused for the workspace's update, 400 for a broken definition. |
 | `PUT /api/routines/<id>/enabled` | `{"is_enabled": bool}`. |
 | `PUT /api/routines/<id>/schedule` | The schedule fields; 400 with the reason, 409 in the library's words when the definition's commit is refused (the file stays written: the next definition write commits it). For a routine an app owns the schedule is kept in the routine's state and the app's file is not rewritten. |
 | `DELETE /api/routines/<id>/schedule` | Goes back to the schedule the routine's app gives it, dropping the one the user gave it; answers the row, the same when there was none to drop. 409 for a routine no app owns, 400 for one whose definition does not load. |

@@ -35,7 +35,12 @@ class InvalidRunCommandError(ScreenError, ValueError):
 
 
 class WindowToolError(ScreenError):
-    """wmctrl or xdotool failed or answered something unreadable, or the display would not give a window's hints."""
+    """wmctrl failed or answered something unreadable, or the display would not give a window's hints or the active
+    window."""
+
+
+class WindowGoneError(WindowToolError):
+    """The display was asked about a window that is no longer there; the connection it was asked on still answers."""
 
 
 class DisplayModeError(ScreenError):
