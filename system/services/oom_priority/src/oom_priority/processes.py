@@ -5,8 +5,9 @@ breakdown and the workspace memory command (``bin/workspace_memory.py``) both go
 a chat, an app or the browser is the same set of processes, with the same figure, in both.
 
 A process belongs to the nearest of its ancestors that starts an owner's tree: an agent's main
-process (a chat or a worker), a program supervisord runs (an app or a service), or a browser on
-the Screen, found by the Chromium profile on its command line. The Screen's service starts those
+process (a chat or a worker), the detached runner of a command the agent started with
+``run_in_background.py`` (``background_runners``), a program supervisord runs (an app or a
+service), or a browser on the Screen, found by the Chromium profile on its command line. The Screen's service starts those
 browsers as its children, so a browser's processes are the browser's and not the service's. The
 programs of the Screen's stack belong to the Screen's service, which starts them.
 
@@ -22,6 +23,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
+from oom_priority.background_runners import runners_by_pid
 from oom_priority.bands import SCREEN_STACK_PROGRAMS
 from oom_priority.meminfo import KIB, PROC, parse_kib_fields, read_smaps_memory
 
@@ -280,6 +282,24 @@ def agent_pids(
     return pids
 
 
+def runner_agent_pids(procs: Mapping[int, Process]) -> dict[int, str]:
+    """pid -> agent id for every detached ``run_in_background.py`` runner an agent started: its command runs
+    under it, outside the agent's own tree."""
+    return {
+        pid: runner.agent_id
+        for pid, runner in runners_by_pid({pid: p.argv for pid, p in procs.items()}).items()
+        if runner.agent_id is not None
+    }
+
+
+def agent_roots(
+    procs: Mapping[int, Process], registered: Mapping[int, str] | None
+) -> dict[int, str]:
+    """pid -> agent id for every process an agent's tree starts at: its main processes, and the runners of the
+    commands it started in the background."""
+    return {**runner_agent_pids(procs), **agent_pids(procs, registered)}
+
+
 def browser_pids(procs: Mapping[int, Process]) -> dict[int, str]:
     """pid -> browser name for every process whose argv carries the Chromium profile of one of the
     Screen's browsers (the whole last path component, so ``browser-1`` never matches ``browser-10``)."""
@@ -309,8 +329,8 @@ def owner_roots(
     supervised: Mapping[str, int],
 ) -> dict[int, Owner]:
     """pid -> the owner whose tree starts there: every supervisord program's process, every
-    Screen browser's processes, and every agent's main process. Where one pid is several, an agent
-    outranks a browser, which outranks a program."""
+    Screen browser's processes, and every agent's main process and background runner. Where one pid
+    is several, an agent outranks a browser, which outranks a program."""
     roots = {
         pid: Owner(OwnerKind.PROGRAM, owning_program(program))
         for program, pid in supervised.items()
@@ -324,7 +344,7 @@ def owner_roots(
     roots.update(
         {
             pid: Owner(OwnerKind.AGENT, agent_id)
-            for pid, agent_id in agent_pids(procs, registered_agents).items()
+            for pid, agent_id in agent_roots(procs, registered_agents).items()
         }
     )
     return roots
@@ -374,7 +394,7 @@ def role_pids_of_agent(
     """Every process an agent's language servers, or its test runs and code checks, are made of, by pid."""
     roots = {
         pid: Owner(OwnerKind.AGENT, owner_id)
-        for pid, owner_id in agent_pids(procs, agents).items()
+        for pid, owner_id in agent_roots(procs, agents).items()
     }
     wanted = Placement(Owner(OwnerKind.AGENT, agent_id), role)
     return [pid for pid in procs if place(pid, procs, roots) == wanted]

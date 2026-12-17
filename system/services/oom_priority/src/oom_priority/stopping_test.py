@@ -4,6 +4,7 @@ repo root and the env overrides); a worker's archive is a real subprocess, an ag
 process, and a chat or worker killed to free memory real processes, found through a fake ``/proc`` and the
 agent-pid registry as a live stop finds them."""
 
+import os
 import shutil
 import signal
 import subprocess
@@ -708,3 +709,77 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     assert refused.value.detail == (
         "In use: a test or check in progress: the agent sees it fail"
     )
+
+
+def _wait_until_gone(pid: int) -> bool:
+    """Whether ``pid`` is gone (or only a zombie awaiting its parent) within a few seconds."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        status = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False
+        ).stdout.strip()
+        if not status or status.startswith("Z"):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
+    tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
+) -> None:
+    owners.documents[owner_facts.AGENTS_ROUTE] = {
+        "agents": [chat_app_agent("agent-chat", name="trip", chat_id="chat-trip")]
+    }
+    chat = _AgentProcesses(proc_dir, "agent-chat", "trip")
+    # A runner leads a session of its own, outside the agent's tree, with its command under it. The command is
+    # left out of the fake /proc tree, so only a kill of the runner's process group reaches it.
+    runner = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import subprocess, time; command = subprocess.Popen(['sleep', '61437']); "
+            "print(command.pid, flush=True); time.sleep(60)",
+        ],
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert runner.stdout is not None
+    command_pid = int(runner.stdout.readline())
+    write_fake_process(
+        proc_dir,
+        runner.pid,
+        start_ticks=runner.pid,
+        comm="python3",
+        argv=[
+            sys.executable,
+            "/home/user/workspace/system/scripts/workspace_bare_scripts/run_in_background.py",
+            "--foreground",
+            "--chat-id",
+            "chat-trip",
+            "--description",
+            "Run the tests",
+            "--agent-id",
+            "agent-chat",
+            "--",
+            "sleep",
+            "61437",
+        ],
+    )
+
+    stopping.stop(StopKind.CHAT, "chat-trip", tmp_path, proc_dir=proc_dir)
+
+    assert runner.wait(timeout=10) == -signal.SIGKILL
+    assert _wait_until_gone(command_pid)
+    assert chat.exited() == (-signal.SIGKILL, -signal.SIGKILL)
+    [record] = [
+        record
+        for record in ledger.read_records()
+        if record["type"] == ledger.RECORD_TYPE_MEMORY_STOP
+    ]
+    assert record["background_tasks"] == ["Run the tests"]
+    assert runner.pid in record["pids"]
