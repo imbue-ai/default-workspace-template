@@ -213,15 +213,12 @@ MAX_UPDATE_APPLY_LOG_LINES = 500
 # so it is the member dropped when the records alone come near the budget.
 MAX_UPDATE_APPLY_CLASS_BYTES = MAX_READ_BYTES + 64 * 1024
 
-# Where a workspace flow keeps its scratch, relative to the checkout it runs in (AGENTS.md: "a flow's
-# scratch under data/.tasks/<flow>/"). ``run_in_background.py`` leaves each backgrounded command's
-# whole output there, and a worker writes its own scratch -- an update pass's test-gate logs among
-# it -- under the same path in its own worktree, which only mngr knows the location of.
+# Where a workspace flow keeps its scratch, relative to the checkout it runs in. ``run_in_background.py``
+# leaves each backgrounded command's whole output there, and a worker keeps its own scratch under the
+# same path in its own worktree, which only mngr knows the location of.
 TASKS_DIR_REL = "data/.tasks"
-# The logs under it, at most three levels down: ``<flow>/<run>/<file>.log`` is as deep as a flow's
-# own logs sit (``run-in-background/<task-id>/output.log``, ``update-self/gate5/chat.log``). Fixed
-# depths rather than a recursive walk, so a flow's staged tree (the update's ``skill-at-target/``
-# copy of the skills) is never walked, and ``*`` skips dot-directories besides.
+# The logs under it, at most ``<flow>/<run>/<file>.log`` deep. Fixed depths rather than a recursive
+# walk, so a flow's staged copy of a tree is never walked, and ``*`` skips dot-directories besides.
 TASK_LOG_GLOBS = ("*/*.log", "*/*/*.log", "*/*/*/*.log")
 TASK_LOG_MEMBER_DIR = "task-logs"
 # The owner name a task log of the workspace's own checkout rides under; a worker's ride under its
@@ -1187,10 +1184,9 @@ class Collector:
         """The flows' recent logs from every checkout, as ``(member name, content, mtime)``, and the drop count.
 
         What a flow ran is often the whole account of why it failed, and the
-        agent's transcript holds at most the excerpt it chose to read: an update
-        pass's test gate, for one, writes each suite's output to a log in its
-        worker's worktree. Ordered newest-first across every checkout, so the
-        class budget keeps whatever ran last.
+        agent's transcript holds at most the excerpt it chose to read. Ordered
+        newest-first across every checkout, so the class budget keeps whatever
+        ran last.
         """
         members: list[tuple[str, str, float]] = []
         used_names: set[str] = set()
