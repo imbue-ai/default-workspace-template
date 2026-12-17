@@ -430,7 +430,10 @@ def _answer(outcome: PiRunOutcome, effort: AIEffort | None) -> HarnessAnswer:
 
 
 class PiRunner(FrozenModel, HarnessRunner):
-    """pi on an account folder's key for one provider; pi has no default model, so every run names one."""
+    """pi on an account folder's key for one provider; pi has no default model, so every run names one.
+
+    A completion naming no effort runs with thinking off, since pi's own default thinks.
+    """
 
     provider_id: str = Field(
         description="pi's id of the provider the key is for, e.g. groq"

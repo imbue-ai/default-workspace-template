@@ -2,8 +2,9 @@
 
 A runner is built with what is particular to its harness (codex's endpoint, pi's provider, the API key a claude or agy
 task runs on) and runs completions and tasks every harness takes the same way. ``ai_integration.account_calls`` builds
-one from an account's credential and picks the model and the effort level a run sends. Every runner raises the
-library's errors: ``ProviderTimeoutError`` for a run that did not finish in time, ``ModelRequiredError`` for one that
+one from an account's credential and picks the model and the effort level a run asks for; a runner whose CLI's
+default does not suit a completion sends a level of its own when none is asked. Every runner raises the library's
+errors: ``ProviderTimeoutError`` for a run that did not finish in time, ``ModelRequiredError`` for one that
 names no model where its CLI has no default, and a ``ProviderCallError`` naming why for one that failed.
 """
 
@@ -24,7 +25,7 @@ class HarnessCompletion(FrozenModel):
     account_dir: Path = Field(description="The account folder the CLI runs on")
     model: str | None = Field(description="The model; None for the account's default")
     effort: AIEffort | None = Field(
-        description="The effort level to send, one the CLI takes; None for its default"
+        description="The effort level to send, one the CLI takes; None for the runner's default, the CLI's unless the runner names its own"
     )
     timeout_seconds: float = Field(description="How long the CLI may take")
 
