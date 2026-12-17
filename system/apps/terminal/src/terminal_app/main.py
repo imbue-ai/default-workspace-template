@@ -5,7 +5,7 @@ from typing import Final
 
 import click
 from app_manifest.primitives import AppName, AppUrl
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH, register_app
+from app_manifest.registry import register_app
 from app_manifest.registry_location import registry_path
 from flask import Flask
 from imbue.imbue_common.frozen_model import FrozenModel
@@ -100,12 +100,10 @@ def build_window_sweeper(source: TmuxSessionSource) -> WindowSweeper:
 
 
 def build_live_pages_app(source: TmuxSessionSource, sweeper: WindowSweeper) -> Flask:
-    """The pages app with the live wiring: the workspace's registry, the shell's built contract module, and the
-    sweeper to tell of closed windows."""
+    """The pages app with the live wiring: the workspace's registry and the sweeper to tell of closed windows."""
     return build_pages_app(
         source=source,
         registry_path=registry_path(),
-        contract_path=SHELL_APP_CONTRACT_PATH,
         on_window_closed=sweeper.request_sweep,
     )
 

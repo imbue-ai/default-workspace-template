@@ -8,8 +8,8 @@ running one of this package's entry points from the workspace venv
 - `terminal` (`terminal-app`) is the terminal origin. It serves the **wrapper pages**
   on 7681 (`pages.py`): `/?session=<name>` frames the session's ttyd page from the
   pty origin, reports its path and the session's title to the shell through the app
-  contract (the shell's built module, served from this origin at
-  `/_static/app_contract.js`), re-points the frame on `shell:navigate`,
+  contract (the shell's built module, which the app SDK fetches from the shell and serves from this
+  origin at `/_static/app_contract.js`), re-points the frame on `shell:navigate`,
   and passes the shell's `ttyd-focus` grant on to ttyd. On `shell:theme` it loads that theme's
   bundle (served from this origin at `/_static/themes/<path>`, `workspace_themes.flask_routes`) into an unseen frame,
   reads the theme's `--term-*` tokens there, and posts `{type: "terminal:theme", theme}` (xterm's color keys) into

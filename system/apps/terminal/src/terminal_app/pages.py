@@ -7,7 +7,7 @@ navigate. ``POST /new`` allocates a terminal and answers the path of its page (a
 docs/system/blueprint/post-launch-paths/). The pty's origin is derived
 in the browser from the label this module reads out of the registry, the way every app page
 derives another app's origin; the contract module the page speaks to the shell with is served
-from this origin (``APP_CONTRACT_ROUTE``, the shell's build output).
+from this origin (``APP_CONTRACT_ROUTE``, fetched from the shell by the app SDK).
 """
 
 import html
@@ -20,7 +20,7 @@ from typing import Final
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.primitives import AppName
 from app_manifest.registry import APP_CONTRACT_ROUTE, read_origin_label
-from flask import Blueprint, Flask, Response, request, send_file
+from flask import Blueprint, Flask, Response, request
 from flask.typing import ResponseReturnValue
 from imbue.app_sdk.api_schema import (
     DEFAULT_API_SCHEMA_PATH,
@@ -32,6 +32,7 @@ from imbue.app_sdk.api_schema import (
 )
 from imbue.app_sdk.request_guard import install_request_guard
 from imbue.app_sdk.routes import error_response, model_response, parse_request_body
+from imbue.app_sdk.shell_modules import SHELL_MODULE_ROUTE_KEY, register_shell_module_routes
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 from loguru import logger
@@ -112,10 +113,9 @@ _XTERM_THEME_KEYS: Final[tuple[str, ...]] = (
     "brightCyan",
     "brightWhite",
 )
-# The page kit's stylesheet (docs/system/design-system.md), which the shell builds beside the app contract and this
-# app serves from its own origin.
-PAGE_KIT_STYLESHEET_NAME: Final[str] = "workspace_theme.css"
-PAGE_KIT_STYLESHEET_ROUTE: Final[str] = f"/_static/{PAGE_KIT_STYLESHEET_NAME}"
+# The page kit's stylesheet (docs/system/design-system.md), which the app SDK fetches from the shell and serves from
+# this origin.
+PAGE_KIT_STYLESHEET_ROUTE: Final[str] = "/_static/workspace_theme.css"
 
 # What the script needs to know of workspace themes, from the theme library rather than copied into the script.
 _THEME_SCRIPT_CONFIG: Final[str] = json.dumps(
@@ -544,11 +544,8 @@ ROUTE_TABLE: RouteTable = {
     ("POST", WINDOW_CLOSED_PATH): RouteModels(
         request_model=WindowClosedHint, success_status=HTTP_NO_CONTENT
     ),
-    ("GET", APP_CONTRACT_ROUTE): SchemalessRoute(
-        reason="the app contract module, a JavaScript file"
-    ),
-    ("GET", PAGE_KIT_STYLESHEET_ROUTE): SchemalessRoute(
-        reason="the page kit's stylesheet: the design system's tokens and controls, a CSS file"
+    SHELL_MODULE_ROUTE_KEY: SchemalessRoute(
+        reason="a browser-side file the shell builds: the app contract module or the page kit"
     ),
     **THEME_STATIC_ROUTE_TABLE,
 }
@@ -596,7 +593,6 @@ def render_page(config: PageConfig) -> str:
 def build_pages_app(
     source: TmuxSessionSource,
     registry_path: Path,
-    contract_path: Path,
     on_window_closed: Callable[[TmuxSessionName | None], None],
 ) -> Flask:
     """The pages as the one Flask app the terminal serves: the request guard every app installs ahead of its routes
@@ -607,24 +603,22 @@ def build_pages_app(
         build_pages_blueprint(
             source=source,
             registry_path=registry_path,
-            contract_path=contract_path,
             on_window_closed=on_window_closed,
         )
     )
+    register_shell_module_routes(app)
     return app
 
 
 def build_pages_blueprint(
     source: TmuxSessionSource,
     registry_path: Path,
-    contract_path: Path,
     # Called for every closed window the shell posts with the terminal the window's path named (None when it
     # named none); the sweeper's ``request_sweep``.
     on_window_closed: Callable[[TmuxSessionName | None], None],
 ) -> Blueprint:
     """The wrapper page, the ``new`` launch path (a POST answering the new session's page path), the per-session JSON
-    the page refreshes from, the health probe, and
-    the app contract module at ``contract_path`` (the shell's build output, served from this origin)."""
+    the page refreshes from, and the health probe."""
     blueprint = Blueprint(BLUEPRINT_NAME, __name__)
     register_api_schema_route(
         blueprint,
@@ -686,29 +680,6 @@ def build_pages_blueprint(
         # is still read from the shell.
         on_window_closed(closed_window_terminal(parse_request_body(WindowClosedHint)))
         return "", HTTP_NO_CONTENT
-
-    @blueprint.get(APP_CONTRACT_ROUTE)
-    def app_contract() -> ResponseReturnValue:
-        """The app contract module: how the page talks to the shell framing it."""
-        if not contract_path.is_file():
-            return error_response(
-                f"the workspace shell's frontend is not built: {contract_path} is missing",
-                HTTP_NOT_FOUND,
-            )
-        # Flask resolves a relative path against the app's own directory, not the cwd the path names.
-        return send_file(contract_path.absolute(), mimetype="text/javascript")
-
-    @blueprint.get(PAGE_KIT_STYLESHEET_ROUTE)
-    def page_kit_stylesheet() -> ResponseReturnValue:
-        """The page kit's stylesheet, which the shell builds beside the app contract: the design system's tokens and
-        controls for this plain page."""
-        stylesheet_path = contract_path.parent / PAGE_KIT_STYLESHEET_NAME
-        if not stylesheet_path.is_file():
-            return error_response(
-                f"the workspace shell's frontend is not built: {stylesheet_path} is missing",
-                HTTP_NOT_FOUND,
-            )
-        return send_file(stylesheet_path.absolute(), mimetype="text/css")
 
     @blueprint.errorhandler(UnknownSessionPageError)
     def answer_unknown_session(error: UnknownSessionPageError) -> ResponseReturnValue:
