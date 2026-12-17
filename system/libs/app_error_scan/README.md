@@ -19,19 +19,19 @@ rather than parsing that report.
   returns a `LogSurvey`: per log, the matching lines grouped as
   `ErrorLineGroup`s. A group is every occurrence of one line ignoring a leading
   timestamp, with its `kind` (`LineKind.ERROR` for the capitalized and
-  upper-case error words anywhere, `Error` only as `Error:` (not `Errors: 0`
-  or `Error retrieving`), and the lower-case ones as a level or a message's
-  lead, `LineKind.SOFT` for failure prose in any case, but not a failure word
-  naming a zero count such as `"failed": 0` or `failed=0`), its
-  count, its first and last line numbers, the newest occurrence's text, and
-  `first_written_at` and `newest_written_at`, the times their leading
-  timestamps name. A Python traceback is one group named by the exception that
-  ends it. Each kind keeps its newest 8 groups per log. It also reads the last
-  lines of every log changed in the last day. Given the `positions` an earlier
-  survey returned (`resume_from`), it scans each live log only from where that
-  one stopped, unless the file was rotated or truncated since (`LogPosition`
-  tells the files apart by device and inode); `scan_log_from` does the same for
-  one log.
+  upper-case error words anywhere, `Error` only as `Error:` (not `Errors: 0` or
+  `Error retrieving`), and the lower-case ones as a level or a message's lead,
+  `LineKind.SOFT` for failure prose in any case, but not `failed`, `failure`,
+  `refused` or `skipped` naming a zero count such as `"failed": 0` or
+  `failed=0`), its count, its first and last line numbers, the newest
+  occurrence's text, and `first_written_at` and `newest_written_at`, the times
+  their leading timestamps name. A Python traceback is one group named by the
+  exception that ends it. Each kind keeps its newest 8 groups per log. It also
+  reads the last lines of every log changed in the last day. Given the
+  `positions` an earlier survey returned (`resume_from`), it scans each live
+  log only from where that one stopped, unless the file was rotated or
+  truncated since (`LogPosition` tells the files apart by device and inode);
+  `scan_log_from` does the same for one log.
 - `routine_health.survey_routines(service)` returns a `RoutineSurvey`: each
   routine that is Failing, Overdue, Broken or waiting on the user, and each
   command routine still scheduled whose latest run succeeded while its log has
