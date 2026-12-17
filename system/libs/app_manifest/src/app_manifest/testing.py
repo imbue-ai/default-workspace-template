@@ -28,8 +28,7 @@ from app_manifest.records import AppRecord
 from app_manifest.records import RecordReference
 from app_manifest.records import write_record
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
-from app_manifest.registry import SHELL_MODULE_PATHS
-from app_manifest.registry import SHELL_PAGE_KIT_PATHS
+from app_manifest.registry import SHELL_STATIC_FILE_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 
 APP_ICON_MARKUP: Final[str] = (
@@ -249,7 +248,7 @@ def build_selection_workspace(repo_root: Path) -> None:
     init_git_repository(repo_root)
     write_repo_file(repo_root, "pyproject.toml", _SELECTION_ROOT_PYPROJECT)
     write_repo_file(repo_root, ".gitignore", f"{SHELL_APP_CONTRACT_PATH.parent.parent}/\n")
-    for built_path in (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS):
+    for built_path in SHELL_STATIC_FILE_PATHS:
         write_repo_file(repo_root, str(built_path), "export {};\n")
     write_repo_file(repo_root, "conftest.py", "")
     write_repo_file(repo_root, "README.md", "# workspace\n")
@@ -346,7 +345,7 @@ def build_selection_workspace(repo_root: Path) -> None:
 _PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
 _THIS_FILE: Final[Path] = Path(__file__).resolve()
 _SHELL_FILE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
-    f"/_static/{path.name}": path for path in (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS)
+    f"/_static/{path.name}": path for path in SHELL_STATIC_FILE_PATHS
 }
 _CONTENT_TYPE_BY_SUFFIX: Final[Mapping[str, str]] = {".js": "text/javascript", ".css": "text/css"}
 
@@ -496,7 +495,7 @@ def declare_root_dependency(repo_root: Path, name: str) -> None:
 
 def remove_shell_modules(repo_root: Path) -> None:
     """Delete the shell's built modules and page kit, as a fresh worktree lacks them."""
-    for built_path in (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS):
+    for built_path in SHELL_STATIC_FILE_PATHS:
         (repo_root / built_path).unlink()
 
 

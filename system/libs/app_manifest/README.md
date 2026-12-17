@@ -174,7 +174,8 @@ what this workspace records about an app its agent built or installed, which
   its own origin (a cross-origin module import carries no cookie, and the
   forwarder refuses it); `SHELL_CONTEXT_MENU_PATH` and `CONTEXT_MENU_ROUTE` are
   the same for the element context menu module built beside it, and
-  `SHELL_PAGE_KIT_PATHS` names the page kit's two files there. Only the shell
+  `SHELL_PAGE_KIT_PATHS` names the page kit's two files there
+  (`SHELL_STATIC_FILE_PATHS` is all four). Only the shell
   and the test stand-ins read these paths: an app gets the files from the
   running shell through the app SDK's `register_shell_module_routes`.
 - `app_manifest.content_security_policy`: `attach_document_policy(app_or_blueprint,

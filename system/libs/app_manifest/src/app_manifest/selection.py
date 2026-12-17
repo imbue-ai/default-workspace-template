@@ -40,8 +40,7 @@ from app_manifest.npm_workspace import NPM_ROOT
 from app_manifest.npm_workspace import NPM_ROOT_MANIFEST
 from app_manifest.primitives import RepoRelativePath
 from app_manifest.primitives import is_path_covered_by
-from app_manifest.registry import SHELL_MODULE_PATHS
-from app_manifest.registry import SHELL_PAGE_KIT_PATHS
+from app_manifest.registry import SHELL_STATIC_FILE_PATHS
 from app_manifest.scope import LOCKFILE
 from app_manifest.scope import LoadedManifest
 from app_manifest.scope import PassScope
@@ -484,7 +483,7 @@ def load_repo_layout(repo_root: Path) -> RepoLayout:
         manifests=manifests,
         wiring_owners=_wiring_owners(repo_root, manifests),
         user_app_files=_user_app_files(repo_root, manifests),
-        has_shell_modules=all((repo_root / path).is_file() for path in (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS)),
+        has_shell_modules=all((repo_root / path).is_file() for path in SHELL_STATIC_FILE_PATHS),
     )
 
 

@@ -33,7 +33,7 @@ _SHELL_FILE_NAMES = (
 )
 # The registry's names for the built files.
 _SHELL_BUILD_CONSTANT = re.compile(
-    r"\bSHELL_(APP_CONTRACT_PATH|CONTEXT_MENU_PATH|MODULE_PATHS|PAGE_KIT_PATHS)\b"
+    r"\bSHELL_(APP_CONTRACT_PATH|CONTEXT_MENU_PATH|MODULE_PATHS|PAGE_KIT_PATHS|STATIC_FILE_PATHS)\b"
 )
 _SHELL_BUILD_DIRECTORY = re.compile(r"system_interface/static")
 # A file's full path in the build directory.
@@ -128,6 +128,7 @@ def test_the_scan_catches_each_read_of_a_shell_file_and_leaves_its_routes_alone(
             f'CONTEXT_MENU = Path({build}/context_menu.js")',
             f'SHELL_STATIC = REPO_ROOT / {build}"',
             'SERVED_NAMES = {"workspace_theme.css"}',
+            "BUILT = [path for path in SHELL_STATIC_FILE_PATHS if path.is_file()]",
             'PAGE = \'<script type="module" src="/_static/context_menu.js"></script>\'',
         ]
     )
@@ -167,7 +168,7 @@ def test_the_scan_catches_each_read_of_a_shell_file_and_leaves_its_routes_alone(
 
     assert [
         number for number, _ in _shell_build_read_lines(reads_a_file, True, False)
-    ] == [1, 2, 3, 4]
+    ] == [1, 2, 3, 4, 6]
     assert _shell_build_read_lines(serves_through_the_sdk, True, False) == []
     for stand_in in (replaces_the_fetch, serves_the_build):
         assert [

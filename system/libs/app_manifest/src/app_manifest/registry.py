@@ -65,6 +65,8 @@ SHELL_PAGE_KIT_PATHS: Final[tuple[Path, ...]] = (
     SHELL_APP_CONTRACT_PATH.parent / "workspace_theme.js",
     SHELL_APP_CONTRACT_PATH.parent / "workspace_theme.css",
 )
+# Every file the shell builds for apps to serve: the modules and the page kit.
+SHELL_STATIC_FILE_PATHS: Final[tuple[Path, ...]] = (*SHELL_MODULE_PATHS, *SHELL_PAGE_KIT_PATHS)
 
 # Registration is one local file write; past this it is suspicious.
 REGISTRATION_SLOW_SECONDS: Final[float] = 2.0
