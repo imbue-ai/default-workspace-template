@@ -120,8 +120,9 @@ Every run with a yes ends with Step 6. `problems` are what the user has not
 been told of; `known_problems` are still wrong and already reported, for
 context only: leave them be unless the user asked.
 
-Before you raise any of the `problems`, read `references/memory.md` ("Before
-you raise a problem"): the user may already have told an earlier run about one.
+Before you raise any of the `problems` or anything in the `weekly_note`, read
+`references/memory.md` ("Before you raise a problem"): the user may already
+have told an earlier run about one.
 
 If the user wrote to you instead of the routine waking you, there is no new
 briefing: answer them, as the standing rule on what they tell you says.

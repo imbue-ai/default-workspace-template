@@ -13,12 +13,14 @@ indexed by `MEMORY.md` there, which every chat in the workspace reads.
 ## Before you raise a problem
 
 Read `data/memories/MEMORY.md`, and open each note whose line is about one of
-the briefing's `problems` or `known_problems`: the same app, routine or
-service, or the disk. A note says what the user told you and when.
+the briefing's `problems`, `known_problems` or `weekly_note` entries: the same
+app, routine or service, the disk, or the same errors or stopped processes. A
+note says what the user told you and when.
 
-- **It stands as the note says, or has eased:** leave it out of your message,
-  and record it `dismissed` with the command in step 2 of the next section, so
-  the check stays quiet about it too. The note stays as it is.
+- **It stands as the note says, or has eased:** leave it out of your message.
+  For one of the `problems` or `known_problems`, also record it `dismissed`
+  with the command in step 2 of the next section, so the check stays quiet
+  about it too. The note stays as it is.
 - **It is worse than when they told you** (less room left than the note says,
   a routine that now never runs at all): raise it, and say what they told you
   and what has changed since ("You told me this disk is shared with your
@@ -50,7 +52,8 @@ telling them about it. Before you reply:
    ```
 
    A command that says no finding is recorded under that key means the problem
-   is already gone: the note is enough.
+   is a `weekly_note` entry, which has no record, or is already gone: the note
+   is enough.
 
 Then reply in a sentence or two: you will leave it be, and you will tell them
 if it gets worse. For the disk, also say the level you warn at and that they
