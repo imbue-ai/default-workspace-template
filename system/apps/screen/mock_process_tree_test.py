@@ -21,6 +21,9 @@ class FakeProcessTree(ProcessTreeInterface):
             frontier.extend(children)
         return found
 
+    def children(self, pid: int) -> list[int]:
+        return sorted(child for child, parent in self.parents.items() if parent == pid)
+
     def executable_name(self, pid: int) -> str | None:
         return self.names.get(pid)
 

@@ -369,8 +369,9 @@ since the desktop is something an agent or the user launched, and below the prog
 since ending the X server takes all of them along. Programs started from the Screen itself
 (the XFCE menu, a terminal on it) inherit the
 session's band, the stack's own, so the service runs a raise-only sweep every ten
-seconds (`band_sweep.py`, spec section 9.4): every descendant of `screen-session` whose
-executable is not one of the session's own (`startxfce4`, `xfce4-session`, `xfwm4`,
+seconds (`band_sweep.py`, spec section 9.4): every descendant of `screen-session` below
+its two children (the D-Bus bus `dbus-run-session` starts and the XFCE session it runs, which
+keep the stack's band) whose executable is not one of the session's own (`startxfce4`, `xfce4-session`, `xfwm4`,
 `xfce4-panel`, `xfdesktop`, `xfsettingsd`, `xfconfd`, the D-Bus daemon) is raised to
 `AGENT_SUBPROCESS` (900), and Chromium's processes, under the session or under the
 Chromium the fleet launched, are remapped into the shared-browser band (910 to 960,
