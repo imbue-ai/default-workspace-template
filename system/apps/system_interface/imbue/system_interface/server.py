@@ -640,6 +640,11 @@ def _web_manifest() -> Response:
     return response
 
 
+# The two browser-side modules, which pages of other origins (the e2e stub pages) import from here: exempt from the
+# request guard and served with a CORS header. The page kit is for the shell's own callers alone.
+_CROSS_ORIGIN_MODULE_RULES: Final[frozenset[str]] = frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE})
+
+
 def _serve_shell_file(basename: str) -> Response:
     """Serve one of the browser-side files every app serves (the contract, desktop contracts.md section 7, the
     element context menu, and the page kit) from the shell's own origin.
@@ -651,7 +656,8 @@ def _serve_shell_file(basename: str) -> Response:
     if not file_path.is_file():
         return Response(status=404)
     response = send_file(file_path, mimetype=SHELL_STATIC_CONTENT_TYPE_BY_NAME[basename])
-    response.headers["Access-Control-Allow-Origin"] = "*"
+    if f"/_static/{basename}" in _CROSS_ORIGIN_MODULE_RULES:
+        response.headers["Access-Control-Allow-Origin"] = "*"
     return response
 
 
@@ -937,11 +943,11 @@ def create_application(state: SystemInterfaceState) -> Flask:
     # static_folder=None disables Flask's default /static route; the shell serves its own
     # static assets explicitly below.
     application = Flask(__name__, static_folder=None)
-    # The two browser-side modules are served to other origins on purpose (a CORS header below). The workspace
+    # The two browser-side modules are served to other origins on purpose (a CORS header). The workspace
     # routes are what the hosted web client's page calls, on the share gateway's word that it is the caller.
     install_request_guard_with_web_client_routes(
         application,
-        exempt_rules=frozenset({APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE}),
+        exempt_rules=_CROSS_ORIGIN_MODULE_RULES,
         web_client_rules=WORKSPACE_ROUTE_RULES,
     )
     attach_state(application, state)

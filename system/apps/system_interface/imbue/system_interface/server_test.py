@@ -270,6 +270,25 @@ def test_a_stub_page_of_another_origin_imports_the_shells_modules(tmp_path: Path
     assert imported.headers["Access-Control-Allow-Origin"] == "*"
 
 
+@pytest.mark.parametrize("basename", ["workspace_theme.js", "workspace_theme.css"])
+def test_the_page_kit_is_served_to_the_shells_own_callers_and_not_to_pages_of_other_origins(
+    tmp_path: Path, basename: str
+) -> None:
+    static_dir = tmp_path / "static"
+    (static_dir / "_static").mkdir(parents=True)
+    (static_dir / "_static" / basename).write_text("/* built */\n")
+    state = build_test_state()
+    state.static_directory = static_dir
+    test_client = create_application(state).test_client()
+
+    fetched = test_client.get(f"/_static/{basename}")
+    imported = test_client.get(f"/_static/{basename}", headers=CROSS_SITE_FETCH_HEADERS)
+
+    assert fetched.status_code == 200
+    assert "Access-Control-Allow-Origin" not in fetched.headers
+    assert imported.status_code == 403
+
+
 def test_a_preview_shells_page_says_so_and_carries_no_staleness_banner(tmp_path: Path) -> None:
     static_dir = tmp_path / "static"
     static_dir.mkdir()
