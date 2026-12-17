@@ -28,6 +28,8 @@ from werkzeug.serving import run_simple
 
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
+from app_manifest.failure_pages import WORKSPACE_FRONTEND_BUILD
+from app_manifest.failure_pages import not_built_page_response
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
 from imbue.app_sdk.api_schema import RouteModels
 from imbue.app_sdk.api_schema import RouteTable
@@ -60,17 +62,11 @@ SHELL_STATIC_MODULES_DIR: Final[Path] = Path("system/apps/system_interface/imbue
 PAGE_KIT_FILES: Final[dict[str, str]] = {
     "workspace_theme.js": "text/javascript",
     "workspace_theme.css": "text/css",
-    # The app contract module, whose mountFailureState the sample draws the failure state with.
+    # The app contract module, whose mountFailureState the sample and the not-built page draw the failure state with.
     "app_contract.js": "text/javascript",
 }
 
 HTTP_NOT_FOUND: Final[int] = 404
-
-_NOT_BUILT_PAGE: Final[str] = (
-    '<!doctype html><html><head><meta charset="utf-8"><title>Style Guide</title></head>'
-    "<body><p>The Style Guide has not been built yet (run <code>npm run build</code> in <code>system/</code>).</p>"
-    "</body></html>"
-)
 
 ROUTE_TABLE: RouteTable = {
     ("GET", "/"): SchemalessRoute(reason="the style guide page"),
@@ -100,7 +96,7 @@ def create_app(static_directory: Path, shell_static_directory: Path = SHELL_STAT
         """The style guide page."""
         document = static_directory / PAGE_DOCUMENT_FILENAME
         if not document.is_file():
-            return Response(_NOT_BUILT_PAGE, mimetype="text/html", headers={"Cache-Control": "no-store"})
+            return not_built_page_response(APP_DISPLAY_NAME, WORKSPACE_FRONTEND_BUILD, HEALTH_PATH)
         return Response(
             document.read_text(encoding="utf-8"), mimetype="text/html", headers={"Cache-Control": "no-store"}
         )
