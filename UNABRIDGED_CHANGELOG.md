@@ -4,6 +4,34 @@ Full, unedited changelog entries consolidated nightly from the individual files 
 
 For a concise summary, see [CHANGELOG.md](CHANGELOG.md).
 
+## 2026-12-16
+
+### .agents
+
+`use-ai-integration` says a `complete()` on a Claude sign-in loads no MCP server, the claude.ai connectors of a plan sign-in included.
+
+### system
+
+The antigravity transcript schema notes record agy's issue and finish timestamps (`finished_generating_at`, `completed_at`) and what each means.
+
+### system/apps/chat
+
+Antigravity chat events carry the time of what they report, to the microsecond: a reply or error when agy finished it, a tool call when agy issued it, a tool result when it finished, and a user message when agy recorded it. A reply's step opens when its model request goes out, often seconds before the reply exists.
+
+The chat app's one-shot calls on a Claude account (chat names, suggestion sets) load no MCP server, so the connectors of a claude.ai sign-in stay out of them.
+
+The first run's provider page ("Your cloud computer. Any AI, anytime.") stands on Imbue Studio's new first-run ground, a warm off-white (`#faf8f2`) in place of the cream (`#fff8e9`), so it still matches the title bar Studio wears over it. The dialogs it opens fade the page into the same colour.
+
+### system/apps/getting_started
+
+Showcase's Margin, Reel Maker and Dither entries say what their repositories publish (Reel Maker one app, Margin and Dither a whole workspace), so the getting-started frontend type-checks and builds again; without it the workspace image build failed.
+
+Showcase presents three more apps after Orchard: Margin, Rose's back office for freelancers that turns tracked hours into invoices; Reel Maker, Bowei's guided way to turn an app into a short vertical reel; and Dither, Rose's dot-drawing canvas for iPad and Apple Pencil, whose "Connects to" names both. Their media live in the onboarding media bucket under `showcase/apps/15-margin/`, `16-reel-maker/` and `17-dither/`. Orchard is credited to Ming and Zenbox to Preston.
+
+### system/libs/ai_integration
+
+`complete()` on a Claude sign-in loads no MCP server: `--tools ""` removes only claude's built-in tools, and a claude.ai sign-in also brings the account's connectors (mail, drive, calendar) as tools a headless run could call.
+
 ## 2026-12-15
 
 ### .agents

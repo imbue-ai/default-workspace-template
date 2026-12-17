@@ -1,1 +1,0 @@
-Showcase's Margin, Reel Maker and Dither entries say what their repositories publish (Reel Maker one app, Margin and Dither a whole workspace), so the getting-started frontend type-checks and builds again; without it the workspace image build failed.
