@@ -72,10 +72,12 @@ def classify_error_notice(raw: dict[str, Any], text: str) -> ErrorNotice:
         api_error=raw_api_error if isinstance(raw_api_error, str) else None,
         text=text,
     )
-    if kind is AIFailureKind.AUTH:
-        return ErrorNotice(is_auth_error=True)
-    if kind is AIFailureKind.USAGE_LIMIT:
-        return ErrorNotice(is_api_error=True, api_error_kind=kind, limit_resets_at=_limit_resets_at(raw))
-    if kind is None and raw.get("isApiErrorMessage") is not True:
-        return _NO_ERROR
-    return ErrorNotice(is_api_error=True, api_error_kind=kind)
+    match kind:
+        case AIFailureKind.AUTH:
+            return ErrorNotice(is_auth_error=True)
+        case AIFailureKind.USAGE_LIMIT:
+            return ErrorNotice(is_api_error=True, api_error_kind=kind, limit_resets_at=_limit_resets_at(raw))
+        case None if raw.get("isApiErrorMessage") is not True:
+            return _NO_ERROR
+        case _:
+            return ErrorNotice(is_api_error=True, api_error_kind=kind)
