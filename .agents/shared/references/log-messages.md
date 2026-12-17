@@ -1,9 +1,9 @@
 # Writing log messages
 
-What a workspace program writes to its output (an app, a service, a routine's
-command) is read by people and by the workspace's error scan: the
-`check-app-errors` skill, and the Caretaker's nightly check, which flags a
-routine whose successful runs keep logging failures. The scan judges each line
+What an app, a service or a routine's command writes to its output is read by
+people and by the workspace's error scan: the `check-app-errors` skill, and
+the Caretaker's nightly check, which flags a routine whose successful runs
+keep logging failures. The scan judges each line
 by its wording alone. Word every line so that it says what happened and the
 scan reads it the same way: a line that only looks like a failure sends an
 agent to repair something that works, and a failure worded as anything else is
@@ -14,7 +14,7 @@ never seen.
 - **A hard error** is a traceback, a logger's `ERROR`, `CRITICAL` or `FATAL`
   level, or a message that leads with `error:` (`error: gmail token expired`).
   Say what failed and why on the one line.
-- **A failure the program carries on past** (it keeps its last good copy,
+- **A failure the code carries on past** (it keeps its last good copy,
   skips one item) is a line with a failure word in it:
   `fetch failed: connection refused; keeping last copy`. Words the scan reads
   this way include `failed`, `failure`, `refused`, `timed out`,
