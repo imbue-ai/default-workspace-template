@@ -190,7 +190,8 @@ own files are a small part of what is used, the disk is shared with whatever
 else the machine holds (a workspace in a container on the user's computer):
 say so, instead of suggesting they free their own files. Give the space left
 in GB and the level, and say they can change the level, or turn the warning
-off, with "Resource gauge..." on the resource gauge's menu in the taskbar.
+off, by right-clicking the resource gauge in the taskbar and choosing
+"Resource gauge settings...".
 **Delete nothing**, however safe it looks. Record it as `failed`: it
 is the user's to decide, and the check tells you again when the disk gets
 critically short of space.

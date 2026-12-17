@@ -54,5 +54,5 @@ telling them about it. Before you reply:
 
 Then reply in a sentence or two: you will leave it be, and you will tell them
 if it gets worse. For the disk, also say the level you warn at and that they
-can change it with "Resource gauge..." on the resource gauge's menu in the
-taskbar.
+can change it by right-clicking the resource gauge in the taskbar and choosing
+"Resource gauge settings...".
