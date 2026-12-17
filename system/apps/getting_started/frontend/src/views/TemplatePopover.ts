@@ -19,7 +19,7 @@ import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp } from "./showcaseApps";
 import { isPublished, mediaUrl } from "./showcaseApps";
 import type { TemplateRequirement } from "./TemplateDetail";
-import { adoptTemplateUrlMessage } from "./TemplateDetail";
+import { addToWorkspaceMessage } from "./TemplateDetail";
 import { ShowcaseDemo, ShowcasePicture } from "./ShowcaseMedia";
 import { DEMO_PLACEHOLDER_LABEL, tagChips } from "./TemplateShowcase";
 
@@ -159,7 +159,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
           "hover:bg-primary-hover focus-ring-gap",
         onclick: () => {
           attrs.onAction("template_adopted", app.slug);
-          attrs.onStartWithText(adoptTemplateUrlMessage(app.repositoryUrl));
+          attrs.onStartWithText(addToWorkspaceMessage(app));
         },
       },
       ADD_TO_WORKSPACE_LABEL,

@@ -6,6 +6,42 @@ For the full, unedited changelog entries, see [UNABRIDGED_CHANGELOG.md](UNABRIDG
 
 ## [Unreleased]
 
+### Added
+
+- Added: Showcase presents three more apps after Orchard: Margin (invoices from tracked hours), Reel Maker (turns an app into a short vertical reel) and Dither (dot-drawing canvas for iPad and Apple Pencil).
+
+### Changed
+
+- Changed: `complete()` on a Claude sign-in loads no MCP server, so a claude.ai plan's connectors (mail, drive, calendar) stay out of headless runs; the chat app's one-shot calls (chat names, suggestion sets) run the same way, and `use-ai-integration` says so.
+- Changed: Antigravity chat events carry agy's own timestamps, to the microsecond: a reply or error when agy finished it, a tool call when issued, a tool result when finished.
+- Changed: The first-run provider page's background is Imbue Studio's new first-run warm off-white (`#faf8f2`, was `#fff8e9`), matching Studio's title bar.
+
+## [minds-v0.12.0] - 2026-12-16
+
+The workspace side of Imbue Studio 0.12.0. An app that uses more graphics memory than the browser allows no longer makes the rest of the workspace flicker or go blank, the chat app no longer grows in memory with every agent listing and message, and a suggestion picked while dictating is sent. Showcase installs an entry published as an app with `/install-app`, a workspace's update still fetches the public template and mngr when its GitHub connection has expired, and one-shot completions on a ChatGPT plan run with no tools.
+
+### Added
+
+- Added: `update_self.py fetch-upstream` adds a missing `upstream` remote, completes a shallow clone and fetches the tags, forced; update-self's Steps 2 and 3a and the worker's Step 1 fetch with it and stop on a failed fetch, which `version-ceiling.md` lists among the faults that end a pass `STUCK`.
+
+### Changed
+
+- Changed: mngr is pinned to its `minds-v0.12.0` release, the one the 0.12.0 desktop app ships.
+- Changed: Showcase's "Add to my workspace" starts the chat with `/install-app <repository>` for an entry published as an app (Apartment Hunt, Talk to Write, Contract Tracker); entries published as templates still start with `/use-template <repository>`.
+- Changed: `install-app` and `use-template` first check which files are at the root of a GitHub repository they were given, and quietly switch to the other skill when the link is the other kind, before asking the user to trust the source; a private repository the check cannot read switches the same way once it is downloaded.
+- Changed: `complete()` on a ChatGPT plan is tool-less: `codex exec` runs with its shell, file edits, images, web search and the ChatGPT account's connectors and plugins switched off, and `system` replaces codex's own instructions; the call fails if a codex release no longer knows one of the switches. The chat app's own one-shot calls on a Codex account (chat names, suggestion sets) run the same way.
+- Changed: `use-ai-integration` describes `complete()` on a ChatGPT plan as tool-less and no longer sends untrusted text away from a ChatGPT or Google sign-in; for a Google sign-in it names what agy refuses and the one tool it keeps (its own web search).
+- Changed: The shell sends `Origin-Agent-Cluster: ?1` on every response, and so does every response on the shell's origin over a share, the gateway's own loading page and refusals included, so a Chromium browser draws the desktop (taskbar, window frames, avatar) in a process of its own and each app's page gets a graphics memory budget of its own.
+- Changed: The app_install, publish-template and system_interface test suites run git without the global or system git config, allow the dev-repository and publishing end-to-end tests 60 seconds, and wait for the fullscreen strip's controls and the size menu before clicking, so they pass in a busy workspace with GitHub sync on.
+
+### Fixed
+
+- Fixed: An app that uses more graphics memory than the browser allows no longer makes the rest of the workspace flicker or go blank: the damage stays inside that app's own window.
+- Fixed: The chat app no longer grows by one mngr context for every agent listing, message send, key press and agent start (1.5 GiB after four days in a workspace whose own app polled `GET /api/agents` every ten seconds); every call now closes its context's provider instances when it ends.
+- Fixed: A suggestion picked while the microphone is in use is now sent: it ends the dictation as a press of Send does, and goes out after the words heard so far, on a line of its own.
+- Fixed: update-self and `system/scripts/fetch_mngr_assets.sh` fetch public GitHub repositories past a latchkey gateway that refuses them. With GitHub sync on, an expired or revoked GitHub connection made the gateway refuse even the public template and the public mngr pin, and the apply rolled back; a fetch, install or sync whose failure names the gateway now runs once more without the gateway's git config entries, and when that fails too the error says to reconnect GitHub in the workspace's Permissions tab.
+- Fixed: `app-install link`, `install` and `update` work in a workspace whose filesystem reports other file timestamps than git recorded for a fresh checkout: they refresh the git index before running `git subtree`, which otherwise refused every such checkout with "working tree has modifications".
+
 ## [minds-v0.11.9] - 2026-12-16
 
 The workspace side of Imbue Studio 0.11.9. A new workspace's welcome offers describing what you want to make, seeing what others have made, or learning about Studio, and the show-around tour is redesigned as nine cards in speech bubbles, run from the onboarding checklist, which now opens once the agent has worked for a while. Chat suggestions are a numbered list above the composer. App pages can ask Imbue Studio in a browser for the microphone, so dictation works there once you allow it. On a phone, the workspace's avatar toggles the chat, and Studio's title bar gets out of the way while an app fills the screen. A failed turn's card moves the chat to another provider as soon as an account is picked. Applying an update builds its frontend bundles ahead of time, so it is no longer rolled back when memory runs low, and an idle workspace uses less CPU. The Datalib app works in a workspace shared under `imbue.space`, and the `datalib` skill installs Datalib 0.63.0.

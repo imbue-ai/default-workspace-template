@@ -49,13 +49,14 @@ export function catalogAppRecord(name: string, overrides: Partial<CatalogApp> = 
   };
 }
 
-/** A published Showcase app titled after its slug, by "someone", with a one-line summary. */
+/** A Showcase entry published as a template, titled after its slug, by "someone", with a one-line summary. */
 export function showcaseAppRecord(slug: string, overrides: Partial<ShowcaseApp> = {}): ShowcaseApp {
   return {
     slug,
     title: capitalized(slug),
     author: "someone",
     repositoryUrl: `https://github.com/someone/${slug}`,
+    kind: "template",
     summary: `What ${slug} does.`,
     description: "",
     bullets: [],
