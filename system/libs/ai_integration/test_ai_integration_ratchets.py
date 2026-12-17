@@ -80,7 +80,7 @@ def test_prevent_asyncio_import() -> None:
 
 
 def test_prevent_dataclasses_import() -> None:
-    rc.check_dataclasses_import(_DIR, snapshot(2))
+    rc.check_dataclasses_import(_DIR, snapshot(1))
 
 
 def test_no_type_errors() -> None:

@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Final
 
+from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.data_types import AIEffort, AIUsage
@@ -15,6 +16,12 @@ from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.grok.failures import classify_grok_failure
 from ai_integration.harnesses.process import run_in_own_process_group
+from ai_integration.harnesses.runner import (
+    HarnessAnswer,
+    HarnessCompletion,
+    HarnessRunner,
+    HarnessTask,
+)
 
 # The sign-in of an account folder, which grok reads and refreshes in place through GROK_AUTH_PATH
 GROK_AUTH_FILENAME: Final = "auth.json"
@@ -343,3 +350,41 @@ def grok_run_task(
         working_dir=working_dir,
         timeout_seconds=timeout_seconds,
     )
+
+
+def _answer(outcome: GrokRunOutcome, effort: AIEffort | None) -> HarnessAnswer:
+    return HarnessAnswer(
+        text=outcome.text,
+        usage=outcome.usage,
+        cost_usd=None,
+        model=outcome.model,
+        effort=effort,
+        raw=outcome.envelope,
+    )
+
+
+class GrokRunner(FrozenModel, HarnessRunner):
+    """``grok -p`` on an account folder's sign-in, from a temporary home holding a copy of its config."""
+
+    def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        outcome = grok_complete(
+            completion.prompt,
+            system=completion.system,
+            model=completion.model,
+            account_dir=completion.account_dir,
+            timeout_seconds=completion.timeout_seconds,
+            effort=completion.effort,
+        )
+        return _answer(outcome, completion.effort)
+
+    def run_task(self, task: HarnessTask) -> HarnessAnswer:
+        outcome = grok_run_task(
+            task.prompt,
+            instructions=task.instructions,
+            model=task.model,
+            account_dir=task.account_dir,
+            working_dir=task.working_dir,
+            timeout_seconds=task.timeout_seconds,
+            effort=task.effort,
+        )
+        return _answer(outcome, task.effort)

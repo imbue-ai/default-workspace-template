@@ -52,13 +52,15 @@ than silently returning empty text.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
 import tempfile
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Generator, Mapping, Sequence
+from dataclasses import asdict, dataclass
 
+from imbue.imbue_common.frozen_model import FrozenModel
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.account_index import (
@@ -67,9 +69,17 @@ from ai_integration.account_index import (
     find_accounts_root,
     read_account_index,
 )
-from ai_integration.data_types import AIEffort, AIFailureKind
+from ai_integration.data_types import AIEffort, AIFailureKind, AIUsage
+from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.claude.failures import classify_claude_failure
 from ai_integration.harnesses.process import run_in_own_process_group
+from ai_integration.harnesses.runner import (
+    HarnessAnswer,
+    HarnessCompletion,
+    HarnessRunner,
+    HarnessTask,
+)
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 # AIEffort.OFF is thinking turned off, at the lowest --effort
@@ -388,7 +398,8 @@ def _task_argv(
     *,
     system: str | None,
     append_system: str | None,
-    model: str,
+    # None for the account's default model
+    model: str | None,
     permission_mode: str | None,
     extra_flags: Sequence[str] = (),
     effort: AIEffort | None = None,
@@ -684,7 +695,8 @@ def claude_p_task(
     *,
     system: str | None = None,
     append_system: str | None = None,
-    model: str = _DEFAULT_MODEL,
+    # None for the account's default model
+    model: str | None = _DEFAULT_MODEL,
     permission_mode: str | None = "bypassPermissions",
     strip_mngr_agent_vars: bool = False,
     # the account folder claude runs on; None for $CLAUDE_CONFIG_DIR, else the default account
@@ -742,3 +754,70 @@ def claude_p_task(
             timeout_seconds=timeout_seconds,
             input_text=placed.stdin_text,
         )
+
+
+@contextlib.contextmanager
+def _claude_failures_as_ai_errors() -> Generator[None, None, None]:
+    try:
+        yield
+    except ClaudeCLITimeoutError as e:
+        raise ProviderTimeoutError(str(e)) from e
+    except ClaudeCLIError as e:
+        raise provider_call_error(str(e), e.kind) from e
+    except OSError as e:
+        raise ProviderCallError(f"could not start claude: {e}") from e
+
+
+def _answer(result: ClaudeResult, effort: AIEffort | None) -> HarnessAnswer:
+    return HarnessAnswer(
+        text=result.text,
+        usage=AIUsage(**asdict(result.usage)),
+        cost_usd=result.cost_usd,
+        model=None,
+        effort=effort,
+        raw=result.raw,
+    )
+
+
+class ClaudeRunner(FrozenModel, HarnessRunner):
+    """``claude -p`` on an account folder, with the prompt on stdin and the system prompt in a file."""
+
+    api_credentials: WorkspaceAICredentials | None = Field(
+        default=None,
+        description="An API key, and its base URL, a task authenticates with over the account's own settings; "
+        "a runner holding one runs no completion",
+    )
+
+    def complete(self, completion: HarnessCompletion) -> HarnessAnswer:
+        if self.api_credentials is not None:
+            raise ProviderCallError(
+                "claude -p completes only on the account's own settings; a completion on an Anthropic API key goes through the Anthropic API"
+            )
+        with _claude_failures_as_ai_errors():
+            result = claude_p_completion(
+                completion.prompt,
+                system=completion.system,
+                model=completion.model,
+                strip_mngr_agent_vars=True,
+                account_dir=str(completion.account_dir),
+                timeout_seconds=completion.timeout_seconds,
+                is_prompt_text_outside_argv=True,
+                effort=completion.effort,
+            )
+        return _answer(result, completion.effort)
+
+    def run_task(self, task: HarnessTask) -> HarnessAnswer:
+        with _claude_failures_as_ai_errors():
+            result = claude_p_task(
+                task.prompt,
+                append_system=task.instructions,
+                model=task.model,
+                strip_mngr_agent_vars=True,
+                account_dir=str(task.account_dir),
+                api_credentials=self.api_credentials,
+                cwd=str(task.working_dir),
+                timeout_seconds=task.timeout_seconds,
+                is_prompt_text_outside_argv=True,
+                effort=task.effort,
+            )
+        return _answer(result, task.effort)
