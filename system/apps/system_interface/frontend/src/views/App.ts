@@ -1875,8 +1875,12 @@ export function App(): m.Component<AppAttrs> {
       const focused = activeFocusedWindowId(state);
       const isLauncherOpen = current.isLauncherOpen();
       const launcher = launcherMenu(current);
-      // A pinned entry answers the same way in the bar and afloat.
-      const onEntryClick = (windowId: string): void => current.toggleTaskbarEntry(windowId);
+      // A pinned entry answers the same way in the bar and afloat. A press from the keyboard has no press start,
+      // so the click itself ends the avatar's visit.
+      const onEntryClick = (windowId: string): void => {
+        vnode.attrs.visit.interrupt();
+        current.toggleTaskbarEntry(windowId);
+      };
       const onEntryContextMenu = (windowId: string, x: number, y: number, target: Element): void => {
         openMenuAt(
           { kind: "entry", windowId, referenceRows: referenceRowsFor(current, target, x, y) },
