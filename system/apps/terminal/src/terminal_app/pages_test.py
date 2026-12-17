@@ -289,7 +289,9 @@ def test_a_window_closed_post_of_another_shape_is_refused_and_brings_no_sweep(
 def test_the_app_contract_module_is_served_from_the_terminals_own_origin(
     pages_client: FlaskClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with serving_shell_files({"/_static/app_contract.js": TEST_APP_CONTRACT_SOURCE.encode()}) as shell_url:
+    with serving_shell_files(
+        {"/_static/app_contract.js": TEST_APP_CONTRACT_SOURCE.encode()}
+    ) as shell_url:
         monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_url)
         response = pages_client.get("/_static/app_contract.js")
 
