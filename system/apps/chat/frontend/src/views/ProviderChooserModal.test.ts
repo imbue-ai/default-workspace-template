@@ -71,6 +71,7 @@ import {
   openSignInTab,
   prepareReauthTab,
 } from "./ProviderChooserModal";
+import { framePageInShell } from "../shellConnectionFixture";
 import {
   ACCOUNT_FAILING_NOTE,
   ACCOUNT_NEUTRAL_NOTE,
@@ -102,6 +103,7 @@ function lane(overrides: Partial<Lane> = {}): Lane {
         label: "Claude subscription",
         description: "Sign in with your Claude account.",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "url_then_code",
         is_primary: true,
@@ -122,6 +124,7 @@ const PI_KEY_LANE = lane({
       label: "Paste a key",
       description: "Pick the provider, then paste its key.",
       signup_url: "",
+      key_hint: "",
       note: "",
       shape: "paste",
       is_primary: true,
@@ -148,9 +151,26 @@ function account(id: string, laneId: string, label: string): ProviderAccount {
   };
 }
 
+/** Let the chooser's pending promises and the timers they schedule run. */
+async function settled(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** Render the chooser, click the row of ``laneId``, and return the element it is drawn into once it has settled. */
+async function clickLane(laneId: string): Promise<HTMLElement> {
+  const root = document.createElement("div");
+  const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+  draw();
+  (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
+  await settled();
+  draw();
+  return root;
+}
+
 beforeEach(() => {
   closeProviderChooser();
-  startFlow.mockClear();
+  startFlow.mockReset();
+  startFlow.mockResolvedValue(true);
   abortFlow.mockClear();
   requestLanes.mockClear();
   requestProviderRelay.mockReset();
@@ -350,11 +370,7 @@ describe("the provider chooser", () => {
 });
 
 describe("a provider list that cannot be loaded", () => {
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  it("offers Try again under the hook the e2e runner presses, and loads the list again", async () => {
+  it("draws the shared in-page failure state, whose Try again loads the list again", async () => {
     state.loaded = false;
     loadLanesAndAccountsWithRetry.mockRejectedValueOnce(new Error("Service Unavailable"));
     const root = document.createElement("div");
@@ -363,8 +379,10 @@ describe("a provider list that cannot be loaded", () => {
     await settled();
     draw();
 
-    const retry = root.querySelector("[data-e2e=retry-providers]");
-    expect(root.textContent).toContain("Could not load providers");
+    const retry = root.querySelector(".provider-load-failed .failure-state-action");
+    expect(root.querySelector(".provider-load-failed .failure-state-message")?.textContent).toBe(
+      "Couldn't load the list of providers.",
+    );
     expect(retry?.textContent).toBe("Try again");
 
     state.loaded = true;
@@ -373,7 +391,7 @@ describe("a provider list that cannot be loaded", () => {
     draw();
 
     expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
-    expect(root.querySelector("[data-e2e=retry-providers]")).toBeNull();
+    expect(root.querySelector(".provider-load-failed")).toBeNull();
     expect(root.querySelector("[data-e2e=lane-anthropic]")).not.toBeNull();
   });
 });
@@ -502,6 +520,7 @@ describe("a sign-in finished in the browser", () => {
         label: "Use your ChatGPT plan (runs on Codex)",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "browser",
         is_primary: true,
@@ -511,6 +530,7 @@ describe("a sign-in finished in the browser", () => {
         label: "ChatGPT with a code",
         description: "",
         signup_url: "",
+        key_hint: "",
         note: "",
         shape: "code_then_wait",
         is_primary: false,
@@ -528,26 +548,13 @@ describe("a sign-in finished in the browser", () => {
           label: "Use an API key",
           description: "",
           signup_url: "",
+          key_hint: "",
           note: "",
           shape: "paste",
           is_primary: false,
         },
       ],
     });
-  }
-
-  async function settled(): Promise<void> {
-    for (let index = 0; index < 5; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
-  }
-
-  async function clickLane(laneId: string): Promise<HTMLElement> {
-    const root = document.createElement("div");
-    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
-    draw();
-    (root.querySelector(`[data-e2e="lane-${laneId}"]`) as HTMLElement).click();
-    await settled();
-    draw();
-    return root;
   }
 
   function startedFlow(shape: string, relayUrl: string | null): unknown {
@@ -1080,6 +1087,7 @@ describe("a sign-in finished in the browser", () => {
             label: "Continue with Cursor",
             description: "",
             signup_url: "",
+            key_hint: "",
             note: "",
             shape: "url_then_wait",
             is_primary: true,
@@ -1229,5 +1237,240 @@ describe("a sign-in finished in the browser", () => {
     [...root.querySelectorAll("button")].find((b) => b.textContent === "Sign in again")!.click();
 
     expect(startFlow).toHaveBeenCalledExactlyOnceWith("anthropic", "api_key", "a1");
+  });
+});
+
+describe("the key field", () => {
+  /** A lane signed in to by pasting a key alone, whose method describes the key with ``keyHint``. */
+  function keyLane(keyHint: string): Lane {
+    return lane({
+      id: "google",
+      provider_name: "Gemini",
+      harness: "antigravity",
+      methods: [
+        {
+          id: "api_key",
+          label: "Use an API key",
+          description: "",
+          signup_url: "",
+          key_hint: keyHint,
+          note: "",
+          shape: "paste",
+          is_primary: true,
+        },
+      ],
+    });
+  }
+
+  async function keyFieldPlaceholder(chosen: Lane): Promise<string | null> {
+    state.lanes = [chosen];
+    const root = await clickLane(chosen.id);
+    return (root.querySelector('[data-e2e="api-key-input"]') as HTMLInputElement).getAttribute("placeholder");
+  }
+
+  it("shows what the method says a key looks like", async () => {
+    expect(await keyFieldPlaceholder(keyLane("AIza..."))).toBe("AIza...");
+  });
+
+  it("asks for a key in words when the method says nothing about its shape", async () => {
+    expect(await keyFieldPlaceholder(keyLane(""))).toBe("Paste your key");
+  });
+
+  it("shows the hint of the key provider a lane names over its method's", async () => {
+    const onlyGroq = { ...PI_KEY_LANE, key_providers: [PI_KEY_LANE.key_providers[0]] };
+    expect(await keyFieldPlaceholder(onlyGroq)).toBe("gsk-...");
+  });
+
+  it("asks for a key in words until a provider is picked on a lane with several", async () => {
+    expect(await keyFieldPlaceholder(PI_KEY_LANE)).toBe("Paste your key");
+  });
+});
+
+describe("a failure on the chooser's screens", () => {
+  async function mounted(): Promise<{ root: HTMLElement; draw: () => void }> {
+    const root = document.createElement("div");
+    const draw = (): void => m.render(root, m(ProviderChooserModal as never, { onDismiss: () => undefined }));
+    draw();
+    await settled();
+    draw();
+    return { root, draw };
+  }
+
+  /** What mithril rejects with for a non-2xx answer. */
+  function rejection(code: number, response: unknown, message = "null"): Error {
+    return Object.assign(new Error(message), { code, response });
+  }
+
+  /** The part of a failure screen that scrolls: the body holding its status. */
+  function scrollingBodyOf(root: HTMLElement): Element {
+    const body = root.querySelector("[data-e2e='status-error']")?.closest(".overflow-y-auto") ?? null;
+    expect(body).not.toBeNull();
+    return body!;
+  }
+
+  it("says the providers couldn't be loaded, with the status behind See details", async () => {
+    state.loaded = false;
+    loadLanesAndAccountsWithRetry.mockRejectedValue(rejection(500, null));
+    const shell = framePageInShell(true);
+
+    const { root } = await mounted();
+
+    expect(root.textContent).toContain("Couldn't load the list of providers.");
+    expect(root.querySelector(".see-details-text")?.textContent).toBe("HTTP 500");
+    (root.querySelector(".report-bug") as HTMLElement).click();
+    expect(shell.posted("shell:report-bug")).toEqual([
+      {
+        type: "shell:report-bug",
+        message: "Couldn't load the list of providers.",
+        details: "HTTP 500",
+      },
+    ]);
+    shell.release();
+  });
+
+  it("offers Try again and Report a bug for a failed load whose providers were already listed", async () => {
+    state.loaded = true;
+    loadLanesAndAccountsWithRetry.mockRejectedValueOnce(rejection(500, { detail: "Internal server error: boom" }));
+    const shell = framePageInShell(true);
+
+    const { root, draw } = await mounted();
+
+    expect(root.textContent).toContain("Couldn't load the list of providers.");
+    expect(root.querySelector(".see-details-text")?.textContent).toContain("Internal server error: boom");
+    (root.querySelector(".report-bug") as HTMLElement).click();
+    expect(shell.posted("shell:report-bug")).toHaveLength(1);
+    (root.querySelector(".provider-load-failed .failure-state-action") as HTMLButtonElement).click();
+    await settled();
+    draw();
+    expect(loadLanesAndAccountsWithRetry).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Couldn't load the list of providers");
+    shell.release();
+  });
+
+  it("keeps a failure screen's buttons out of the scrolling body, so opening See details cannot push them away", async () => {
+    startFlow.mockRejectedValue(rejection(500, { detail: "a long reason" }));
+    const { root, draw } = await mounted();
+
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    const tryAgain = [...root.querySelectorAll("button")].find((button) => button.textContent === "Try again");
+    expect(tryAgain).toBeDefined();
+    expect(scrollingBodyOf(root).contains(tryAgain!)).toBe(false);
+  });
+
+  it("says the workspace didn't answer when the provider list got a gateway answer", async () => {
+    state.loaded = false;
+    loadLanesAndAccountsWithRetry.mockRejectedValue(rejection(502, null, "Bad Gateway"));
+
+    const { root } = await mounted();
+
+    expect(root.textContent).toContain("The workspace didn't answer.");
+    expect(root.textContent).not.toContain("Report a bug");
+  });
+
+  it("shows the server's sentence for a sign-in that could not start, with its reason behind See details", async () => {
+    startFlow.mockRejectedValue(
+      rejection(400, {
+        detail: "Timed out waiting for the sign-in details.",
+        user_facing_message: "Imbue Studio couldn't start the sign-in.",
+      }),
+    );
+    const shell = framePageInShell(true);
+    const { root, draw } = await mounted();
+
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    expect(root.textContent).toContain("That didn't work");
+    expect(root.textContent).toContain("Imbue Studio couldn't start the sign-in.");
+    expect(root.textContent).toContain("Report a bug");
+    expect(root.querySelector(".see-details-text")?.textContent).toContain(
+      "Timed out waiting for the sign-in details.",
+    );
+    shell.release();
+  });
+
+  it("offers an agent for a failed sign-in only while an account is signed in, for the agent to run on", async () => {
+    startFlow.mockRejectedValue(
+      rejection(400, {
+        detail: "Timed out waiting for the sign-in details.",
+        user_facing_message: "Imbue Studio couldn't start the sign-in.",
+      }),
+    );
+    const shell = framePageInShell(true);
+    const { root, draw } = await mounted();
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    // Nothing is signed in, so no agent could take the ask.
+    expect(root.querySelector(".ask-agent-to-fix")).toBeNull();
+    expect(root.querySelector(".report-bug")).not.toBeNull();
+
+    state.accounts = [account("a1", "openai", "OpenAI (Codex)")];
+    draw();
+    expect(root.querySelector(".report-bug")).toBeNull();
+    (root.querySelector(".ask-agent-to-fix") as HTMLElement).click();
+    const [ask] = shell.posted("shell:ask-agent");
+    expect(String(ask?.text)).toMatch(
+      /^Imbue Studio showed the user this failure: Imbue Studio couldn't start the sign-in\.\n/,
+    );
+    expect(String(ask?.text)).toContain("Timed out waiting for the sign-in details.");
+    shell.release();
+  });
+
+  it("words a sign-in refused with no reason itself, never as the rejection's own text", async () => {
+    startFlow.mockRejectedValue(rejection(500, null));
+    const { root, draw } = await mounted();
+
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    expect(root.textContent).toContain("The sign-in didn't complete.");
+    expect(root.querySelector("[data-e2e='status-error'] p")?.textContent).not.toBe("null");
+  });
+
+  it("leads a failed sign-in's buttons with Try again, the only primary, then the ask", async () => {
+    startFlow.mockRejectedValue(rejection(500, null));
+    const shell = framePageInShell(true);
+    state.accounts = [account("a1", "openai", "OpenAI (Codex)")];
+    const { root, draw } = await mounted();
+
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    const footer = [...root.querySelectorAll("button")].filter((button) =>
+      ["Try again", "Ask an agent to fix this"].includes(button.textContent ?? ""),
+    );
+    expect(footer.map((button) => [button.textContent, button.getAttribute("data-variant")])).toEqual([
+      ["Try again", "primary"],
+      ["Ask an agent to fix this", "secondary"],
+    ]);
+    shell.release();
+  });
+
+  it("keeps a failed flow's provider words behind See details", async () => {
+    state.flow = {
+      flow_id: "f1",
+      shape: "url_then_code",
+      status: {
+        state: "failed",
+        detail: "Anthropic didn't accept that sign-in. If it fails again, use a different provider.",
+        details: "the callback did not match",
+        account_id: null,
+      },
+    };
+    const { root, draw } = await mounted();
+    (root.querySelector('[data-e2e="lane-anthropic"]') as HTMLElement).click();
+    await settled();
+    draw();
+
+    expect(root.textContent).toContain("Anthropic didn't accept that sign-in.");
+    expect(root.querySelector(".see-details-text")?.textContent).toBe("the callback did not match");
   });
 });

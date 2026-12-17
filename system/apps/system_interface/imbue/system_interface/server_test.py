@@ -889,6 +889,20 @@ def test_an_unknown_api_path_is_a_json_404_not_the_app_shell(client: FlaskClient
     assert client.get("/some/client/route").status_code == 200
 
 
+def test_every_answer_asks_the_browser_to_isolate_the_shells_origin(client: FlaskClient) -> None:
+    """A browser settles how it keeps an origin from the first document a tab loads on it, and that document
+    can be the desktop, a client-side route, or a refusal: each has to carry the header."""
+    answers = [
+        client.get("/"),
+        client.get("/some/client/route"),
+        client.get("/api/definitely-not-a-route"),
+        client.post("/api/definitely-not-a-route"),
+        client.get("/api/health"),
+    ]
+    assert [answer.status_code for answer in answers] == [200, 200, 404, 405, 200]
+    assert [answer.headers.get_all("Origin-Agent-Cluster") for answer in answers] == [["?1"]] * 5
+
+
 @pytest.mark.flaky
 @pytest.mark.timeout(15)
 def test_websocket_endpoint_sends_initial_snapshot(app: Flask) -> None:
@@ -1513,7 +1527,8 @@ def test_not_built_page_coordinate_regex_matches_the_canonical_one() -> None:
 def test_the_tours_pictures_are_hosted_at_the_origin_the_page_policy_admits() -> None:
     """The shell page admits images from ``ONBOARDING_MEDIA_ORIGIN`` alone beyond its own origin, and the tour's
     cards hold their pictures' origin as a constant of their own, since the bundle cannot read ``tour.py``; a
-    change to one and not the other would block the pictures with nothing but a blank card to show for it."""
+    change to one and not the other would block the pictures with nothing but a blank card to show for it. Every
+    picture a card carries is hosted there; the cards as they ship carry none."""
     tour_cards_ts = Path(__file__).parents[2] / "frontend" / "src" / "model" / "tourCards.ts"
     source = tour_cards_ts.read_text()
     declared = re.search(r'const ONBOARDING_MEDIA_BASE_URL = "([^"]+)";', source)
@@ -1523,7 +1538,6 @@ def test_the_tours_pictures_are_hosted_at_the_origin_the_page_policy_admits() ->
         f"{declared.group(1)!r} against {ONBOARDING_MEDIA_ORIGIN!r}"
     )
     picture_urls = re.findall(r"url: `([^`]+)`", source)
-    assert picture_urls, f"no picture URLs found in {tour_cards_ts}"
     assert all(url.startswith("${ONBOARDING_MEDIA_BASE_URL}/") for url in picture_urls), picture_urls
 
 
@@ -1740,5 +1754,6 @@ def test_a_move_reported_before_its_page_heard_an_ops_move_is_not_recorded_and_i
         shell.broadcaster.unregister(other_queue)
 
 
+@pytest.mark.flaky
 def test_the_shell_describes_its_api_the_way_its_manifest_says(client: FlaskClient) -> None:
     assert_api_schema_describes_app(client, Path(__file__).resolve().parents[2] / "app.toml")

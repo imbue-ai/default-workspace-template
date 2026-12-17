@@ -3,6 +3,7 @@ from datetime import timedelta
 from routines.chat_app import HttpChatApp
 from routines.data_types import RecurrenceFailed
 from routines.data_types import RecurrenceRefused
+from routines.data_types import WakeInFlight
 from routines.data_types import WakeOutcome
 from routines.interfaces import ChatAppInterface
 from routines.mock_chat_app_test import RecurrenceCall
@@ -27,7 +28,11 @@ REQUEST_ID = RecurrenceRequestId("run-1")
 
 
 def _wake(
-    chat_app: ChatAppInterface, clock: FakeClock, known_chat_id: str | None, timeout: timedelta = timedelta(hours=1)
+    chat_app: ChatAppInterface,
+    clock: FakeClock,
+    known_chat_id: str | None,
+    timeout: timedelta = timedelta(hours=1),
+    resumed_wake: WakeInFlight | None = None,
 ) -> tuple[WakeOutcome, list[bool], list[str]]:
     blocked: list[bool] = []
     known: list[str] = []
@@ -42,6 +47,9 @@ def _wake(
         clock=clock,
         on_blocked=lambda: blocked.append(True),
         on_chat_known=known.append,
+        on_turn_waited_on=lambda chat_id, opening_event_id: None,
+        resumed_wake=resumed_wake,
+        on_new_turn=lambda: None,
     )
     return outcome, blocked, known
 
@@ -433,3 +441,31 @@ def test_the_summary_is_the_first_real_line_of_the_message_without_its_heading_m
     assert summary_of_message("\n## Done\nThe rest.") == "Done"
     assert summary_of_message("x" * 300) == "x" * 200
     assert summary_of_message(None) == ""
+
+
+def test_a_wake_taking_over_a_turn_the_chat_is_no_longer_at_starts_a_new_recurrence(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    left = WakeInFlight(routine_id=DIGEST, chat_id="agent-1", opening_event_id="agent-1:switch:4")
+    chat_app.recurrence_answers = [started_answer("agent-1", is_chat_created=False)]
+    chat_app.script("agent-1", (ChatStatusWord.STOPPED, ChatStatusWord.WORKING, ChatStatusWord.IDLE), "Done.")
+
+    outcome, _, _ = _wake(chat_app, clock, "agent-1", resumed_wake=left)
+
+    assert outcome.outcome is RunOutcome.SUCCEEDED
+    assert chat_app.calls == [_call("agent-1")]
+
+
+def test_a_wake_taking_over_a_turn_answered_meanwhile_ends_with_that_answer(
+    chat_app: ScriptedChatApp, clock: FakeClock
+) -> None:
+    left = WakeInFlight(routine_id=DIGEST, chat_id="agent-1", opening_event_id="agent-1:switch:4")
+    chat_app.script("agent-1", (ChatStatusWord.IDLE,), "Finished while the update applied.")
+
+    outcome, _, known = _wake(chat_app, clock, "agent-1", resumed_wake=left)
+
+    assert outcome == WakeOutcome(
+        outcome=RunOutcome.SUCCEEDED, summary="Finished while the update applied.", chat_id="agent-1", warnings=()
+    )
+    assert chat_app.calls == []
+    assert known == ["agent-1"]

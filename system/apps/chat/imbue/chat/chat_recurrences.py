@@ -848,7 +848,7 @@ class RecurrenceDeps(ReplacementDeps):
     leave_commit_unfinished: Callable[[RecurringChatKey, RecurrenceStarted], None]
     # Ask for the chat's window again, a step of every recurrence's commit.
     request_window: Callable[[ChatId], None]
-    # Stop the workers the chat's archived agents launched, deepest first; a stop that fails is logged.
+    # Stop the workers the chat's ended recurrences launched, deepest first; a stop that fails is logged.
     stop_workers: Callable[[ChatId], None]
     # Destroy the agents of the chat's recurrences older than the ended ones it keeps; a failure is logged.
     prune: Callable[[ChatId], None]

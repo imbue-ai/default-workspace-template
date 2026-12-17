@@ -515,6 +515,27 @@ describe("saving", () => {
     expect(isLayoutDirty(store.getState())).toBe(false);
   });
 
+  it("reads the layout again when a read taken before its own save is answered after that save", async () => {
+    const store = await startedStore();
+    store.minimizeWindow("win-1");
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    // The shell announces a write of its own (a page's reported path), and this window's read of it reaches the
+    // shell before the save of the gesture below, and is answered after that save is.
+    const answerRead = api.holdLayoutAnswers();
+    socket.deliver().onPlacementsUpdated({ desktopId: "home", clientId: CLIENT, saveId: "save-0000000000000000" });
+    store.restoreWindow("win-1");
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(api.layoutOf("home", CLIENT).placements[0].is_minimized).toBe(false);
+    api.layoutAnswerGate = null;
+    answerRead();
+    await settle();
+    expect(placementOf(store.getState().layout, "win-1").is_minimized).toBe(false);
+    expect(store.getState().layout.updated_at).toBe(api.layoutOf("home", CLIENT).updated_at);
+    expect(isLayoutDirty(store.getState())).toBe(false);
+  });
+
   it("ignores the broadcast of its own save and refetches for anyone else's", async () => {
     const store = await startedStore();
     store.minimizeWindow("win-1");
@@ -1578,11 +1599,50 @@ describe("opening", () => {
   });
 });
 
+describe("the onboarding reports", () => {
+  const STARTED = { kind: "tour_started", trigger: "launcher", cardId: "agent" } as const;
+
+  it("go to the shell under this client, for the owner and for a viewer not yet known", async () => {
+    const store = await startedStore();
+    store.reportOnboardingActivity(STARTED);
+    setOwnIdentityForTesting({ owner: true, user_id: "", email: "", participant: "owner" });
+    store.reportOnboardingActivity({ kind: "tour_card_shown", cardId: "agent", cardIndex: 0, cardCount: 10 });
+
+    expect(api.calls.filter((call) => call.startsWith("reportOnboardingActivity"))).toEqual([
+      `reportOnboardingActivity:${CLIENT}:tour_started`,
+      `reportOnboardingActivity:${CLIENT}:tour_card_shown`,
+    ]);
+  });
+
+  it("are not made by a visitor's page, whose tour is not the owner's onboarding", async () => {
+    const store = await startedStore();
+    setOwnIdentityForTesting({ owner: false, user_id: "user-bob-0001", email: "bob@example.com", participant: "bob" });
+
+    store.reportOnboardingActivity(STARTED);
+
+    expect(api.onboardingActivities).toEqual([]);
+  });
+
+  it("that the shell refuses are a console warning and nothing the person sees", async () => {
+    const store = await startedStore();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    api.refusal = "refused";
+
+    store.reportOnboardingActivity(STARTED);
+    await settle();
+
+    expect(warn).toHaveBeenCalledWith("[si] could not report tour_started", expect.any(Error));
+    expect(store.toasts.current()).toEqual([]);
+    warn.mockRestore();
+  });
+});
+
 describe("windows", () => {
-  it("closes for everyone and drops the placement", async () => {
+  it("closes for everyone, as this client's doing, and drops the placement", async () => {
     const store = await startedStore();
     await store.closeWindow("win-1");
     expect(api.calls).toContain("closeWindow:home:win-1");
+    expect(api.closingClientIds).toEqual([CLIENT]);
     expect(activePlacements(store.getState()).map((placement) => placement.window_id)).toEqual(["win-2"]);
   });
 
@@ -1622,6 +1682,7 @@ describe("windows", () => {
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual([]);
@@ -1641,6 +1702,7 @@ describe("windows", () => {
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
@@ -1658,6 +1720,7 @@ describe("windows", () => {
       requestClose: (id) => void requested.push(id),
       ownsCloseChord: (id) => id === "win-1",
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     await store.closeFocusedWindow();
     expect(requested).toEqual(["win-1"]);
@@ -1705,6 +1768,7 @@ describe("windows", () => {
       requestClose: () => undefined,
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onLayoutOp({ op: "refresh", args: { window: "win-1" }, requester: "" });
     socket.deliver().onLayoutOp({ op: "refresh", args: { app: "docs" }, requester: "" });
@@ -1724,6 +1788,7 @@ describe("windows", () => {
       greetAll: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onAppsUpdated([appRecord("docs", { theming: "on" }), appRecord("notes")]);
     resent.length = 0;
@@ -2934,8 +2999,7 @@ describe("gestures", () => {
   }
 
   it("an internal app's shortcut is not drawn until the app is an ordinary one again", async () => {
-    // A framed UI sketch's app is internal while the sketch is up, and keeps the shortcut it was given when it first
-    // registered.
+    // An internal app keeps a shortcut the desktop already holds, undrawn, until the app is an ordinary one.
     api.apps = [appRecord("docs"), appRecord("notes", { internal: true })];
     const store = await shortcutStore();
     expect(cellsByApp(store)).toEqual({ docs: "0,0" });
@@ -3686,6 +3750,57 @@ describe("a page the shell asks for by a message's type", () => {
     ]);
     expect(store.getState().layout).toEqual(layoutBefore);
     expect(notices()).toEqual([]);
+  });
+
+  it("has the page layer leave the keyboard where it is from before the relay is sent until it settles with the windows shown", async () => {
+    // Docs takes the message at a route of its own, and so shows no window for it.
+    api.apps = [
+      appRecord("docs", { message_handlers: [{ type: SHOW_TYPE, path: "/hook", show: null }] }),
+      SHOWING_APP,
+    ];
+    const store = await startedStore();
+    api.relayDeliveries = [
+      { app: "notes", window_id: "win-2", has_no_desktop_window: false },
+      { app: "docs", window_id: null, has_no_desktop_window: false },
+    ];
+    const relayedWhenAsked: number[] = [];
+    const showingApps: ReadonlySet<string>[] = [];
+    const shows: Promise<readonly string[]>[] = [];
+    store.setPageDriver({
+      reload: () => undefined,
+      reloadApp: () => undefined,
+      resendTheme: () => undefined,
+      broadcastKeybindingsChanged: () => undefined,
+      requestClose: () => undefined,
+      ownsCloseChord: () => false,
+      greetAll: () => undefined,
+      leaveKeyboardWhileShowing: (apps, shown) => {
+        relayedWhenAsked.push(api.relayedMessages.length);
+        showingApps.push(apps);
+        shows.push(shown);
+      },
+    });
+
+    await store.showRegisteredPage(SHOW_TYPE);
+
+    expect(relayedWhenAsked).toEqual([0]);
+    expect(showingApps).toEqual([new Set(["notes"])]);
+    expect(await shows[0]).toEqual(["win-2"]);
+    // A message a page or the chrome sent is somebody asking: it takes the keyboard as any raise does.
+    await store.relayEmbedderMessage({ type: SHOW_TYPE }, "docs");
+    expect(shows).toHaveLength(1);
+  });
+
+  it("has the shell start a stopped app before the page shows, which a message a page or the chrome sent never does", async () => {
+    const store = await storeWithShowingApp();
+
+    await store.relayEmbedderMessage({ type: SHOW_TYPE }, "docs");
+    await store.relayEmbedderMessage({ type: SHOW_TYPE }, null);
+    expect(api.relayedMessages).toHaveLength(2);
+    expect(api.relayedTypesStartingAppFirst).toEqual([]);
+
+    await store.showRegisteredPage(SHOW_TYPE);
+    expect(api.relayedTypesStartingAppFirst).toEqual([SHOW_TYPE]);
   });
 
   it("does nothing when no app registered the type, and from a solo shell", async () => {
@@ -5522,6 +5637,7 @@ describe("the phone layout", () => {
       requestClose: () => undefined,
       ownsCloseChord: () => false,
       greetAll: () => undefined,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onConnected();
     socket.deliver().onConnected();
@@ -5542,6 +5658,7 @@ describe("the phone layout", () => {
       broadcastKeybindingsChanged: () => undefined,
       requestClose: () => undefined,
       ownsCloseChord: () => false,
+      leaveKeyboardWhileShowing: () => undefined,
     });
     socket.deliver().onConnected();
     store.onVisibilityChange(false);

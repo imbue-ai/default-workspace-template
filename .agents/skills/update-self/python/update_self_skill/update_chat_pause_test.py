@@ -29,6 +29,28 @@ from update_self_skill.chat_app_testing import FakeChatAppServer
 _LEAD = "update-to-minds-v0-9-0"
 
 
+def _listed_agent(
+    agent_id: str,
+    *,
+    is_worker: bool = False,
+    lead_agent: str = "",
+    chat_label: str = "",
+) -> update_chat_pause.ListedAgent:
+    """A WAITING chat, or a worker, as the listing reads it: unarchived and outside any recurrence."""
+    return update_chat_pause.ListedAgent(
+        id=agent_id,
+        name=agent_id,
+        state="WAITING",
+        is_primary=False,
+        is_chat=not is_worker,
+        is_worker=is_worker,
+        lead_agent=lead_agent,
+        chat_label=chat_label,
+        is_archived=False,
+        recurrence_id="",
+    )
+
+
 def _main(tmp_path: Path, *args: str) -> int:
     return update_self.main([*args, "--repo-root", str(tmp_path)])
 
@@ -121,6 +143,75 @@ def test_stop_chats_pauses_what_is_busy_and_resume_brings_each_back_with_one_not
     assert _main(tmp_path, "run-status", "resume-chats") == 0
     assert fake_agents.mngr_verbs() == []
     assert fake_agents.notes() == {}
+
+
+def test_the_apply_pauses_the_routines_before_any_chat_and_lets_them_run_again_after_every_chat_is_back(
+    tmp_path: Path, fake_agents: FakeAgents
+) -> None:
+    fake_agents.set_agents(_workspace_agents())
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+    paused = fake_agents.tools_in_order()
+    fake_agents.clear_calls()
+    assert _main(tmp_path, "run-status", "resume-chats") == 0
+    resumed = fake_agents.tools_in_order()
+
+    # Paused first, so a routine's run waiting on its chat stops as paused before the chat stops under it;
+    # resumed last, so that run's next one finds the chat at work again.
+    assert paused[0] == "routines" and paused.count("routines") == 1
+    assert "mngr" in paused[1:]
+    assert resumed[-1] == "routines" and resumed.count("routines") == 1
+    assert fake_agents.routines_calls() == ["resume-after-update"]
+
+
+def test_a_pause_for_memory_leaves_the_routines_running_and_a_resume_with_nothing_to_resume_still_lets_them_run(
+    tmp_path: Path, fake_agents: FakeAgents
+) -> None:
+    fake_agents.set_agents(
+        [chat("agent-lead", _LEAD, "RUNNING"), chat("agent-a", "Chat-A", "WAITING")]
+    )
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats", "--agent", "Chat-A") == 0
+    assert fake_agents.routines_calls() == []
+    fake_agents.clear_calls()
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+    assert _main(tmp_path, "run-status", "resume-chats") == 0
+
+    assert fake_agents.routines_calls() == ["pause-for-update", "resume-after-update"]
+
+
+def test_a_checkout_whose_routines_cannot_pause_leaves_them_running_and_the_pause_goes_on(
+    tmp_path: Path, fake_agents: FakeAgents, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_agents.set_agents(
+        [chat("agent-lead", _LEAD, "RUNNING"), chat("agent-a", "Chat-A", "RUNNING")]
+    )
+    fake_agents.fail(
+        {"routines": {"pause-for-update": update_chat_pause.ROUTINES_USAGE_ERROR_EXIT}}
+    )
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats") == 0
+
+    assert "predate pausing for an update" in capsys.readouterr().out
+    assert fake_agents.states()["Chat-A"] == "STOPPED"
+
+
+def test_routines_that_would_not_pause_are_an_error_and_the_chats_are_paused_all_the_same(
+    tmp_path: Path, fake_agents: FakeAgents, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake_agents.set_agents(
+        [chat("agent-lead", _LEAD, "RUNNING"), chat("agent-a", "Chat-A", "RUNNING")]
+    )
+    fake_agents.fail({"routines": {"pause-for-update": 1}})
+    assert _main(tmp_path, "run-status", "start") == 0
+
+    assert _main(tmp_path, "run-status", "stop-chats") == 1
+
+    assert "could not pause the routines" in capsys.readouterr().err
+    assert fake_agents.states()["Chat-A"] == "STOPPED"
 
 
 def test_a_start_the_lead_records_again_keeps_the_chats_it_has_not_resumed(
@@ -778,23 +869,9 @@ def test_a_waiting_agent_whose_background_command_still_runs_is_paused_with_it(
         update_chat_pause.BackgroundRunner(4242, "agent-idle", "Run the test suite")
     ]
 
-    def listed(agent_id: str, state: str) -> update_chat_pause.ListedAgent:
-        return update_chat_pause.ListedAgent(
-            id=agent_id,
-            name=agent_id,
-            state=state,
-            is_primary=False,
-            is_chat=True,
-            is_worker=False,
-            lead_agent_id="",
-            chat_label="",
-            is_archived=False,
-            recurrence_id="",
-        )
-
     lead = update_chat_pause.LeadIdentity("agent-lead", _LEAD, "agent-lead")
     targets = update_chat_pause.select_pause_targets(
-        [listed("agent-idle", "WAITING"), listed("agent-other", "WAITING")],
+        [_listed_agent("agent-idle"), _listed_agent("agent-other")],
         runners,
         lead,
         [],
@@ -986,3 +1063,61 @@ def test_a_run_record_from_before_the_additions_still_reads(tmp_path: Path) -> N
     assert [(entry.id, entry.is_restarted) for entry in status.stopped_agents] == [
         ("agent-a", False)
     ]
+
+
+def test_a_lead_whose_chat_moved_to_a_new_agent_keeps_its_workers_running() -> None:
+    """A worker names its lead's chat. Once a switch has handed that chat to a new agent, the lead runs as the new
+    agent, and a busy worker naming the chat is still the lead's own, so the pause leaves it alone."""
+
+    worker = _listed_agent("agent-worker", is_worker=True, lead_agent="agent-lead-chat")
+    lead = update_chat_pause.LeadIdentity(
+        "agent-lead-successor", _LEAD, "agent-lead-chat"
+    )
+
+    targets = update_chat_pause.select_pause_targets(
+        [
+            _listed_agent("agent-lead-successor", chat_label="agent-lead-chat"),
+            worker,
+        ],
+        [
+            update_chat_pause.BackgroundRunner(
+                4242, "agent-worker", "Run the test suite"
+            )
+        ],
+        lead,
+        [],
+        None,
+    )
+
+    assert targets == []
+
+
+def test_a_worker_whose_older_label_names_an_earlier_agent_of_the_leads_chat_keeps_running() -> (
+    None
+):
+    """An older launch named the agent it ran from, which may be neither the lead chat's first agent (whose id is the
+    chat's) nor its current one; the worker is still the lead's own."""
+    worker = _listed_agent(
+        "agent-worker", is_worker=True, lead_agent="agent-lead-second"
+    )
+    lead = update_chat_pause.LeadIdentity(
+        "agent-lead-successor", _LEAD, "agent-lead-chat"
+    )
+
+    targets = update_chat_pause.select_pause_targets(
+        [
+            _listed_agent("agent-lead-second", chat_label="agent-lead-chat"),
+            _listed_agent("agent-lead-successor", chat_label="agent-lead-chat"),
+            worker,
+        ],
+        [
+            update_chat_pause.BackgroundRunner(
+                4242, "agent-worker", "Run the test suite"
+            )
+        ],
+        lead,
+        [],
+        None,
+    )
+
+    assert targets == []

@@ -2,7 +2,6 @@
 
 import contextlib
 import dataclasses
-import tempfile
 from collections.abc import Generator, Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -21,7 +20,7 @@ from ai_integration.claude_p import (
 from ai_integration.codex_exec import (
     CODEX_TASK_SANDBOX,
     CodexExecOutcome,
-    CodexSandboxMode,
+    run_codex_completion,
     run_codex_exec,
 )
 from ai_integration.data_types import AIBilling, AIProvider, AIResult, AIUsage
@@ -34,12 +33,14 @@ from ai_integration.errors import (
 from ai_integration.litellm_call import (
     LiteLLMCaller,
     LiteLLMRequest,
+    litellm_api_base,
     litellm_model_name,
 )
 from ai_integration.pi_exec import PiRunOutcome, pi_complete, pi_run_task
 
 DEFAULT_ANTHROPIC_MODEL: Final = "claude-haiku-4-5"
 DEFAULT_OPENAI_API_MODEL: Final = "gpt-5.6-luna"
+DEFAULT_GEMINI_API_MODEL: Final = "gemini-3.8-flash"
 # pi 0.87.1's default model for each provider a pi account can hold, with this library's small Anthropic and OpenAI defaults
 DEFAULT_PI_MODELS: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -82,12 +83,9 @@ def _default_api_model(provider: AIProvider) -> str:
             return DEFAULT_ANTHROPIC_MODEL
         case AIProvider.OPENAI:
             return DEFAULT_OPENAI_API_MODEL
-        case (
-            AIProvider.GOOGLE
-            | AIProvider.OPENCODE_GO
-            | AIProvider.OPENROUTER
-            | AIProvider.API_KEY
-        ):
+        case AIProvider.GOOGLE:
+            return DEFAULT_GEMINI_API_MODEL
+        case AIProvider.OPENCODE_GO | AIProvider.OPENROUTER | AIProvider.API_KEY:
             raise ProviderCallError(f"{provider} has no litellm default model")
         case _ as unreachable:
             assert_never(unreachable)
@@ -126,7 +124,11 @@ def complete_on_account(
             "complete() needs a non-empty system prompt that frames the task."
         )
     match credential.kind:
-        case AICredentialKind.ANTHROPIC_API_KEY | AICredentialKind.OPENAI_API_KEY:
+        case (
+            AICredentialKind.ANTHROPIC_API_KEY
+            | AICredentialKind.OPENAI_API_KEY
+            | AICredentialKind.GOOGLE_API_KEY
+        ):
             if credential.api_key is None:
                 raise ProviderCallError(
                     f"the {credential.kind} credential of {account.label} holds no key"
@@ -138,7 +140,7 @@ def complete_on_account(
                     system=system,
                     prompt=prompt,
                     api_key=credential.api_key,
-                    api_base=credential.api_base,
+                    api_base=litellm_api_base(account.provider, credential.api_base),
                     timeout_seconds=timeout_seconds,
                 )
             )
@@ -168,18 +170,14 @@ def complete_on_account(
                 result, account=account, model=chosen_model, billing=credential.billing
             )
         case AICredentialKind.OPENAI_SIGN_IN:
-            with tempfile.TemporaryDirectory(
-                prefix="codex_exec_completion_"
-            ) as isolated_dir:
-                outcome = run_codex_exec(
-                    f"{system}\n\n{prompt}",
-                    account_dir=account.account_dir,
-                    model=model,
-                    sandbox_mode=CodexSandboxMode.READ_ONLY,
-                    working_dir=Path(isolated_dir),
-                    timeout_seconds=timeout_seconds,
-                    base_url=credential.api_base,
-                )
+            outcome = run_codex_completion(
+                prompt,
+                system=system,
+                account_dir=account.account_dir,
+                model=model,
+                timeout_seconds=timeout_seconds,
+                base_url=credential.api_base,
+            )
             return ai_result_from_codex(
                 outcome, account=account, model=model, billing=credential.billing
             )
@@ -265,12 +263,14 @@ def run_task_on_account(
             return ai_result_from_codex(
                 outcome, account=account, model=model, billing=credential.billing
             )
-        case AICredentialKind.GOOGLE_SIGN_IN:
+        case AICredentialKind.GOOGLE_SIGN_IN | AICredentialKind.GOOGLE_API_KEY:
             agy_outcome = agy_run_task(
                 prompt,
                 instructions=instructions,
                 model=model,
                 account_dir=account.account_dir,
+                gemini_api_key=credential.api_key,
+                gemini_base_url=credential.api_base,
                 working_dir=working_dir,
                 timeout_seconds=timeout_seconds,
             )

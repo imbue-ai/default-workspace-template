@@ -1,4 +1,5 @@
-"""The workspace's type, ABC Diatype, served by every app from its own origin (docs/system/design-system.md).
+"""The workspace's type, ABC Diatype, served by every app from its own origin (docs/system/design-system.md), and
+Caslon Ionic, the brand's display face, for the first run's title.
 
 The files are Imbue's, published at fixed addresses on imbue.com under ``/fonts/``. A page does not load them from
 there itself, so that the type still draws when the workspace is offline and no page asks another origin for
@@ -26,7 +27,7 @@ _ENDPOINT: Final[str] = "workspace_design_font"
 # The route-table entry for ``register_design_fonts_route``'s route, which every app serving it merges into its own.
 FONT_ROUTE_TABLE: Final[RouteTable] = {
     ("GET", f"{FONT_ROUTE_PREFIX}{{name}}"): SchemalessRoute(
-        reason="one of the workspace's Diatype font files, which the shell fetches from imbue.com and keeps"
+        reason="one of the workspace's font files, which the shell fetches from imbue.com and keeps"
     ),
 }
 
@@ -48,6 +49,13 @@ DIATYPE_FILES: Final[Mapping[str, str]] = {
     "diatype-semi-mono-500.woff2": f"{_IMBUE_FONTS}ABCDiatypeSemi-Mono/ABCDiatypeSemi-Mono-Medium.woff2",
     "diatype-semi-mono-700.woff2": f"{_IMBUE_FONTS}ABCDiatypeSemi-Mono/ABCDiatypeSemi-Mono-Bold.woff2",
 }
+# The brand's display face, which no type role uses: the first run's title is set in it (the chat app's
+# ``.first-run-headline``), as the titles of Imbue Studio's own first-run pages are.
+DISPLAY_FILES: Final[Mapping[str, str]] = {
+    "caslon-ionic-400.woff2": f"{_IMBUE_FONTS}CaslonIonic/CaslonIonic-Regular.woff2",
+}
+# Every file the shell fetches and an app serves.
+FONT_FILES: Final[Mapping[str, str]] = {**DIATYPE_FILES, **DISPLAY_FILES}
 
 _WOFF2_SIGNATURE: Final[bytes] = b"wOF2"
 _FETCH_TIMEOUT_SECONDS: Final[float] = 10.0
@@ -67,9 +75,9 @@ def fetch_url(url: str) -> bytes:
 
 
 def kept_font(directory: Path, name: str) -> bytes | None:
-    """The named file's bytes as kept under ``directory``; None for a name that is not one of Diatype's, or a file
-    not kept yet."""
-    if name not in DIATYPE_FILES:
+    """The named file's bytes as kept under ``directory``; None for a name that is not one of the workspace's fonts,
+    or a file not kept yet."""
+    if name not in FONT_FILES:
         return None
     try:
         return (directory / name).read_bytes()
@@ -78,7 +86,7 @@ def kept_font(directory: Path, name: str) -> bytes | None:
 
 
 class DesignFontFetcher:
-    """Fetches the Diatype files from imbue.com into one directory, on a thread of its own, asking again every few
+    """Fetches the font files from imbue.com into one directory, on a thread of its own, asking again every few
     minutes for as long as any is missing."""
 
     def __init__(
@@ -96,7 +104,7 @@ class DesignFontFetcher:
     def fetch_missing(self) -> bool:
         """Fetch each file not kept yet; True once every file is kept."""
         is_complete = True
-        for name, url in DIATYPE_FILES.items():
+        for name, url in FONT_FILES.items():
             path = self._directory / name
             if path.is_file():
                 continue
@@ -136,12 +144,12 @@ class DesignFontFetcher:
 def register_design_fonts_route(
     application: Flask | Blueprint, repo_root: Path
 ) -> None:
-    """Serve ``/_static/fonts/<name>`` from this app's own origin: the Diatype files the shell keeps under the repo
+    """Serve ``/_static/fonts/<name>`` from this app's own origin: the font files the shell keeps under the repo
     root."""
     directory = repo_root / FONT_CACHE_DIRECTORY
 
     def design_font(name: str) -> Response:
-        """One of the workspace's Diatype files, as the shell keeps it."""
+        """One of the workspace's font files, as the shell keeps it."""
         body = kept_font(directory, name)
         if body is None:
             abort(404)

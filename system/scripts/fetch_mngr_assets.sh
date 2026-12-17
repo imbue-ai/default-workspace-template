@@ -52,10 +52,30 @@ trap 'rm -rf "$source_tree"' EXIT
 git -C "$source_tree" init -q
 git -C "$source_tree" remote add origin "$GIT_URL"
 git -C "$source_tree" sparse-checkout set --no-cone "${ASSET_PATHS[@]}"
-mngr_git_auth_run git -C "$source_tree" fetch -q --depth=1 --filter=blob:none origin "$REV"
-# The blob filter leaves the asset files to be fetched lazily at checkout, which
-# needs the same credential the fetch did.
-mngr_git_auth_run git -C "$source_tree" checkout -q FETCH_HEAD
+fetch_and_checkout() {
+    mngr_git_auth_run git -C "$source_tree" fetch -q --depth=1 --filter=blob:none origin "$REV" &&
+        # The blob filter leaves the asset files to be fetched lazily at checkout, which
+        # needs the same credential the fetch did.
+        mngr_git_auth_run git -C "$source_tree" checkout -q FETCH_HEAD
+}
+
+# With GitHub sync on, the global git config sends https://github.com/ through the
+# latchkey gateway, which refuses every GitHub fetch once the workspace's GitHub
+# connection has expired. A public pin needs no credential, so a failure that names
+# the gateway is retried once without the global config.
+if ! failure="$(fetch_and_checkout 2>&1)"; then
+    gateway="$(git config --global --get-regexp '^url\..*\.insteadof$' |
+        sed -n 's|^url\.\(.*\)/gateway/https://github\.com/\.insteadof https://github\.com/$|\1|p')" || true
+    if [ -z "$gateway" ] || [[ "$failure" != *"$gateway"* ]]; then
+        printf '%s\n' "$failure" >&2
+        exit 1
+    fi
+    echo "note: the latchkey gateway refused the mngr asset fetch; retrying without it." >&2
+    if ! GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 fetch_and_checkout; then
+        echo "error: the mngr asset fetch failed without the latchkey gateway too. A GitHub connection that has expired or been revoked makes the gateway refuse every GitHub fetch: reconnect GitHub in the Permissions tab of this workspace's options in Imbue Studio." >&2
+        exit 1
+    fi
+fi
 
 staging="$ASSETS_DIR.tmp"
 rm -rf "$staging"

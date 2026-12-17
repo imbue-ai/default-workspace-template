@@ -15,7 +15,8 @@ README for details.
 - `app_error_scan/` - The survey behind the check-app-errors skill's scan, as
   typed results: the supervised programs that are not running and not expected
   to be stopped, the error lines of their logs grouped with counts and the
-  newest timestamp, and the routines needing attention.
+  newest timestamp, and the routines needing attention or succeeding while
+  their logs report failures.
 - `app_install/` - The `app-install` command: registers the apps the workspace's
   agent builds, keeps each one's record under `system/config/apps/`, and
   generates its supervisord program files and skill links from its manifest.

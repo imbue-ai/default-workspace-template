@@ -55,10 +55,28 @@ def str_field(field: int, text: str) -> bytes:
     return len_field(field, text.encode("utf-8"))
 
 
-def build_metadata(seconds: int = 1_700_000_000, *, source: int = 4, extra: bytes = b"") -> bytes:
-    """A CortexStepMetadata: created_at (f1 = Timestamp{f1 seconds}), source (f3), + extra."""
-    created_at = uint_field(1, seconds)
-    return len_field(1, created_at) + uint_field(3, source) + extra
+def build_timestamp(seconds: int, nanos: int = 0) -> bytes:
+    """A google.protobuf.Timestamp: seconds (f1) and, when non-zero, nanos (f2)."""
+    return uint_field(1, seconds) + (uint_field(2, nanos) if nanos else b"")
+
+
+def build_metadata(
+    seconds: int = 1_700_000_000,
+    *,
+    nanos: int = 0,
+    source: int = 4,
+    finished_generating_at: tuple[int, int] | None = None,
+    completed_at: tuple[int, int] | None = None,
+    extra: bytes = b"",
+) -> bytes:
+    """A CortexStepMetadata: created_at (f1), source (f3), the optional (seconds, nanos)
+    finished_generating_at (f7) and completed_at (f8), + extra."""
+    blob = len_field(1, build_timestamp(seconds, nanos)) + uint_field(3, source)
+    if finished_generating_at is not None:
+        blob += len_field(7, build_timestamp(*finished_generating_at))
+    if completed_at is not None:
+        blob += len_field(8, build_timestamp(*completed_at))
+    return blob + extra
 
 
 def build_tool_metadata(name: str, args: str, *, call_id: str = "abc123") -> bytes:

@@ -679,6 +679,8 @@ function tooltipsSection(): CatalogSection {
         "where below has no room; right only for the rail. A ",
       code("detail"),
       " option adds a quieter second line under the text, cut to two lines. ",
+      code('tone: "danger"'),
+      " gives it the danger banner's colours, for one that explains a failure or why something cannot be used. ",
       code('wrap: "nowrap"'),
       " keeps it on one line at any width, for a short readout; ",
       code("tooltipClass(wrap)"),
@@ -713,6 +715,17 @@ function tooltipsSection(): CatalogSection {
             ...hoverTooltipAttrs("Open in Files", "below", { detail: "data/reports/q4-summary.md" }),
           },
           "With a detail line",
+        ),
+        m(
+          Button,
+          {
+            id: "tooltip-danger",
+            ...hoverTooltipAttrs("holiday-photos.zip", "below", {
+              tone: "danger",
+              detail: "There is not enough space left in this workspace.",
+            }),
+          },
+          "Error",
         ),
       ]),
   };

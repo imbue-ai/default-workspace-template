@@ -2,6 +2,7 @@ from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 
+from imbue.imbue_common.model_update import to_update
 from routines.data_types import RoutineDefinition
 from routines.data_types import RoutineDetail
 from routines.data_types import RoutineState
@@ -26,6 +27,7 @@ def _run(started_at: datetime) -> RunRecord:
         run_id=RunId.generate(),
         routine_id=SYNC,
         trigger=RunTrigger.SCHEDULED,
+        requesting_chat_id=None,
         kind=RunKind.COMMAND,
         outcome=RunOutcome.FAILED,
         started_at=started_at,
@@ -97,3 +99,16 @@ def test_a_long_log_is_quoted_by_its_final_lines_and_an_empty_one_not_at_all() -
     assert "line 60\n" in quoted and "line 59\n" not in quoted
 
     assert "Last run's output" not in build_fix_brief(detail, "/news-sync", "")
+
+
+def test_a_run_a_chats_agent_started_is_listed_as_that_chats_so_the_fixer_can_tell_it_from_the_users() -> None:
+    run = _run(TEST_NOW - timedelta(hours=1))
+    reproduced = run.model_copy_update(
+        to_update(run.field_ref().trigger, RunTrigger.MANUAL),
+        to_update(run.field_ref().requesting_chat_id, "caretaker-chat"),
+    )
+    definition = RoutineDefinition.model_validate({"title": "T", "what": "W", "every": "1d", "skill": "digest"})
+    row = build_row(loaded_routine(SYNC, definition), RoutineState(), TEST_NOW, TEST_ZONE, {})
+    detail = RoutineDetail(row=row, definition=definition, definition_path="x", runs=(reproduced,))
+
+    assert "(2026-10-20 14:00 UTC) · from chat caretaker-chat · Failed" in build_fix_brief(detail, "/news-sync", "")

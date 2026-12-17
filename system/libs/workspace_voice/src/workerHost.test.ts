@@ -8,6 +8,7 @@ import type { PinnedFileStore } from "./fileStore";
 import { cacheStorageFileStore } from "./fileStore";
 import { fakeCacheStorage } from "./testing/cacheStorage";
 import { createWorkerHost } from "./workerHost";
+import { fakeDetectorModel, noDetectorModel } from "./testing/detectorModel";
 import type { EngineLoader, HostPort } from "./workerHost";
 import type { WorkerMessage } from "./workerProtocol";
 
@@ -101,7 +102,7 @@ describe("the engine worker host", () => {
     const loadEngine = vi.fn<EngineLoader>(async () => fakeEngine());
     const store = recordingStore();
     const download = vi.fn(instantDownload);
-    const host = createWorkerHost({ loadEngine, download, store });
+    const host = createWorkerHost({ loadDetectorModel: noDetectorModel, loadEngine, download, store });
     const first = new FakePort();
     const second = new FakePort();
     const handleFirst = host.connect(first);
@@ -132,7 +133,12 @@ describe("the engine worker host", () => {
       ["moonshine-tiny", 32_079_632],
     ] as const) {
       const loadEngine = vi.fn<EngineLoader>(async () => fakeEngine());
-      const host = createWorkerHost({ loadEngine, download: instantDownload, store: recordingStore() });
+      const host = createWorkerHost({
+        loadDetectorModel: noDetectorModel,
+        loadEngine,
+        download: instantDownload,
+        store: recordingStore(),
+      });
       const port = new FakePort();
       await host.connect(port)({ type: "load", engineId, assetBase: ASSET_BASE });
       const progress = port.messages.filter((message) => message.type === "progress");
@@ -151,7 +157,12 @@ describe("the engine worker host", () => {
     for (const url of fullPrecisionUrls) await store.write(url, new ArrayBuffer(1));
 
     const huggingFace = fakeHuggingFace(SPEC);
-    const host = createWorkerHost({ loadEngine: async () => fakeEngine(), download: huggingFace.download, store });
+    const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
+      loadEngine: async () => fakeEngine(),
+      download: huggingFace.download,
+      store,
+    });
     const port = new FakePort();
     await host.connect(port)({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     expect(port.messages[port.messages.length - 1]).toEqual({ type: "ready", engineId: SPEC.id });
@@ -161,6 +172,7 @@ describe("the engine worker host", () => {
 
     // The next launch's worker finds every file kept, and downloads nothing.
     const relaunched = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
       loadEngine: async () => fakeEngine(),
       download: huggingFace.download,
       store,
@@ -176,7 +188,12 @@ describe("the engine worker host", () => {
     const loadEngine = vi.fn<EngineLoader>(async () => {
       throw new Error("the engine ran out of memory");
     });
-    const host = createWorkerHost({ loadEngine, download: huggingFace.download, store });
+    const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
+      loadEngine,
+      download: huggingFace.download,
+      store,
+    });
     const port = new FakePort();
     const handle = host.connect(port);
     await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
@@ -198,6 +215,7 @@ describe("the engine worker host", () => {
     const badFile = SPEC.files.filter(isWeights)[0];
     const loadEngine = vi.fn<EngineLoader>();
     const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
       loadEngine,
       download: async () => {
         throw new ModelDownloadError(badFile, `${badFile.path} does not match its pinned SHA-256`);
@@ -214,6 +232,7 @@ describe("the engine worker host", () => {
 
   it("tells a port what it holds as the port connects, and tells no other port", async () => {
     const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
       loadEngine: async () => fakeEngine(),
       download: instantDownload,
       store: recordingStore(),
@@ -232,7 +251,7 @@ describe("the engine worker host", () => {
   it("answers a later load of the loaded engine at once, without downloading again", async () => {
     const loadEngine = vi.fn<EngineLoader>(async () => fakeEngine());
     const download = vi.fn(instantDownload);
-    const host = createWorkerHost({ loadEngine, download });
+    const host = createWorkerHost({ loadDetectorModel: noDetectorModel, loadEngine, download });
     const port = new FakePort();
     const handle = host.connect(port);
     await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
@@ -254,6 +273,7 @@ describe("the engine worker host", () => {
         }),
     );
     const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
       loadEngine: async () => engine,
       download: instantDownload,
     });
@@ -280,6 +300,7 @@ describe("the engine worker host", () => {
 
   it("answers a transcription before any load, and one that fails, with an error", async () => {
     const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
       loadEngine: async () =>
         fakeEngine(async () => {
           throw new Error("decoder exploded");
@@ -303,6 +324,7 @@ describe("the engine worker host", () => {
     const engine = fakeEngine();
     const download = vi.fn(instantDownload);
     const host = createWorkerHost({
+      loadDetectorModel: noDetectorModel,
       loadEngine: async () => engine,
       download,
       store: recordingStore(),
@@ -317,5 +339,102 @@ describe("the engine worker host", () => {
     await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
     expect(download).toHaveBeenCalledTimes(1);
     expect(port.messages).toEqual([{ type: "ready", engineId: SPEC.id }]);
+  });
+});
+
+function frameOf(probability: number): ArrayBuffer {
+  const frame = new Float32Array(512);
+  frame[0] = probability;
+  return frame.buffer;
+}
+
+describe("the engine worker host's voice detectors", () => {
+  it("loads the detector's model once, for every port, and scores each detector's frames on its own state", async () => {
+    const model = fakeDetectorModel();
+    const loadDetectorModel = vi.fn(async () => model);
+    const host = createWorkerHost({ loadEngine: async () => fakeEngine(), loadDetectorModel });
+    const first = new FakePort();
+    const second = new FakePort();
+    const handleFirst = host.connect(first);
+    const handleSecond = host.connect(second);
+    await Promise.all([
+      handleFirst({ type: "detector-open", id: 1, assetBase: ASSET_BASE }),
+      handleSecond({ type: "detector-open", id: 1, assetBase: ASSET_BASE }),
+    ]);
+    expect(loadDetectorModel).toHaveBeenCalledTimes(1);
+    expect(loadDetectorModel).toHaveBeenCalledWith(ASSET_BASE);
+    await handleFirst({ type: "detector-score", id: 2, detectorId: 1, frame: frameOf(0.75) });
+    await handleFirst({ type: "detector-score", id: 3, detectorId: 1, frame: frameOf(0.25) });
+    await handleSecond({ type: "detector-score", id: 2, detectorId: 1, frame: frameOf(0.5) });
+    expect(first.messages.slice(1)).toEqual([
+      { type: "detector-result", id: 1, speechProbability: null },
+      { type: "detector-result", id: 2, speechProbability: 0.75 },
+      { type: "detector-result", id: 3, speechProbability: 0.25 },
+    ]);
+    expect(second.messages.slice(1)).toEqual([
+      { type: "detector-result", id: 1, speechProbability: null },
+      { type: "detector-result", id: 2, speechProbability: 0.5 },
+    ]);
+    expect(model.states.map((state) => state.frames)).toEqual([2, 1]);
+  });
+
+  it("scores frames while a transcription is still running, rather than behind it", async () => {
+    let finishTranscription: () => void = () => undefined;
+    const engine = fakeEngine(
+      () =>
+        new Promise<TranscriptionResult>((resolve) => {
+          finishTranscription = () => resolve({ text: "words", words: null });
+        }),
+    );
+    const host = createWorkerHost({
+      loadEngine: async () => engine,
+      loadDetectorModel: async () => fakeDetectorModel(),
+      download: instantDownload,
+      store: recordingStore(),
+    });
+    const port = new FakePort();
+    const handle = host.connect(port);
+    await handle({ type: "load", engineId: SPEC.id, assetBase: ASSET_BASE });
+    await handle({ type: "detector-open", id: 1, assetBase: ASSET_BASE });
+    const transcription = handle({ type: "transcribe", id: 2, audio: new Float32Array(16).buffer });
+    await handle({ type: "detector-score", id: 3, detectorId: 1, frame: frameOf(0.5) });
+    expect(port.messages).toContainEqual({ type: "detector-result", id: 3, speechProbability: 0.5 });
+    expect(port.types()).not.toContain("result");
+    finishTranscription();
+    await transcription;
+    expect(port.types()).toContain("result");
+  });
+
+  it("starts a detector's state afresh on reset, and refuses a closed detector's frames", async () => {
+    const model = fakeDetectorModel();
+    const host = createWorkerHost({ loadEngine: async () => fakeEngine(), loadDetectorModel: async () => model });
+    const port = new FakePort();
+    const handle = host.connect(port);
+    await handle({ type: "detector-open", id: 1, assetBase: ASSET_BASE });
+    await handle({ type: "detector-score", id: 2, detectorId: 1, frame: frameOf(0.5) });
+    await handle({ type: "detector-reset", detectorId: 1 });
+    await handle({ type: "detector-score", id: 3, detectorId: 1, frame: frameOf(0.5) });
+    expect(model.states.map((state) => state.frames)).toEqual([1, 1]);
+    await handle({ type: "detector-close", detectorId: 1 });
+    port.messages.length = 0;
+    await handle({ type: "detector-score", id: 4, detectorId: 1, frame: frameOf(0.5) });
+    expect(port.messages).toEqual([{ type: "detector-error", id: 4, message: "The voice detector is not open" }]);
+  });
+
+  it("tells a port its detector's model could not load, and tries again for the next detector", async () => {
+    const loadDetectorModel = vi
+      .fn<(assetBase: string) => Promise<ReturnType<typeof fakeDetectorModel>>>()
+      .mockRejectedValueOnce(new Error("silero_vad_v5.onnx: 404"))
+      .mockResolvedValue(fakeDetectorModel());
+    const host = createWorkerHost({ loadEngine: async () => fakeEngine(), loadDetectorModel });
+    const port = new FakePort();
+    const handle = host.connect(port);
+    await handle({ type: "detector-open", id: 1, assetBase: ASSET_BASE });
+    await settled();
+    await handle({ type: "detector-open", id: 2, assetBase: ASSET_BASE });
+    expect(port.messages.slice(1)).toEqual([
+      { type: "detector-error", id: 1, message: expect.stringContaining("silero_vad_v5.onnx: 404") },
+      { type: "detector-result", id: 2, speechProbability: null },
+    ]);
   });
 });

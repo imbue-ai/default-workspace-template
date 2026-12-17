@@ -46,6 +46,7 @@ import {
   withWindowState,
   withoutPlacement,
 } from "../geometry/stack";
+import type { OnboardingActivity } from "../model/onboardingActivity";
 import { SHOWN_HOME, STANDARD_WINDOW_SETTINGS } from "../model/records";
 import { withShownRecorded } from "../reducers/desktopState";
 import type { ClientStateReport, DesktopSocket, SocketHandlers } from "../store/socket";
@@ -83,6 +84,10 @@ export class FakeDesktopApi implements DesktopApi {
   /** ``<client>/<window>`` -> the client's own path and title for an independent window. */
   readonly windowPaths = new Map<string, StoredWindowPath>();
   readonly calls: string[] = [];
+  /** The client each close was asked for as, in order. */
+  readonly closingClientIds: string[] = [];
+  /** Every onboarding report made, in order. */
+  readonly onboardingActivities: OnboardingActivity[] = [];
   /** Every message relayed, from the Imbue Studio chrome or an app's page, with its sender, in order. */
   readonly relayedMessages: {
     type: string;
@@ -90,6 +95,8 @@ export class FakeDesktopApi implements DesktopApi {
     payload: Readonly<Record<string, unknown>>;
     sender: string;
   }[] = [];
+  /** The types of the messages relayed asking for a stopped app to be started before its page is shown, in order. */
+  readonly relayedTypesStartingAppFirst: string[] = [];
   /** What the relay answers each app did with a message it took. */
   relayDeliveries: MessageDelivery[] = [];
   /** What every window open answers of whether the client has only pop-outs open. */
@@ -125,6 +132,18 @@ export class FakeDesktopApi implements DesktopApi {
   holdLayoutReads(): () => void {
     let answer: () => void = () => undefined;
     this.layoutReadGate = new Promise((resolve) => {
+      answer = resolve;
+    });
+    return answer;
+  }
+  /** While set, a layout read is taken at once and answered only once this settles: a test answers a read after
+   *  something the shell did beside it. */
+  layoutAnswerGate: Promise<void> | null = null;
+
+  /** Hold the answers of the layout reads, each taken as it arrives, until the answered function is called. */
+  holdLayoutAnswers(): () => void {
+    let answer: () => void = () => undefined;
+    this.layoutAnswerGate = new Promise((resolve) => {
       answer = resolve;
     });
     return answer;
@@ -517,8 +536,9 @@ export class FakeDesktopApi implements DesktopApi {
     return { window: shown, path, isNew, unsavedKind: this.launchUnsavedKind };
   }
 
-  async closeWindow(desktopId: string, windowId: string): Promise<void> {
+  async closeWindow(desktopId: string, windowId: string, clientId: string): Promise<void> {
     this.calls.push(`closeWindow:${desktopId}:${windowId}`);
+    this.closingClientIds.push(clientId);
     this.refuse();
     const desktop = this.desktop(desktopId);
     // As the shell does (a 409): a pinned window is never closed.
@@ -565,7 +585,9 @@ export class FakeDesktopApi implements DesktopApi {
     this.refuse();
     if (this.readGate !== null) await this.readGate;
     if (this.layoutReadGate !== null) await this.layoutReadGate;
-    return this.layoutOf(desktopId, clientId);
+    const layout = this.layoutOf(desktopId, clientId);
+    if (this.layoutAnswerGate !== null) await this.layoutAnswerGate;
+    return layout;
   }
 
   /** The client whose layout the owner view answers (``?of=owner``); a client with none stored answers defaults. */
@@ -686,11 +708,19 @@ export class FakeDesktopApi implements DesktopApi {
     clientId: string,
     payload: Readonly<Record<string, unknown>>,
     sender: string,
+    isAppStartedFirst: boolean,
   ): Promise<MessageRelay> {
     this.calls.push(`relayEmbedderMessage:${type}:${clientId}:${sender}`);
     this.refuse();
     this.relayedMessages.push({ type, clientId, payload, sender });
+    if (isAppStartedFirst) this.relayedTypesStartingAppFirst.push(type);
     return { deliveries: this.relayDeliveries };
+  }
+
+  async reportOnboardingActivity(clientId: string, activity: OnboardingActivity): Promise<void> {
+    this.calls.push(`reportOnboardingActivity:${clientId}:${activity.kind}`);
+    this.refuse();
+    this.onboardingActivities.push(activity);
   }
 }
 

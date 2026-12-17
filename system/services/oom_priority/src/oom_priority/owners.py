@@ -1,8 +1,8 @@
 """Where the owners of the workspace's memory answer, and what they say about what they run: the chat app's
 agents and the Screen's control lease.
 
-The workspace memory command reads these facts through here, and the stop rule (``stopping``) judges what they
-say without second-guessing them: the chat app and the Screen service are the authority on their own state.
+The stop rules (``stopping``) and the workspace memory command read these facts through here and decide
+nothing about them themselves; the chat app and the Screen service are the authority on their own state.
 Stdlib-only (see ``paths``): the memory command imports it under a plain ``python3``.
 """
 
@@ -29,8 +29,11 @@ SCREEN_STATE_ROUTE: Final[str] = "/api/state"
 ENV_SHELL_URL: Final[str] = "MINDS_WORKSPACE_SERVER_URL"
 DEFAULT_SHELL_URL: Final[str] = "http://127.0.0.1:8000"
 HTTP_TIMEOUT_SECONDS: Final[float] = 10.0
+# The lifecycle state of an agent something stopped, and of one whose process ended without a stop.
+STOPPED_STATE: Final[str] = "STOPPED"
+ENDED_STATE: Final[str] = "DONE"
 # The lifecycle states in which an agent runs no process.
-NOT_RUNNING_STATES: Final[frozenset[str]] = frozenset({"STOPPED", "DONE"})
+NOT_RUNNING_STATES: Final[frozenset[str]] = frozenset({STOPPED_STATE, ENDED_STATE})
 _AGENT_CONTROLLER: Final[str] = "agent"
 
 FetchJson = Callable[[str, float], Any]
@@ -66,6 +69,11 @@ class AgentFacts(NamedTuple):
     @property
     def may_hold_memory(self) -> bool:
         return self.state not in NOT_RUNNING_STATES
+
+    @property
+    def has_ended(self) -> bool:
+        """Whether its process ended without a stop (a crash, or the memory guard)."""
+        return self.state == ENDED_STATE
 
 
 class ScreenControl(NamedTuple):

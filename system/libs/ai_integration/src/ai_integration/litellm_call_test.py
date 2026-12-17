@@ -10,6 +10,7 @@ from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.litellm_call import (
     LiteLLMRequest,
     call_litellm_with,
+    litellm_api_base,
     litellm_model_name,
     litellm_reply_from_response,
 )
@@ -86,6 +87,32 @@ def test_model_name_is_prefixed_with_the_provider_once() -> None:
         == "anthropic/claude-haiku-4-5"
     )
     assert litellm_model_name(AIProvider.OPENAI, "openai/gpt-x") == "openai/gpt-x"
+
+
+def test_model_name_on_google_is_prefixed_with_litellms_gemini_api_provider() -> None:
+    assert (
+        litellm_model_name(AIProvider.GOOGLE, "gemini-3.8-flash")
+        == "gemini/gemini-3.8-flash"
+    )
+    assert (
+        litellm_model_name(AIProvider.GOOGLE, "gemini/gemini-4-neon")
+        == "gemini/gemini-4-neon"
+    )
+
+
+def test_api_base_on_google_is_the_accounts_endpoint_with_the_gemini_api_version() -> (
+    None
+):
+    """An account names the host root, as agy takes it; litellm adds only /models/... to its base."""
+    assert (
+        litellm_api_base(AIProvider.GOOGLE, "http://127.0.0.1:4000")
+        == "http://127.0.0.1:4000/v1beta"
+    )
+    assert (
+        litellm_api_base(AIProvider.ANTHROPIC, "https://proxy.example.invalid")
+        == "https://proxy.example.invalid"
+    )
+    assert litellm_api_base(AIProvider.GOOGLE, None) is None
 
 
 def test_call_passes_the_model_key_base_and_messages() -> None:
