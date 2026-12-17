@@ -2464,8 +2464,8 @@ already in the chat.
 
 What each person has seen is the chat app's to keep (`seen.py`), so their pages and
 devices agree and a turn that finished while none was open is still theirs to see.
-A person has seen a chat's latest finished turn once they attend it after the turn
-ended (their input in a shown page of it), pick it in the chat list
+A person has seen a chat's latest finished turn once their input reaches a shown page
+of it after the turn ended, they pick it in the chat list
 (`POST /api/chats/<chat-id>/seen`), or open its notification (`/api/focus-chat`);
 a turn that ends while they attend the chat is seen as it ends. Each person's record
 is `data/.apps/chat/seen/<participant key>.json`, with the time the chat app first
