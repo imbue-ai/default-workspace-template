@@ -415,7 +415,7 @@ ordinary app in the pass holds no lease, so another chat may have changed it.
    git diff --name-only "$BASE" HEAD -- $(cat /tmp/update-$SLUG-paths.txt)
    uv run --no-sync app-manifest critical-reach --repo-root "$WORK_DIR" \
        --diff-base "$BASE" --diff-ref "$(git rev-parse HEAD)" > /tmp/update-$SLUG-reach.txt || exit 1
-   grep -E "^($LEASED) <- " /tmp/update-$SLUG-reach.txt
+   grep -E "^($LEASED) <- " /tmp/update-$SLUG-reach.txt || test $? -eq 1
    ```
 
    Empty output means fresh: continue. Any output means the pass is stale; do
