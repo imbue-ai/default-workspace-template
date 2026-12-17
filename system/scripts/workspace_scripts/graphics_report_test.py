@@ -366,6 +366,13 @@ document.onkeydown = event => { if (event.key === "Escape") stage.hidden = true;
 </body></html>"""
 )
 
+# The corridor with its walls repainted on every frame, so it runs out of memory for as long as it is shown.
+_ANIMATED_CORRIDOR_PAGE = _CORRIDOR_PAGE.replace(
+    b"</style>",
+    b"@keyframes slide { to { background-position: 160px 0; } }\n"
+    b".wall { animation: slide 1s linear infinite; }\n</style>",
+)
+
 
 @contextmanager
 def _serving(page: bytes) -> Generator[str]:
@@ -432,6 +439,26 @@ def test_each_state_a_script_drives_the_page_to_is_measured_on_its_own() -> None
     assert heaviest.visible_bytes > BUDGET_BYTES // 8
     assert back_out.verdict is not GraphicsVerdict.OVER
     assert back_out.in_use_bytes < BUDGET_BYTES // 4
+
+
+@pytest.mark.browser
+@pytest.mark.timeout(120, func_only=False)
+def test_a_state_is_not_held_to_what_an_over_budget_state_logged_after_its_report() -> (
+    None
+):
+    with _serving(_ANIMATED_CORRIDOR_PAGE) as url:
+        with graphics_report.measuring_graphics(
+            url, read_available_memory=_plenty_of_memory
+        ) as measurement:
+            measurement.page.click("#enter")
+            in_the_corridor = measurement.report(run_seconds=1.0)
+            # A script takes a while to drive the page on, and the corridor runs out of memory all that time.
+            measurement.page.wait_for_timeout(1000)
+            measurement.page.keyboard.press("Escape")
+            back_out = measurement.report(run_seconds=1.0)
+
+    assert in_the_corridor.verdict is GraphicsVerdict.OVER
+    assert back_out.verdict is not GraphicsVerdict.OVER
 
 
 @pytest.mark.browser
