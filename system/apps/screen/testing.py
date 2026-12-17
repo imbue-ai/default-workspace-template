@@ -239,7 +239,10 @@ def display_bus_groups() -> dict[int, int]:
             group = os.getpgid(int(entry.name))
         except OSError:
             continue
-        if Path(argv[0].decode(errors="replace")).name == "dbus-daemon" and f"DISPLAY={DISPLAY}".encode() in environment:
+        if (
+            Path(argv[0].decode(errors="replace")).name == "dbus-daemon"
+            and f"DISPLAY={DISPLAY}".encode() in environment
+        ):
             groups[int(entry.name)] = group
     return groups
 
