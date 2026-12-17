@@ -223,7 +223,6 @@ print(json.dumps({
 }))
 """
 
-# Stands in for a CLI failing: writes STUB_STDOUT and STUB_STDERR, then exits STUB_EXIT.
 # Stands in for a CLI that fails, printing STUB_STDOUT and STUB_STDERR and exiting STUB_EXIT; each run adds a line to
 # the file STUB_RUNS names, when set.
 _FAILING_STUB = """
