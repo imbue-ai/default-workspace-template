@@ -393,12 +393,13 @@ class HeldEntry(NamedTuple):
 
 class NotRunning(NamedTuple):
     """A chat, worker or browser its owner lists that runs no process here, so holds no memory: a stop of it is
-    refused with its state rather than as unknown."""
+    refused with its state rather than as unknown. ``state`` is None while the owner still lists it as running
+    (its processes were killed before the owner noticed)."""
 
     kind: StopKind
     name: str
     aliases: tuple[str, ...]
-    state: str
+    state: str | None
 
 
 class AgentSection(NamedTuple):
@@ -777,7 +778,7 @@ def collect_agent_section(
                 StopKind.WORKER if agent.kind is AgentKind.WORKER else StopKind.CHAT,
                 agent.name,
                 (agent.agent_id, agent.chat_id, agent.title),
-                agent.state,
+                None if agent.may_hold_memory else agent.state,
             )
             for agent in agents
             if agent.kind in (AgentKind.CHAT, AgentKind.WORKER)
@@ -2065,8 +2066,13 @@ def plan_stop(report: Report, kind: StopKind, target: str) -> StopPlan:
             None,
         )
         if stopped is not None:
+            how = (
+                "runs no process here"
+                if stopped.state is None
+                else f"is not running ({stopped.state})"
+            )
             raise StopNotOfferedError(
-                f"{stopped.name} is not running ({stopped.state}), so it holds no memory to free"
+                f"{stopped.name} {how}, so it holds no memory to free"
             )
         raise StopNotOfferedError(f"no {kind.value} is called {target!r}")
     names = sorted({row.name for row in rows})
