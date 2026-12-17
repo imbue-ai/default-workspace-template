@@ -5645,14 +5645,19 @@ _NEW_CHAT_COACH_TEXT = (
 )
 _DESKTOP_VIEWPORT: ViewportSize = {"width": 1440, "height": 900}
 
-# Whether the window is drawn where the shell opens the checklist's, to within two pixels.
+# Whether the window is drawn where the shell opens the checklist's, to within two pixels: in the backdrop's
+# bottom-left corner, 2% of its width in from its left and 2% of its height up from its bottom (``OPEN_CORNER_INSET``).
 _WINDOW_IS_AT_THE_BOTTOM_LEFT_JS = """
 (windowId) => {
   const backdrop = document.querySelector('[data-backdrop-area]')?.getBoundingClientRect();
   const box = document.querySelector(`[data-window-id="${windowId}"]`)?.getBoundingClientRect();
   if (backdrop === undefined || box === undefined) return false;
   const near = (actual, expected) => Math.abs(actual - expected) <= 2;
-  return near(box.x, backdrop.x + 16) && near(box.width, 260) && near(box.bottom, backdrop.bottom - 16);
+  return (
+    near(box.x, backdrop.x + 0.02 * backdrop.width) &&
+    near(box.width, 260) &&
+    near(box.bottom, backdrop.bottom - 0.02 * backdrop.height)
+  );
 }
 """
 
@@ -6446,8 +6451,12 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 # What the avatar says as it visits the checklist the agent's work puts up (``CHECKLIST_VISIT_LINES``).
 _CHECKLIST_VISIT_LINES = ["Here are a few tips on how to use Studio, while you wait!", "Enjoy!"]
-# The least gap between the visiting avatar's box and the backdrop's left edge (``AVATAR_VISIT_EDGE_GAP_PX``).
+# How far the visiting avatar's box hangs off the window's left edge (``AVATAR_VISIT_LEFT_OF_WINDOW_PX``), the least
+# gap between it and the backdrop's left edge (``AVATAR_VISIT_EDGE_GAP_PX``), and the share of the backdrop's width
+# a window opened in a corner is drawn in from its left (``OPEN_CORNER_INSET``).
+_AVATAR_VISIT_LEFT_OF_WINDOW_PX = 20
 _AVATAR_VISIT_EDGE_GAP_PX = 8
+_OPEN_CORNER_INSET = 0.02
 
 # Watches the shell's desktop from before the agent works, for every window that was not drawn then: how its chrome
 # and its page's box were first drawn, how it came on screen, and what the avatar did meanwhile. Every frame of the
@@ -6565,14 +6574,19 @@ def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_
         expect(speech).to_have_attribute("aria-live", "polite")
         assert speech.locator("a, button, input, select, textarea, [tabindex]").count() == 0
         page.screenshot(path=str(tmp_path / "avatar-visit-first-line.png"))
-        # Over the window's top-left corner as the prototype puts it, hanging off its left edge, the bubble at its right.
-        # The checklist opens 16 px in from the backdrop's left, nearer than the avatar's 16 px overhang allows, so the
-        # avatar is kept the gap in from that edge, wholly inside the backdrop, where none of the character is cut.
+        # Over the window's top-left corner as the prototype puts it, 20 px off its left edge, the bubble at its right.
+        # The checklist opens 2% of the backdrop's width in from its left (28.8 px at 1440 wide), so the avatar stands
+        # at least the gap in from that edge, wholly inside the backdrop, where none of the character is cut.
         backdrop = _box(page.locator("[data-backdrop-area]"))
         window_box = _box(page.locator(f'[data-window-id="{checklist_id}"]'))
         visiting = _box(page.locator("[data-avatar-away]"))
-        assert abs(window_box["left"] - (backdrop["left"] + 16)) <= 1, (window_box, backdrop)
-        assert abs(visiting["left"] - (backdrop["left"] + _AVATAR_VISIT_EDGE_GAP_PX)) <= 1, (visiting, backdrop)
+        corner_left = backdrop["left"] + _OPEN_CORNER_INSET * (backdrop["right"] - backdrop["left"])
+        assert abs(window_box["left"] - corner_left) <= 1, (window_box, backdrop)
+        assert abs(visiting["left"] - (window_box["left"] - _AVATAR_VISIT_LEFT_OF_WINDOW_PX)) <= 1, (
+            visiting,
+            window_box,
+        )
+        assert visiting["left"] >= backdrop["left"] + _AVATAR_VISIT_EDGE_GAP_PX, (visiting, backdrop)
         assert visiting["right"] <= backdrop["right"] and backdrop["top"] <= visiting["top"], (visiting, backdrop)
         assert visiting["bottom"] <= backdrop["bottom"], (visiting, backdrop)
         assert abs(visiting["top"] - (window_box["top"] - 61)) <= 1, (visiting, window_box)

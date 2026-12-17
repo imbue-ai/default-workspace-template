@@ -2366,7 +2366,7 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     advance(290);
     const windowRect = store.windowRect("win-5");
     expect(avatar().getAttribute("data-avatar-away")).toBe("true");
-    expect(avatar().style.left).toBe(`${windowRect.x - 16}px`);
+    expect(avatar().style.left).toBe(`${windowRect.x - 20}px`);
     expect(avatar().style.top).toBe(`${windowRect.y - 61}px`);
     expect(checklistWindow().getAttribute("data-window-arrival")).toBe("held");
 

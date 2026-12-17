@@ -7,8 +7,8 @@
 
 import type { PixelRect, PixelSize } from "./frames";
 
-/** The avatar's box's corner from the window's top-left corner, measured off the prototype. */
-export const AVATAR_VISIT_LEFT_OF_WINDOW_PX = 16;
+/** The avatar's box's corner from the window's top-left corner, measured off the prototype at 1440 by 900. */
+export const AVATAR_VISIT_LEFT_OF_WINDOW_PX = 20;
 export const AVATAR_VISIT_ABOVE_WINDOW_PX = 61;
 
 /** The least gap between the avatar's box and the backdrop's left edge. */

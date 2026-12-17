@@ -9,33 +9,26 @@ import {
   doesAvatarVisitFit,
 } from "./avatarVisitSpot";
 
-// At the checklist's default placement, 16 px in from the backdrop's left.
-const WINDOW = { x: 16, y: 300, width: 360, height: 280 };
+// At the checklist's default placement on a 1440 px wide backdrop, 2% of its width in from its left.
+const WINDOW = { x: 28.8, y: 300, width: 360, height: 280 };
 const BACKDROP = { width: 1200, height: 708 };
 
 describe("the avatar's spot as it visits a window", () => {
-  it("is over the window's top-left corner, hanging off its left edge, at the avatar's size", () => {
-    const window = { ...WINDOW, x: 200 };
-    expect(avatarVisitRect(window, 56)).toEqual({
-      x: 200 - AVATAR_VISIT_LEFT_OF_WINDOW_PX,
-      y: WINDOW.y - AVATAR_VISIT_ABOVE_WINDOW_PX,
-      width: 56,
-      height: 56,
-    });
+  it("is over the window's top-left corner, hanging 20 px off its left edge, at the checklist's default placement", () => {
+    expect(AVATAR_VISIT_LEFT_OF_WINDOW_PX).toBe(20);
+    const avatar = avatarVisitRect(WINDOW, 56);
+    expect(avatar.x).toBeCloseTo(8.8);
+    expect(avatar).toMatchObject({ y: WINDOW.y - AVATAR_VISIT_ABOVE_WINDOW_PX, width: 56, height: 56 });
   });
 
-  it("keeps the gap from the backdrop's left edge at the checklist's default placement", () => {
+  it("keeps the 20 px overhang for a window further in", () => {
+    expect(avatarVisitRect({ ...WINDOW, x: 200 }, 56).x).toBe(180);
+  });
+
+  it("keeps the gap from the backdrop's left edge when the window is nearer the edge than the overhang allows", () => {
     expect(AVATAR_VISIT_EDGE_GAP_PX).toBe(8);
-    expect(avatarVisitRect(WINDOW, 56)).toEqual({
-      x: 8,
-      y: WINDOW.y - AVATAR_VISIT_ABOVE_WINDOW_PX,
-      width: 56,
-      height: 56,
-    });
-  });
-
-  it("keeps the gap from the backdrop's left edge when the window is nearer the edge than the gap", () => {
-    expect(avatarVisitRect({ ...WINDOW, x: 4 }, 56).x).toBe(8);
+    expect(avatarVisitRect({ ...WINDOW, x: 25.6 }, 56).x).toBe(8);
+    expect(avatarVisitRect({ ...WINDOW, x: 16 }, 56).x).toBe(8);
     expect(avatarVisitRect({ ...WINDOW, x: 0 }, 56).x).toBe(8);
   });
 

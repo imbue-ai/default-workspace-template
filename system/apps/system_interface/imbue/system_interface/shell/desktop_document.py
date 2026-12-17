@@ -74,8 +74,9 @@ PINNED_WINDOW_FRAME: Final[Frame] = Frame(x=0.05, y=0.05, width=0.9, height=0.9)
 PINNED_WINDOW_MAX_WIDTH_PIXELS: Final[float] = 1400.0
 PINNED_WINDOW_MAX_HEIGHT_PIXELS: Final[float] = 1000.0
 
-# How far in from the backdrop's edges a window whose app declares a corner to open in (``opens_at``) first shows.
-OPEN_CORNER_INSET_PIXELS: Final[float] = 16.0
+# How far in from the backdrop's edges a window whose app declares a corner to open in (``opens_at``) first shows, as
+# a fraction of each of the backdrop's dimensions: the onboarding prototype's checklist frame.
+OPEN_CORNER_INSET: Final[float] = 0.02
 
 # The snap frames (fixed).
 SNAPPED_LEFT_FRAME: Final[Frame] = Frame(x=0.0, y=0.0, width=0.5, height=1.0)
@@ -898,8 +899,9 @@ def is_open_frame_declared(settings: WindowSettings) -> bool:
 def open_frame(settings: WindowSettings, backdrop: BackdropSize | None, placed_count: int) -> Frame:
     """Where a window of an app with ``settings`` first shows on a client's backdrop, ``placed_count`` windows
     already placed there: the cascade frame, at the width and height the app declares in pixels (each at most the
-    backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET_PIXELS`` in from the backdrop's edges. The cascade
-    frame itself while the backdrop's size is unknown, since a size in pixels means nothing without it."""
+    backdrop's), and in the corner it declares, ``OPEN_CORNER_INSET`` of each of the backdrop's dimensions in from
+    its edges. The cascade frame itself while the backdrop's size is unknown, since a size in pixels means nothing
+    without it."""
     cascade = cascade_frame(placed_count)
     if backdrop is None or not is_open_frame_declared(settings):
         return cascade
@@ -909,12 +911,7 @@ def open_frame(settings: WindowSettings, backdrop: BackdropSize | None, placed_c
         case WindowOpensAt.CASCADE:
             return clamp_frame_into_unit_square(cascade.x, cascade.y, width, height)
         case WindowOpensAt.BOTTOM_LEFT:
-            return clamp_frame_into_unit_square(
-                OPEN_CORNER_INSET_PIXELS / backdrop.width,
-                1.0 - height - OPEN_CORNER_INSET_PIXELS / backdrop.height,
-                width,
-                height,
-            )
+            return clamp_frame_into_unit_square(OPEN_CORNER_INSET, 1.0 - height - OPEN_CORNER_INSET, width, height)
         case _ as unreachable:
             assert_never(unreachable)
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { OPEN_CORNER_INSET_PX, cascadeFrame, openFrame } from "../geometry/frames";
+import { cascadeFrame, openFrame } from "../geometry/frames";
 import { placementOf } from "../geometry/stack";
 import { getPresentUsers, resetPresenceForTesting, setOwnIdentityForTesting } from "../model/Presence";
 import { BUBBLE_LIFETIME_MS } from "../model/Bubbles";
@@ -3556,13 +3556,15 @@ describe("a window whose app declares where its windows first show", () => {
     if (windowId === null) throw new Error("the shell did not open the checklist");
     await settle();
     const corner = openFrame(fittedPanel, BACKDROP, 1);
-    const cornerBottom = BACKDROP.height - OPEN_CORNER_INSET_PX;
+    // 2% of the backdrop's width in from its left, and of its height up from its bottom.
+    const cornerLeft = 20;
+    const cornerBottom = 800 - 16;
 
     store.noteWindowChromeHeight(windowId, 30);
     store.noteContentHeight(windowId, 250, 240);
 
     const drawn = store.windowRect(windowId);
-    expect(drawn.x).toBeCloseTo(OPEN_CORNER_INSET_PX);
+    expect(drawn.x).toBeCloseTo(cornerLeft);
     expect(drawn.width).toBeCloseTo(CORNER_PANEL.open_width ?? 0);
     expect(drawn.height).toBeCloseTo(250 + 30);
     expect(drawn.y + drawn.height).toBeCloseTo(cornerBottom);
