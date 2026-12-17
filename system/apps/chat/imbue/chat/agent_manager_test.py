@@ -12156,8 +12156,8 @@ def test_a_room_is_never_starred_or_fallen_to_as_the_main_chat(
 
 
 def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_its_watchers() -> None:
-    """The first refused reply posts one notification as the chat's own agent, carrying the pages watching the chat;
-    the run's later refusals post nothing, and a refusal after a reply that went through posts again."""
+    """The first refused reply posts one notification as the chat's own agent, carrying the pages someone is in the
+    chat through; the run's later refusals post nothing, and a refusal after a reply that went through posts again."""
     gateway = RecordingGateway(status=200)
     chat_id = ChatId("agent-5e1f00")
     refused = [{"type": "assistant_message", "content": "Please run /login", "is_auth_error": True}]
@@ -12177,6 +12177,7 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
                     client_id="client-1",
                     state=PresenceState.VISIBLE,
                     is_focused=True,
+                    is_input=True,
                     sequence=1,
                 ),
                 OWNER_VIEWER,

@@ -2414,9 +2414,6 @@ class AgentManager:
         manager._message_stamps = message_stamps if message_stamps is not None else MessageStampStore(path=None)
         manager._reply_stamps = reply_stamps if reply_stamps is not None else MessageStampStore(path=None)
         manager._seen = seen if seen is not None else SeenStore(root=None)
-        # The owner is known from the start, so a turn that finishes before their page first asks is still theirs to
-        # see; a visitor's record starts the first time they reach the chat app.
-        manager._seen.know(OWNER_PARTICIPANT_KEY)
         manager._main_chat = main_chat if main_chat is not None else MainChatStore(path=None)
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
@@ -2535,6 +2532,9 @@ class AgentManager:
         before the sweep so the first pass ranks chats against their real message history
         rather than treating a restart as "nothing has ever been messaged".
         """
+        # The owner is known from the start, so a turn that finishes before their page first asks is still theirs to
+        # see; a visitor's record starts the first time they reach the chat app.
+        self._seen.know(OWNER_PARTICIPANT_KEY)
         self._initial_discover()
         if self._background_tasks is not None:
             self._background_tasks.create_root()
