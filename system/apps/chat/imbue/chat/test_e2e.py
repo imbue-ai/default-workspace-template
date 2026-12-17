@@ -6451,11 +6451,14 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 # What the avatar says as it visits the checklist the agent's work puts up (``CHECKLIST_VISIT_LINES``).
 _CHECKLIST_VISIT_LINES = ["Here are a few tips on how to use Studio, while you wait!", "Enjoy!"]
-# How far the visiting avatar's box hangs off the window's left edge (``AVATAR_VISIT_LEFT_OF_WINDOW_PX``), the least
-# gap between it and the backdrop's left edge (``AVATAR_VISIT_EDGE_GAP_PX``), and the share of the backdrop's width
-# a window opened in a corner is drawn in from its left (``OPEN_CORNER_INSET``).
+# How far the visiting avatar's box hangs off the window's left edge (``AVATAR_VISIT_LEFT_OF_WINDOW_PX``) and stands
+# above its top (``AVATAR_VISIT_ABOVE_WINDOW_PX``), the least gap between it and the backdrop's left edge
+# (``AVATAR_VISIT_EDGE_GAP_PX``), the bubble's gap from its right (``AVATAR_SPEECH_GAP_PX``), and the share of the
+# backdrop's width a window opened in a corner is drawn in from its left (``OPEN_CORNER_INSET``).
 _AVATAR_VISIT_LEFT_OF_WINDOW_PX = 20
+_AVATAR_VISIT_ABOVE_WINDOW_PX = 61
 _AVATAR_VISIT_EDGE_GAP_PX = 8
+_AVATAR_SPEECH_GAP_PX = 9
 _OPEN_CORNER_INSET = 0.02
 
 # Watches the shell's desktop from before the agent works, for every window that was not drawn then: how its chrome
@@ -6588,9 +6591,9 @@ def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_
         assert visiting["left"] >= backdrop["left"] + _AVATAR_VISIT_EDGE_GAP_PX, (visiting, backdrop)
         assert visiting["right"] <= backdrop["right"] and backdrop["top"] <= visiting["top"], (visiting, backdrop)
         assert visiting["bottom"] <= backdrop["bottom"], (visiting, backdrop)
-        assert abs(visiting["top"] - (window_box["top"] - 61)) <= 1, (visiting, window_box)
+        assert abs(visiting["top"] - (window_box["top"] - _AVATAR_VISIT_ABOVE_WINDOW_PX)) <= 1, (visiting, window_box)
         bubble = _box(speech.locator("[data-avatar-speech-bubble]"))
-        assert abs(bubble["left"] - (visiting["right"] + 9)) <= 1, (bubble, visiting)
+        assert abs(bubble["left"] - (visiting["right"] + _AVATAR_SPEECH_GAP_PX)) <= 1, (bubble, visiting)
         expect(speech).to_have_attribute("data-avatar-speech", _CHECKLIST_VISIT_LINES[1], timeout=5000)
         page.screenshot(path=str(tmp_path / "avatar-visit-second-line.png"))
         _wait_for_the_avatar_home(page, home)
@@ -6618,9 +6621,7 @@ def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_
 
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
-def test_where_less_motion_is_asked_for_the_checklist_comes_up_as_it_did_with_no_visit(
-    tmp_path: Path, page: Page
-) -> None:
+def test_where_less_motion_is_asked_for_the_checklist_comes_up_with_no_visit(tmp_path: Path, page: Page) -> None:
     """With reduced motion asked for, the checklist the agent's first work puts up is drawn straight away at the
     desktop's bottom-left, and the avatar stays home saying nothing."""
     with _new_onboarding_workspace(tmp_path) as server:
