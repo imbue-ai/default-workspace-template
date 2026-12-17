@@ -132,7 +132,7 @@ const MIC_HIDDEN_CLASS = "pointer-events-none scale-60 opacity-0";
 // button's 1px border), ringed in the composer's surface so it separates from the glyph.
 const BADGE_CLASS =
   "dictation-setup-badge pointer-events-none absolute top-4 left-4 flex size-2.5 rounded-full " +
-  "bg-surface-raised text-content-warning ring-2 ring-surface-raised";
+  "bg-surface-raised text-content-warning ring-1 ring-surface-raised";
 
 let instanceCounter = 0;
 
