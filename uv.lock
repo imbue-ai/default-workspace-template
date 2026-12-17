@@ -5271,7 +5271,6 @@ version = "0.1.0"
 source = { editable = "system/scripts" }
 dependencies = [
     { name = "markdown" },
-    { name = "oom-priority" },
     { name = "playwright" },
     { name = "supervisord-client" },
     { name = "update-self-skill" },
@@ -5281,7 +5280,6 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "markdown", specifier = ">=3" },
-    { name = "oom-priority", editable = "system/services/oom_priority" },
     { name = "playwright", specifier = "==1.58.0" },
     { name = "supervisord-client", editable = "system/libs/supervisord_client" },
     { name = "update-self-skill", editable = ".agents/skills/update-self/python" },

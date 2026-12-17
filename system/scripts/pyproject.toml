@@ -6,8 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     # docs_viewer renders the shell's docs.
     "markdown>=3",
-    # graphics_report reads free memory the way the memory guard does before it starts a browser.
-    "oom-priority",
     # verify_app drives the app it checks, and surfaces it through workspace-layout.
     "playwright==1.58.0",
     # verify_app restarts the app it checks, and the bug-report collector reads the programs' states,

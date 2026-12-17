@@ -20,13 +20,12 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, NamedTuple, assert_never
 
-from oom_priority.meminfo import read_meminfo
 from playwright.sync_api import CDPSession, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 
@@ -40,8 +39,6 @@ VIEWPORT_WIDTH: Final[int] = 1440
 VIEWPORT_HEIGHT: Final[int] = 900
 BUDGET_BYTES: Final[int] = 128 * _MIB
 DEFAULT_RUN_SECONDS: Final[float] = 5.0
-# A run takes most of this for the browser itself, and the memory guard stops commands below its own line.
-_REQUIRED_AVAILABLE_BYTES: Final[int] = 1536 * _MIB
 _CLOSE_SHARE: Final[float] = 0.5
 # A page that runs short for a moment, as its busiest frames pass, logs a few of these; one that
 # stays short logs one for every frame it tries to draw.
@@ -450,27 +447,12 @@ class GraphicsMeasurement:
         )
 
 
-def _read_available_memory() -> int | None:
-    try:
-        return read_meminfo()["available"]
-    except FileNotFoundError:
-        # No /proc/meminfo: not a workspace, so there is no memory guard to stay clear of.
-        return None
-
-
 @contextmanager
 def measuring_graphics(
     url: str,
     timeout_seconds: float = 30.0,
-    read_available_memory: Callable[[], int | None] = _read_available_memory,
 ) -> Generator[GraphicsMeasurement]:
     """Open ``url`` in a browser held to the reference window and budget, for as long as the block runs."""
-    available_bytes = read_available_memory()
-    if available_bytes is not None and available_bytes < _REQUIRED_AVAILABLE_BYTES:
-        raise GraphicsMeasurementError(
-            f"{available_bytes // _MIB} MB of memory is free and measuring a page's graphics needs "
-            f"{_REQUIRED_AVAILABLE_BYTES // _MIB} MB; the free-workspace-memory skill lists what could be stopped"
-        )
     with tempfile.TemporaryDirectory(prefix="graphics_report_") as log_directory:
         browser_log = Path(log_directory) / "browser.log"
         with sync_playwright() as playwright:

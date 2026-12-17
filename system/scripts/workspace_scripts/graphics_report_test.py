@@ -336,17 +336,6 @@ def test_a_report_that_fits_is_one_line_and_one_with_no_layers_says_they_were_no
     )
 
 
-def test_measuring_is_refused_when_the_workspace_is_short_of_memory() -> None:
-    with pytest.raises(
-        graphics_report.GraphicsMeasurementError,
-        match=r"900 MB of memory is free.*free-workspace-memory",
-    ):
-        with graphics_report.measuring_graphics(
-            "http://127.0.0.1:9/", read_available_memory=lambda: 900 * _MIB
-        ):
-            pass
-
-
 _PLAIN_PAGE = b"""<!doctype html><html><body><h1>Reading list</h1>
 <table><tr><td>Dune</td><td>read</td></tr><tr><td>Emma</td><td>unread</td></tr></table>
 </body></html>"""
@@ -406,17 +395,11 @@ def _serving(page: bytes) -> Generator[str]:
         server.server_close()
 
 
-def _plenty_of_memory() -> int:
-    return 64 * 1024 * _MIB
-
-
 @pytest.mark.browser
 @pytest.mark.timeout(120, func_only=False)
 def test_a_plain_page_fits_and_its_document_is_the_layer_holding_the_memory() -> None:
     with _serving(_PLAIN_PAGE) as url:
-        with graphics_report.measuring_graphics(
-            url, read_available_memory=_plenty_of_memory
-        ) as measurement:
+        with graphics_report.measuring_graphics(url) as measurement:
             report = measurement.report(run_seconds=1.0)
 
     assert report.verdict is GraphicsVerdict.FITS
@@ -435,9 +418,7 @@ def test_a_page_that_does_not_load_cannot_be_measured() -> None:
     with pytest.raises(
         graphics_report.GraphicsMeasurementError, match="the page did not load"
     ):
-        with graphics_report.measuring_graphics(
-            url, read_available_memory=_plenty_of_memory
-        ):
+        with graphics_report.measuring_graphics(url):
             pass
 
 
@@ -447,9 +428,7 @@ def test_a_page_that_does_not_load_cannot_be_measured() -> None:
 @pytest.mark.timeout(120, func_only=False)
 def test_each_state_a_script_drives_the_page_to_is_measured_on_its_own() -> None:
     with _serving(_CORRIDOR_PAGE) as url:
-        with graphics_report.measuring_graphics(
-            url, read_available_memory=_plenty_of_memory
-        ) as measurement:
+        with graphics_report.measuring_graphics(url) as measurement:
             as_loaded = measurement.report(run_seconds=1.0)
             measurement.page.click("#enter")
             in_the_corridor = measurement.report(run_seconds=2.0)
@@ -473,9 +452,7 @@ def test_a_state_is_not_held_to_what_an_over_budget_state_logged_after_its_repor
     None
 ):
     with _serving(_ANIMATED_CORRIDOR_PAGE) as url:
-        with graphics_report.measuring_graphics(
-            url, read_available_memory=_plenty_of_memory
-        ) as measurement:
+        with graphics_report.measuring_graphics(url) as measurement:
             measurement.page.click("#enter")
             in_the_corridor = measurement.report(run_seconds=1.0)
             # A script takes a while to drive the page on, and the corridor runs out of memory all that time.
