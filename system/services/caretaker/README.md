@@ -106,8 +106,8 @@ hardened again from scratch.
 A problem wakes the chat once. It wakes it again when its fingerprint changes
 (a failing routine that is now broken, a low disk that is now critical, though
 not a critical one that eased back to low), or when it went away and came
-back, unless the user dismissed it and it came back no worse. A pass that failed is not started again until one of its
-creations changes.
+back, unless the user dismissed it and it came back no worse. A pass that
+failed is not started again until one of its creations changes.
 
 When the chat is to be woken, the check writes
 `data/.state/caretaker/briefing.json` (the reasons, the problems, the passes)
@@ -137,9 +137,9 @@ The agent never edits the state file. It runs:
   `dismissed` is one the user explained or said to leave: like a failed repair
   it wakes the chat again only once it gets worse, and a yes leaves it be; its
   record is also kept when the problem goes away, so its return no worse is
-  not new. What
-  the user said is kept as a note in the workspace's memory (`data/memories/`),
-  which every run reads before it raises a problem, and not in the state.
+  not new. What the user said is kept as a note in the workspace's memory
+  (`data/memories/`), which every run reads before it raises a problem, and
+  not in the state.
 - `caretaker in-turn <name>`: prints `IN_TURN` while that agent has a turn in
   flight, `NOT_IN_TURN` when it does not (a chat only waiting on its own
   worker is between turns), and `UNKNOWN` when neither the chat app nor mngr

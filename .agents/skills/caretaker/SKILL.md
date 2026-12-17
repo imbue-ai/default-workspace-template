@@ -47,9 +47,9 @@ runs, which only the workspace's memory keeps.
   recorded the check decides the night again tomorrow.
 - **Only what is on disk carries over.** Each run starts with an empty
   conversation: every run is a new agent in your chat. What the user told an
-  earlier run is in the workspace's memory, and nowhere else. If you are interrupted,
-  record what is done and stop: a pass left in flight is resumed by the next
-  run.
+  earlier run is in the workspace's memory, and nowhere else. If you are
+  interrupted, record what is done and stop: a pass left in flight is resumed
+  by the next run.
 - **When the user tells you something in this chat** (their answer, different
   hours, to stop, to start again), read `references/introduction.md`
   ("Recording an answer") before you reply. When they explain a problem or say

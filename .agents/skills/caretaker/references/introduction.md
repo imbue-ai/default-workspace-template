@@ -57,10 +57,11 @@ yourself and asked.
 - **`UNANSWERED_PROBLEM`**: the check turned up something new while the
   question is still open. Three short parts: what it is, in one or two plain
   sentences from the briefing's `problems` (a disk worded as
-  `references/repairs.md`, "A nearly full disk", says); that you have left it alone,
-  because they have not yet said whether they want you looking after things;
-  and the consent question again, as a question ("Would you like me to look
-  after this workspace overnight? I'd start by fixing this."). Fix nothing.
+  `references/repairs.md`, "A nearly full disk", says); that you have left it
+  alone, because they have not yet said whether they want you looking after
+  things; and the consent question again, as a question ("Would you like me to
+  look after this workspace overnight? I'd start by fixing this."). Fix
+  nothing.
 - **`UNANSWERED_REMINDER`**: a week has passed. One short, friendly message:
   who you are, the consent question in a sentence, and that they can say no
   and you will stay out of the way. No nagging; the check asks at most once a
