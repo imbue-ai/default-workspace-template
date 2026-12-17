@@ -34,6 +34,8 @@ _SHELL_MODULE_BUILD_PATH = re.compile(
 # A module named by its bare file name, as a set of the names served from the build directory
 # names it. A page's import of ``"/_static/context_menu.js"`` is no bare name.
 _SHELL_MODULE_FILE_NAME = re.compile(r"""["'](app_contract|context_menu)\.js["']""")
+# A test standing in for the shell, which reads the build directory only to answer for a module.
+_SHELL_STAND_IN = re.compile(r"\bfetch_from_shell\b")
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
 
 
@@ -60,8 +62,12 @@ def _python_files(directory: Path) -> list[Path]:
 
 def _shell_module_read_lines(source: str) -> list[tuple[int, str]]:
     """The numbered lines of ``source`` that read a shell module from the shell's build: a
-    registry constant naming one, or the build directory in a file that names a module there."""
-    names_a_module = _SHELL_MODULE_FILE_NAME.search(source) is not None
+    registry constant naming one, or the build directory in a file that names a module there or
+    stands in for the shell."""
+    names_a_module = (
+        _SHELL_MODULE_FILE_NAME.search(source) is not None
+        or _SHELL_STAND_IN.search(source) is not None
+    )
     return [
         (number, line)
         for number, line in enumerate(source.splitlines(), start=1)
@@ -91,8 +97,19 @@ def test_the_scan_catches_each_read_of_a_module_and_skips_the_page_kit() -> None
         ]
     )
 
+    # A browser test's hand-made stand-in for the shell, answering with the build.
+    stands_in_for_the_shell = "\n".join(
+        [
+            f'SHELL_STATIC = REPO_ROOT / {build}"',
+            'monkeypatch.setattr(shell_modules, "fetch_from_shell", lambda path: (SHELL_STATIC / path).read_bytes())',
+        ]
+    )
+
     flagged = [number for number, _ in _shell_module_read_lines(reads_a_module)]
     assert flagged == [1, 2, 3, 4]
+    assert [
+        number for number, _ in _shell_module_read_lines(stands_in_for_the_shell)
+    ] == [1, 2]
     assert _shell_module_read_lines(serves_the_page_kit) == []
 
 
