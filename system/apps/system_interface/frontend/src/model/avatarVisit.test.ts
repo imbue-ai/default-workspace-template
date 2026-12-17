@@ -85,7 +85,8 @@ function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-/** A frame of the visit, filled in from the defaults of a window held with the avatar home. */
+/** A frame of the visit, filled in from the defaults: the window drawn as usual, the avatar home and still, and no
+ *  bubble. */
 function frameOf(change: Partial<VisitFrame>): VisitFrame {
   return { windowId: "w-checklist", window: null, isAvatarAway: false, spin: null, line: null, ...change };
 }
