@@ -209,6 +209,22 @@ def test_a_repair_that_failed_stays_quiet_and_one_marked_resolved_that_is_still_
     assert _decide(with_status(FindingStatus.RESOLVED), (_CRASHED_SERVICE,), after=timedelta(days=1)).is_waking
 
 
+def test_a_disk_that_eases_is_the_problem_already_told_and_one_that_worsens_wakes_the_chat() -> None:
+    low = make_finding("disk", FindingKind.DISK, "LOW")
+    critical = make_finding("disk", FindingKind.DISK, "CRITICAL")
+
+    told_critical = _decide(_consenting(), (critical,))
+    assert told_critical.briefing.reasons == (WakeReason.PROBLEM,)
+    eased = _decide(told_critical.state, (low,), after=timedelta(days=1))
+    assert not eased.is_waking
+    assert not _decide(eased.state, (critical,), after=timedelta(days=2)).is_waking
+
+    told_low = _decide(_consenting(), (low,))
+    worse = _decide(told_low.state, (critical,), after=timedelta(days=1))
+    assert worse.briefing.reasons == (WakeReason.PROBLEM,)
+    assert worse.briefing.problems == (critical,)
+
+
 def test_a_creation_to_harden_wakes_the_chat_inside_quiet_hours_and_not_outside() -> None:
     inside = _decide(_consenting(), hardening=_UNHARDENED_APP, is_inside_quiet_hours=True)
     assert inside.briefing.reasons == (WakeReason.HARDEN,)

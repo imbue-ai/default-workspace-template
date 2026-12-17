@@ -9,7 +9,8 @@ every window over the shell's socket when what a window draws changes (and once 
 can tell a gauge that stopped updating from one with nothing new to say).
 
 The disk warns on the space left, not the share used: 10% of a large disk is plenty and 10% of a small one is
-not. It also warns when the disk is on course to fill within minutes, whatever is left. Memory and CPU warn on a
+not. Its level and when the disk is short of space are ``disk_headroom.warning_level``'s, which the Caretaker's
+nightly check judges by too. It also warns when the disk is on course to fill within minutes, whatever is left. Memory and CPU warn on a
 share in use. CPU warns by default, but only on sustained load: its mean over the last five minutes, judged
 once the sampler has a full five minutes, since a build or a test run at full use for a minute is normal. A
 warning clears only once its resource is comfortably back past its level, so a value hovering at the level does
@@ -42,6 +43,15 @@ from typing import Final
 
 import httpx
 from disk_headroom.space import read_disk_space
+from disk_headroom.warning_level import DEFAULT_DISK_WARNING_FREE_GB
+from disk_headroom.warning_level import DiskShortage
+from disk_headroom.warning_level import GIB
+from disk_headroom.warning_level import MAX_DISK_WARNING_FREE_GB
+from disk_headroom.warning_level import MIN_DISK_WARNING_FREE_GB
+from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_PATH
+from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_VERSION
+from disk_headroom.warning_level import find_disk_shortage
+from disk_headroom.warning_level import format_gigabytes
 from latchkey_access.gateway import GatewayAccess
 from loguru import logger
 from oom_priority import resource_sampler
@@ -63,8 +73,8 @@ from imbue.system_interface.shell.state_files import parse_versioned_document
 from imbue.system_interface.shell.state_files import read_json_object
 from imbue.system_interface.shell.state_files import write_json_atomic
 
-RESOURCE_GAUGE_FILENAME: Final[str] = "resource_gauge.json"
-RESOURCE_GAUGE_FILE_VERSION: Final[int] = 1
+RESOURCE_GAUGE_FILENAME: Final[str] = RESOURCE_GAUGE_SETTINGS_PATH.name
+RESOURCE_GAUGE_FILE_VERSION: Final[int] = RESOURCE_GAUGE_SETTINGS_VERSION
 RESOURCE_GAUGE_STATE_FILENAME: Final[str] = "resource_gauge_state.json"
 RESOURCE_GAUGE_STATE_FILE_VERSION: Final[int] = 1
 # What the agents' prompt hook reads; present only while a warning is raised, and rewritten every reading so the
@@ -73,16 +83,8 @@ AGENT_NOTICE_FILENAME: Final[str] = "resource_agent_notice.txt"
 RESOURCE_GAUGE_ROUTE: Final[str] = "/api/resource-gauge"
 RESOURCE_GAUGE_SETTINGS_ROUTE: Final[str] = "/api/resource-gauge/settings"
 
-GIB: Final[int] = 1024**3
-
-# The least and most disk space left the user can pick as the warning level, in GB.
-MIN_DISK_WARNING_FREE_GB: Final[float] = 0.5
-MAX_DISK_WARNING_FREE_GB: Final[float] = 500.0
-DEFAULT_DISK_WARNING_FREE_GB: Final[float] = 5.0
 # A disk warning clears once this many times its level is free again.
 DISK_CLEAR_FACTOR: Final[float] = 1.2
-# A disk with this share of its warning level left is critical: writes are about to fail.
-DISK_CRITICAL_FACTOR: Final[float] = 0.2
 # A disk on course to fill within this long warns whatever is left.
 DISK_FILLING_FAST_SECONDS: Final[float] = 15 * 60.0
 # The fill rate is the change in free space over this window, once it holds at least the minimum span.
@@ -324,13 +326,6 @@ class ResourceGaugeView(FrozenModel):
 
 
 @pure
-def format_gigabytes(byte_count: int) -> str:
-    """A byte count as GB the way the gauge says it: one decimal under 10, none from there."""
-    gigabytes = byte_count / GIB
-    return f"{gigabytes:.0f} GB" if gigabytes >= 10 else f"{gigabytes:.1f} GB"
-
-
-@pure
 def format_duration(seconds: float) -> str:
     """A span of time in the roughest unit that says it: 'under a minute', '12 minutes', '3 hours'."""
     minutes = seconds / 60.0
@@ -370,10 +365,9 @@ def _is_disk_filling_fast(disk: DiskReading) -> bool:
 
 @pure
 def _is_disk_warned(disk: DiskReading, level_gb: float, is_raised: bool) -> bool:
-    level_bytes = level_gb * GIB
-    if disk.free_bytes <= level_bytes or _is_disk_filling_fast(disk):
+    if find_disk_shortage(disk.free_bytes, level_gb) is not None or _is_disk_filling_fast(disk):
         return True
-    return is_raised and disk.free_bytes <= level_bytes * DISK_CLEAR_FACTOR
+    return is_raised and disk.free_bytes <= level_gb * GIB * DISK_CLEAR_FACTOR
 
 
 @pure
@@ -427,9 +421,9 @@ def describe_alert(
                     headline="Disk space is low",
                     detail="The disk cannot be read right now",
                 )
-            level_bytes = (settings.disk_warning_free_gb or 0.0) * GIB
-            is_low = disk.free_bytes <= level_bytes * DISK_CLEAR_FACTOR
-            is_critical = disk.free_bytes <= level_bytes * DISK_CRITICAL_FACTOR
+            level_gb = settings.disk_warning_free_gb or 0.0
+            is_low = disk.free_bytes <= level_gb * GIB * DISK_CLEAR_FACTOR
+            is_critical = find_disk_shortage(disk.free_bytes, level_gb) is DiskShortage.CRITICAL
             detail = f"{format_gigabytes(disk.free_bytes)} left"
             if disk.seconds_to_full is not None:
                 detail += f", about {format_duration(disk.seconds_to_full)} at this rate"

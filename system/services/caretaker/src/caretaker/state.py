@@ -53,6 +53,8 @@ class FindingStatus(UpperCaseStrEnum):
 
     OPEN = auto()
     REPAIR_FAILED = auto()
+    # The user explained it or said to leave it: what they said is in the workspace's memory.
+    DISMISSED = auto()
     RESOLVED = auto()
 
 
@@ -74,7 +76,7 @@ class FindingRecord(FrozenModel):
         description="When the user was told of it: the chat was woken about it, or recorded what came of it; None "
         "when they have yet to be, or when a yes left it to be acted on at the next check"
     )
-    status: FindingStatus = Field(description="OPEN, REPAIR_FAILED or RESOLVED")
+    status: FindingStatus = Field(description="OPEN, REPAIR_FAILED, DISMISSED or RESOLVED")
 
 
 class PassRecord(FrozenModel):

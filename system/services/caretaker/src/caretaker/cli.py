@@ -101,6 +101,11 @@ CARETAKER_SKILL: Final[str] = "caretaker"
 _FIRST_WEEKLY_NOTE_SPAN: Final[timedelta] = timedelta(days=7)
 JSON_FORMAT: Final[str] = "json"
 TEXT_FORMAT: Final[str] = "text"
+_FINDING_STATUS_BY_OUTCOME: Final[Mapping[str, FindingStatus]] = {
+    "resolved": FindingStatus.RESOLVED,
+    "failed": FindingStatus.REPAIR_FAILED,
+    "dismissed": FindingStatus.DISMISSED,
+}
 
 
 class NextPass(FrozenModel):
@@ -500,12 +505,13 @@ def quiet_hours_set_command(start_hour: int, end_hour: int) -> None:
 
 @caretaker.command("finding")
 @click.argument("key")
-@click.argument("outcome", type=click.Choice(["resolved", "failed"]))
+@click.argument("outcome", type=click.Choice(sorted(_FINDING_STATUS_BY_OUTCOME)))
 def finding_command(key: str, outcome: str) -> None:
-    """Record what came of a problem the check found: resolved, or a repair that could not be completed.
-    A failed one does not wake the chat again while the problem stays as it is; a resolved one that the next
-    check still finds wakes it as a new problem."""
-    status = FindingStatus.RESOLVED if outcome == "resolved" else FindingStatus.REPAIR_FAILED
+    """Record what came of a problem the check found: resolved, a repair that could not be completed, or one the
+    user explained or said to leave. A failed or dismissed one does not wake the chat again while the problem stays
+    as it is or eases, and a yes leaves it be; a resolved one that the next check still finds wakes it as a new
+    problem."""
+    status = _FINDING_STATUS_BY_OUTCOME[outcome]
     now = _now()
 
     def change(state: CaretakerState) -> CaretakerState:

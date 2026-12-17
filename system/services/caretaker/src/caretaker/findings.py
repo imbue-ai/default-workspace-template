@@ -2,14 +2,13 @@
 
 Five kinds are problems the Caretaker acts on the night they are found: a routine that needs
 attention or keeps succeeding while its log reports failures, a service supervisord gave up on,
-keeps restarting or saw exit when it should not have, a nearly full disk, processes left running
+keeps restarting or saw exit when it should not have, a disk short of space by the resource gauge's level, processes left running
 after what started them is gone, and finished processes their parent never collected
 (``oom_priority.leftovers``). Two are gathered into a weekly note instead: fresh errors in the
 services' logs, and processes the memory guard had to stop. The services and their logs are read
 through ``app_error_scan``, the survey the ``check-app-errors`` skill reports from.
 """
 
-import math
 from collections.abc import Mapping
 from collections.abc import Sequence
 from collections.abc import Set
@@ -35,6 +34,11 @@ from caretaker.agents import AgentListing
 from caretaker.state import FindingKind
 from disk_headroom.space import DiskSpace
 from disk_headroom.space import read_disk_space
+from disk_headroom.warning_level import DiskShortage
+from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_PATH
+from disk_headroom.warning_level import find_disk_shortage
+from disk_headroom.warning_level import format_gigabytes
+from disk_headroom.warning_level import read_disk_warning_level_gb
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.primitives import NonEmptyStr
 from imbue.imbue_common.pure import pure
@@ -55,7 +59,6 @@ from routines.primitives import RoutineId
 from routines.service import RoutinesService
 from supervisord_client.data_types import ProcessState
 
-DISK_THRESHOLD_PERCENT: Final[int] = 85
 MEMORY_STOPS_LEDGER: Final[Path] = Path("data/.state/oom_priority/events/shed.jsonl")
 
 _ROUTINE_HEALTH_NEEDING_ATTENTION: Final[frozenset[RoutineHealth]] = frozenset(
@@ -72,8 +75,11 @@ _CHAT_PROGRAM: Final[str] = "chat"
 _QUOTED_ERROR_LINES: Final[int] = 5
 # A routine that succeeds while its log reports failures, told apart from its health's findings under the same key.
 SUCCEEDS_WITH_FAILURES_FINGERPRINT: Final[str] = "SUCCEEDS_WITH_FAILURES"
-# A fuller disk within the same band is the same problem; one that crosses into the next is a worse one.
-_DISK_BAND_PERCENT: Final[int] = 5
+# The fingerprints of a kind whose problem can ease without going away, least severe first: one that eased is
+# still the problem the user was told of, not a new one.
+_FINGERPRINTS_BY_SEVERITY: Final[Mapping[FindingKind, tuple[str, ...]]] = {
+    FindingKind.DISK: tuple(shortage.value for shortage in DiskShortage),
+}
 # How many processes a process finding names; the repair reads the rest with ``workspace_memory.py show``.
 _NAMED_PROCESSES: Final[int] = 10
 
@@ -90,6 +96,14 @@ class Finding(FrozenModel):
     def is_for_weekly_note(self) -> bool:
         """Whether it is gathered into the weekly note instead of waking the chat the night it is found."""
         return self.kind in (FindingKind.LOG_ERRORS, FindingKind.MEMORY_STOPS)
+
+    def is_no_worse_than(self, earlier_fingerprint: str) -> bool:
+        """Whether the problem stands as it did under ``earlier_fingerprint`` or has eased since (a disk with more
+        room than when it was critical): only a kind whose fingerprints are ordered by severity can ease."""
+        order = _FINGERPRINTS_BY_SEVERITY.get(self.kind, ())
+        if self.fingerprint not in order or earlier_fingerprint not in order:
+            return self.fingerprint == earlier_fingerprint
+        return order.index(self.fingerprint) <= order.index(earlier_fingerprint)
 
 
 @pure
@@ -164,20 +178,24 @@ def find_service_findings(survey: ProgramSurvey) -> tuple[Finding, ...]:
 
 
 @pure
-def find_disk_findings(space: DiskSpace, threshold_percent: int) -> tuple[Finding, ...]:
-    """The disk, once what the workspace can still write is this small a part of it."""
-    capacity = space.used + space.free
-    if capacity <= 0:
+def find_disk_findings(space: DiskSpace, level_gb: float | None) -> tuple[Finding, ...]:
+    """The disk, once what the workspace can still write is at or below the resource gauge's warning level
+    (``level_gb``, None while the user has that warning off). The fingerprint is how short of space it is."""
+    if level_gb is None:
         return ()
-    used_percent = math.ceil(space.used * 100 / capacity)
-    if used_percent < threshold_percent:
+    shortage = find_disk_shortage(space.free, level_gb)
+    if shortage is None:
         return ()
+    quota_note = " (the cloud machine's disk quota is what runs out first)" if space.is_quota_bound else ""
     return (
         Finding(
             key=NonEmptyStr("disk"),
             kind=FindingKind.DISK,
-            summary=NonEmptyStr(f"The disk is {used_percent}% full"),
-            fingerprint=str(used_percent // _DISK_BAND_PERCENT * _DISK_BAND_PERCENT),
+            summary=NonEmptyStr(
+                f"Only {format_gigabytes(space.free)} of disk space is left{quota_note}, at or below the "
+                f"{level_gb:g} GB the resource gauge warns at"
+            ),
+            fingerprint=shortage.value,
         ),
     )
 
@@ -378,7 +396,9 @@ def gather_findings(
     the last note's scan stopped. supervisord is asked over ``supervisor_socket`` and its programs' logs are
     read from ``supervisor_log_dir``."""
     try:
-        disk_findings = find_disk_findings(read_disk_space(repo_root), DISK_THRESHOLD_PERCENT)
+        disk_findings = find_disk_findings(
+            read_disk_space(repo_root), read_disk_warning_level_gb(repo_root / RESOURCE_GAUGE_SETTINGS_PATH)
+        )
     except OSError as e:
         logger.warning("Could not read the disk holding {}: {}", repo_root, e)
         disk_findings = ()

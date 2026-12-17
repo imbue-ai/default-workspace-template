@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_PATH
+from disk_headroom.warning_level import read_disk_warning_level_gb
 from pydantic import Field
 from pydantic import ValidationError
 
@@ -44,6 +46,7 @@ from imbue.system_interface.shell.resource_gauge import format_gigabytes
 from imbue.system_interface.shell.resource_gauge import next_warnings
 from imbue.system_interface.shell.resource_gauge import parse_cpu_reading
 from imbue.system_interface.shell.resource_gauge import read_cpu
+from imbue.system_interface.shell.state_files import DEFAULT_STATE_DIRECTORY
 from imbue.system_interface.shell.testing import message_handling_app
 from imbue.system_interface.testing import serve_app
 
@@ -149,6 +152,17 @@ def test_settings_default_to_disk_and_sustained_cpu_warnings_and_round_trip(tmp_
         "memory_warning_percent": 95,
         "cpu_warning_percent": None,
     }
+
+
+def test_the_disk_level_the_shell_saves_is_the_one_the_caretakers_check_reads(tmp_path: Path) -> None:
+    store = ResourceGaugeSettingsStore(state_directory=tmp_path / DEFAULT_STATE_DIRECTORY)
+    settings_path = tmp_path / RESOURCE_GAUGE_SETTINGS_PATH
+    assert read_disk_warning_level_gb(settings_path) == store.read().disk_warning_free_gb
+
+    store.write(ResourceGaugeSettings(disk_warning_free_gb=2.5))
+    assert read_disk_warning_level_gb(settings_path) == 2.5
+    store.write(ResourceGaugeSettings(disk_warning_free_gb=None))
+    assert read_disk_warning_level_gb(settings_path) is None
 
 
 def test_an_unreadable_or_foreign_settings_file_reads_as_the_defaults(tmp_path: Path) -> None:

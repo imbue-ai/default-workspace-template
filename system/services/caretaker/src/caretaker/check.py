@@ -147,11 +147,12 @@ def select_passes(state: CaretakerState, hardening: HardeningStatus) -> tuple[Ha
 
 @pure
 def _is_new(finding: Finding, record: FindingRecord | None) -> bool:
-    """Whether the user has yet to be told of the finding as it now is."""
+    """Whether the user has yet to be told of the finding as it now is. One that eased since they were told (a
+    disk with more room) is the problem they were told of."""
     return (
         record is None
         or record.reported_at is None
-        or record.fingerprint != finding.fingerprint
+        or not finding.is_no_worse_than(record.fingerprint)
         or record.status is FindingStatus.RESOLVED
     )
 

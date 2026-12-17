@@ -1,9 +1,12 @@
 import json
 import os
+import shutil
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
+
+import pytest
 
 from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import survey_programs
@@ -24,6 +27,10 @@ from caretaker.findings import gather_findings
 from caretaker.state import FindingKind
 from caretaker.testing import TEST_NOW
 from disk_headroom.space import DiskSpace
+from disk_headroom.warning_level import DEFAULT_DISK_WARNING_FREE_GB
+from disk_headroom.warning_level import GIB
+from disk_headroom.warning_level import MAX_DISK_WARNING_FREE_GB
+from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_PATH
 from oom_priority.leftovers import read_process_facts
 from oom_priority.testing import write_fake_process
 from routines.paths import RoutinesPaths
@@ -32,8 +39,17 @@ from routines.service import build_service
 from supervisord_client.testing import fake_supervisord
 
 
-def _disk(used: int, free: int) -> DiskSpace:
-    return DiskSpace(total=used + free, used=used, free=free, filesystem_free=free, quota_free=None)
+def _disk(free_gb: float, quota_free_gb: float | None = None) -> DiskSpace:
+    free = int(free_gb * GIB)
+    quota_free = None if quota_free_gb is None else int(quota_free_gb * GIB)
+    workspace_free = free if quota_free is None else min(free, quota_free)
+    return DiskSpace(
+        total=20 * GIB + workspace_free,
+        used=20 * GIB,
+        free=workspace_free,
+        filesystem_free=free,
+        quota_free=quota_free,
+    )
 
 
 def _write_at(path: Path, text: str, age: timedelta) -> None:
@@ -128,16 +144,58 @@ def test_a_routine_that_keeps_succeeding_while_its_log_reports_failures_is_a_rou
     assert finding.summary.endswith(": error: gmail token expired")
 
 
-def test_the_disk_is_a_finding_from_the_threshold_up_and_a_worse_one_past_each_band() -> None:
-    assert find_disk_findings(_disk(used=84, free=16), 85) == ()
+def test_a_roomy_disk_the_workspace_shares_with_its_machine_is_no_finding_however_full_it_reads() -> None:
+    # A docker workspace on its machine's disk: 256 of 295 GB used, nearly all of it by what else the machine holds.
+    shared = DiskSpace(total=295 * GIB, used=256 * GIB, free=39 * GIB, filesystem_free=39 * GIB, quota_free=None)
 
-    (at_threshold,) = find_disk_findings(_disk(used=85, free=15), 85)
-    (same_band,) = find_disk_findings(_disk(used=89, free=11), 85)
-    (next_band,) = find_disk_findings(_disk(used=91, free=9), 85)
+    assert find_disk_findings(shared, DEFAULT_DISK_WARNING_FREE_GB) == ()
 
-    assert at_threshold.fingerprint == same_band.fingerprint
-    assert next_band.fingerprint != same_band.fingerprint
-    assert find_disk_findings(_disk(used=0, free=0), 85) == ()
+
+def test_the_disk_is_a_finding_at_the_gauges_level_naming_the_space_left_and_the_level() -> None:
+    assert find_disk_findings(_disk(free_gb=5.1), 5.0) == ()
+
+    (low,) = find_disk_findings(_disk(free_gb=3.2), 5.0)
+    (critical,) = find_disk_findings(_disk(free_gb=0.8), 5.0)
+    (quota_bound,) = find_disk_findings(_disk(free_gb=40, quota_free_gb=2.5), 5.0)
+
+    assert low.summary == "Only 3.2 GB of disk space is left, at or below the 5 GB the resource gauge warns at"
+    assert (low.fingerprint, critical.fingerprint) == ("LOW", "CRITICAL")
+    assert quota_bound.summary == (
+        "Only 2.5 GB of disk space is left (the cloud machine's disk quota is what runs out first), "
+        "at or below the 5 GB the resource gauge warns at"
+    )
+
+
+def test_the_disk_is_no_finding_while_the_user_has_the_gauges_disk_warning_off() -> None:
+    assert find_disk_findings(_disk(free_gb=0.1), None) == ()
+
+
+def test_the_check_judges_the_disk_by_the_level_the_gauges_settings_hold(tmp_path: Path) -> None:
+    if shutil.disk_usage(tmp_path).free / GIB >= MAX_DISK_WARNING_FREE_GB:
+        pytest.skip("this machine's disk has more room than any level the gauge takes")
+    settings = tmp_path / RESOURCE_GAUGE_SETTINGS_PATH
+    settings.parent.mkdir(parents=True)
+    log_dir = tmp_path / "logs"
+    log_dir.mkdir()
+
+    def disk_keys() -> list[str]:
+        with fake_supervisord(getAllProcessInfo=lambda: []) as socket_path:
+            findings = gather_findings(
+                tmp_path,
+                socket_path,
+                log_dir,
+                build_service(RoutinesPaths(repo_root=tmp_path), {}),
+                (),
+                RoutineId("caretaker"),
+                TEST_NOW,
+                (),
+            ).findings
+        return [finding.key for finding in findings if finding.kind is FindingKind.DISK]
+
+    settings.write_text(json.dumps({"version": 1, "disk_warning_free_gb": MAX_DISK_WARNING_FREE_GB}))
+    assert disk_keys() == ["disk"]
+    settings.write_text(json.dumps({"version": 1, "disk_warning_free_gb": None}))
+    assert disk_keys() == []
 
 
 def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Path) -> None:
