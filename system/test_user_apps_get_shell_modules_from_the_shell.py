@@ -71,6 +71,31 @@ def _shell_module_read_lines(source: str) -> list[tuple[int, str]]:
     ]
 
 
+def test_the_scan_catches_each_read_of_a_module_and_skips_the_page_kit() -> None:
+    build = '"system/apps/system_interface/imbue/system_interface/static/_static'
+    reads_a_module = "\n".join(
+        [
+            "from app_manifest.registry import SHELL_MODULE_PATHS",
+            "SHELL_MODULES = {path.name: path for path in SHELL_MODULE_PATHS}",
+            f'CONTEXT_MENU = Path({build}/context_menu.js")',
+            f'SHELL_STATIC = REPO_ROOT / {build}"',
+            'SERVED_NAMES = {"app_contract.js", "workspace_theme.js"}',
+            'PAGE = \'<script type="module" src="/_static/context_menu.js"></script>\'',
+        ]
+    )
+    serves_the_page_kit = "\n".join(
+        [
+            f'SHELL_STATIC = REPO_ROOT / {build}"',
+            'SERVED_NAMES = {"workspace_theme.js"}',
+            'PAGE = \'<script type="module" src="/_static/context_menu.js"></script>\'',
+        ]
+    )
+
+    flagged = [number for number, _ in _shell_module_read_lines(reads_a_module)]
+    assert flagged == [1, 2, 3, 4]
+    assert _shell_module_read_lines(serves_the_page_kit) == []
+
+
 def test_no_user_app_reads_the_shells_build() -> None:
     reads: list[str] = []
     for directory in _user_app_directories():
