@@ -179,7 +179,8 @@ def _parse_drop_box_request(file_name: str, data: bytes) -> IncomingRequest | No
     """The request a drop box file's bytes hold, or None when they hold none."""
     try:
         request = json.loads(data.decode("utf-8"))
-    except ValueError:
+    # JSON nested deeper than the parser goes raises RecursionError, which would otherwise fail every scan.
+    except (ValueError, RecursionError):
         return None
     if not isinstance(request, dict):
         return None

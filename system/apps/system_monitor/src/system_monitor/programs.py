@@ -28,6 +28,7 @@ PROGRAM_NAMES = {
     "host-backup": "Backups",
     "backup_setup": "Backups",
     "share-gateway": "Sharing",
+    "notification_outbox": "Notifications",
     "cron": "Scheduled tasks",
     "xvfb": "Virtual display",
     "terminal-pty": "Terminal",

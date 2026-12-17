@@ -1,3 +1,5 @@
+import shutil
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -5,11 +7,13 @@ import pytest
 from loguru import logger
 
 from notification_outbox.drainer import OutboxDrainer
+from notification_outbox.server import build_server
 from notification_outbox.store import OutboxStore
 from notification_outbox.testing import FakeClock
 from notification_outbox.testing import FakeConnector
 from notification_outbox.testing import TEST_NOON
 from notification_outbox.testing import TEST_RELAY_TOKEN
+from notification_outbox.testing import served_on_a_thread
 from notification_outbox.testing import write_share_env
 from notification_sender.outbox_client import OUTBOX_DIR
 from share_gateway.materials import MATERIALS_FILE
@@ -65,3 +69,21 @@ def drainer(
         share_env_path=workspace_root / MATERIALS_FILE,
         clock=fake_clock.now,
     )
+
+
+@pytest.fixture
+def socket_path() -> Iterator[Path]:
+    """Where a test's outbox service listens: a short directory under ``/tmp``, since a Unix socket path cannot be
+    long (104 bytes on macOS), which ``tmp_path`` breaks."""
+    short_dir = Path(tempfile.mkdtemp(dir="/tmp"))
+    try:
+        yield short_dir / "outbox.sock"
+    finally:
+        shutil.rmtree(short_dir, ignore_errors=True)
+
+
+@pytest.fixture
+def served_socket_path(socket_path: Path, drainer: OutboxDrainer) -> Iterator[Path]:
+    """The outbox service's socket, served on a thread for the test over the ``drainer`` fixture."""
+    with served_on_a_thread(build_server(socket_path, drainer)):
+        yield socket_path

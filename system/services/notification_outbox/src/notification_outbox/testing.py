@@ -1,7 +1,12 @@
 """Stand-ins for the connector, the clock and the share's materials, for the package's tests."""
 
+import http.client
+import socket
+import socketserver
 import threading
+from collections.abc import Generator
 from collections.abc import Mapping
+from contextlib import contextmanager
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -34,6 +39,50 @@ TEST_RELAY_TOKEN: Final[str] = "relay-token-39184"
 TEST_CONNECTOR_URL: Final[str] = "https://connector.test"
 # How long a held request waits to be released before it answers anyway, so a broken test cannot hang.
 _HELD_REQUEST_TIMEOUT_SECONDS: Final[float] = 5.0
+# How long a test waits for the outbox service's answer.
+_SOCKET_ANSWER_TIMEOUT_SECONDS: Final[float] = 10.0
+
+
+@contextmanager
+def served_on_a_thread(server: socketserver.BaseServer) -> Generator[None, None, None]:
+    """Serve ``server`` on a thread for the block, then shut it down and close it."""
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+class SocketAnswer(FrozenModel):
+    """What the outbox service answered one request."""
+
+    status: int = Field(description="The HTTP status")
+    body: bytes = Field(description="The answer's body")
+
+
+def post_to_outbox_socket(
+    socket_path: Path, path: str, body: bytes, declared_length: str | None = None
+) -> SocketAnswer:
+    """POST ``body`` as it is to the outbox service on ``socket_path``, as any program in the workspace can, with
+    ``declared_length`` as its Content-Length in place of the body's own length when given.
+
+    The request goes in one write: a service that answers without reading the body (a length it refuses) closes
+    the connection, and a body sent after that answer would fail with a broken pipe."""
+    length = str(len(body)) if declared_length is None else declared_length
+    head = f"POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n"
+    unix_socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    unix_socket.settimeout(_SOCKET_ANSWER_TIMEOUT_SECONDS)
+    try:
+        unix_socket.connect(str(socket_path))
+        unix_socket.sendall(head.encode("ascii") + body)
+        response = http.client.HTTPResponse(unix_socket)
+        response.begin()
+        return SocketAnswer(status=response.status, body=response.read())
+    finally:
+        unix_socket.close()
 
 
 def share_env_text(relay_token: str, connector_url: str) -> str:

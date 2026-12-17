@@ -122,6 +122,10 @@ def test_discard_incoming_deletes_only_the_named_drop_box_file(outbox_store: Out
         '{"route": "/elsewhere", "body": {}}',
         '{"route": "/notifications", "body": ["not", "an", "object"]}',
         '["/notifications", {}]',
+        pytest.param(
+            '{"route": "/notifications", "body": {"title": ' + "[" * 100_000 + "]" * 100_000 + "}}",
+            id="nested beyond the parser's depth",
+        ),
     ],
 )
 def test_a_drop_box_file_that_holds_no_request_is_deleted_with_a_warning_naming_it(

@@ -163,7 +163,7 @@ CHAT_ENGAGEMENT: Final[ChatEngagement] = ChatEngagement(
 # hurts: the terminal, the authority path into the workspace, comes first,
 # then the UI and the chat app, then the sharing stack,
 # then the runtime-state sync (github-sync, opt-in), the host backup and the
-# backups' own setup, then the job scheduler, then the Screen service (the stack
+# backups' own setup, then the notification outbox, then the job scheduler, then the Screen service (the stack
 # it starts sits far above, at SCREEN_STACK), then the Files app, then the two
 # single-page apps (Getting Started, then System Monitor), and last the System
 # Monitor's resource sampler.
@@ -220,6 +220,10 @@ SERVICE_BANDS: Final[dict[str, int]] = {
     # for a setup and an hourly check. A shed loses nothing: what it was asked is
     # on disk, and it takes it up when it comes back.
     "backup_setup": 52,
+    # The notification outbox: a small process holding the notifications the owner's
+    # inbox has yet to take. A shed loses nothing: the outbox is on disk, senders write
+    # to its drop box while it is down, and it delivers both when it comes back.
+    "notification_outbox": 53,
     # The cron daemon behind the workspace's scheduled jobs. A shed defers those
     # jobs rather than losing them -- the every-minute checkers fire at the due
     # hour when the container is up, or the first minute it is back up after a
