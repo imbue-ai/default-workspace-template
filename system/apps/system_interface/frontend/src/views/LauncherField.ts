@@ -27,7 +27,7 @@ const FIELD_GLYPH_SIZE = 16;
 /** The field's own emblem: a plus rather than a magnifier, since the field starts things at least as
  *  often as it finds them. The same size and the same weight as the plus a free-text row wears in the
  *  menu above -- one mark in two places, not two marks. */
-const FIELD_MARK_SIZE = 20;
+const FIELD_MARK_SIZE = 14;
 /** Past this many lines the field scrolls rather than growing. */
 export const MAX_FIELD_LINES = 8;
 
@@ -129,7 +129,7 @@ export function LauncherField(): m.Component<LauncherFieldAttrs> {
           // One line tall, so the mark and what trails the text stay on the last line as the field grows.
           m(
             "span",
-            { class: "flex h-5.25 shrink-0 items-center text-content-subtlest" },
+            { class: "flex h-5.25 w-5 shrink-0 items-center justify-center text-content-subtlest" },
             m.trust(glyph("plus", FIELD_MARK_SIZE)),
           ),
           m("textarea", {
