@@ -46,7 +46,7 @@ def test_tile_memory_in_use_leaves_out_what_the_pool_keeps_for_reuse_and_the_bro
             # The browser window's own compositor, which the forced budget does not reach.
             "cc/tile_manager_1": _manager(512),
             "cc/tile_memory/provider_1/resource_1": _resource(300),
-            # The page's: 40 MiB on tiles, 25 MiB of it kept for reuse.
+            # The page's, part of it kept for reuse.
             "cc/tile_manager_2": _manager(budget_mib),
             "cc/tile_memory/provider_2/resource_1": _resource(15),
             "cc/tile_memory/provider_2/ResourcePool/resource_2": _resource(25, 25),
