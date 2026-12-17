@@ -349,10 +349,12 @@ def complete_on_account(
             chosen_model = model or DEFAULT_ANTHROPIC_MODEL
             sent_effort = route_effort(effort, EffortRoute.CLAUDE)
         case AICredentialKind.GOOGLE_SIGN_IN:
-            runner, chosen_model = AgyRunner(), model
+            runner = AgyRunner()
+            chosen_model = model
             sent_effort = route_effort(effort, EffortRoute.AGY)
         case AICredentialKind.GROK_SIGN_IN:
-            runner, chosen_model = GrokRunner(), model
+            runner = GrokRunner()
+            chosen_model = model
             sent_effort = route_effort(effort, EffortRoute.GROK)
         case AICredentialKind.PI_KEY:
             provider_id = _pi_provider_id(account, credential)
@@ -420,7 +422,8 @@ def run_task_on_account(
             chosen_model = model
             sent_effort = route_effort(effort, EffortRoute.AGY)
         case AICredentialKind.GROK_SIGN_IN:
-            runner, chosen_model = GrokRunner(), model
+            runner = GrokRunner()
+            chosen_model = model
             sent_effort = route_effort(effort, EffortRoute.GROK)
         case AICredentialKind.PI_KEY:
             provider_id = _pi_provider_id(account, credential)
