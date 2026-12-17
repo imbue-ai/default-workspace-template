@@ -2422,7 +2422,9 @@ def stop(name: str, runner: Runner | None = None, recursive: bool = True) -> int
     label marks each one as stopped by its lead on purpose -- which is how
     dead-worker-recovery.md tells a deliberately stopped worker from a crashed
     one whose restart is worth trying. Nothing is relocated: a stopped
-    subtree's worktrees are still there to read.
+    subtree's worktrees are still there to read. Each agent's
+    ``run_in_background.py`` commands end just before its stop, their markers
+    kept (``_stop_background_commands``).
     """
     runner = runner or Runner()
     records = _agent_records(runner)
