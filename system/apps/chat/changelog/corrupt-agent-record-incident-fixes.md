@@ -1,1 +1,1 @@
-The end-to-end test of the checklist's "Connect your data" entry is marked flaky, as its sibling "Build an app" test already is. No user-visible change.
+Three end-to-end tests of the onboarding checklist are marked flaky: its "Connect your data" entry, its "Build an app" entry asking for help, and "Build an app" from a phone. No user-visible change.
