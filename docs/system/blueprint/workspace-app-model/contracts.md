@@ -426,4 +426,6 @@ The mirror datalib keeps of the user's data from outside services is neither one
 
 The workspace's own settings layer is not rebuildable, so it lives under `data/system/profile/`: one `overrides/users/<user_id>.json` per user (a flat map of setting key to value, written by the workspace only) and the shell's `unsent.json` (account changes accepted here but not yet delivered to the account). `system/libs/workspace_profile/` resolves a setting for a request identity from these and the snapshot.
 
+The notification outbox is not rebuildable either, so it lives under `data/system/notification_outbox/`: the sends it has not yet delivered (`pending/`, and the drop box `incoming/` that senders write to while the `notification_outbox` program is down) and its permission-request ledger (`permission_requests.json`) exist nowhere else, and the outbox gives up on an entry 72 hours after it was made.
+
 A path an app takes on its command line (`--store`, `--state-dir`) defaults to these locations and is overridden only by tests.

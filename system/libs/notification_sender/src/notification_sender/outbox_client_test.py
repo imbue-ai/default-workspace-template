@@ -31,6 +31,11 @@ _BODY = {
 _DROP_BOX_NAME = re.compile(r"[0-9]{20}-[0-9a-f]{32}\.json")
 
 
+def test_the_outbox_lives_under_data_system_because_nothing_can_rebuild_it() -> None:
+    assert OUTBOX_DIR == Path("data/system/notification_outbox")
+    assert Path("data/.state") not in OUTBOX_DIR.parents
+
+
 def _incoming(workspace_root: Path) -> Path:
     return workspace_root / OUTBOX_DIR / INCOMING_DIR_NAME
 

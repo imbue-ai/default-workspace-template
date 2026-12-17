@@ -1,4 +1,4 @@
-"""The outbox on disk, under ``data/.state/notification_outbox``: ``pending/<entry id>.json``, one file per entry,
+"""The outbox on disk, under ``data/system/notification_outbox``: ``pending/<entry id>.json``, one file per entry,
 which only the service writes; ``incoming/``, the drop box a sender writes to when it cannot reach the service; and
 ``permission_requests.json``, the ledger of the permission requests the outbox queued or delivered."""
 
@@ -64,7 +64,7 @@ class IncomingRequest(FrozenModel):
 class OutboxStore(MutableModel):
     """The outbox on disk: its pending entries, its drop box and its ledger of permission requests."""
 
-    root: Path = Field(frozen=True, description="data/.state/notification_outbox under the workspace root")
+    root: Path = Field(frozen=True, description="data/system/notification_outbox under the workspace root")
 
     @property
     def pending_dir(self) -> Path:

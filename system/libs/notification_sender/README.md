@@ -74,7 +74,7 @@ reads the relay token (agents' scripts never do): `SocketOutboxClient` POSTs it 
 `/permission-requests/settled`) and waits up to 8 seconds for `{"inbox": "accepted" | "queued" |
 "not_sent"}`. A 400 means the service refused the body, which is then not sent. When the socket
 is missing, does not answer in time, or answers anything else, the request is written to the
-drop box, `data/.state/notification_outbox/incoming/` under the workspace root, as
+drop box, `data/system/notification_outbox/incoming/` under the workspace root, as
 `{"route": ..., "body": ...}` in a file named `<UTC nanoseconds, 20 digits>-<uuid4 hex>.json`,
 so the files sort in the order they were written; it is written under another name and renamed
 when complete. When even that fails, the request is not sent and a warning on stderr names the

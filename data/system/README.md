@@ -12,5 +12,11 @@ Workspace configuration written at runtime:
   wins over the account's value for that user here) and `unsent.json` (account
   changes the shell accepted but has not yet delivered to the account). Read by
   `system/libs/workspace_profile/`.
+- `notification_outbox/` - The notification outbox: `pending/<entry id>.json`
+  (notifications, chat reads and views not yet delivered to the owner's inbox;
+  an entry is given up on 72 hours after it was made), `permission_requests.json`
+  (the ledger of permission requests it queued or delivered) and `incoming/` (the
+  drop box senders write to when the service is down). Written by the
+  `notification_outbox` program; senders write only into `incoming/`.
 - `github_sync.toml` - Present only when the opt-in GitHub sync is enabled;
   holds the private sync repo's URL.

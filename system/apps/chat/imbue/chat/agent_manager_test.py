@@ -7789,7 +7789,7 @@ def test_a_manager_given_an_outbox_writes_nothing_to_the_drop_box_in_its_working
         manager.notify_owner_mentioned(ChatId(_INBOX_CHAT_ID), "Bob mentioned you", "@Josh look")
 
     assert [delivery.route for delivery in outbox.deliveries] == [OutboxRoute.NOTIFICATIONS]
-    assert not (working_directory / "data" / ".state" / "notification_outbox").exists()
+    assert not (working_directory / "data" / "system" / "notification_outbox").exists()
 
 
 def test_the_agent_list_is_known_after_the_first_full_snapshot(agent_manager: AgentManager) -> None:

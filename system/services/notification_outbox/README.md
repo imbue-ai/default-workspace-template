@@ -49,7 +49,8 @@ request and every pass:
 
 ## The outbox
 
-Under `data/.state/notification_outbox/`:
+Under `data/system/notification_outbox/`, not `data/.state/`, since neither the undelivered
+sends nor the ledger can be rebuilt:
 
 - `pending/<entry id>.json`: one file per entry, written only by this service.
   An add is filed under its notification id, a chat read under an id of its
@@ -96,7 +97,7 @@ over 1 MiB is refused, and a sender that sends nothing for 10 seconds is let go.
 
 When the socket is missing, does not answer within the sender's 8 seconds, or
 answers anything but 200 or 400, the sender writes the request to the drop box,
-`data/.state/notification_outbox/incoming/`, as `{"route": ..., "body": ...}` in
+`data/system/notification_outbox/incoming/`, as `{"route": ..., "body": ...}` in
 a file named `<UTC nanoseconds, 20 digits>-<uuid4 hex>.json`, written under
 another name and renamed when complete. The service reads the drop box in name
 order (the order the files were written) at start, on every pass and before

@@ -23,7 +23,7 @@ from typing import Final
 
 DEFAULT_SOCKET_PATH: Final = Path("/tmp/imbue-notification-outbox.sock")
 # Relative to the workspace root, the working directory supervised programs get.
-OUTBOX_DIR: Final = Path("data/.state/notification_outbox")
+OUTBOX_DIR: Final = Path("data/system/notification_outbox")
 INCOMING_DIR_NAME: Final = "incoming"
 
 # With no handler configured (the notify skill's bare python3), a warning goes to stderr.
