@@ -304,6 +304,7 @@ from imbue.chat.request_helpers import require_program_in_the_workspace
 from imbue.chat.secret_requests import ChatLookup
 from imbue.chat.secret_requests import NoticeDeliveryError
 from imbue.chat.secret_requests import SecretRequestChatBridge
+from imbue.chat.seen_endpoints import note_seen_by
 from imbue.chat.seen_endpoints import requester_viewer
 from imbue.chat.send_ledger import RepeatedSendOutcomeUnknownError
 from imbue.chat.send_ledger import SendStillUnderWayError
@@ -3734,12 +3735,11 @@ def _presence_endpoint(chat_id: str) -> Response:
     report = parse_request_body(PresenceReport)
     state = get_state()
     viewer = requester_viewer()
-    state.agent_manager.record_presence(ChatId(chat_id), report, viewer)
-    # Their key or pointer press in a page of theirs showing the chat is the person having seen what mentioned them
-    # there (section 7.4); a page merely on screen may have nobody at it.
+    transition = state.agent_manager.record_presence(ChatId(chat_id), report, viewer)
+    # Their input in a page of theirs showing the chat is the person seeing it (``seen.py``); a page merely on screen
+    # may have nobody at it. The Imbue Studio app hears of it on their first input in a while.
     if report.state is PresenceState.VISIBLE and report.is_input:
-        if state.mentions.clear_for(viewer.read_keys, ChatId(chat_id)):
-            state.broadcaster.broadcast_mentions_updated()
+        note_seen_by(viewer, ChatId(chat_id), is_read_told=transition.is_newly_attended)
     return model_response(OkResponse())
 
 

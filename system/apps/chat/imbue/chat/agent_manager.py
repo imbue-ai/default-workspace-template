@@ -304,8 +304,8 @@ from imbue.chat.naming import is_name_conflict
 from imbue.chat.onboarding_markers import set_onboarding_marker
 from imbue.chat.oom_prioritizer import ChatOomPrioritizer
 from imbue.chat.presence import PresenceReport
-from imbue.chat.presence import PresenceState
 from imbue.chat.presence import PresenceTracker
+from imbue.chat.presence import PresenceTransition
 from imbue.chat.primitives import AgentKind
 from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import ChatKind
@@ -3691,15 +3691,13 @@ class AgentManager:
                 queued.content.strip() == text.strip() for queued in agent.queued_messages
             )
 
-    def record_presence(self, chat_id: ChatId, report: PresenceReport, viewer: Viewer) -> None:
+    def record_presence(self, chat_id: ChatId, report: PresenceReport, viewer: Viewer) -> PresenceTransition:
         """Record one chat page's presence report, from a page of ``viewer``'s: has the chats re-tagged when it changed
-        whether the chat is open or showing or carried a person's input, and takes a person's input in a visible page
-        as their seeing the chat (a chat merely on screen may have nobody at it); the Imbue Studio app is told the
-        owner read it on their first touch of it in a while."""
+        whether the chat is open or showing or carried a person's input, and says what it changed. Whether the report
+        is the person seeing the chat is the caller's to act on (``seen_endpoints.note_seen_by``)."""
         transition = self._oom_prioritizer.record_presence(chat_id, report, viewer)
         self._seen.know(viewer.key)
-        if report.is_input and report.state is PresenceState.VISIBLE:
-            self.note_chat_seen(chat_id, viewer, is_read_told=transition.is_newly_attended)
+        return transition
 
     def note_chat_seen(self, chat_id: ChatId, viewer: Viewer, is_read_told: bool) -> None:
         """``viewer`` has seen the chat as it stands (their input in it, their pick of it in the list, their opening of

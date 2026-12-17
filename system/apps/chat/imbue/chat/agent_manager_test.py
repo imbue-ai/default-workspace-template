@@ -7103,9 +7103,8 @@ def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_wi
     broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A turn that ends while the owner pressed a key in a visible page of the chat lately is seen as it ends. One
-    that ends with their page in the background, or with only a visitor in the chat, is unseen by them until their
-    own press in a visible page, and a page merely shown is not that. What they have seen is kept on disk, and goes
-    with the chat."""
+    that ends with their page in the background, or with only a visitor in the chat, is unseen by them until they
+    see it. What they have seen is kept on disk, and goes with the chat."""
     monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
     seen_root = tmp_path / "seen"
     manager = AgentManager.build(broadcaster, seen=SeenStore(root=seen_root, clock=lambda: 0.0))
@@ -7136,9 +7135,8 @@ def test_a_turn_ending_while_its_person_is_in_the_chat_is_seen_and_one_ending_wi
         assert manager.unseen_chat_ids(OWNER_VIEWER) == (chat_id,)
         assert manager.unseen_chat_ids(VISITOR_VIEWER) == ()
 
-        manager.record_presence(chat_id, _presence_of(PresenceState.VISIBLE, 3), OWNER_VIEWER)
-        assert manager.unseen_chat_ids(OWNER_VIEWER) == (chat_id,)
-        manager.record_presence(chat_id, _presence_of(PresenceState.VISIBLE, 4, is_input=True), OWNER_VIEWER)
+        manager.record_presence(chat_id, _presence_of(PresenceState.VISIBLE, 3, is_input=True), OWNER_VIEWER)
+        manager.note_chat_seen(chat_id, OWNER_VIEWER, is_read_told=False)
         assert manager.unseen_chat_ids(OWNER_VIEWER) == ()
 
         (snapshot,) = manager.get_chat_snapshots()
