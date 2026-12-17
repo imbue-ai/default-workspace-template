@@ -381,11 +381,11 @@ class GraphicsMeasurement:
             is_dumping_memory=True,
             is_drawing_frames=False,
         )
-        in_use_bytes = (
-            None
-            if memory_dump is None
-            else _tile_memory_in_use(memory_dump, BUDGET_BYTES)
-        )
+        if memory_dump is None:
+            raise GraphicsMeasurementError(
+                f"the browser did not finish tracing its memory within {_TRACE_TIMEOUT_SECONDS:g} seconds"
+            )
+        in_use_bytes = _tile_memory_in_use(memory_dump, BUDGET_BYTES)
         if in_use_bytes is None:
             raise GraphicsMeasurementError(
                 "the browser reported no tile memory held to the budget"
