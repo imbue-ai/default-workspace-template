@@ -1645,7 +1645,10 @@ def render_everything(report: Report) -> str:
 def render_stoppable(report: Report) -> str:
     """Only what could be stopped: first what interrupts nothing and takes nothing off the user's
     screen, then the apps and browsers a window shows, then what is in use, which stops only with
-    ``stop --force``.
+    ``stop --force``. Each group lists its chats and workers first, unused the longest first, then
+    the rest largest first (``_offer_order``). The free memory heads it, with what the guard stopped
+    in the last hour under it, and the ``NOT_OFFERED_ROWS`` largest rows it cannot offer close it,
+    in a table of their own that no ``stop`` takes.
 
     ``update-self``'s prose, which comes from a later release, runs ``list --stoppable`` from the
     workspace's own copy of this command and reads what that copy prints. So the arguments keep
