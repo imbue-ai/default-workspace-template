@@ -15,9 +15,11 @@ https://imbue.com/inspirations. Any card pops the app's details over the page (`
 on the shared modal: the demo, playing by itself as it opens, then the screenshots with their
 captions and a strip of thumbnails, on the left; the title, tags, the longer description, a bullet
 list, "Connects to", what it needs, an inline "View the repository" link, and at the very bottom
-"Add to my workspace" (`/use-template <repository>`) on the right). It closes by its X, Escape or
-the backdrop. Someone who asked for less motion gets no autoplay. "Create a new workspace" is
-deliberately not offered: it costs the person one of their two workspaces.
+"Add to my workspace" on the right: `/install-app <repository>` for an entry published as an app,
+`/use-template <repository>` for one published as a template, as its `kind` in `showcaseApps.ts`
+says). It closes by its X, Escape or the backdrop. Someone who asked for less motion gets no
+autoplay. "Create a new workspace" is deliberately not offered: it costs the person one of their
+two workspaces.
 
 The apps, reels and their text come from Nick's showcase package (`showcase-assets`, its
 `manifest.json`), used as approved, and live in `frontend/src/views/showcaseApps.ts`; only the tags

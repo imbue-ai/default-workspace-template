@@ -1,0 +1,1 @@
+The first run's provider page ("Your cloud computer. Any AI, anytime.") stands on Imbue Studio's new first-run ground, a warm off-white (`#faf8f2`) in place of the cream (`#fff8e9`), so it still matches the title bar Studio wears over it. The dialogs it opens fade the page into the same colour.

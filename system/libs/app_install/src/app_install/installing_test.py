@@ -19,6 +19,7 @@ from app_install.operations import add_app
 from app_install.operations import check
 from app_install.operations import list_apps
 from app_install.testing import commit_all
+from app_install.testing import leave_new_checkouts_stale
 from app_install.testing import make_published_app_repository
 from app_install.testing import make_workspace_repository
 from app_install.testing import never_bound
@@ -160,6 +161,20 @@ def test_the_users_uncommitted_work_is_left_alone(tmp_path: Path) -> None:
     assert run_git(workspace, ["status", "--porcelain"]) == "M README.md"
     assert (workspace / "README.md").read_text() == "a workspace, being edited\n"
     assert (workspace / "system" / "apps" / "shelf" / "app.toml").is_file()
+
+
+def test_an_app_is_installed_in_a_worktree_whose_index_holds_stale_stat_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = make_workspace_repository(tmp_path / "workspace")
+    published = make_published_app_repository(tmp_path / "published-shelf", "shelf")
+    leave_new_checkouts_stale(tmp_path / "stale-checkout-git", monkeypatch)
+
+    outcome = install_app(workspace, f"file://{published}", None, RecordingRuntime(repo_root=workspace), never_bound)
+
+    assert outcome.record == load_record(workspace, "shelf")
+    assert (workspace / "system" / "apps" / "shelf" / "app.toml").is_file()
+    assert run_git(workspace, ["status", "--porcelain"]) == ""
 
 
 def test_what_the_manifest_says_of_its_publishers_workspace_does_not_keep_the_app_out(tmp_path: Path) -> None:
