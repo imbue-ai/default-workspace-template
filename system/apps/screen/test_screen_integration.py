@@ -511,8 +511,7 @@ def test_the_browsers_window_fills_the_screen_after_a_launch_and_after_a_size_ch
         return [window for window in listed if is_browser_main_window(tools.window_hints(window.id))]
 
     def is_filling_a_screen_as_wide_as(width: int) -> bool:
-        # A pass the window tools fail (no client list published yet, a window gone before its hints are read) is,
-        # as in the service's own fit loop, one to try again.
+        # A window can close before its hints are read; that pass is, as in the service's own fit loop, one to try again.
         try:
             windows = main_windows()
             return bool(windows) and all(
