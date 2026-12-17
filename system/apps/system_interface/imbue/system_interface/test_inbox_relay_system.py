@@ -67,6 +67,8 @@ _INBOX_APP_PROGRAM: Final[Path] = Path(sys.executable).parent / "inbox-app"
 _INBOX_START_LIMIT_SECONDS: Final[float] = 15.0
 _INBOX_STOP_LIMIT_SECONDS: Final[float] = 5.0
 _SENDER_CALL_TIMEOUT_SECONDS: Final[float] = 5.0
+# Above the app's start limit and both stop limits, so a slow start fails with its own message, not pytest's.
+_RUNNING_INBOX_TEST_TIMEOUT_SECONDS: Final[float] = 30.0
 _CONTRACT_CASES: Final[ContractCases] = load_contract_cases(_INBOX_APP_DIRECTORY / "contract" / "v1" / "cases.json")
 
 
@@ -134,6 +136,7 @@ def _send_owner_calls_through_the_shell(call: ContractRequest, inbox_url: str, s
     return ContractAnswer(status=shell_response.status_code, body=shell_response.get_json(silent=True))
 
 
+@pytest.mark.timeout(_RUNNING_INBOX_TEST_TIMEOUT_SECONDS, func_only=False)
 @pytest.mark.parametrize("sequence", _CONTRACT_CASES.sequences, ids=lambda sequence: sequence.name)
 def test_the_inbox_app_answers_the_contract_case_with_the_owners_calls_through_the_route(
     sequence: ContractSequence, tmp_path: Path, broadcaster: WebSocketBroadcaster
@@ -152,6 +155,7 @@ def test_the_inbox_app_answers_the_contract_case_with_the_owners_calls_through_t
         )
 
 
+@pytest.mark.timeout(_RUNNING_INBOX_TEST_TIMEOUT_SECONDS, func_only=False)
 def test_an_add_sent_through_the_route_is_refused_as_from_outside_the_workspace_and_adds_nothing(
     tmp_path: Path, broadcaster: WebSocketBroadcaster
 ) -> None:
