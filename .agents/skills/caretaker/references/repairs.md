@@ -19,7 +19,7 @@ record the outcome before the next one. The `weekly_note` entries come last.
 
 ## Recording an outcome
 
-Every problem ends in one of two records:
+Every problem you work on ends in one of two records:
 
 ```bash
 uv run --no-sync caretaker finding <key> resolved
