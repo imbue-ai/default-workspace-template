@@ -56,7 +56,8 @@ yourself and asked.
 
 - **`UNANSWERED_PROBLEM`**: the check turned up something new while the
   question is still open. Three short parts: what it is, in one or two plain
-  sentences from the briefing's `problems`; that you have left it alone,
+  sentences from the briefing's `problems` (a disk worded as
+  `references/repairs.md`, "A nearly full disk", says); that you have left it alone,
   because they have not yet said whether they want you looking after things;
   and the consent question again, as a question ("Would you like me to look
   after this workspace overnight? I'd start by fixing this."). Fix nothing.
@@ -106,6 +107,10 @@ two of plain language.
   start in them too, say so. If the command refuses because the workspace has no settings yet,
   tell them the hours can be set in Imbue Studio's settings, under quiet
   hours.
+- **An explanation of a problem, or a wish to leave it be** ("that's fine",
+  "it's a shared disk", "ignore that one"): save it and record it as
+  `references/memory.md` ("When the user explains or waves off a problem")
+  says. The question stays open unless they also answered it.
 - **No answer to the question, about something else**: answer what they
   asked. The question stays open; the check asks again in a week.
 - **"Do it now"**, once they have said yes (repair this, check that app):

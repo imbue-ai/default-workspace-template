@@ -1,0 +1,3 @@
+- The nightly check's disk finding fires when the space left is at or below the resource gauge's disk warning level (5 GB unless the user changed it, and never while they have it off), instead of at 85% used. A docker workspace on a large disk it shares with its machine no longer reads the machine's files as its own. The finding names the space left and the level, and a disk with more room than when it was last reported no longer wakes the chat.
+
+- `caretaker finding <key> dismissed` records a problem the user explained or said to leave: it stays quiet until it gets worse, including after a yes. What the user said is saved as a note in the workspace's memory, which the Caretaker reads before it raises a problem.
