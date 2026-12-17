@@ -380,14 +380,21 @@ def serving_shell_files(source_by_route: Mapping[str, bytes]) -> Generator[str]:
     """A stand-in for the workspace shell on a free loopback port: it answers a GET of each route in
     ``source_by_route`` (``/_static/<name>``) with its bytes, typed by the name's suffix as the shell types them, and
     404 for anything else. Yields its URL, which the test points the app SDK at through the SDK's own setting:
-    ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``."""
+    ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``.
+    Fails the test when a route's suffix is not one the shell serves."""
+    untyped = [route for route in source_by_route if Path(route).suffix not in _CONTENT_TYPE_BY_SUFFIX]
+    if untyped:
+        pytest.fail(f"the shell serves no file like {untyped}: only {sorted(_CONTENT_TYPE_BY_SUFFIX)} files")
+    answer_by_route = {
+        route: (source, _CONTENT_TYPE_BY_SUFFIX[Path(route).suffix]) for route, source in source_by_route.items()
+    }
 
     @Request.application
     def answer(request: Request) -> Response:
-        source = source_by_route.get(request.path)
-        if source is None:
+        if request.path not in answer_by_route:
             return Response("Not found", status=404)
-        return Response(source, mimetype=_CONTENT_TYPE_BY_SUFFIX[Path(request.path).suffix])
+        source, content_type = answer_by_route[request.path]
+        return Response(source, mimetype=content_type)
 
     server = make_server("127.0.0.1", 0, answer, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
