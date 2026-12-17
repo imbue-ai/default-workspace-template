@@ -42,7 +42,8 @@ import type { OutsideLinkOpener, PopOutBridge } from "./store/DesktopStore";
 import { PointerGestureSource } from "./gestures/pointerGestures";
 import { makeAgentWorkingSignal } from "./model/agentWorking";
 import { getOwnIdentity, onOwnIdentityChanged, startPresenceHeartbeat } from "./model/Presence";
-import { TOUR_API, TourController, tourStartDelayFromSearch } from "./model/tour";
+import { chromeRingAfterTravel } from "./model/chromeRing";
+import { TOUR_API, TourController, checklistWaitFromSearch } from "./model/tour";
 import { initEmbedderRelay, setChildFrameMessageHandler, setEmbedderAppMessageHandler } from "./relay";
 import { reloadInterface } from "./reload";
 import { BOOT_NOT_RESPONDING_SENTENCE, DesktopStore } from "./store/DesktopStore";
@@ -54,6 +55,7 @@ import { currentRenderModes, followRenderModes, readThemeMetrics, windowViewport
 import { afterPageLoad } from "./theme/pageLoad";
 import { App, BACKDROP_AREA_ATTRIBUTE } from "./views/App";
 import { bootNotice } from "./views/BootNotice";
+import { tourTravelMs } from "./views/TourCard";
 import { followShownTheme } from "./views/shownTheme";
 import { setIconTheme } from "./views/themeIcons";
 
@@ -214,7 +216,11 @@ function bootstrap(own: OwnClient): void {
   // page the shell frames does.
   const tour = new TourController({
     api: TOUR_API,
-    highlightChrome: (anchor) => sendToEmbedder(HIGHLIGHT_CHROME, { anchor }),
+    // The chrome's ring keeps the card's time: it comes once the card's bubble has reached the control.
+    highlightChrome: chromeRingAfterTravel({
+      send: (anchor) => sendToEmbedder(HIGHLIGHT_CHROME, { anchor }),
+      travelMs: () => tourTravelMs(),
+    }),
     isAutoStartAllowed: () =>
       !desktopStore.isPhoneLayout() &&
       desktopStore.getSoloWindowId() === null &&
@@ -225,7 +231,7 @@ function bootstrap(own: OwnClient): void {
     isViewerOwner: () => getOwnIdentity()?.owner === true,
     performAction: (action) => runTourAction(desktopStore, action),
     report: (activity) => desktopStore.reportOnboardingActivity(activity),
-    startAfterWorkingMs: tourStartDelayFromSearch(window.location.search),
+    checklistWaitMs: checklistWaitFromSearch(window.location.search),
     redraw: () => m.redraw(),
   });
   const agentWorking = makeAgentWorkingSignal((isWorking) => tour.noteAgentWorking(isWorking));

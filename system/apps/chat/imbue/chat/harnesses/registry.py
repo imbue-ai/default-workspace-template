@@ -41,7 +41,6 @@ from imbue.chat.harnesses.claude.cloud_connections import ClaudeCloudConnections
 from imbue.chat.harnesses.claude.model import CLAUDE_CATALOG
 from imbue.chat.harnesses.claude.model import CLAUDE_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.claude.model import ClaudeModelResolver
-from imbue.chat.harnesses.claude.one_shot import ClaudeOneShotCompletion
 from imbue.chat.harnesses.claude.tap import ClaudeAtomicShoulderTap
 from imbue.chat.harnesses.claude.tap import ClaudeInterruptToComposer
 from imbue.chat.harnesses.claude.watcher import ClaudeSessionWatcher
@@ -53,7 +52,6 @@ from imbue.chat.harnesses.codex.cloud_connections import CodexCloudConnections
 from imbue.chat.harnesses.codex.model import CODEX_CATALOG
 from imbue.chat.harnesses.codex.model import CODEX_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.codex.model import CodexModelResolver
-from imbue.chat.harnesses.codex.one_shot import CodexOneShotCompletion
 from imbue.chat.harnesses.codex.session import CodexHarnessSession
 from imbue.chat.harnesses.codex.watcher import CodexSessionWatcher
 from imbue.chat.harnesses.codex.watcher import CodexTranscriptLoader
@@ -62,7 +60,6 @@ from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
 from imbue.chat.harnesses.grok.activity import GrokActivityTracker
 from imbue.chat.harnesses.grok.model import GROK_CATALOG
 from imbue.chat.harnesses.grok.model import GrokModelResolver
-from imbue.chat.harnesses.grok.one_shot import GrokOneShotCompletion
 from imbue.chat.harnesses.grok.session import GROK_CANCEL_KEY
 from imbue.chat.harnesses.grok.session import GrokHarnessSession
 from imbue.chat.harnesses.grok.watcher import GrokSessionWatcher
@@ -74,7 +71,6 @@ from imbue.chat.harnesses.model import HarnessCatalog
 from imbue.chat.harnesses.model import HarnessModelResolver
 from imbue.chat.harnesses.model import ModelOption
 from imbue.chat.harnesses.model import model_state_path
-from imbue.chat.harnesses.one_shot import OneShotCompletion
 from imbue.chat.harnesses.opencode.placeholder import OpenCodePlaceholderActivityTracker
 from imbue.chat.harnesses.pi_coding.account_binding import PiAccountBinding
 from imbue.chat.harnesses.pi_coding.activity import PI_STARTUP_READY_MARKER
@@ -432,10 +428,6 @@ class HarnessSpec(FrozenModel):
     # the rebind's edit, the sessions a rebind carries along). None for a harness no account can run:
     # no lane signs in to it, so nothing binds one.
     binding_class: type[AccountBinding] | None = None
-    # How the chat app asks this harness one question on a chat's account, outside the chat (a new
-    # chat's name, the replies to suggest under a chat's last message). None for a harness that cannot
-    # yet: its chats keep the name they were minted with, and get no generated suggestions.
-    one_shot_completion_class: type[OneShotCompletion] | None = None
     # The connectors kept on the provider account's own side, and the workspace's switch for loading them
     # (``harnesses/cloud_connections.py``). None for a harness whose provider keeps none.
     cloud_connections_class: type[CloudConnections] | None = None
@@ -470,7 +462,6 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         process_started_marker_filename=ClaudeActivityTracker.marker_filename,
         startup_ready_marker=CLAUDE_STARTUP_READY_MARKER,
         binding_class=ClaudeAccountBinding,
-        one_shot_completion_class=ClaudeOneShotCompletion,
         cloud_connections_class=ClaudeCloudConnections,
         resolver_class=ClaudeModelResolver,
         catalog_factory=lambda: CLAUDE_CATALOG,
@@ -512,7 +503,6 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         tracker_class=CodexActivityTracker,
         process_started_marker_filename=CodexActivityTracker.marker_filename,
         binding_class=CodexAccountBinding,
-        one_shot_completion_class=CodexOneShotCompletion,
         cloud_connections_class=CodexCloudConnections,
         resolver_class=CodexModelResolver,
         catalog_factory=lambda: CODEX_CATALOG,
@@ -645,7 +635,6 @@ HARNESS_SPECS: Final[dict[HarnessType, HarnessSpec]] = {
         # mngr's grok launch deletes the marker and grok's SessionStart hook writes it.
         startup_ready_marker=StartupReadyMarker(filename=GROK_SESSION_STARTED_FILENAME, is_deleted_at_launch=True),
         binding_class=GrokAccountBinding,
-        one_shot_completion_class=GrokOneShotCompletion,
         resolver_class=GrokModelResolver,
         catalog_factory=lambda: GROK_CATALOG,
         model_state_relative_path=Path("."),
@@ -728,12 +717,6 @@ def build_account_binding(harness: HarnessType) -> AccountBinding:
     if binding_class is None:
         raise BindingError(f"{harness} has no account binding")
     return binding_class()
-
-
-def build_one_shot_completion(harness: HarnessType) -> OneShotCompletion | None:
-    """Build the one-shot completion for ``harness``, or None when the harness registers none."""
-    completion_class = get_harness_spec(harness).one_shot_completion_class
-    return completion_class() if completion_class is not None else None
 
 
 def build_cloud_connections(harness: HarnessType) -> CloudConnections | None:

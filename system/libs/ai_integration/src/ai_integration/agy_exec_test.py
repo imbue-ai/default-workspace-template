@@ -18,7 +18,7 @@ from ai_integration.agy_exec import (
     read_agy_gemini_api_key,
     read_agy_gemini_base_url,
 )
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.testing import (
     write_agy_gemini_api_key,
@@ -70,6 +70,24 @@ def test_task_argv_approves_every_tool() -> None:
         "--print-timeout=290.000s",
         "--dangerously-skip-permissions",
     ]
+
+
+@pytest.mark.parametrize("is_task", [False, True], ids=["completion", "task"])
+def test_argv_names_the_effort_only_when_given(is_task: bool) -> None:
+    def argv(effort: AIEffort | None) -> list[str]:
+        if is_task:
+            return agy_task_argv(
+                model=None,
+                print_timeout_seconds=290.0,
+                is_on_gemini_key=False,
+                effort=effort,
+            )
+        return agy_completion_argv(
+            model=None, print_timeout_seconds=290.0, effort=effort
+        )
+
+    assert argv(AIEffort.XHIGH)[-1] == "--effort=xhigh"
+    assert not any(argument.startswith("--effort") for argument in argv(None))
 
 
 def test_task_argv_on_a_gemini_key_sets_only_the_gemini_model_provider() -> None:

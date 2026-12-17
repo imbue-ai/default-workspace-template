@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.claude_p import run_in_own_process_group
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
+from ai_integration.effort import none_spelled_effort_value
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.codex.failures import classify_codex_failure
@@ -130,7 +131,7 @@ def codex_exec_argv(
     model: str | None,
     sandbox_mode: CodexSandboxMode,
     # None for the model's default reasoning effort
-    reasoning_effort: str | None = None,
+    effort: AIEffort | None = None,
     # None for codex's default endpoint
     base_url: str | None = None,
 ) -> list[str]:
@@ -140,8 +141,11 @@ def codex_exec_argv(
         "exec",
         *(["--model", model] if model is not None else []),
         *(
-            ["-c", f"model_reasoning_effort={json.dumps(reasoning_effort)}"]
-            if reasoning_effort is not None
+            [
+                "-c",
+                f"model_reasoning_effort={json.dumps(none_spelled_effort_value(effort))}",
+            ]
+            if effort is not None
             else []
         ),
         # --ignore-user-config drops the account's own endpoint, and codex reads none from the environment
@@ -275,7 +279,7 @@ def run_codex_exec(
     working_dir: Path,
     timeout_seconds: float,
     # None for the model's default reasoning effort
-    reasoning_effort: str | None = None,
+    effort: AIEffort | None = None,
     # None for codex's default endpoint
     base_url: str | None = None,
 ) -> CodexExecOutcome:
@@ -285,7 +289,7 @@ def run_codex_exec(
             codex_exec_argv(
                 model=model,
                 sandbox_mode=sandbox_mode,
-                reasoning_effort=reasoning_effort,
+                effort=effort,
                 base_url=base_url,
             ),
             input_text=prompt_text,

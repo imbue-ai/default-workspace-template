@@ -43,8 +43,9 @@ from ai_integration.errors import (
     NoUsableAccountError,
     UnsupportedProviderError,
 )
+from ai_integration.grok_exec import GROK_AUTH_FILENAME
 
-# The account types code can call; a Grok account is listed but never called.
+# The account types code can call.
 SUPPORTED_PROVIDER_BY_LANE: Final[Mapping[str, AIProvider]] = {
     provider.value: provider for provider in AIProvider
 }
@@ -69,6 +70,7 @@ class AICredentialKind(StrEnum):
     OPENAI_SIGN_IN = "openai_sign_in"
     GOOGLE_SIGN_IN = "google_sign_in"
     GOOGLE_API_KEY = "google_api_key"
+    GROK_SIGN_IN = "grok_sign_in"
     PI_KEY = "pi_key"
 
 
@@ -467,6 +469,20 @@ def _read_google_credential(account: AIAccount) -> AICredential:
     )
 
 
+def _read_grok_credential(account: AIAccount) -> AICredential:
+    if not (account.account_dir / GROK_AUTH_FILENAME).is_file():
+        raise NoUsableAccountError(
+            f"The Grok account {account.label} is signed out; sign in to it again."
+        )
+    return AICredential(
+        kind=AICredentialKind.GROK_SIGN_IN,
+        billing=AIBilling.SUBSCRIPTION,
+        api_key=None,
+        api_base=None,
+        pi_provider_id=None,
+    )
+
+
 def _read_pi_credential(account: AIAccount, *, billing: AIBilling) -> AICredential:
     """The one provider whose key the account's pi ``auth.json`` holds; the key itself stays in the file."""
     auth_path = account.account_dir / _PI_AUTH_FILENAME
@@ -535,6 +551,8 @@ def read_ai_credential(
             return _read_openai_credential(account)
         case AIProvider.GOOGLE:
             return _read_google_credential(account)
+        case AIProvider.GROK:
+            return _read_grok_credential(account)
         case AIProvider.OPENCODE_GO:
             return _read_pi_credential(account, billing=AIBilling.SUBSCRIPTION)
         case AIProvider.OPENROUTER | AIProvider.API_KEY:

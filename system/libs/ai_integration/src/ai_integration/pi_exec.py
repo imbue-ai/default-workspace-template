@@ -9,7 +9,7 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ai_integration.claude_p import run_in_own_process_group
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.pi_coding.failures import classify_pi_failure
@@ -156,7 +156,7 @@ class _PiEvent(BaseModel):
 
 
 def pi_completion_argv(
-    *, provider_id: str, model: str, system_prompt_path: Path
+    *, provider_id: str, model: str, system_prompt_path: Path, effort: AIEffort
 ) -> list[str]:
     """A tool-less, sessionless run with ``system_prompt_path``'s text in place of pi's own prompt and no project context."""
     return [
@@ -171,7 +171,7 @@ def pi_completion_argv(
         "--no-prompt-templates",
         "--no-approve",
         "--thinking",
-        "off",
+        effort.value,
         "--provider",
         provider_id,
         "--model",
@@ -182,7 +182,12 @@ def pi_completion_argv(
 
 
 def pi_task_argv(
-    *, provider_id: str, model: str, instructions_path: Path | None
+    *,
+    provider_id: str,
+    model: str,
+    instructions_path: Path | None,
+    # None for pi's default thinking level
+    effort: AIEffort | None = None,
 ) -> list[str]:
     """A sessionless run with pi's default tools and the working directory's ``AGENTS.md``, plus any instructions file."""
     return [
@@ -194,6 +199,7 @@ def pi_task_argv(
         "--no-skills",
         "--no-prompt-templates",
         "--no-approve",
+        *(["--thinking", effort.value] if effort is not None else []),
         "--provider",
         provider_id,
         "--model",
@@ -344,6 +350,7 @@ def pi_complete(
     model: str,
     account_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort,
 ) -> PiRunOutcome:
     """One tool-less pi completion from an empty directory, with ``system`` in place of pi's own prompt."""
     with tempfile.TemporaryDirectory(prefix="pi_") as scratch:
@@ -356,6 +363,7 @@ def pi_complete(
                 provider_id=provider_id,
                 model=model,
                 system_prompt_path=system_prompt_path,
+                effort=effort,
             ),
             prompt_text=prompt,
             account_dir=account_dir,
@@ -373,6 +381,7 @@ def pi_run_task(
     account_dir: Path,
     working_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort | None = None,
 ) -> PiRunOutcome:
     """One pi task with its default tools in ``working_dir``, ``instructions`` appended to its system prompt."""
     with tempfile.TemporaryDirectory(prefix="pi_") as scratch:
@@ -385,6 +394,7 @@ def pi_run_task(
                 provider_id=provider_id,
                 model=model,
                 instructions_path=instructions_path,
+                effort=effort,
             ),
             prompt_text=prompt,
             account_dir=account_dir,

@@ -24,13 +24,20 @@ from ai_integration.ai_accounts import (
     resolve_ai_account,
     resolve_anthropic_pin_account,
 )
+from ai_integration.codex_models import (
+    codex_model_options_path,
+    read_codex_model_entries,
+    write_codex_model_entries,
+)
 from ai_integration.data_types import (
     AIBilling,
+    AIEffort,
     AIFailureKind,
     AIProvider,
     AIResult,
     AIUsage,
 )
+from ai_integration.effort import EFFORT_LEVELS_BY_ROUTE, EffortRoute
 from ai_integration.errors import (
     AccountAndProviderBothNamedError,
     EmptySystemPromptError,
@@ -40,13 +47,17 @@ from ai_integration.errors import (
     ProviderCallError,
     ProviderTimeoutError,
     ProviderUsageLimitError,
+    UnknownEffortError,
 )
 from ai_integration.litellm_call import LiteLLMReply, LiteLLMRequest
 from ai_integration.testing import (
+    STUB_CODEX_APP_SERVER,
+    codex_model_entry,
     write_agy_gemini_api_key,
     write_agy_gemini_base_url,
     write_agy_sign_in,
     write_ai_accounts,
+    write_grok_sign_in,
     write_pi_key,
     write_stub_executable,
 )
@@ -75,6 +86,7 @@ observed = {
     "stdin_length": len(stdin_text),
     "stdin_head": stdin_text[:100],
     "cwd": os.getcwd(),
+    "disable_thinking": os.environ.get("CLAUDE_CODE_DISABLE_THINKING"),
 }
 print(json.dumps({
     "subtype": "success",
@@ -85,9 +97,23 @@ print(json.dumps({
 }))
 """
 
-# Stands in for codex exec --json: reports what it was run with as its agent message.
-_STUB_CODEX = """
-import json, os, sys
+# Stands in for codex exec --json: reports what it was run with as its agent message, failing for a model
+# STUB_REFUSED_MODEL names (after STUB_REFUSAL_SECONDS) and hanging for one STUB_HANGING_MODEL names, or for the
+# default when STUB_HANGING_DEFAULT is set.
+_STUB_CODEX = (
+    STUB_CODEX_APP_SERVER
+    + """
+import json, os, signal, sys, threading
+argv = sys.argv[1:]
+model = argv[argv.index("--model") + 1] if "--model" in argv else None
+if model is not None and model == os.environ.get("STUB_HANGING_MODEL"):
+    signal.pause()
+if model is None and os.environ.get("STUB_HANGING_DEFAULT"):
+    signal.pause()
+if model is not None and model == os.environ.get("STUB_REFUSED_MODEL"):
+    threading.Event().wait(float(os.environ.get("STUB_REFUSAL_SECONDS", "0")))
+    print(json.dumps({"type": "turn.failed", "error": {"message": f"model {model} is not supported"}}))
+    sys.exit(1)
 observed = {
     "argv": sys.argv[1:],
     "codex_home": os.environ.get("CODEX_HOME"),
@@ -104,6 +130,7 @@ for event in (
 ):
     print(json.dumps(event))
 """
+)
 
 _FAILING_STUB_CODEX = """
 import sys
@@ -197,8 +224,13 @@ print(json.dumps({
 """
 
 # Stands in for a CLI failing: writes STUB_STDOUT and STUB_STDERR, then exits STUB_EXIT.
+# Stands in for a CLI that fails, printing STUB_STDOUT and STUB_STDERR and exiting STUB_EXIT; each run adds a line to
+# the file STUB_RUNS names, when set.
 _FAILING_STUB = """
 import os, sys
+if os.environ.get("STUB_RUNS"):
+    with open(os.environ["STUB_RUNS"], "a") as runs:
+        runs.write("ran\\n")
 sys.stdout.write(os.environ["STUB_STDOUT"])
 sys.stderr.write(os.environ["STUB_STDERR"])
 sys.exit(int(os.environ["STUB_EXIT"]))
@@ -226,6 +258,60 @@ print(json.dumps({
     "error": "quota exhausted" if exit_code == 1 else "",
     "finished_reason": "print_timeout" if exit_code == 3 else None,
 }))
+sys.exit(exit_code)
+"""
+
+# Stands in for grok -p --output-format json: reports what it was run with, and the text of any
+# --system-prompt-file, as its answer, after writing in its home as grok does; records that home
+# in the file STUB_HOME_RECORD names, refreshes
+# the sign-in in place when STUB_REFRESH is set, hangs when STUB_HANG is set, and exits STUB_EXIT
+# with grok's error object.
+_STUB_GROK = """
+import json, os, pathlib, signal, sys
+home = pathlib.Path(os.environ["GROK_HOME"])
+pathlib.Path(os.environ["STUB_HOME_RECORD"]).write_text(str(home))
+config = home / "config.toml"
+argv = sys.argv[1:]
+system_prompt_file = argv[argv.index("--system-prompt-file") + 1] if "--system-prompt-file" in argv else None
+observed = {
+    "argv": argv,
+    "system_prompt": pathlib.Path(system_prompt_file).read_text() if system_prompt_file else None,
+    "cwd": os.getcwd(),
+    "cwd_entries": sorted(os.listdir(".")),
+    "home_entries": sorted(str(path.relative_to(home)) for path in home.rglob("*")),
+    "config": config.read_text() if config.exists() else None,
+    "config_is_link": config.is_symlink(),
+    "auth_path": os.environ.get("GROK_AUTH_PATH"),
+    "leaked": sorted(
+        name for name in ("XAI_API_KEY", "GROK_SANDBOX", "CURSOR_API_KEY", "MNGR_AGENT_STATE_DIR")
+        if name in os.environ
+    ),
+    "pins": {
+        name: os.environ.get(name)
+        for name in ("GROK_CHANGELOG_OFFLINE", "GROK_CLAUDE_SKILLS_ENABLED", "GROK_CURSOR_HOOKS_ENABLED",
+                     "GROK_CODEX_SESSIONS_ENABLED", "GROK_SIGN_IN_CHOOSER", "NO_OPEN_BROWSER")
+    },
+    "stdin": sys.stdin.read(),
+}
+(home / "sessions" / "s1").mkdir(parents=True)
+(home / "sessions" / "s1" / "session.sqlite").write_text("turns")
+(home / "agent_id").write_text("agent-1")
+if os.environ.get("STUB_REFRESH"):
+    pathlib.Path(os.environ["GROK_AUTH_PATH"]).write_text('{"cursor::session": {"key": "refreshed-token"}}')
+if os.environ.get("STUB_HANG"):
+    signal.pause()
+exit_code = int(os.environ.get("STUB_EXIT", "0"))
+error = {"type": "error", "message": "Couldn't start session: not signed in"}
+answer = {
+    "stopReason": os.environ.get("STUB_STOP_REASON", "end_turn"),
+    "type": "result",
+    "subtype": "success",
+    "is_error": False,
+    "result": json.dumps(observed),
+    "usage": {"input_tokens": 20, "output_tokens": 5, "cache_read_input_tokens": 8, "cache_creation_input_tokens": 2},
+    "modelUsage": {"grok-4.7": {"modelCalls": 1}},
+}
+print(json.dumps(error if exit_code else answer))
 sys.exit(exit_code)
 """
 
@@ -284,6 +370,7 @@ def _recording_litellm(
             usage=AIUsage(input_tokens=9, output_tokens=2),
             cost_usd=0.003,
             raw={},
+            effort=request.effort,
         )
 
     return caller
@@ -294,10 +381,19 @@ def _anthropic_account(tmp_path: Path) -> AIAccount:
     return resolve_ai_account("a1", root)
 
 
-def _openai_sign_in_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """An accounts root holding one ChatGPT sign-in, ``o1``, that the public functions read."""
+def _openai_sign_in_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *models: dict[str, object],
+) -> Path:
+    """An accounts root holding one ChatGPT sign-in, ``o1``, that the public functions read, with ``models`` kept as its
+    model list, else a list holding only a default model of no small family."""
     root = write_ai_accounts(tmp_path / "accounts", [("o1", "openai", "OpenAI")])
     (root / "o1" / "auth.json").write_text(json.dumps(_CHATGPT_AUTH))
+    write_codex_model_entries(
+        codex_model_options_path(root / "o1"),
+        models or (codex_model_entry("gpt-6-sol", is_default=True),),
+    )
     monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
     return root
 
@@ -333,6 +429,18 @@ def _google_key_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
+def _grok_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> Path:
+    """An accounts root holding one signed-in Grok account, ``x1``, that the public functions read, with the grok stub on PATH."""
+    write_stub_executable(stub_bin_dir, "grok", _STUB_GROK)
+    monkeypatch.setenv("STUB_HOME_RECORD", str(tmp_path / "grok-home"))
+    root = write_ai_accounts(tmp_path / "accounts", [("x1", "grok", "Grok")])
+    write_grok_sign_in(root / "x1")
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+    return root
+
+
 def _complete_on(
     account: AIAccount,
     credential: AICredential,
@@ -340,6 +448,7 @@ def _complete_on(
     model: str | None = None,
     timeout_seconds: float = 8.0,
     litellm_caller: Callable[[LiteLLMRequest], LiteLLMReply] = _unexpected_litellm_call,
+    effort: AIEffort | None = None,
 ) -> AIResult:
     return complete_on_account(
         "Classify: invoice overdue",
@@ -349,6 +458,7 @@ def _complete_on(
         credential=credential,
         timeout_seconds=timeout_seconds,
         litellm_caller=litellm_caller,
+        effort=effort,
     )
 
 
@@ -550,6 +660,7 @@ def test_run_task_on_an_anthropic_key_gives_claude_the_key_in_the_given_director
         credential=credential,
         working_dir=work_dir,
         timeout_seconds=8.0,
+        effort=None,
     )
 
     observed = json.loads(result.text)
@@ -600,6 +711,7 @@ def test_run_task_on_a_pinned_key_overrides_the_accounts_own_proxy(
         credential=credential,
         working_dir=tmp_path,
         timeout_seconds=8.0,
+        effort=None,
     )
 
     assert json.loads(result.text)["settings"] == {
@@ -628,6 +740,7 @@ def test_a_prompt_longer_than_any_argv_allows_reaches_claude_on_stdin(
         credential=credential,
         timeout_seconds=8.0,
         litellm_caller=_unexpected_litellm_call,
+        effort=None,
     )
 
     observed = json.loads(result.text)
@@ -897,6 +1010,13 @@ def _complete_through(
         return complete(
             "hello", system="Answer briefly.", timeout_seconds=timeout_seconds
         )
+    elif cli == "grok":
+        root = write_ai_accounts(tmp_path / "accounts", [("x1", "grok", "Grok")])
+        write_grok_sign_in(root / "x1")
+        monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+        return complete(
+            "hello", system="Answer briefly.", timeout_seconds=timeout_seconds
+        )
     else:
         account = _anthropic_account(tmp_path)
         credential = read_ai_credential(
@@ -919,7 +1039,7 @@ def _read_until_closed(fd: int, *, timeout_seconds: float) -> tuple[bytes, bool]
         received += chunk
 
 
-@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy"])
+@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy", "grok"])
 def test_a_call_that_times_out_ends_every_process_its_cli_started(
     cli: str,
     tmp_path: Path,
@@ -947,7 +1067,7 @@ def test_a_call_that_times_out_ends_every_process_its_cli_started(
     assert is_closed
 
 
-@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy"])
+@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy", "grok"])
 def test_a_cli_printing_bytes_that_are_not_utf8_raises_provider_call_error(
     cli: str,
     tmp_path: Path,
@@ -963,7 +1083,7 @@ def test_a_cli_printing_bytes_that_are_not_utf8_raises_provider_call_error(
         )
 
 
-@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy"])
+@pytest.mark.parametrize("cli", ["claude", "codex", "pi", "agy", "grok"])
 def test_a_cli_that_cannot_be_run_raises_provider_call_error(
     cli: str,
     tmp_path: Path,
@@ -1562,6 +1682,186 @@ def test_an_agy_call_that_fails_deletes_its_home(
     )
 
 
+def _contents_under(directory: Path) -> dict[Path, bytes]:
+    return {
+        path.relative_to(directory): path.read_bytes()
+        for path in directory.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_complete_runs_grok_with_no_tools_on_a_home_it_deletes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    root = _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+    account_dir = root / "x1"
+    account_contents = _contents_under(account_dir)
+    for name in ("XAI_API_KEY", "GROK_SANDBOX", "CURSOR_API_KEY"):
+        monkeypatch.setenv(name, "ambient")
+    monkeypatch.setenv("MNGR_AGENT_STATE_DIR", str(tmp_path / "agent-state"))
+
+    result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    observed = json.loads(result.text)
+    home = Path((tmp_path / "grok-home").read_text())
+    assert not home.is_relative_to(account_dir)
+    assert not home.exists()
+    assert observed["home_entries"] == ["config.toml"]
+    assert observed["config"] == (account_dir / "config.toml").read_text()
+    assert observed["config_is_link"] is False
+    assert observed["auth_path"] == str(account_dir / "auth.json")
+    assert _contents_under(account_dir) == account_contents
+    assert observed["leaked"] == []
+    assert set(observed["pins"].values()) <= {"0", "1", "false"}
+    assert observed["system_prompt"] == "Answer briefly."
+    assert observed["stdin"] == "Answer briefly.\n\nhello"
+    assert observed["cwd_entries"] == []
+    assert not Path(observed["cwd"]).resolve().is_relative_to(Path.cwd().resolve())
+    argv = observed["argv"]
+    assert "Answer briefly." not in argv
+    assert argv[argv.index("--max-turns") + 1] == "1"
+    assert "--always-approve" not in argv
+    assert "--model" not in argv
+    assert result.provider is AIProvider.GROK
+    assert result.account_id == "x1"
+    assert result.billing is AIBilling.SUBSCRIPTION
+    assert result.cost_usd is None
+    assert result.model == "grok-4.7"
+    assert result.usage == AIUsage(
+        input_tokens=20, output_tokens=5, cache_read_tokens=8, cache_write_tokens=2
+    )
+    assert result.raw["stopReason"] == "end_turn"
+
+
+def test_complete_passes_the_callers_model_to_grok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+
+    result = complete(
+        "hello", system="Answer briefly.", model="grok-4.6", timeout_seconds=8.0
+    )
+
+    argv = json.loads(result.text)["argv"]
+    assert argv[argv.index("--model") + 1] == "grok-4.6"
+    assert result.model == "grok-4.6"
+
+
+@pytest.mark.parametrize(
+    "system", ["- Answer in one word.", "--verbose answers are fine."]
+)
+def test_complete_gives_grok_a_system_prompt_that_starts_with_a_dash(
+    system: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+
+    result = complete("hello", system=system, timeout_seconds=8.0)
+
+    observed = json.loads(result.text)
+    assert observed["system_prompt"] == system
+    assert system not in observed["argv"]
+
+
+def test_run_task_runs_grok_with_every_tool_approved_in_the_given_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    root = _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    (work_dir / "notes.md").write_text("notes")
+
+    result = run_task(
+        "Tidy the notes.",
+        instructions="Only touch notes.md.",
+        provider="grok",
+        cwd=work_dir,
+        timeout_seconds=8.0,
+    )
+
+    observed = json.loads(result.text)
+    assert Path(observed["cwd"]).resolve() == work_dir.resolve()
+    assert observed["cwd_entries"] == ["notes.md"]
+    assert "--always-approve" in observed["argv"]
+    assert observed["system_prompt"] is None
+    assert observed["stdin"] == "Only touch notes.md.\n\nTidy the notes."
+    assert observed["auth_path"] == str(root / "x1" / "auth.json")
+    assert not Path((tmp_path / "grok-home").read_text()).exists()
+    assert result.provider is AIProvider.GROK
+
+
+def test_a_grok_call_that_refreshes_the_sign_in_leaves_the_refreshed_one_in_the_account(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account_dir = _grok_root(tmp_path, monkeypatch, stub_bin_dir) / "x1"
+    account_files = _files_under(account_dir)
+    monkeypatch.setenv("STUB_REFRESH", "1")
+
+    run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
+
+    assert _files_under(account_dir) == account_files
+    assert "refreshed-token" in (account_dir / "auth.json").read_text()
+
+
+@pytest.mark.parametrize(
+    ("environment", "raised", "message"),
+    [
+        pytest.param(
+            {"STUB_EXIT": "1"},
+            ProviderCallError,
+            "grok exited 1: Couldn't start session: not signed in",
+            id="error",
+        ),
+        pytest.param(
+            {"STUB_STOP_REASON": "max_tokens"},
+            ProviderCallError,
+            "grok gave no answer \\(stopReason='max_tokens'\\)",
+            id="cut-off",
+        ),
+        pytest.param(
+            {"STUB_HANG": "1"},
+            ProviderTimeoutError,
+            "grok did not finish within 3s",
+            id="timeout",
+        ),
+    ],
+)
+def test_a_grok_call_that_fails_deletes_its_home_and_leaves_the_account_as_it_was(
+    environment: dict[str, str],
+    raised: type[Exception],
+    message: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    account_dir = _grok_root(tmp_path, monkeypatch, stub_bin_dir) / "x1"
+    account_contents = _contents_under(account_dir)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(raised, match=message):
+        complete("hello", system="Answer briefly.", timeout_seconds=3.0)
+
+    assert not Path((tmp_path / "grok-home").read_text()).exists()
+    assert _contents_under(account_dir) == account_contents
+
+
+def test_complete_on_a_signed_out_grok_account_raises_before_running_grok(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    root = _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+    (root / "x1" / "auth.json").unlink()
+
+    with pytest.raises(
+        NoUsableAccountError, match=r"Grok account Grok \(Grok Build\) is signed out"
+    ):
+        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert not (tmp_path / "grok-home").exists()
+
+
 @pytest.mark.parametrize("system", ["", " \n"])
 def test_complete_refuses_an_empty_system_prompt_before_running_the_cli(
     system: str,
@@ -1741,6 +2041,16 @@ _CODEX_USAGE_LIMIT_MESSAGE = (
 _PI_CHATGPT_USAGE_LIMIT = _pi_failed_call(
     "You have hit your ChatGPT usage limit (plus plan). Try again in ~42 min."
 )
+# Grok Build 2.0.13's result for a spent plan, which it names rate_limit like a throttle.
+_GROK_SPENT_PLAN = json.dumps(
+    {
+        "stopReason": "rate_limit",
+        "type": "result",
+        "subtype": "error",
+        "is_error": True,
+        "result": "You've hit your usage limit Get Cursor Pro for more Agent usage, unlimited Tab, and more.",
+    }
+)
 # Measured from pi run against a bogus Anthropic key.
 _PI_REJECTED_KEY = _pi_failed_call(
     '401 {"type":"error","error":{"type":"authentication_error","message":"API key is invalid."},"request_id":null}'
@@ -1908,6 +2218,36 @@ _PI_REJECTED_KEY = _pi_failed_call(
             "API key not valid",
             id="agy-rejected-key",
         ),
+        pytest.param(
+            "grok",
+            _GROK_SPENT_PLAN,
+            "",
+            0,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "hit your usage limit",
+            id="grok-usage-limit",
+        ),
+        pytest.param(
+            "grok",
+            _GROK_SPENT_PLAN,
+            "",
+            1,
+            ProviderUsageLimitError,
+            AIFailureKind.USAGE_LIMIT,
+            "hit your usage limit",
+            id="grok-usage-limit-exiting-1",
+        ),
+        pytest.param(
+            "grok",
+            "",
+            "Error: not signed in",
+            1,
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            "not signed in",
+            id="grok-signed-out",
+        ),
     ],
 )
 def test_a_failed_call_raises_the_error_its_cli_names_with_the_providers_words(
@@ -1938,3 +2278,488 @@ def test_a_failed_call_raises_the_error_its_cli_names_with_the_providers_words(
         )
 
     assert (type(error.value), error.value.kind) == (raised, kind)
+
+
+_LUNA = codex_model_entry("gpt-5.6-luna", efforts=("low", "medium", "high"))
+_NEWER_LUNA = codex_model_entry("gpt-6-luna", efforts=("low", "medium", "high"))
+_DEFAULT_SOL = codex_model_entry(
+    "gpt-6.2-sol", efforts=("low", "medium", "high", "xhigh", "max"), is_default=True
+)
+
+
+def _codex_argv(result: AIResult) -> list[str]:
+    argv = json.loads(result.text)["argv"]
+    assert isinstance(argv, list)
+    return argv
+
+
+def _codex_model_of(argv: list[str]) -> str | None:
+    return argv[argv.index("--model") + 1] if "--model" in argv else None
+
+
+def _codex_effort_of(argv: list[str]) -> str | None:
+    efforts = [
+        argument for argument in argv if argument.startswith("model_reasoning_effort=")
+    ]
+    return json.loads(efforts[0].partition("=")[2]) if efforts else None
+
+
+def test_complete_on_a_chatgpt_sign_in_runs_the_newest_small_model_the_account_offers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA, _NEWER_LUNA)
+
+    result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert _codex_model_of(_codex_argv(result)) == "gpt-6-luna"
+    assert result.model == "gpt-6-luna"
+    assert result.effort is None
+
+
+def test_complete_on_a_chatgpt_sign_in_with_no_small_model_runs_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL)
+
+    result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert _codex_model_of(_codex_argv(result)) is None
+    assert result.model is None
+
+
+def test_complete_runs_the_model_the_caller_names_over_the_small_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+
+    result = complete(
+        "hello", system="Answer briefly.", model="gpt-6.2-sol", timeout_seconds=8.0
+    )
+
+    assert _codex_model_of(_codex_argv(result)) == "gpt-6.2-sol"
+    assert result.model == "gpt-6.2-sol"
+
+
+def test_a_small_model_the_account_refuses_falls_back_to_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_REFUSED_MODEL", "gpt-5.6-luna")
+
+    result = complete(
+        "hello",
+        system="Answer briefly.",
+        effort=AIEffort.MAX,
+        timeout_seconds=8.0,
+    )
+
+    argv = _codex_argv(result)
+    assert _codex_model_of(argv) is None
+    assert result.model is None
+    assert (_codex_effort_of(argv), result.effort) == ("max", AIEffort.MAX)
+
+
+def test_a_failure_on_the_default_model_too_names_both_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    _failing_cli(
+        monkeypatch,
+        stub_bin_dir,
+        "codex",
+        stdout=_codex_failed_turn("stream disconnected before completion"),
+        stderr="",
+        exit_code=1,
+    )
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+
+    with pytest.raises(ProviderCallError) as raised:
+        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert "gpt-5.6-luna: " in str(raised.value)
+    assert "the account's default model: " in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("message", "raised"),
+    [
+        pytest.param(
+            _CODEX_USAGE_LIMIT_MESSAGE, ProviderUsageLimitError, id="usage-limit"
+        ),
+        pytest.param(
+            "unexpected status 401 Unauthorized",
+            ProviderAuthError,
+            id="rejected-sign-in",
+        ),
+    ],
+)
+def test_a_small_model_failing_for_the_whole_account_is_not_tried_again_on_the_default(
+    message: str,
+    raised: type[ProviderCallError],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    _failing_cli(
+        monkeypatch,
+        stub_bin_dir,
+        "codex",
+        stdout=_codex_failed_turn(message),
+        stderr="",
+        exit_code=1,
+    )
+    runs = tmp_path / "runs"
+    monkeypatch.setenv("STUB_RUNS", str(runs))
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+
+    with pytest.raises(raised) as failure:
+        complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert "the account's default model" not in str(failure.value)
+    assert runs.read_text().splitlines() == ["ran"]
+
+
+def test_a_model_the_caller_names_is_not_replaced_when_it_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_REFUSED_MODEL", "gpt-5.6-luna")
+
+    with pytest.raises(ProviderCallError, match="model gpt-5.6-luna is not supported"):
+        complete(
+            "hello",
+            system="Answer briefly.",
+            model="gpt-5.6-luna",
+            timeout_seconds=8.0,
+        )
+
+
+def test_a_small_model_that_times_out_is_not_tried_again_on_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_HANGING_MODEL", "gpt-5.6-luna")
+    started = time.monotonic()
+
+    with pytest.raises(ProviderTimeoutError):
+        complete("hello", system="Answer briefly.", timeout_seconds=1.0)
+
+    assert time.monotonic() - started < 4.0
+
+
+def test_a_slow_refusal_and_a_hanging_default_end_within_the_calls_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_REFUSED_MODEL", "gpt-5.6-luna")
+    monkeypatch.setenv("STUB_REFUSAL_SECONDS", "1.5")
+    monkeypatch.setenv("STUB_HANGING_DEFAULT", "1")
+    started = time.monotonic()
+
+    with pytest.raises(ProviderTimeoutError):
+        complete("hello", system="Answer briefly.", timeout_seconds=2.5)
+
+    assert time.monotonic() - started < 3.5
+
+
+def test_a_chatgpt_sign_in_with_no_kept_model_list_has_its_codex_list_it_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    root = _openai_sign_in_root(tmp_path, monkeypatch)
+    kept = codex_model_options_path(root / "o1")
+    kept.unlink()
+    monkeypatch.setenv("STUB_CODEX_MODELS", json.dumps([_DEFAULT_SOL, _LUNA]))
+    record = tmp_path / "probes.jsonl"
+    monkeypatch.setenv("STUB_CODEX_RECORD", str(record))
+
+    first = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+    second = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert (first.model, second.model) == ("gpt-5.6-luna", "gpt-5.6-luna")
+    assert len(record.read_text().splitlines()) == 1
+    assert read_codex_model_entries(kept) == (_DEFAULT_SOL, _LUNA)
+
+
+def test_a_chatgpt_sign_in_whose_codex_lists_nothing_runs_the_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    root = _openai_sign_in_root(tmp_path, monkeypatch)
+    codex_model_options_path(root / "o1").unlink()
+
+    result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert result.model is None
+    assert not codex_model_options_path(root / "o1").exists()
+
+
+@pytest.mark.parametrize(
+    ("asked", "ran"),
+    [
+        (AIEffort.OFF, AIEffort.LOW),
+        (AIEffort.MEDIUM, AIEffort.MEDIUM),
+        (AIEffort.MAX, AIEffort.HIGH),
+    ],
+)
+def test_effort_on_a_codex_model_is_clamped_to_the_levels_that_model_lists(
+    asked: AIEffort,
+    ran: AIEffort,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stub_bin_dir: Path,
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+
+    result = complete(
+        "hello", system="Answer briefly.", effort=asked, timeout_seconds=8.0
+    )
+
+    assert _codex_effort_of(_codex_argv(result)) == ran.value
+    assert result.effort is ran
+
+
+def test_effort_on_a_codex_model_the_account_does_not_list_runs_in_codexs_range(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL)
+
+    result = complete(
+        "hello",
+        system="Answer briefly.",
+        model="gpt-7-nova",
+        effort=AIEffort.MAX,
+        timeout_seconds=8.0,
+    )
+
+    codex_highest = EFFORT_LEVELS_BY_ROUTE[EffortRoute.CODEX][-1]
+    assert _codex_effort_of(_codex_argv(result)) == codex_highest.value
+    assert result.effort is codex_highest
+
+
+def test_run_task_on_a_chatgpt_sign_in_keeps_the_default_model_at_its_levels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+
+    result = run_task(
+        "Tidy the notes.", cwd=tmp_path, effort="max", timeout_seconds=8.0
+    )
+
+    argv = _codex_argv(result)
+    assert _codex_model_of(argv) is None
+    assert (_codex_effort_of(argv), result.effort) == ("max", AIEffort.MAX)
+
+
+def test_run_task_with_no_effort_names_none_to_codex(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
+    _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+
+    result = run_task("Tidy the notes.", cwd=tmp_path, timeout_seconds=8.0)
+
+    assert _codex_effort_of(_codex_argv(result)) is None
+    assert result.effort is None
+
+
+@pytest.mark.parametrize("call", ["complete", "run_task"])
+def test_an_unknown_effort_raises_before_running_anything(
+    call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "pi", _MARKING_STUB)
+    marker = tmp_path / "pi-ran"
+    monkeypatch.setenv("STUB_MARKER", str(marker))
+    _pi_root(tmp_path, monkeypatch, lane="api-key", display="Groq", provider_id="groq")
+
+    with pytest.raises(UnknownEffortError, match="'extreme'"):
+        if call == "complete":
+            complete("hello", system="Answer briefly.", effort="extreme")
+        else:
+            run_task("hello", cwd=tmp_path, effort="extreme")
+
+    assert not marker.exists()
+
+
+def _claude_sign_in_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = write_ai_accounts(tmp_path / "accounts", [("a1", "anthropic", "Anthropic")])
+    monkeypatch.setenv("MINDS_ACCOUNTS_ROOT", str(root))
+    return root
+
+
+@pytest.mark.parametrize(
+    ("asked", "flag", "disable_thinking", "ran"),
+    [
+        (AIEffort.OFF, "low", "1", AIEffort.OFF),
+        ("minimal", "low", None, AIEffort.LOW),
+        (AIEffort.MAX, "max", None, AIEffort.MAX),
+        (None, None, None, None),
+    ],
+)
+def test_effort_on_a_claude_sign_in_is_its_effort_flag_or_thinking_turned_off(
+    asked: AIEffort | str | None,
+    flag: str | None,
+    disable_thinking: str | None,
+    ran: AIEffort | None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    anthropic_snapshot_path: str,
+    stub_bin_dir: Path,
+) -> None:
+    write_stub_executable(stub_bin_dir, "claude", _STUB_CLAUDE)
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_THINKING", raising=False)
+    _claude_sign_in_root(tmp_path, monkeypatch)
+
+    result = complete(
+        "hello", system="Answer briefly.", effort=asked, timeout_seconds=8.0
+    )
+
+    observed = json.loads(result.text)
+    argv = observed["argv"]
+    assert (argv[argv.index("--effort") + 1] if "--effort" in argv else None) == flag
+    assert observed["disable_thinking"] == disable_thinking
+    assert result.effort is ran
+
+
+def test_run_task_on_a_claude_sign_in_names_the_effort(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    anthropic_snapshot_path: str,
+    stub_bin_dir: Path,
+) -> None:
+    write_stub_executable(stub_bin_dir, "claude", _STUB_CLAUDE)
+    _claude_sign_in_root(tmp_path, monkeypatch)
+
+    result = run_task(
+        "Tidy the notes.", cwd=tmp_path, effort=AIEffort.HIGH, timeout_seconds=8.0
+    )
+
+    argv = json.loads(result.text)["argv"]
+    assert argv[argv.index("--effort") + 1] == "high"
+    assert result.effort is AIEffort.HIGH
+
+
+def test_effort_on_an_anthropic_key_goes_to_litellm_with_its_providers_levels(
+    tmp_path: Path, anthropic_snapshot_path: str
+) -> None:
+    account = _anthropic_account(tmp_path)
+    (account.account_dir / "settings.json").write_text(
+        json.dumps({"env": {"ANTHROPIC_API_KEY": "sk-ant-key"}})
+    )
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=anthropic_snapshot_path
+    )
+    requests: list[LiteLLMRequest] = []
+
+    result = _complete_on(
+        account,
+        credential,
+        litellm_caller=_recording_litellm(requests),
+        effort=AIEffort.MEDIUM,
+    )
+
+    assert requests[0].effort is AIEffort.MEDIUM
+    assert (
+        requests[0].effort_levels
+        == EFFORT_LEVELS_BY_ROUTE[EffortRoute.LITELLM_ANTHROPIC]
+    )
+    assert result.effort is AIEffort.MEDIUM
+
+
+def test_effort_on_a_gemini_key_goes_to_litellm_with_geminis_levels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    account, credential, _ = _gemini_key_account(tmp_path, monkeypatch, stub_bin_dir)
+    requests: list[LiteLLMRequest] = []
+
+    _complete_on(
+        account,
+        credential,
+        litellm_caller=_recording_litellm(requests),
+        effort=AIEffort.MAX,
+    )
+
+    assert (
+        requests[0].effort_levels == EFFORT_LEVELS_BY_ROUTE[EffortRoute.LITELLM_GEMINI]
+    )
+
+
+def test_effort_on_a_google_sign_in_is_clamped_to_agys_levels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "agy", _STUB_AGY)
+    _google_root(tmp_path, monkeypatch)
+
+    result = complete(
+        "hello", system="Answer briefly.", effort=AIEffort.OFF, timeout_seconds=8.0
+    )
+
+    assert "--effort=low" in json.loads(result.text)["argv"]
+    assert result.effort is AIEffort.LOW
+
+
+def test_effort_on_a_grok_sign_in_is_clamped_to_groks_levels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    _grok_root(tmp_path, monkeypatch, stub_bin_dir)
+
+    result = complete(
+        "hello", system="Answer briefly.", effort=AIEffort.MAX, timeout_seconds=8.0
+    )
+
+    argv = json.loads(result.text)["argv"]
+    assert argv[argv.index("--reasoning-effort") + 1] == "high"
+    assert result.effort is AIEffort.HIGH
+
+
+def _pi_thinking(result: AIResult) -> str | None:
+    argv = json.loads(result.text)["argv"]
+    return argv[argv.index("--thinking") + 1] if "--thinking" in argv else None
+
+
+def test_a_pi_completion_naming_no_effort_runs_with_thinking_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "pi", _STUB_PI)
+    _pi_root(tmp_path, monkeypatch, lane="api-key", display="Groq", provider_id="groq")
+
+    result = complete("hello", system="Answer briefly.", timeout_seconds=8.0)
+
+    assert (_pi_thinking(result), result.effort) == ("off", AIEffort.OFF)
+
+
+@pytest.mark.parametrize("call", ["complete", "run_task"])
+def test_effort_on_pi_is_its_thinking_level(
+    call: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "pi", _STUB_PI)
+    _pi_root(tmp_path, monkeypatch, lane="api-key", display="Groq", provider_id="groq")
+
+    if call == "complete":
+        result = complete(
+            "hello", system="Answer briefly.", effort="xhigh", timeout_seconds=8.0
+        )
+    else:
+        result = run_task("hello", cwd=tmp_path, effort="xhigh", timeout_seconds=8.0)
+
+    assert (_pi_thinking(result), result.effort) == ("xhigh", AIEffort.XHIGH)
+
+
+def test_a_pi_task_naming_no_effort_leaves_pis_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
+) -> None:
+    write_stub_executable(stub_bin_dir, "pi", _STUB_PI)
+    _pi_root(tmp_path, monkeypatch, lane="api-key", display="Groq", provider_id="groq")
+
+    result = run_task("hello", cwd=tmp_path, timeout_seconds=8.0)
+
+    assert (_pi_thinking(result), result.effort) == (None, None)

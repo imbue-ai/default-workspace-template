@@ -454,7 +454,14 @@ refuses -- leaves the chat in the `failed` phase with the reason and the step
 (`failed_step`), and `POST .../handoff/retry` with an `account_id` runs that
 step again, keeping the pre-minted id so a successor an earlier attempt made is
 adopted rather than made twice. A retry may name another account until the
-successor is the chat's own agent; after that only the account it moved to. The
+successor is the chat's own agent; after that only the account it moved to. A
+worker's handoff (an agent labelled `agent_created=true`) keeps it a worker: its
+successor is built from the `worker` template, runs in place in the retiring
+worker's worktree (`--transfer none --source :<worktree>`), carries its
+`agent_created`, `lead_agent`, `lead_agent_id` and `runtime_dir` labels, and is
+not `user_created`. The prompt also names the account the chat left and the
+workers the chat launched that still run on it (`account_switch_note.py`), with
+the launch-task command that moves each. The
 event fan-out and the SSE streams are keyed by chat id, so an open page follows
 the chat through the switch and sees the node live. A successor's events reach
 the stream only once the record lists it: the switch's marker, then what the
@@ -470,12 +477,15 @@ the `CLAUDE_CONFIG_DIR` line of its env file for claude, after moving the chat's
 session files into the new account's folder so `claude --resume` and the
 watcher still find them; the credential symlink for codex, pi, and antigravity),
 rewrites its `account` label, starts it again with `mngr start --no-resume`,
-applies the model picked for it if one was, and delivers the held messages once
-it is up. The agent, its transcript, its tk steps, and, unless another model was
+applies the model picked for it if one was, and once it is up tells it where it
+runs now before delivering the held messages: an `<account-switch-note>` naming
+both accounts and the chat's workers still on the one it left, which the page
+shows as a notice (`account_switch_note.py`). The agent, its transcript, its tk steps, and, unless another model was
 picked, its model settings stay; the record's `rebind` entry carries the state
 through a restart of the app, and a rebind on a one-agent chat drops the record
 again when it completes. There is no cancel (the agent restarts as soon as the
-armed switch's next message carries it out); a failed start or a model pick the
+switch is carried out: by the armed switch's next message, or, from a failed
+turn's card, once the account is picked); a failed start or a model pick the
 agent cannot take leaves the chat in the `failed` phase, and the retry offers
 the accounts of the same harness and lane.
 `harnesses/binding.py`'s `REBIND_VERIFIED_HARNESSES` names the harnesses a chat
@@ -919,17 +929,17 @@ scopes a step by it (`system/vendor/tk/ticket`), so each recurrence starts with
 no open steps while a switch inside one keeps them, and the update's run record
 and lease carry it. Nothing else of one recurrence's work reaches the next:
 the chat's background-task runners are ended before the previous agent stops
-(above), the workers whose `lead_agent` chain reaches any of the chat's
-archived agents are stopped after the commit, deepest first, and the permission and secret
-requests the previous recurrence left pending are noted on the key, so a
-message that later announces the answer to one is dropped and its sender told
-it was delivered. Which requests those are is decided when the previous agent
-is stopped: the pending permission requests of every agent of its recurrence,
-and the chat's pending secret requests, are written into the call in flight
-right after the stop (a write that fails fails the call, which is undone), and
-the commit notes that set and nothing else, a commit finished after a restart
-included, so a request the next agent files before the commit is answered as
-usual.
+(above), the workers any of the chat's agents but the new one launched (their
+`lead_agent_id` label), and every worker below them, are stopped after the
+commit, deepest first, and the permission and secret requests the previous
+recurrence left pending are noted on the key, so a message that later
+announces the answer to one is dropped and its sender told it was delivered.
+Which requests those are is decided when the previous agent is stopped: the
+pending permission requests of every agent of its recurrence, and the chat's
+pending secret requests, are written into the call in flight right after the
+stop (a write that fails fails the call, which is undone), and the commit notes
+that set and nothing else, a commit finished after a restart included, so a
+request the next agent files before the commit is answered as usual.
 
 The keys live in `data/.apps/chat/recurring_chats.json`, beside
 `main_chat.json` (`recurring_chats.py`, version 1); only this app writes it,
@@ -1057,7 +1067,9 @@ start. The shell covers the desktop with the provider page while it is owed. It 
 root (`shell:first-run-provider-step`), and before any window of this app has loaded it asks the path the
 manifest names as `first_run_provider_step_path` (`GET /api/first-run/provider-step`, which answers
 `{"is_pending"}`) as it serves its own page, so the cover is up from that page's first drawing. The
-provider page (`frontend/src/views/FirstRunProvidersPage.ts`) offers the lanes as
+provider page (`frontend/src/views/FirstRunProvidersPage.ts`) is the last page of Imbue Studio's first run, so it
+stands on that run's cream in Courage whatever the workspace's colour or theme (`.first-run-page` in `style.css`
+sets the page's surface and text tokens to them). It offers the lanes as
 tiles while nothing is connected, with Skip, and holds Next hidden in its place. Once an account is
 connected the tiles give way to one row per account, marked Connected, and a last row, Add another,
 whose hover says several providers can be used side by side and whose press opens the provider
@@ -1201,17 +1213,20 @@ that thread, one chat at a time. It asks a model only when all of these hold: ne
 suggestions are switched on; the chat is an agent chat a person talks to (not a room, and not
 one an agent started); the chat is idle, with no permission request, background task, or switch
 pending and nothing queued; the transcript ends on an assistant message that has text and is not
-a provider failure; the stored set is not already for that message; and the chat's harness has a
-`OneShotCompletion`. Whether a page is showing the chat plays no part, so a chat's suggestions
-are there when its user comes back to it.
+a provider failure; the stored set is not already for that message; and the chat runs on an
+account. Whether a page is showing the chat plays no part, so a chat's suggestions are there when
+its user comes back to it.
 
-The question goes to the account the chat runs on, as chat naming's does, and never enters the
-chat's transcript. It runs on a mid-sized model (the one-shot call's `medium` tier: the `sonnet`
-alias for Claude, the newest "terra" model of the account's list for Codex, each falling back to
-the account's default model; for Grok, the account's default model) with an allowance of 20,000
-tokens for thinking (for Codex, a `medium` reasoning effort where the model offers one; Grok runs
-at its model's own effort), and each model it is asked on has 120 seconds to answer. The system prompt asks for a draft,
-a critique, and a shorter second list, usually two or three suggestions, each as a
+The question goes to the account the chat runs on, as chat naming's does, through
+ai_integration's `complete()`, and never enters the chat's transcript. It is asked at `medium`
+effort with 120 seconds to answer: a Claude chat on Sonnet (`claude-sonnet-5-5`, an id both
+`claude -p` and litellm take), a Codex chat on the newest "terra" model in the account's kept
+model list (`minds_codex_model_options.json` in the account folder), and every other chat, or a
+Codex account that lists no terra model, on the model `complete()` picks for it. A model the
+account refuses is asked again on the one `complete()` picks, within the same 120 seconds, and a
+call that takes over 15 seconds is logged as a warning. The `use-ai-integration` skill's
+`providers.md` has each account type's model and effort levels. The
+system prompt asks for a draft, a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
 question has a few possible answers gets those answers themselves. The prompt is the end of
 the conversation as tagged turns: the reply, always whole, under up to five turns before it,
@@ -1227,7 +1242,7 @@ is kept replaces the stored file; an answer with no suggestions, a failed or tim
 a turn's end at which nothing is asked all remove it, so the file never holds the set of a
 reply the chat has moved past. A failed call is logged and not tried again for the same message. Each change to the
 file is pushed as `suggestions_updated`, and a page showing the chat reads the route again. A
-chat on a harness with no one-shot call (Pi, Antigravity, OpenCode) gets no generated sets.
+chat with no account to ask on (a room, or a chat from before accounts) gets no generated sets.
 
 A strip's suggestions are drawn as pills in a list on the user's side of the transcript's column
 (`views/SuggestionStrip.ts`): one pill to a row, every pill as wide as the widest, the group
@@ -1384,7 +1399,7 @@ the user has), and at `ideas` one suggestion per idea the reply lists, then "Mor
 "Something else". An idea's name is the bold text that opens a list item (`- **<name>**: ...`),
 the form the skill has the agent write; up to ten are read, each one line of at most 80
 characters, in order and without repeats. A fixed set needs neither the switch (the page hides
-it while the switch is off) nor a harness with a one-shot call, but like any set it is stored
+it while the switch is off) nor an account to ask a model on, but like any set it is stored
 only under a reply the agent wrote, in a chat that is idle with nothing queued. A reply at
 `ideas` that lists no idea in that form is left to a model: the generator runs with a "Fixed
 onboarding suggestions" section added to its system prompt, and the set is stored as
@@ -1471,10 +1486,10 @@ switched off; the workspace's first conversation is still following its tree
 (`AgentManager.get_first_conversation_state`, below) and the tour has not finished
 (`tour_finished` is not set, or cannot be read); or `chat_id` names the first-run chat while
 its tree's step is not `done`. So the owner is offered them once the tour has finished or the
-first conversation has left its tree, whichever comes first. The first conversation's end is
-when the shell puts the onboarding checklist up, which offers the same things to try; an owner
-whose tour finished while the first-run chat sat unanswered is offered them in every other
-chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
+first conversation has left its tree, whichever comes first. From the first conversation's end
+the shell may put the onboarding checklist up (once a reply has run for 15 seconds without a
+break), which offers the same things to try; an owner whose tour finished while the first-run
+chat sat unanswered is offered them in every other chat. `chat_id` may be left out or name a chat the app does not know yet: such a chat has no
 tree of its own, and is held back only as every chat is. The route answers every suggestion
 that is offered and leaves it to the page to drop the ones it cannot carry out and to decide
 how many to draw.
@@ -1567,8 +1582,10 @@ shell `isWorking: true` while any page it holds says so and `false` once none do
 changes and again when the shell greets the root while one does. A page whose frame is
 evicted, removed, or loads again takes its word with it, so a chat that finishes while another
 still works does not read as stopped, and one deleted mid-turn leaves nothing behind. The
-shell puts the onboarding checklist up (or begins its show-around tour) on the message, since the
-avatar's status is prompt only for a harness that reports its activity to mngr.
+shell counts the message as the agent's work, since the avatar's status is prompt only for a
+harness that reports its activity to mngr: on it the shell begins its show-around tour when
+one is due, and otherwise puts the onboarding checklist up once an agent has worked
+for 15 seconds without a break.
 
 ## Telling the shell the first conversation is under way
 
@@ -1594,35 +1611,31 @@ arrived, each time either changes, and again when a shell greets it. The root se
 chat page, since the root is loaded whichever chat is on screen. The shell keeps the root's
 word until its frame loads again or goes, and acts as the conversation ends when a reply is
 already under way, else with the next reply: it runs its show-around tour when the
-conversation asked for it, and otherwise puts the onboarding checklist up. A shell brings up
-neither until a root has spoken, so one that loads while an agent works does not take a
-conversation its root has yet to speak of for one that is over; a shell that frames no chat
-root (its chat window not shown since the shell's page loaded) hears nothing, and stops waiting
-after 10 seconds. With "Describe what you want to make" or "See what Studio can do" as the first
-pick the tree is done at that message, and the checklist or the tour comes up with its reply;
-with "Get ideas for what to make" it waits until an idea is picked, or anything but "More
-ideas" is said, at the list of ideas.
+conversation asked for it, and otherwise puts the onboarding checklist up once that reply has
+run for 15 seconds without a break. A shell brings up neither until a root has spoken, so one
+that loads while an agent works does not take a conversation its root has yet to speak of for
+one that is over; a shell that frames no chat root (its chat window not shown since the shell's
+page loaded) hears nothing, and stops waiting after 10 seconds. With "Describe what you want to
+make" or "See what Studio can do" as the first pick the tree is done at that message, and the
+tour comes up with its reply, the checklist 15 seconds into it; with "Get ideas for what to
+make" it waits until an idea is picked, or anything but "More ideas" is said, at the list of
+ideas.
 
 ## Chat names
 
 A new chat is minted as "Chat N". Its first message is sent, in the background
-and outside the chat, to the cheapest model the chat's account offers
-(`chat_naming.py`, through the harness's `OneShotCompletion`, from an empty
-directory with no session kept, given 60 seconds to answer), and the answer, a
-short title such as "Simple map app", renames the chat the way the rail's
-rename does. Models are named
-by family rather than by id, so a change to a provider's model list moves the
-call to the new model instead of breaking it:
-
-- Claude: `claude -p` with no tools and thinking off, on the `haiku` alias; the
-  account's default model when it refuses that.
-- Codex: `codex exec`, read-only and ignoring the account's config, on the newest
-  "luna" model in the account's own model list (the sidecar a model probe keeps
-  in the account folder, probed once when there is none) at its lowest reasoning
-  effort; the account's default model when it offers no luna, or refuses it.
-- Grok: `grok -p` with no tools, for one turn, on the account's default model
-  (the one its chats start on), from a grok home that holds a copy of the
-  account's `config.toml` and is removed with the call.
+and outside the chat, through ai_integration's `complete()` on the chat's
+account (`chat_naming.py`), with effort `off` and 60 seconds to answer, and the
+answer, a short title such as "Simple map app", renames the chat the way the
+rail's rename does. A Claude chat is named on Haiku (`claude-haiku-5-5`) with
+thinking off; every other chat on the model `complete()` picks for the account,
+a small one where it picks: the newest "luna" or "mini" model the account offers
+on a ChatGPT sign-in (the account's default when it offers none, or refuses it),
+and the account's or the provider's default elsewhere. A model the account
+refuses is asked again on the one `complete()` picks, within the same 60
+seconds. A room and a chat from before accounts have no account to ask on and
+are not named. The `use-ai-integration` skill's `providers.md` has each account
+type in full.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model
@@ -1658,9 +1671,8 @@ name nobody chose is renamed: exactly "Chat N", or a seed title other than
 user sends in it. A
 name the user or an agent chose is left alone. What has been tried is kept in
 `naming.json` in the chat's folder, so a restart neither renames a named chat
-nor retries past the limit. A harness with no `OneShotCompletion` (Pi,
-Antigravity, OpenCode) keeps the minted name, and a secondary chat
-names nothing.
+nor retries past the limit. A chat with no account to ask on keeps the minted
+name, and a secondary chat names nothing.
 
 A name a person or an agent gives wins over the automatic one. While their
 rename runs, the chat no longer counts as wearing a placeholder name, so no
@@ -2074,7 +2086,11 @@ overloaded or a server error, says to try again in a moment and that it is not
 an Imbue Studio problem, and a rate limit to try again in a moment), and its
 chooser names the chat's own account "Current". Every switch but a sign-in
 error's goes once the agent has replied since the failure, which says the
-provider answers again.
+provider answers again. A switch the card begins does not wait for the next
+send: a rebind (or a move off a signed-out account) is carried out once the
+account is picked, and a handoff once its dialog is confirmed, with nothing to
+say. The agent the chat lands on is told to carry on with the work the failure
+stopped, by the rebind's `<account-switch-note>` or the handoff prompt.
 
 A turn that failed because the account's plan ran out (a 5-hour, weekly or
 monthly limit) is not a sign-in error: signing in again would not lift it. It

@@ -10,7 +10,7 @@ from typing import Final
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from ai_integration.claude_p import run_in_own_process_group
-from ai_integration.data_types import AIUsage
+from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.antigravity.failures import classify_agy_failure
@@ -151,8 +151,16 @@ def _settings_argument(settings: Mapping[str, str]) -> str:
     return f"--settings={json.dumps(dict(settings), separators=(',', ':'))}"
 
 
+def _effort_arguments(effort: AIEffort | None) -> list[str]:
+    return [f"--effort={effort.value}"] if effort is not None else []
+
+
 def agy_completion_argv(
-    *, model: str | None, print_timeout_seconds: float
+    *,
+    model: str | None,
+    print_timeout_seconds: float,
+    # None for the model's default effort
+    effort: AIEffort | None = None,
 ) -> list[str]:
     """A print-mode run in agy's Default mode with strict tool permissions; the prompt goes on stdin."""
     return [
@@ -162,11 +170,17 @@ def agy_completion_argv(
         f"--print-timeout={print_timeout_seconds:.3f}s",
         _settings_argument(_COMPLETION_SETTINGS),
         *([f"--model={model}"] if model is not None else []),
+        *_effort_arguments(effort),
     ]
 
 
 def agy_task_argv(
-    *, model: str | None, print_timeout_seconds: float, is_on_gemini_key: bool
+    *,
+    model: str | None,
+    print_timeout_seconds: float,
+    is_on_gemini_key: bool,
+    # None for the model's default effort
+    effort: AIEffort | None = None,
 ) -> list[str]:
     """A print-mode run with every tool approved; the prompt goes on stdin."""
     return [
@@ -177,6 +191,7 @@ def agy_task_argv(
         "--dangerously-skip-permissions",
         *([_settings_argument(AGY_GEMINI_KEY_SETTINGS)] if is_on_gemini_key else []),
         *([f"--model={model}"] if model is not None else []),
+        *_effort_arguments(effort),
     ]
 
 
@@ -363,6 +378,7 @@ def agy_complete(
     model: str | None,
     account_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort | None = None,
 ) -> AgyRunOutcome:
     """One agy turn on the account's sign-in from an empty directory outside the repo, with ``system`` leading the prompt."""
     with tempfile.TemporaryDirectory(prefix="agy_", dir=_SCRATCH_PARENT) as scratch:
@@ -372,6 +388,7 @@ def agy_complete(
             agy_completion_argv(
                 model=model,
                 print_timeout_seconds=agy_print_timeout_seconds(timeout_seconds),
+                effort=effort,
             ),
             prompt_text=f"{system}\n\n{prompt}",
             account_dir=account_dir,
@@ -392,6 +409,7 @@ def agy_run_task(
     gemini_base_url: str | None,
     working_dir: Path,
     timeout_seconds: float,
+    effort: AIEffort | None = None,
 ) -> AgyRunOutcome:
     """One agy task with every tool approved in ``working_dir``, ``instructions`` leading the prompt."""
     with tempfile.TemporaryDirectory(prefix="agy_", dir=_SCRATCH_PARENT) as scratch:
@@ -400,6 +418,7 @@ def agy_run_task(
                 model=model,
                 print_timeout_seconds=agy_print_timeout_seconds(timeout_seconds),
                 is_on_gemini_key=gemini_api_key is not None,
+                effort=effort,
             ),
             prompt_text=f"{instructions}\n\n{prompt}" if instructions else prompt,
             account_dir=account_dir,

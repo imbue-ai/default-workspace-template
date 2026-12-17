@@ -114,10 +114,8 @@ class CodexCloudConnections(CloudConnections):
     account_name: ClassVar[str] = "ChatGPT"
 
     def list_connected(self, account_dir: Path) -> tuple[CloudConnector, ...]:
-        # A socket of its own rather than the account's: the account's is taken, under its probe
-        # lock, by whoever is asking for the account's models, and this exchange can run for minutes.
-        # Under /tmp whatever TMPDIR says, as mngr's own codex sockets are: a unix socket's path is
-        # limited to about a hundred bytes.
+        # A socket of its own for each exchange, which can run for minutes. Under /tmp whatever TMPDIR
+        # says, as mngr's own codex sockets are: a unix socket's path is limited to about a hundred bytes.
         with tempfile.TemporaryDirectory(prefix="minds-codex-apps-", dir=_SOCKET_PARENT_DIR) as socket_dir:
             try:
                 return ask_codex_account(
