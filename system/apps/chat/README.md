@@ -2452,7 +2452,7 @@ keyed by an instance id the page mints once per load, so two pages of one chat n
 overwrite each other, and numbered in the order the page sent them, so a report that
 arrives after a later one from its page is dropped. Each instance also keeps whose
 page it is (the request's identity, below). A person *attends* a chat while a page
-of theirs that is shown carried their key or pointer press in the last 90 seconds.
+of theirs that is shown carried their input (any of those) in the last 90 seconds.
 Being shown and focused is not attending: a sleeping laptop's brief wakes show a
 page, focused, with nobody at it. A page is *watching* its chat while its last report
 is shown, focused, and under 90 seconds old, which the reply drafts poll for;
@@ -2464,7 +2464,7 @@ already in the chat.
 What each person has seen is the chat app's to keep (`seen.py`), so their pages and
 devices agree and a turn that finished while none was open is still theirs to see.
 A person has seen a chat's latest finished turn once they attend it after the turn
-ended (their key or pointer press in a shown page of it), pick it in the chat list
+ended (their input in a shown page of it), pick it in the chat list
 (`POST /api/chats/<chat-id>/seen`), or open its notification (`/api/focus-chat`);
 a turn that ends while they attend the chat is seen as it ends. Each person's record
 is `data/.apps/chat/seen/<participant key>.json`, with the time the chat app first

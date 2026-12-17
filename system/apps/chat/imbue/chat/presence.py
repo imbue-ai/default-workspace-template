@@ -20,11 +20,12 @@ an unexpired visible or hidden report, and *visible* while any instance's last r
 a report expires after ten minutes, so a page that vanished without its ``pagehide`` (a
 crashed tab, a lost laptop) stops counting on its own. Each report also says whether it
 changed either answer, so the prioritizer can leave a heartbeat that changed nothing alone.
-A person *attends* a chat while a page of theirs whose last report is visible reported their key
-or pointer press within ninety seconds, three heartbeats. Being visible and focused is not enough to
-say someone is there: a sleeping laptop's brief wakes put a page on screen, focused, with nobody at
-it. Each instance remembers whose page it is (the request's participant), so what a person has seen
-(``seen.py``) follows their own pages. The *watchers* are the instances whose last report is visible
+A person *attends* a chat while a page of theirs whose last report is visible reported their input
+(a key or pointer press or a scroll in it, or a press in the chat root around it) within ninety
+seconds, three heartbeats. Being visible and focused is not enough to say someone is there: a
+sleeping laptop's brief wakes put a page on screen, focused, with nobody at it. Each instance
+remembers whose page it is (the request's participant), so what a person has seen (``seen.py``)
+follows their own pages. The *watchers* are the instances whose last report is visible
 and focused and younger than those ninety seconds, which the reply drafts poll for. The notify path
 reads the *attending watchers*, the watchers whose person attends the chat through them, so a page
 woken with nobody at it suppresses no notification, and a watcher that went away unannounced stops
@@ -78,7 +79,8 @@ class PresenceReport(FrozenModel):
     # workspaces have reloaded their chat pages: only a page loaded before its workspace updated omits the field.
     is_input: bool = Field(
         default=False,
-        description="Whether the report is of a person pressing a key or the pointer in the page",
+        description="Whether the report is of a person's input: a key or pointer press or a scroll in the page, or a "
+        "key or pointer press in the chat root around it while the root shows it",
     )
     sequence: int = Field(ge=1, description="The report's place in the order the page sent its reports")
 

@@ -1,8 +1,9 @@
 """What each person has seen of each chat: the chat list's done mark is a finished turn they have not seen.
 
-A chat's turn has been seen by a person once they reach the chat after it finished: a key or pointer press in a
-visible page of it, picking it in the chat list, or opening its notification in the Imbue Studio app. A turn that
-ends while they are in the chat (a press in a visible page of it within the presence window) is seen as it ends.
+A chat's turn has been seen by a person once they reach the chat after it finished: their input in a visible
+page of it (a key or pointer press or a scroll, ``presence.py``), picking it in the chat list, or opening its
+notification in the Imbue Studio app. A turn that ends while they are in the chat (their input in a visible page of
+it within the presence window) is seen as it ends.
 Being on screen is not seeing: a sleeping laptop's brief wakes show pages, focused, with nobody at them.
 
 Kept per person (by participant key, the multiplayer spec section 4.1) in ``data/.apps/chat/seen/<key>.json``,
