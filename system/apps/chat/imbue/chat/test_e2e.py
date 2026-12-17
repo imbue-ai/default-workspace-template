@@ -6177,7 +6177,7 @@ def test_the_checklists_build_an_app_entry_asks_the_main_chat_and_new_chat_point
         _wait_for_window_in_front(page, chat_id)
 
 
-# The click can land while the checklist is still resizing and send nothing (MIND-1032).
+# The click intermittently sends nothing; MIND-1032 tracks it and its proposed cause.
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
@@ -6214,7 +6214,7 @@ def test_the_checklists_connect_your_data_entry_asks_the_main_chat_for_help_and_
         page.screenshot(path=str(tmp_path / "connect-data-request-sent.png"))
 
 
-# The click can land while the checklist is still resizing and send nothing (MIND-1032).
+# The click intermittently sends nothing; MIND-1032 tracks it and its proposed cause.
 @pytest.mark.flaky
 @_needs_the_checklist_frontend
 @pytest.mark.timeout(120, func_only=False)
