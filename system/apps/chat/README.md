@@ -1636,8 +1636,8 @@ on a ChatGPT sign-in (the account's default when it offers none, or refuses it),
 and the account's or the provider's default elsewhere. A model the account
 refuses is asked again on the one `complete()` picks, within the same 60
 seconds; not after a timeout, a usage limit or a refused credential. A room and
-a chat from before accounts have no account to ask on and are not named. The `use-ai-integration` skill's `providers.md` has each account
-type in full.
+a chat from before accounts have no account to ask on and are not named. The
+`use-ai-integration` skill's `providers.md` has each account type in full.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model
