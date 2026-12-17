@@ -1972,7 +1972,11 @@ export function App(): m.Component<AppAttrs> {
                     onSelectShortcut: (key) => {
                       selectedShortcutKey = key;
                     },
-                    onRunShortcut: (shortcut) => void current.runShortcut(shortcut),
+                    onRunShortcut: (shortcut) => {
+                      // A run from the keyboard has no press start, so the run itself ends the avatar's visit.
+                      vnode.attrs.visit.interrupt();
+                      void current.runShortcut(shortcut);
+                    },
                     onShortcutContextMenu: (shortcut, point, target) => {
                       openMenuAt(
                         {

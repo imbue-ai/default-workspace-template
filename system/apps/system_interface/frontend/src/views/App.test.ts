@@ -2286,7 +2286,8 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     vi.unstubAllGlobals();
   });
 
-  /** The agent's character floating over a desktop that holds the checklist's window (win-5) minimized. */
+  /** The agent's character floating over a desktop that holds the checklist's window (win-5) minimized, and a
+   *  shortcut to docs. */
   function desktopWithTheChecklistPutAway(): void {
     socket.deliver().onAppsUpdated([appRecord("docs"), floatingBuddy, items]);
     socket.deliver().onDesktopsUpdated([
@@ -2295,6 +2296,9 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
           windowRecord("win-1", "docs", "/a"),
           windowRecord("win-5", "items", "/"),
           windowRecord("win-9", "buddy", "/", { is_pinned: true }),
+        ],
+        shortcuts: [
+          { target: { kind: "launch", app: "docs", launch: "new" }, mode: "focus", cell: { column: 0, row: 0 } },
         ],
       }),
     ]);
@@ -2447,6 +2451,13 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     [
       "a press starts",
       () => (gestureListener as GestureListener).onPressStart({ kind: "shortcut", app: "docs", launch: "open" }),
+    ],
+    [
+      "a shortcut is run from the keyboard",
+      () => {
+        const shortcut = document.querySelector('[data-shortcut="docs:new"]') as HTMLElement;
+        shortcut.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      },
     ],
     ["the window is minimized", () => store.minimizeWindow("win-5")],
     ["the overview opens", () => store.openOverview()],
