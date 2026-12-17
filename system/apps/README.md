@@ -59,6 +59,12 @@ Built-in apps:
   library, `system/libs/routines/`), each with its health, next run and history,
   and run-now, on/off, reschedule and fix controls. Served on port 8050 by the
   `routines-app` package; it stores nothing of its own.
+- `memory/` - Memory: every memory the agents save in `data/memories/`, to
+  browse, search, add, edit and remove, with the recent changes the agents
+  made and Undo or Restore for each, through the `agent_memory` library
+  (`system/libs/agent_memory/`). Served on port 8020 by the `memory-app`
+  package; it stores nothing of its own (the change history is the library's
+  state under `data/.apps/memory/`).
 - `style_guide/` - Style Guide: the design system on one page, every colour
   token, type role and scale and every shared control of
   `system/libs/workspace_ui` in its variants, drawn by the library itself.

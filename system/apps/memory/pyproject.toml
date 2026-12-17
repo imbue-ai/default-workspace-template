@@ -1,0 +1,53 @@
+[project]
+name = "memory-app"
+version = "0.1.0"
+description = "The Memory app: every memory the workspace's agents save, to browse, search, add, edit and remove, with the agents' recent changes and their undo"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # The notes, their change history and the note routes, shared with the chat app.
+    "agent-memory",
+    "app-manifest",
+    "imbue-app-sdk",
+    "flask>=3.0",
+    "imbue-common",
+    "loguru>=0.7",
+    "pydantic>=2.0",
+    "werkzeug>=3.0",
+    # The design system's fonts route (/_static/fonts/), served from this app's origin.
+    "workspace-themes",
+]
+
+[dependency-groups]
+dev = [
+    "imbue-app-sdk[testing]",
+    "pytest>=9.0",
+    "pytest-timeout>=2.3.0",
+    "inline-snapshot>=0.13",
+    "ruff~=0.12.8",
+    # Used by test_no_type_errors in the ratchets, pinned to the version the shell and chat use.
+    "ty==1.0.0",
+]
+
+[project.scripts]
+memory-app = "memory_app.server:main"
+
+[build-system]
+requires = ["uv_build>=0.10,<1"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 119
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "I", "UP006", "UP007"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+case-sensitive = true
+order-by-type = false
+known-first-party = ["memory_app", "agent_memory", "imbue", "app_manifest"]
+
+# Makes this directory ty's project; without a [tool.ty] table ty keeps searching upward.
+[tool.ty]

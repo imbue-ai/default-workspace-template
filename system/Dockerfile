@@ -85,6 +85,8 @@ COPY system/apps/getting_started/pyproject.toml /home/user/workspace/system/apps
 COPY system/apps/files/pyproject.toml /home/user/workspace/system/apps/files/pyproject.toml
 COPY system/libs/routines/pyproject.toml /home/user/workspace/system/libs/routines/pyproject.toml
 COPY system/apps/routines/pyproject.toml /home/user/workspace/system/apps/routines/pyproject.toml
+COPY system/libs/agent_memory/pyproject.toml /home/user/workspace/system/libs/agent_memory/pyproject.toml
+COPY system/apps/memory/pyproject.toml /home/user/workspace/system/apps/memory/pyproject.toml
 
 # Frontend npm manifests (the workspace root's lockfile + package.json, and each member's
 # package.json) -- install needs only these, plus the workspace's npm config
@@ -98,6 +100,7 @@ COPY system/apps/getting_started/frontend/package.json /home/user/workspace/syst
 COPY system/apps/onboarding_checklist/frontend/package.json /home/user/workspace/system/apps/onboarding_checklist/frontend/
 COPY system/apps/screen/frontend/package.json /home/user/workspace/system/apps/screen/frontend/
 COPY system/apps/files/frontend/package.json /home/user/workspace/system/apps/files/frontend/
+COPY system/apps/memory/frontend/package.json /home/user/workspace/system/apps/memory/frontend/
 COPY system/apps/routines/frontend/package.json /home/user/workspace/system/apps/routines/frontend/
 COPY system/apps/style_guide/frontend/package.json /home/user/workspace/system/apps/style_guide/frontend/
 COPY system/apps/system_monitor/frontend/package.json /home/user/workspace/system/apps/system_monitor/frontend/

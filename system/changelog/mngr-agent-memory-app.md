@@ -1,0 +1,1 @@
+The Memory app joins the built-ins: its `memory` program (`system/supervisord.conf.d/memory.conf`), its package in the root uv workspace and the image, its frontend in the npm workspace, its icon in the Mac Classic and Windows 2000 themes, and its place in the app-model and desktop-interface docs.

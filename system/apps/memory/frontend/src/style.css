@@ -1,0 +1,109 @@
+@import "tailwindcss" source(none);
+/* The design system shared with every other frontend of the workspace (see system/libs/workspace_ui). */
+@import "@imbue/workspace-ui/src/base.css";
+
+@source "./**/*.ts";
+
+/* A memory's saved file, rendered from markdown: the page draws no element of it, so it is styled here, in the type
+   roles as the chat's markdown is: body text, headings at heading and title, code as literal text. Spacing is on the
+   4px grid. */
+.markdown-content {
+  @apply type-body;
+  color: var(--color-content);
+  overflow-wrap: break-word;
+}
+
+.markdown-content p {
+  margin-top: 0;
+  margin-bottom: --spacing(2);
+}
+
+.markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-content strong {
+  font-weight: var(--font-weight-bold);
+}
+
+.markdown-content em {
+  font-style: italic;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4,
+.markdown-content h5,
+.markdown-content h6 {
+  @apply type-title;
+  margin-top: --spacing(4);
+  margin-bottom: --spacing(2);
+}
+
+.markdown-content h1,
+.markdown-content h2 {
+  @apply type-heading;
+}
+
+.markdown-content > :is(h1, h2, h3, h4, h5, h6):first-child {
+  margin-top: 0;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+  margin-top: --spacing(2);
+  margin-bottom: --spacing(3);
+  padding-left: --spacing(5);
+}
+
+.markdown-content ul {
+  list-style-type: disc;
+}
+
+.markdown-content ol {
+  list-style-type: decimal;
+}
+
+.markdown-content li {
+  margin-bottom: --spacing(1);
+}
+
+.markdown-content a {
+  color: var(--color-content-accent);
+  text-decoration: underline;
+}
+
+.markdown-content code {
+  @apply type-literal;
+  background-color: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0 --spacing(0.5);
+}
+
+.markdown-content pre {
+  margin-top: --spacing(3);
+  margin-bottom: --spacing(3);
+  padding: --spacing(3);
+  background-color: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+
+.markdown-content pre code {
+  @apply type-caption type-literal;
+  background-color: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.markdown-content blockquote {
+  margin-top: --spacing(3);
+  margin-bottom: --spacing(3);
+  padding-left: --spacing(2);
+  border-left: 2px solid var(--color-border-strong);
+  color: var(--color-content-subtle);
+}

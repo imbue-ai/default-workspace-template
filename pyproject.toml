@@ -17,6 +17,7 @@ dependencies = [
     "chat",
     "files-app",
     "getting-started",
+    "memory-app",
     "onboarding-checklist",
     "routines-app",
     "screen",
@@ -181,6 +182,7 @@ members = [
     "system/apps/chat",
     "system/apps/files",
     "system/apps/getting_started",
+    "system/apps/memory",
     "system/apps/onboarding_checklist",
     "system/apps/routines",
     "system/apps/screen",
@@ -236,6 +238,7 @@ workspace-update-control = { workspace = true }
 chat = { workspace = true }
 files-app = { workspace = true }
 getting-started = { workspace = true }
+memory-app = { workspace = true }
 onboarding-checklist = { workspace = true }
 routines-app = { workspace = true }
 screen = { workspace = true }
