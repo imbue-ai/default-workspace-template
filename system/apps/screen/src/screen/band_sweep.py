@@ -31,6 +31,7 @@ from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.mutable_model import MutableModel
 from imbue.imbue_common.pure import pure
 from oom_priority import bands
+from oom_priority.proctree import list_child_pids
 from oom_priority.proctree import list_descendant_pids
 
 SWEEP_INTERVAL_SECONDS: Final[float] = 10.0
@@ -96,17 +97,7 @@ class ProcProcessTree(ProcessTreeInterface):
         return list_descendant_pids(pid)
 
     def children(self, pid: int) -> list[int]:
-        try:
-            tasks = list((_PROC_DIR / str(pid) / "task").iterdir())
-        except OSError:
-            return []
-        found: list[int] = []
-        for task in tasks:
-            try:
-                found.extend(int(child) for child in (task / "children").read_text().split() if child.isdigit())
-            except OSError:
-                continue
-        return found
+        return list_child_pids(pid)
 
     def executable_name(self, pid: int) -> str | None:
         try:
