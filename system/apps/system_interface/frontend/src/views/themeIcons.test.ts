@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ThemeIcons } from "../model/themes";
 import { themeRecord } from "../testing/records";
 import { appGlyph } from "./glyphs";
@@ -156,7 +156,7 @@ describe("an icon the shell serves that fails to load", () => {
     answers = queued;
   }
 
-  function useFakes(): void {
+  beforeEach(() => {
     FakeImage.made = [];
     FakeImage.isDecodable = true;
     answers = [];
@@ -173,7 +173,7 @@ describe("an icon the shell serves that fails to load", () => {
     });
     URL.createObjectURL = () => `blob:icon-${++objectUrlCount}`;
     URL.revokeObjectURL = (url: string) => void revokedUrls.push(url);
-  }
+  });
 
   function failFirstLoad(url: string): void {
     const image = FakeImage.made.find((made) => made.src === url);
@@ -189,7 +189,6 @@ describe("an icon the shell serves that fails to load", () => {
   });
 
   it("shows the app's standard icon while it is fetched again, then the fetched icon", async () => {
-    useFakes();
     setIconTheme(themeRecord("paper", { icons: icons({}) }));
     answerFetches(200);
 
@@ -204,7 +203,6 @@ describe("an icon the shell serves that fails to load", () => {
   });
 
   it("retries a fetch the shell did not answer a few times, then again with the next catalog", async () => {
-    useFakes();
     const paper = themeRecord("paper", { icons: icons({}) });
     setIconTheme(paper);
     answerFetches("unanswered", 503, 502, "unanswered", 200);
@@ -227,7 +225,6 @@ describe("an icon the shell serves that fails to load", () => {
   });
 
   it("never asks again for an icon the shell refuses or that cannot be decoded", async () => {
-    useFakes();
     const paper = themeRecord("paper", { icons: icons({}) });
     setIconTheme(paper);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -251,7 +248,6 @@ describe("an icon the shell serves that fails to load", () => {
   });
 
   it("lets go of a fetched icon once its theme's revision changes", async () => {
-    useFakes();
     setIconTheme(themeRecord("paper", { icons: icons({}) }));
     answerFetches(200);
     drawnFiles();
@@ -265,7 +261,6 @@ describe("an icon the shell serves that fails to load", () => {
   });
 
   it("loads each served icon once, however often it is drawn", () => {
-    useFakes();
     setIconTheme(themeRecord("paper", { icons: icons({}) }));
     appGlyph({ name: "files", icon: "" }, 20);
     appGlyph({ name: "files", icon: "" }, 48);
