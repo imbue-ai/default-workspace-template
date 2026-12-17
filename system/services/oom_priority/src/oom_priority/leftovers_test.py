@@ -194,7 +194,11 @@ def test_a_background_commands_runner_is_left_behind_only_once_its_chat_is_gone(
     _write_workspace(proc)
     # Its chat runs, its chat is stopped (its runner holding the report until the chat runs again), and its chat
     # was destroyed. The runner carries the chat's id in its environment but not the agent's.
-    for pid, chat in ((600, "chat-running"), (601, "chat-stopped"), (602, "chat-destroyed")):
+    for pid, chat in (
+        (600, "chat-running"),
+        (601, "chat-stopped"),
+        (602, "chat-destroyed"),
+    ):
         write_fake_process(
             proc,
             pid,
@@ -216,9 +220,11 @@ def test_a_background_commands_runner_is_left_behind_only_once_its_chat_is_gone(
         facts, running_agent_ids=None, ended_agent_ids=set(), listed_chat_ids=set()
     )
 
-    assert [(leftover.pid, leftover.agent_id) for leftover in leftovers if leftover.pid >= 600] == [
-        (602, "agent-of-chat-destroyed")
-    ]
+    assert [
+        (leftover.pid, leftover.agent_id)
+        for leftover in leftovers
+        if leftover.pid >= 600
+    ] == [(602, "agent-of-chat-destroyed")]
     assert [leftover.pid for leftover in unknown if leftover.pid >= 600] == []
 
 
@@ -236,7 +242,9 @@ def test_a_command_line_spread_over_lines_is_named_on_one(tmp_path: Path) -> Non
 
     [leftover] = [
         leftover
-        for leftover in find_leftovers(read_process_facts(proc), {"agent-main"}, set(), set())
+        for leftover in find_leftovers(
+            read_process_facts(proc), {"agent-main"}, set(), set()
+        )
         if leftover.pid == 700
     ]
 

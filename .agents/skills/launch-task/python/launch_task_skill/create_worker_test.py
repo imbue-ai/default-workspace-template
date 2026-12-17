@@ -3299,14 +3299,18 @@ def test_stop_ends_each_workers_background_commands_and_keeps_them_to_be_told_of
     marker_root = tmp_path / "background_tasks"
     monkeypatch.setenv(markers.MARKER_ROOT_ENV, str(marker_root))
     root_chat = next(
-        create_worker_mod._record_chat_id(record) for record in records if record.get("name") == root
+        create_worker_mod._record_chat_id(record)
+        for record in records
+        if record.get("name") == root
     )
     assert root_chat is not None
     runner = _RecordingRunner()
     runner.respond(("mngr", "list"), _listing(*records))
 
     with stand_in_runner() as background:
-        task = runner_task("tests", "2026-12-16T19:30:00+00:00", pid=background.process.pid)
+        task = runner_task(
+            "tests", "2026-12-16T19:30:00+00:00", pid=background.process.pid
+        )
         markers.write_marker(marker_root, root_chat, task)
 
         rc = create_worker_mod.stop(root, runner)
@@ -3314,7 +3318,10 @@ def test_stop_ends_each_workers_background_commands_and_keeps_them_to_be_told_of
         assert background.process.wait(timeout=10) == -signal.SIGTERM
         assert background.has_command_exited(10)
     assert rc == 0
-    assert [marker.id for marker in markers.read_markers(markers.chat_dir(marker_root, root_chat))] == ["tests"]
+    assert [
+        marker.id
+        for marker in markers.read_markers(markers.chat_dir(marker_root, root_chat))
+    ] == ["tests"]
 
 
 def test_stop_no_recursive_stops_one_agent_and_names_the_orphans(

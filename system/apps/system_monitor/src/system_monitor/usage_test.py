@@ -532,8 +532,12 @@ def test_the_screens_browsers_are_one_browser_item_apart_from_the_screens_servic
 def test_a_chat_the_stop_rule_never_stops_has_no_stop_button() -> None:
     procs = {
         10: Process(10, 1, 0, ["supervisord"]),
-        20: Process(20, 10, 300 * _MIB, ["claude", "/home/user/.mngr/agents/agent-main/x"]),
-        21: Process(21, 10, 200 * _MIB, ["claude", "/home/user/.mngr/agents/agent-trip/x"]),
+        20: Process(
+            20, 10, 300 * _MIB, ["claude", "/home/user/.mngr/agents/agent-main/x"]
+        ),
+        21: Process(
+            21, 10, 200 * _MIB, ["claude", "/home/user/.mngr/agents/agent-trip/x"]
+        ),
     }
 
     groups = usage.group_usage(

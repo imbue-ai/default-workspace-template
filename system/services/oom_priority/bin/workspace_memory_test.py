@@ -231,7 +231,9 @@ def _sources(
         chat_app_url=_CHAT_URL,
         screen_service_url=_SCREEN_URL,
         shell_url=_SHELL_URL,
-        shed_ledger=shed_ledger if shed_ledger is not None else proc_dir / "absent-shed.jsonl",
+        shed_ledger=shed_ledger
+        if shed_ledger is not None
+        else proc_dir / "absent-shed.jsonl",
         now=_NOW,
     )
 
@@ -1630,25 +1632,42 @@ def test_the_stoppable_listing_offers_the_chat_unused_longest_first_and_names_th
 ) -> None:
     proc = tmp_path / "proc"
     _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 900 * 1024})
-    for pid, kib, agent_id in ((10, 300_000, "agent-recent"), (11, 200_000, "agent-old"), (12, 250_000, "agent-main")):
+    for pid, kib, agent_id in (
+        (10, 300_000, "agent-recent"),
+        (11, 200_000, "agent-old"),
+        (12, 250_000, "agent-main"),
+    ):
         _fake_process(proc, pid, kib)
         _register_pid(runtime_dir, pid, agent_id)
     # A big process nothing started: what is using the memory, though nothing here can stop it.
     _fake_process(proc, 50, 1_700_000, argv=("python3", "/var/tmp/hog.py"))
     listing = _listing(
-        chat_app_agent("agent-recent", name="recent", last_engaged_at=_engaged(timedelta(minutes=7))),
-        chat_app_agent("agent-old", name="old", last_engaged_at=_engaged(timedelta(minutes=9))),
+        chat_app_agent(
+            "agent-recent",
+            name="recent",
+            last_engaged_at=_engaged(timedelta(minutes=7)),
+        ),
+        chat_app_agent(
+            "agent-old", name="old", last_engaged_at=_engaged(timedelta(minutes=9))
+        ),
         chat_app_agent("agent-main", name="Main", is_main_chat=True),
     )
 
     printed = workspace_memory.render_stoppable(
         workspace_memory.collect_report(
-            _sources(proc, _http({_AGENTS_URL: listing, f"{_SCREEN_URL}/browsers": _fleet()}))
+            _sources(
+                proc, _http({_AGENTS_URL: listing, f"{_SCREEN_URL}/browsers": _fleet()})
+            )
         )
     )
 
-    assert [row[1] for row in _rows_by_group(printed)["Can be stopped"]] == ["old", "recent"]
-    not_offered = printed.split("Also holding memory, not offered above")[1].splitlines()[2:4]
+    assert [row[1] for row in _rows_by_group(printed)["Can be stopped"]] == [
+        "old",
+        "recent",
+    ]
+    not_offered = printed.split("Also holding memory, not offered above")[
+        1
+    ].splitlines()[2:4]
     assert [re.split(r" {2,}", line.strip())[:4] for line in not_offered] == [
         ["unowned", "Other", "-", "1660 MiB"],
         ["chat", "Main", "-", "244 MiB"],
@@ -1665,7 +1684,13 @@ def test_the_listing_says_what_the_memory_guard_stopped_in_the_last_hour(
     def shed(ago: timedelta, comm: str, agent_name: str | None = None) -> str:
         at = (_NOW - ago).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
         return json.dumps(
-            {"timestamp": at, "type": "process_shed", "pid": 1, "comm": comm, "agent_name": agent_name}
+            {
+                "timestamp": at,
+                "type": "process_shed",
+                "pid": 1,
+                "comm": comm,
+                "agent_name": agent_name,
+            }
         )
 
     shed_ledger.write_text(
@@ -1675,14 +1700,18 @@ def test_the_listing_says_what_the_memory_guard_stopped_in_the_last_hour(
                 shed(timedelta(minutes=20), "chrome"),
                 shed(timedelta(minutes=19), "chrome"),
                 shed(timedelta(minutes=18), "claude", agent_name="Trip plan"),
-                json.dumps({"timestamp": "not a time", "type": "process_shed", "comm": "x"}),
+                json.dumps(
+                    {"timestamp": "not a time", "type": "process_shed", "comm": "x"}
+                ),
                 shed(timedelta(minutes=3), "chrome"),
             ]
         )
         + "\n"
     )
     report = workspace_memory.collect_report(
-        _sources(proc, _http({f"{_SCREEN_URL}/browsers": _fleet()}), shed_ledger=shed_ledger)
+        _sources(
+            proc, _http({f"{_SCREEN_URL}/browsers": _fleet()}), shed_ledger=shed_ledger
+        )
     )
 
     expected = (
@@ -1731,8 +1760,17 @@ def test_a_stop_of_a_chat_worker_or_browser_that_runs_nothing_says_so_rather_tha
     ]
 
     assert refusals == [
-        ("Not stopped: memworker is not running (STOPPED), so it holds no memory to free.\n", False),
-        ("Not stopped: zeta is not running (DONE), so it holds no memory to free.\n", False),
-        ("Not stopped: browser-1 is not running (crashed), so it holds no memory to free.\n", False),
+        (
+            "Not stopped: memworker is not running (STOPPED), so it holds no memory to free.\n",
+            False,
+        ),
+        (
+            "Not stopped: zeta is not running (DONE), so it holds no memory to free.\n",
+            False,
+        ),
+        (
+            "Not stopped: browser-1 is not running (crashed), so it holds no memory to free.\n",
+            False,
+        ),
         ("Not stopped: no browser is called 'browser-2'.\n", False),
     ]

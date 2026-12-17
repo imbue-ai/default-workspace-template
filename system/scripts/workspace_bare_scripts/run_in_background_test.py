@@ -1071,4 +1071,6 @@ def test_oom_priority_reads_the_agent_chat_and_description_back_from_the_runners
         is_waiter=True,
     )
 
-    assert read_runner(argv) == BackgroundRunner(agent_id or None, "chat-9f", "Run the tests")
+    assert read_runner(argv) == BackgroundRunner(
+        agent_id or None, "chat-9f", "Run the tests"
+    )

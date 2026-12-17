@@ -225,9 +225,6 @@ def test_processes_left_behind_and_zombies_are_each_one_finding_fingerprinted_by
         "browser.service"
     )
     assert findings[1].summary == (
-        "1 finished process was never collected by its parent: 501 pulseaudio (parent 500: python3 -m "
-        "browser.service)"
+        "1 finished process was never collected by its parent: 501 pulseaudio (parent 500: python3 -m browser.service)"
     )
-    assert not find_process_findings(
-        read_process_facts(tmp_path / "no-proc"), frozenset(), frozenset(), frozenset()
-    )
+    assert not find_process_findings(read_process_facts(tmp_path / "no-proc"), frozenset(), frozenset(), frozenset())

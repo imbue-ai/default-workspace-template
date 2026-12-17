@@ -61,7 +61,9 @@ def read_runner(argv: Sequence[str]) -> BackgroundRunner | None:
     )
 
 
-def runners_by_pid(argv_by_pid: Mapping[int, Sequence[str]]) -> dict[int, BackgroundRunner]:
+def runners_by_pid(
+    argv_by_pid: Mapping[int, Sequence[str]],
+) -> dict[int, BackgroundRunner]:
     """pid -> runner for every runner among the command lines, by pid."""
     found: dict[int, BackgroundRunner] = {}
     for pid, argv in argv_by_pid.items():

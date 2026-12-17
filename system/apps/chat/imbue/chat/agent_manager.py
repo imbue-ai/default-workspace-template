@@ -6698,7 +6698,9 @@ class AgentManager:
         try:
             stopped = reader.stop_runners(chat_id)
         except OSError as e:
-            _loguru_logger.warning("Could not end the background commands of chat {} before stopping it: {}", chat_id, e)
+            _loguru_logger.warning(
+                "Could not end the background commands of chat {} before stopping it: {}", chat_id, e
+            )
             return
         if stopped:
             _loguru_logger.info("Chat {}: ended {} background command(s) before stopping it", chat_id, len(stopped))

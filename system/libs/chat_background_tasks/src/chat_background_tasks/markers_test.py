@@ -188,7 +188,8 @@ def test_stopping_a_chats_runners_ends_each_live_one_and_keeps_every_marker_for_
     # Neither keeps the chat busy, and both stay for the chat app to tell the agent they will never report.
     assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
     assert sorted(
-        task.id for task in markers.read_markers(markers.chat_dir(marker_root, _CHAT_ID))
+        task.id
+        for task in markers.read_markers(markers.chat_dir(marker_root, _CHAT_ID))
     ) == ["dead", "live"]
 
 

@@ -931,7 +931,9 @@ def collect_browser_section(
         if browser.get("lifecycle") == BROWSER_RUNNING_LIFECYCLE
     }
     not_running = tuple(
-        NotRunning(StopKind.BROWSER, name, (), str(browser.get("lifecycle") or "not running"))
+        NotRunning(
+            StopKind.BROWSER, name, (), str(browser.get("lifecycle") or "not running")
+        )
         for browser in records
         if isinstance(name := browser.get("id"), str) and name not in running_names
     )
@@ -1147,7 +1149,9 @@ def collect_app_section(
 # The report
 
 
-def read_recent_sheds(records: Sequence[Mapping[str, Any]], now: datetime) -> tuple[RecentShed, ...]:
+def read_recent_sheds(
+    records: Sequence[Mapping[str, Any]], now: datetime
+) -> tuple[RecentShed, ...]:
     """The memory guard's ``process_shed`` records of the last ``RECENT_SHEDS_WINDOW``, oldest first; a record
     whose time does not parse is left out."""
     sheds: list[RecentShed] = []
@@ -1698,7 +1702,10 @@ def render_stoppable(report: Report) -> str:
         if row.can_stop in (CanStop.NO, CanStop.UNKNOWN) and row.anonymous_kib
     ][:NOT_OFFERED_ROWS]
     if not_offered:
-        lines += ["", "Also holding memory, not offered above (largest first; `list` has every row):"]
+        lines += [
+            "",
+            "Also holding memory, not offered above (largest first; `list` has every row):",
+        ]
         lines += _table(
             ("KIND", "NAME", "TITLE", "MEMORY", "DETAIL"),
             [(*_row_cells(row), row.detail) for row in not_offered],

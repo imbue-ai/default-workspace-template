@@ -287,7 +287,9 @@ def runner_agent_pids(procs: Mapping[int, Process]) -> dict[int, str]:
     under it, outside the agent's own tree."""
     return {
         pid: runner.agent_id
-        for pid, runner in runners_by_pid({pid: p.argv for pid, p in procs.items()}).items()
+        for pid, runner in runners_by_pid(
+            {pid: p.argv for pid, p in procs.items()}
+        ).items()
         if runner.agent_id is not None
     }
 

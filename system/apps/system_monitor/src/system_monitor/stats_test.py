@@ -31,7 +31,9 @@ def test_a_shared_snapshot_is_reused_within_its_age_and_taken_again_after() -> N
 def _write_registry(repo_root: Path, chat_url: str) -> None:
     registry = repo_root / "data" / ".state" / "apps.toml"
     registry.parent.mkdir(parents=True)
-    registry.write_text(f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{chat_url}"\n')
+    registry.write_text(
+        f'[[apps]]\nname = "chat"\nprogram = "chat"\ncritical = true\nurl = "{chat_url}"\n'
+    )
 
 
 def test_the_agents_never_stopped_are_the_main_chat_the_services_agent_and_a_rooms_reader(
