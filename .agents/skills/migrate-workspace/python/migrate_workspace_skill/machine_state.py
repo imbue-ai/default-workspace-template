@@ -82,8 +82,7 @@ STATE_LEFT_BEHIND = frozenset(
     }
 )
 
-# What of a carried directory is the machine's all the same: the routines'
-# locks, the day their housekeeping last ran, and when their tick next has work.
+# What of a carried directory describes the old machine, so it stays there.
 _STATE_CARRIED_EXCEPT = (
     "routines/**.lock",
     "routines/housekeeping.json",
