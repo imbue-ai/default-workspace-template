@@ -12,8 +12,8 @@
  * for both), so a load that fails does not leave a broken image for the life of the page: the app's standard icon
  * shows instead, and the icon is fetched again. A fetch the shell never answered, or answered with a server error (a
  * request lost on the way, the shell restarting), is retried a few times, then again with each theme catalog that
- * arrives, which the page reads again whenever its socket reconnects. An icon the shell refuses or that cannot be
- * decoded is not asked for again until its theme's revision changes.
+ * arrives. An icon the shell refuses or that cannot be decoded is not asked for again until its theme's revision
+ * changes.
  */
 
 import m from "mithril";
