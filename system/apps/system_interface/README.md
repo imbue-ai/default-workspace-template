@@ -152,7 +152,9 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   suggestion switches (`suggestions`), the workspace's apps with each one's
   icon markup (`apps`), and the image its first desktop wears (`wallpaper`,
   204 when that is the theme's default), and what such a client sends a chat
-  (`chats/<chat id>/message`, for the owner alone). The
+  (`chats/<chat id>/message`, for the owner alone), and the calls of the
+  workspace's notification inbox (`notifications/<version>/<operation>`, a
+  `GET` named `notifications.read` and a `POST` named `notifications.write`). The
   update settings name the release channel the workspace follows and when it
   arms its own updates, the workspace's own hours among them, and a start or
   a schedule that names no version takes
@@ -167,14 +169,23 @@ workspace venv, run by supervisord from the repo root) listens on `http://127.0.
   names a `cloud_connections_path` (`shell/cloud_connections.py`). A message for a chat is
   passed the same way to whichever registered app names a `chat_message_path`
   (`shell/chat_messages.py`), with the identity the request arrived under, and
-  what that app answers is passed back under its status. Whether the first
+  what that app answers is passed back under its status. A call to the
+  notification inbox is carried as it came (method, query string, body and
+  identity) to `/api/notifications/<version>/<operation>` on the app
+  registered as `inbox`, found by that name in the shell's inventory
+  (`shell/notifications.py`), and the app's answer is passed back under its
+  status, the app deciding who may call it and which versions it serves; the
+  shell answers `409 NO_INBOX` itself when no app has that name or the app
+  answers 404, and `503 INBOX_UNAVAILABLE` when the app does not connect in 5
+  seconds, answer in 10, or answer a JSON object. Whether the first
   run's provider page is still owed is asked the same way, of whichever
   registered app names a `first_run_provider_step_path`
   (`shell/first_run_provider_step.py`), as the shell serves its own page to
   the owner: the page then names that app in a meta tag and covers the
   desktop with its provider page from the first drawing, where it would
   otherwise learn that the page is owed only from a window of that app. A preview shell names
-  no operation and refuses every route that changes the workspace.
+  no operation and refuses every route that changes the workspace, and the
+  notification inbox's reads too, which would reach the live app.
   `workspace_routes_api.json` beside this file is the description of these
   routes a client is checked against: a test regenerates it from the route
   table and fails when the two differ, and holds it to every copy under
