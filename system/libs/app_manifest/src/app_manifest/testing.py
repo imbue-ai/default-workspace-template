@@ -348,9 +348,9 @@ def built_app_contract_source() -> str:
     return SHELL_APP_CONTRACT_PATH.read_text()
 
 
-# The checkout this file is in, which a user-built app's environment installs app-manifest from, by path and editable.
+# Where this file sits in a checkout, which a user-built app's environment installs app-manifest from, by path and editable.
 _PATH_IN_CHECKOUT: Final[Path] = Path("system/libs/app_manifest/src/app_manifest/testing.py")
-_CHECKOUT_ROOT: Final[Path] = Path(__file__).resolve().parents[len(_PATH_IN_CHECKOUT.parts) - 1]
+_THIS_FILE: Final[Path] = Path(__file__).resolve()
 _SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
     APP_CONTRACT_ROUTE: SHELL_APP_CONTRACT_PATH,
     CONTEXT_MENU_ROUTE: SHELL_CONTEXT_MENU_PATH,
@@ -363,25 +363,26 @@ def built_shell_modules() -> Callable[[str], bytes]:
     ``monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())``. Reads the build here, in the
     test, and fails the test, naming the build to run, when it is missing: the app calls the stand-in from its
     server's thread, where a failure would only answer the page with an error."""
-    if (_CHECKOUT_ROOT / _PATH_IN_CHECKOUT).resolve() != Path(__file__).resolve():
+    if _THIS_FILE.parts[-len(_PATH_IN_CHECKOUT.parts) :] != _PATH_IN_CHECKOUT.parts:
         pytest.fail(
-            f"app_manifest.testing is imported from {Path(__file__).resolve()}, not from a checkout, so it cannot find "
+            f"app_manifest.testing is imported from {_THIS_FILE}, not from a checkout, so it cannot find "
             "the checkout's build of the shell. Install app-manifest editable from the checkout: "
             '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources].'
         )
+    checkout_root = _THIS_FILE.parents[len(_PATH_IN_CHECKOUT.parts) - 1]
     missing = [
-        str(_CHECKOUT_ROOT / path)
+        str(checkout_root / path)
         for path in _SHELL_MODULE_PATH_BY_ROUTE.values()
-        if not (_CHECKOUT_ROOT / path).is_file()
+        if not (checkout_root / path).is_file()
     ]
     if missing:
         pytest.fail(
             f"the shell's frontend is not built in this checkout: no {', '.join(missing)}. Build it from "
-            f"{_CHECKOUT_ROOT} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
+            f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
             "select-tests runs before an app's suite in a checkout that lacks it."
         )
     source_by_route = {
-        route: (_CHECKOUT_ROOT / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()
+        route: (checkout_root / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()
     }
     return source_by_route.__getitem__
 
