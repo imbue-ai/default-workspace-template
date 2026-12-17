@@ -485,9 +485,9 @@ _VENV_SYNC_TIMEOUT_SECONDS: Final[float] = 300.0
 # teardown (a partial destroy the user sees as a 500). Every internal mngr
 # cleanup step is itself bounded, so destroy cannot hang indefinitely: a
 # generous cap only converts spurious kills into patience. ``mngr stop`` rides
-# the same CLI startup and host-lock path, so it shares the bound. In a starved
-# workspace a stop has taken over 100s (30s of CLI startup, 24s of discovery and
-# two /proc reads that mngr bounds at 30s each), so 120s left it no margin.
+# the same CLI startup and host-lock path, so it shares the bound; under load its
+# CLI startup and discovery alone can take close to a minute, and mngr allows each of
+# its two /proc reads 30s.
 DESTROY_TIMEOUT_SECONDS: Final[float] = 180.0
 # mngr's EXIT_CODE_AGENT_LEFT_RUNNING (``imbue.mngr.cli.exit_codes``): the stop left the agent running, untouched,
 # because not all of its processes could be listed. Spelled out rather than imported, since the workspace's pinned
