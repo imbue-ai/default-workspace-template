@@ -68,10 +68,11 @@ def classify_claude_failure(
     The auth question is settled first, by the kind, a 401 or the wording. The kind decides it
     only in the positive direction: Claude Code files a dozen credential problems under
     ``invalid_request`` (among them "Invalid API key · Fix external API key"), which only the
-    wording rescues. A 401 settles it for ``claude -p``, whose result names no kind and whose
-    wording for a revoked sign-in ("OAuth token revoked · Please run /login") names no
-    credential. And it is settled before the status table, since a revoked token can carry a
-    403, which :func:`kind_for_status` names ``PERMISSION``.
+    wording rescues. A 401 settles it whatever the kind and the wording: ``claude -p``'s result
+    names no kind, and Claude Code's wording for a revoked or expired sign-in ("OAuth token
+    revoked · Please run /login") names no credential. And it is settled before the status
+    table, since a revoked token can carry a 403, which :func:`kind_for_status` names
+    ``PERMISSION``.
     """
     if (
         error_kind in _AUTH_ERROR_KINDS
