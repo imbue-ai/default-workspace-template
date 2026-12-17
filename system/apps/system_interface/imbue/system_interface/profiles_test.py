@@ -256,7 +256,8 @@ def test_resolve_many_fetches_again_after_a_background_fetch_raised(tmp_path: Pa
         poll_interval=0.01,
         error_message="the refresh never ran again after a fetch raised",
     )
-    assert refreshed.is_set()
+    # The refresh writes the profile before it tells the listeners, so the answer can arrive first.
+    assert refreshed.wait(timeout=10)
     assert len(raised) == 1
 
 
