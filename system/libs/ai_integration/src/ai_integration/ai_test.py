@@ -2218,6 +2218,24 @@ _PI_REJECTED_KEY = _pi_failed_call(
         ),
         pytest.param(
             "grok",
+            json.dumps(
+                {
+                    "stopReason": "max_tokens",
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "result": "Your error says Invalid API key: you've hit your usage limit and",
+                }
+            ),
+            "",
+            1,
+            ProviderCallError,
+            None,
+            "grok exited 1: no output",
+            id="grok-cut-off-answer-exiting-1",
+        ),
+        pytest.param(
+            "grok",
             "",
             "Error: not signed in",
             1,

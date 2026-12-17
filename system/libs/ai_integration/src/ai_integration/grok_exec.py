@@ -249,10 +249,16 @@ def parse_grok_output(stdout: str) -> GrokRunOutcome:
 
 
 def _failure_detail(stdout: str, stderr: str) -> str:
-    """What a failed run said: its error object's message or its result's text, then the end of its stderr."""
+    """What a failed run said: its error object's message or its error result's text, then the end of its stderr."""
     stderr_tail = stderr.strip()[-_STDERR_DETAIL_CHARS:]
     found = _read_result(stdout)
-    message = (found[1].message or found[1].result) if found is not None else None
+    result = found[1] if found is not None else None
+    # Only an error result's text is grok's; a cut-off or refused success's is the model's prose
+    message = (
+        result.message or (result.result if result.is_error else None)
+        if result is not None
+        else None
+    )
     if message and stderr_tail:
         return f"{message}; stderr: {stderr_tail}"
     elif message:
