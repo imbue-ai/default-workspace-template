@@ -62,10 +62,9 @@ Built-in apps:
 - `memory/` - Memory: every memory the agents save in `data/memories/`, to
   browse, search, add, edit and remove, with the recent changes the agents
   made and Undo or Restore for each, through the `agent_memory` library
-  (`system/libs/agent_memory/`) the chat's memory cards use too. Served on port
-  8020 by the `memory-app` package; it stores nothing of its own (the
-  library's change history under `data/.apps/memory/` is the chat app's
-  record of the agents' changes).
+  (`system/libs/agent_memory/`). Served on port 8020 by the `memory-app`
+  package; it stores nothing of its own (the change history is the library's
+  state under `data/.apps/memory/`).
 - `style_guide/` - Style Guide: the design system on one page, every colour
   token, type role and scale and every shared control of
   `system/libs/workspace_ui` in its variants, drawn by the library itself.
