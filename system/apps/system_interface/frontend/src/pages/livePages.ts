@@ -301,9 +301,9 @@ export interface LivePagesOptions {
   ) => void;
   /** Starts the show-around tour from its first card (``shell:start-tour``). */
   readonly startTour: () => void;
-  /** How the window is coming on screen, as its chrome was last drawn: its page is held unseen
-   *  or fades in with it. Null, or no answer, for a window simply drawn. */
-  readonly windowArrivalOf?: (windowId: string) => WindowArrival | null;
+  /** How the window is coming on screen, as its chrome was last drawn: its page is held unseen or fades in with it.
+   *  Null for a window simply drawn. */
+  readonly windowArrivalOf: (windowId: string) => WindowArrival | null;
   /** Told where the page of window ``windowId`` says its control ``target`` is (``shell:tour-target``), in the page's
    *  own viewport, or that it shows none (null). */
   readonly noteTourTarget: (windowId: string, target: ShellTourTarget, box: PageBox | null) => void;
@@ -1311,7 +1311,7 @@ export class LivePagesLayer implements PageDriver {
 
   private show(page: LivePage, box: HostRect, stackIndex: number, isInteractive: boolean, isCovered: boolean): void {
     this.position(page, box);
-    this.markArrival(page, this.options.windowArrivalOf?.(page.windowId) ?? null);
+    this.markArrival(page, this.options.windowArrivalOf(page.windowId));
     const style = page.wrapper.style;
     style.zIndex = windowPageZIndex(stackIndex);
     style.pointerEvents = isInteractive ? "auto" : "none";
