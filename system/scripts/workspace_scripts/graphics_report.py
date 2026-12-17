@@ -405,6 +405,8 @@ class GraphicsMeasurement:
         Only what happens while the report runs is counted, so a state is not held to what the page
         did on the way to it.
         """
+        # The browser goes on drawing the state the page just left for a few frames, and logs for them.
+        self.page.evaluate(_DRAW_A_FEW_FRAMES)
         out_of_memory_lines_before = self._logged_out_of_memory_lines()
         self.page.wait_for_timeout(run_seconds * 1000)
         memory_dump = _trace(

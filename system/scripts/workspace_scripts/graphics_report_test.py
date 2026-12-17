@@ -484,7 +484,7 @@ def test_a_state_is_not_held_to_what_an_over_budget_state_logged_after_its_repor
             back_out = measurement.report(run_seconds=1.0)
 
     assert in_the_corridor.verdict is GraphicsVerdict.OVER
-    assert back_out.verdict is not GraphicsVerdict.OVER
+    assert back_out.verdict is GraphicsVerdict.FITS
 
 
 @pytest.mark.browser
