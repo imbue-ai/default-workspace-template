@@ -225,6 +225,59 @@ def test_a_disk_that_eases_is_the_problem_already_told_and_one_that_worsens_wake
     assert worse.briefing.problems == (critical,)
 
 
+def _dismissed(state: CaretakerState) -> CaretakerState:
+    """``state`` with every finding recorded as the user's to leave, as ``caretaker finding <key> dismissed`` does."""
+    return state.model_copy_update(
+        to_update(
+            state.field_ref().findings,
+            tuple(
+                record.model_copy_update(to_update(record.field_ref().status, FindingStatus.DISMISSED))
+                for record in state.findings
+            ),
+        )
+    )
+
+
+def test_a_dismissed_problem_that_goes_away_and_returns_no_worse_stays_quiet_and_a_worse_one_wakes_the_chat() -> None:
+    low = make_finding("disk", FindingKind.DISK, "LOW")
+    dismissed = _dismissed(_decide(_consenting(), (low,)).state)
+
+    gone = _decide(dismissed, (), after=timedelta(days=1))
+    assert [(record.key, record.status) for record in gone.state.findings] == [("disk", FindingStatus.DISMISSED)]
+    assert not _decide(gone.state, (low,), after=timedelta(days=2)).is_waking
+
+    critical = make_finding("disk", FindingKind.DISK, "CRITICAL")
+    worse = _decide(gone.state, (critical,), after=timedelta(days=2))
+    assert worse.briefing.reasons == (WakeReason.PROBLEM,)
+    assert worse.briefing.problems == (critical,)
+
+
+def test_dismissed_leftover_processes_stay_quiet_only_while_they_are_the_same_processes() -> None:
+    leftovers = make_finding("processes:leftover", FindingKind.LEFTOVER_PROCESSES, "4123 4124")
+    dismissed = _dismissed(_decide(_consenting(), (leftovers,)).state)
+    gone = _decide(dismissed, (), after=timedelta(days=1)).state
+
+    assert not _decide(gone, (leftovers,), after=timedelta(days=2)).is_waking
+    others = make_finding("processes:leftover", FindingKind.LEFTOVER_PROCESSES, "5871")
+    assert _decide(gone, (others,), after=timedelta(days=2)).briefing.problems == (others,)
+
+
+def test_a_failed_repair_that_goes_away_and_returns_is_a_new_problem() -> None:
+    reported = _decide(_consenting(), (_CRASHED_SERVICE,)).state
+    (record,) = reported.findings
+    failed = reported.model_copy_update(
+        to_update(
+            reported.field_ref().findings,
+            (record.model_copy_update(to_update(record.field_ref().status, FindingStatus.REPAIR_FAILED)),),
+        )
+    )
+
+    gone = _decide(failed, (), after=timedelta(days=1)).state
+
+    assert gone.findings == ()
+    assert _decide(gone, (_CRASHED_SERVICE,), after=timedelta(days=2)).is_waking
+
+
 def test_a_creation_to_harden_wakes_the_chat_inside_quiet_hours_and_not_outside() -> None:
     inside = _decide(_consenting(), hardening=_UNHARDENED_APP, is_inside_quiet_hours=True)
     assert inside.briefing.reasons == (WakeReason.HARDEN,)

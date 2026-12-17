@@ -297,7 +297,7 @@ def test_a_repair_that_failed_right_after_the_yes_does_not_wake_the_chat_again(c
     assert not _check(caretaker_workspace, (_CRASHED_SERVICE,), timedelta(days=1))
 
 
-def test_a_problem_the_user_dismissed_stays_quiet_through_their_yes_until_it_worsens(
+def test_a_problem_the_user_dismissed_stays_quiet_through_their_yes_and_its_return_until_it_worsens(
     caretaker_workspace: Path,
 ) -> None:
     low_disk = make_finding("disk", FindingKind.DISK, "LOW")
@@ -312,7 +312,10 @@ def test_a_problem_the_user_dismissed_stays_quiet_through_their_yes_until_it_wor
     (record,) = CaretakerStateStore(repo_root=caretaker_workspace).read().findings
     assert record.status is FindingStatus.DISMISSED
     assert not _check(caretaker_workspace, (low_disk,), timedelta(days=2))
-    assert _check(caretaker_workspace, (make_finding("disk", FindingKind.DISK, "CRITICAL"),), timedelta(days=3))
+    # It goes away for a night and comes back as it was.
+    assert not _check(caretaker_workspace, (), timedelta(days=3))
+    assert not _check(caretaker_workspace, (low_disk,), timedelta(days=4))
+    assert _check(caretaker_workspace, (make_finding("disk", FindingKind.DISK, "CRITICAL"),), timedelta(days=5))
 
 
 def test_passes_are_handed_out_one_at_a_time_and_a_failed_one_waits_for_a_change(caretaker_workspace: Path) -> None:

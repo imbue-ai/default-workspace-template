@@ -161,9 +161,15 @@ def _is_new(finding: Finding, record: FindingRecord | None) -> bool:
 def _record_findings(
     state: CaretakerState, problems: Sequence[Finding], is_reported: bool, now: datetime
 ) -> tuple[FindingRecord, ...]:
-    """The records of the problems still there: one no longer found is dropped, so it counts as new if it
-    returns, and a new one is recorded as reported when the chat is woken about it."""
-    records: list[FindingRecord] = []
+    """The records of the problems still there, and of those the user dismissed: any other no longer found is
+    dropped, so it counts as new if it returns, while a dismissed one that returns no worse stays the problem the
+    user already answered. A new one is recorded as reported when the chat is woken about it."""
+    found_keys = {finding.key for finding in problems}
+    records: list[FindingRecord] = [
+        record
+        for record in state.findings
+        if record.status is FindingStatus.DISMISSED and record.key not in found_keys
+    ]
     for finding in problems:
         record = state.finding(finding.key)
         if not _is_new(finding, record):
