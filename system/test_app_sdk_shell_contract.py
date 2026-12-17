@@ -1,4 +1,4 @@
-"""The shell answers what the app SDK asks it for: where it listens, its inventory, and its two browser modules.
+"""The shell answers what the app SDK asks it for: where it listens, its inventory, and its browser-side files.
 
 The SDK is a package of its own, installed from the mngr commit ``pyproject.toml`` pins, and it
 names the shell's address, routes and inventory fields itself, since an app must run outside a
@@ -43,8 +43,16 @@ def test_an_app_finds_another_app_in_the_inventory_the_shell_serves(
         assert resolve_app_url("notes") == str(notes.url)
 
 
-@pytest.mark.parametrize("route", [APP_CONTRACT_ROUTE, CONTEXT_MENU_ROUTE])
-def test_an_app_serves_each_browser_module_the_shell_builds_at_the_route_pages_import_it_from(
+@pytest.mark.parametrize(
+    "route",
+    [
+        APP_CONTRACT_ROUTE,
+        CONTEXT_MENU_ROUTE,
+        "/_static/workspace_theme.js",
+        "/_static/workspace_theme.css",
+    ],
+)
+def test_an_app_serves_each_browser_side_file_the_shell_builds_at_the_route_pages_load_it_from(
     monkeypatch: pytest.MonkeyPatch, route: str
 ) -> None:
     source = f"export const servedAt = '{route}';"
