@@ -60,7 +60,6 @@ PAGE_DOCUMENT_FILENAME: Final[str] = "index.html"
 HEALTH_PATH: Final[str] = "/api/health"
 ITEMS_PATH: Final[str] = "/api/items"
 
-
 _NOT_BUILT_PAGE: Final[str] = (
     '<!doctype html><html><head><meta charset="utf-8"><title>Onboarding checklist</title></head>'
     "<body><p>The Onboarding checklist has not been built yet (run <code>npm run build</code> in "
