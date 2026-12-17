@@ -6,7 +6,7 @@
  * the chat control, the workspace's avatar, puts the chat on screen and, pressed again, goes back to what was there
  * before it. It is drawn the same whatever the workspace holds: what a press does where no chat window is there is
  * the layout's to say. A dot on the avatar marks a chat waiting on the user (amber) or one that stopped on an error
- * (red), in the chat list's colours for those states.
+ * (red), in the chat list's colours for those states; a workspace with no chat app draws none.
  */
 
 import m from "mithril";
