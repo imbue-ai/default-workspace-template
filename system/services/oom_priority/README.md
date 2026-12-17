@@ -434,12 +434,16 @@ again in a real workspace before a release reaches production
   `workspace_memory.py stop` (or a System Monitor Stop) killed to free memory,
   a `memory_stop_cleaned` line the `cleanup` that finished it, and an
   `ended_agent_stopped` line a chat or worker whose process ended by itself that
-  `cleanup` stopped. The chat app can keep listing a stopped agent `DONE` for
+  `cleanup` stopped. A `memory_stop` line names the background commands the stop
+  ended (`background_tasks`), and the revival-notice hook tells the agent of the
+  stop, and of them, on its next start. The chat app can keep listing a stopped agent `DONE` for
   minutes, so these lines, not the listing, say that `cleanup` already stopped it.
 - **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
   nightly check): a process whose parent is pid 1 that is neither one of the
   container's own nor a running agent's, and a zombie its parent never
-  collected. Nothing here stops either: the Caretaker reports them and asks.
+  collected. A `run_in_background.py` runner counts as its chat's while the chat
+  app lists the chat in any state, since it may be holding a report for a stopped
+  chat. Nothing here stops either: the Caretaker reports them and asks.
 - **Agent-pid registry** (`data/.state/oom_priority/agent_pids/<pid>.json`): written
   by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook,
   the chat app's prioritizer, System Monitor, the resource sampler and the workspace memory command.
@@ -480,8 +484,11 @@ Which processes are a chat's, an app's, a service's or a browser's is
 uses, so a row here and an item there are the same processes with the same
 figure. A process belongs to the nearest of its ancestors that is an agent's
 main process (every live pid the agent-pid registry holds for it, and failing
-those claude found by its command line), a program supervisord runs, or a
-browser on the Screen (the Chromium profile on its command line). The Screen's
+those claude found by its command line), the detached runner of a command the
+agent started with `run_in_background.py` (its `--agent-id`, read by
+`oom_priority.background_runners`: the runner sits under pid 1, outside the
+agent's tree), a program supervisord runs, or a browser on the Screen (the
+Chromium profile on its command line). The Screen's
 stack (`bands.SCREEN_STACK_PROGRAMS`) belongs to the Screen's service, since
 quitting the Screen ends it. Under an agent, a language server it started, and a
 test run or one-off code check it started (`pytest`, `pyright`, `mypy`, `ruff`,
@@ -511,6 +518,9 @@ itself, and the System Monitor's Stop buttons apply the same rule.
   above the share of `MemTotal` that earlyoom's program line passes as `-m`
   (`system/supervisord.conf.d/earlyoom.conf`), since the guard starts stopping
   processes there, not at zero.
+- **What the guard stopped in the last hour**, from the shed ledger's
+  `process_shed` lines: an agent by name, anything else by its program, with how
+  many times each, and how long ago the last was (`recent_sheds` in JSON).
 - **Chats and workers**, from the chat app's listing, each whose processes run
   here, with when its chat was last engaged with (the clock the chat's memory
   band ages on: a message, a key or pointer press in its page, a turn starting
@@ -603,7 +613,13 @@ update is the one flow that stops some of them on its own judgment, without
 asking, and a scheduled update goes furthest; see the `update-self` skill). The
 listing's three groups are the order to offer them in: what interrupts nothing
 and takes nothing off the screen, then the apps and browser a window shows,
-then what is in use.
+then what is in use. Within each, chats and workers come first, unused the
+longest first, then the rest largest first. After the groups, `list --stoppable`
+names the three largest rows it cannot offer, so an agent asked what is using
+the memory as well as what could be stopped does not answer from the stoppable
+rows alone. A stop of a chat, worker or browser its owner lists that runs
+nothing here is refused with its state (`not running (STOPPED)`), not as a name
+nothing has.
 
 `stop <KIND> <NAME>` stops one row, named exactly by its NAME, TITLE or an alias,
 and only a row `list` offers (`yes`, `on screen` or `with --force`); any other
@@ -620,9 +636,11 @@ archive runs `uv`, Python, `mngr list` and `mngr stop` (about 230 MiB). Measured
 on a gVisor workspace with about 50 MiB left before the guard's line, a worker's
 archive pushed it over and the guard stopped seven other processes, the Screen's
 display among them. So `stop` ends the agent's processes at once (SIGKILL to its
-main processes from the agent-pid registry, and everything under them), which
+main processes from the agent-pid registry, and everything under them, then the
+process group of each command it started with `run_in_background.py`), which
 frees their memory and costs almost none, and writes a `memory_stop` line to
-the shed ledger. `cleanup` finishes each one later, one at a time, once the stops
+the shed ledger naming those background commands. On the chat's next message
+the chat app tells it which of its background commands will never report. `cleanup` finishes each one later, one at a time, once the stops
 have freed memory: the `free-workspace-memory` skill runs it after the stops the
 user approved, and the Caretaker's nightly check runs it too.
 

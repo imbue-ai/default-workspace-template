@@ -23,8 +23,9 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    ```
 
    The first line is the free memory the guard decides on, and how much of it is left before the
-   guard starts stopping processes (it acts at a share of the total, not at zero). Under it are
-   three groups, each largest first:
+   guard starts stopping processes (it acts at a share of the total, not at zero). A second line,
+   when there is one, says what the guard stopped in the last hour. Under them are three groups,
+   each with its chats and workers first, unused the longest first, then the rest largest first:
 
    - **Can be stopped**: chats and workers with nothing in progress, a chat's code helpers (the
      tools it starts to understand code, which come back when it needs them),
@@ -36,13 +37,16 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
      checks, and the Screen or the browser while an agent is using it. Each row says what stopping
      it would interrupt. These stop only with `stop --force`.
 
+   Last comes what holds the most memory but is not offered (the main chat, a service, a process
+   nothing started): that answers what is using the memory, though none of it can be stopped here.
    A line starting `unknown:` means a group may be missing rows, not that it is empty.
 
 2. **Offer the first group to the user.** In plain language: the workspace ran low on memory and
-   something was paused (when that is what happened), how much is free, and each thing in the
-   group with what it is, when it was last used, and how large it is next to the others. Put the
-   ones unused the longest first: a chat used a minute ago can be stopped too, but the user more
-   likely wants the one nobody has opened in hours. Name each as the user knows it (the chat's
+   something was paused (when the listing's second line names it), how much is free, what is using
+   the most (the last table, when it outweighs the group), and each thing in the group with what it
+   is, when it was last used, and how large it is next to the others. Keep the listing's order,
+   unused the longest first: a chat used a minute ago can be stopped too, but the user more likely
+   wants the one nobody has opened in hours. Name each as the user knows it (the chat's
    title, the app's name, "the browser"), never by its process or program, and give sizes as
    "about". Say that a stopped chat comes back by itself the next time they send it a message.
    Ask which, if any, to stop. Never pick for them, and never offer the chat they are talking to
@@ -61,8 +65,8 @@ others: `ps`, `top`, `free` and `/proc/meminfo` read several times wrong in a wo
    python3 system/services/oom_priority/bin/workspace_memory.py stop --force <KIND> <NAME>   # an "In use" row the user approved interrupting
    ```
 
-   A chat or worker is stopped by ending its processes at once, which frees its memory without
-   costing any; an app is quit, and the browser stopped with its tabs kept. It refuses, with the
+   A chat or worker is stopped by ending its processes at once, the commands it was running in the
+   background included, which frees its memory without costing any; an app is quit, and the browser stopped with its tabs kept. It refuses, with the
    reason, anything the list does not offer. Something that came into use since you listed it is
    refused too, with what it is doing now: ask the user again before you force it. Then read what is
    free now, and tell them:
