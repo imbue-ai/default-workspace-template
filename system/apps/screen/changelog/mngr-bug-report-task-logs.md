@@ -1,0 +1,1 @@
+The acceptance test's cleanup reads `ps` at unlimited width, so it still finds a leftover process whose run name sits past column 80 when pytest runs without a terminal (pytest's readline import exports `COLUMNS=80`).

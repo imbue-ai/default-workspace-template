@@ -18,7 +18,11 @@ places and neither sees the other's failures. A harness that keeps a structured
 log database rather than a text log (codex's app-server) contributes it too,
 rendered to text as ``agent-logs/<agent-name>/<db>.log``. The update flow's own
 records ride under --logs as well, as ``update-apply/<file>``: its small state
-records and the tail of the dispatcher's log. Under --transcript it
+records and the tail of the dispatcher's log. So do the recent ``.log`` files
+the workspace's flows keep under ``data/.tasks/`` -- a backgrounded command's
+whole output, a worker's test-gate runs -- in the workspace and in every
+agent's own worktree, as ``task-logs/<owner>/<path under data/.tasks>``, where
+the owner is ``workspace`` or the name of the agent whose worktree it is. Under --transcript it
 holds one ``chats/<agent-name>-<harness>.jsonl`` per selected chat, newest
 first -- one member per conversation the user held, which is one member per
 agent only until a chat is handed to another harness. With BOTH flags each
@@ -129,6 +133,7 @@ LOG_RECENCY_WINDOW_SECONDS = 24 * 60 * 60
 
 WORKSPACE_LOGS_KEY = "workspace_logs"
 UPDATE_APPLY_KEY = "update_apply"
+TASK_LOGS_KEY = "task_logs"
 TRANSCRIPT_KEY = "transcript"
 AGENT_LOGS_KEY = "agent_logs"
 AGENT_LOG_DB_KEY = "agent_log_db"
@@ -207,6 +212,24 @@ MAX_UPDATE_APPLY_LOG_LINES = 500
 # Its own class budget, so a long dispatcher log cannot crowd the records out. The log rides last,
 # so it is the member dropped when the records alone come near the budget.
 MAX_UPDATE_APPLY_CLASS_BYTES = MAX_READ_BYTES + 64 * 1024
+
+# Where a workspace flow keeps its scratch, relative to the checkout it runs in (AGENTS.md: "a flow's
+# scratch under data/.tasks/<flow>/"). ``run_in_background.py`` leaves each backgrounded command's
+# whole output there, and a worker writes its own scratch -- an update pass's test-gate logs among
+# it -- under the same path in its own worktree, which only mngr knows the location of.
+TASKS_DIR_REL = "data/.tasks"
+# The logs under it, at most three levels down: ``<flow>/<run>/<file>.log`` is as deep as a flow's
+# own logs sit (``run-in-background/<task-id>/output.log``, ``update-self/gate5/chat.log``). Fixed
+# depths rather than a recursive walk, so a flow's staged tree (the update's ``skill-at-target/``
+# copy of the skills) is never walked, and ``*`` skips dot-directories besides.
+TASK_LOG_GLOBS = ("*/*.log", "*/*/*.log", "*/*/*/*.log")
+TASK_LOG_MEMBER_DIR = "task-logs"
+# The owner name a task log of the workspace's own checkout rides under; a worker's ride under its
+# agent name.
+WORKSPACE_TASK_LOG_OWNER = "workspace"
+# Its own budget: a test suite's output is long, and sharing the service logs' budget would let one
+# run push every service out of the report.
+MAX_TASK_LOG_CLASS_BYTES = 2 * 1024 * 1024
 
 # What the agent half of a report is read out of: the per-agent state
 # directories mngr keeps as siblings of this collector's own. Taken from the env
@@ -637,6 +660,9 @@ class ListedAgent(NamedTuple):
     # mngr's ``agent_activity_time`` for the agent, as an epoch; None when mngr
     # reports none (a harness that does not keep that clock).
     active_at: float | None
+    # The checkout the agent works in: the workspace's own for a chat, a worktree
+    # of its own for a worker. Empty when mngr reports none.
+    work_dir: str
 
 
 def parse_listed_time(raw: str) -> float | None:
@@ -1126,6 +1152,71 @@ class Collector:
             )
         return take_within_byte_budget(members, MAX_UPDATE_APPLY_CLASS_BYTES)
 
+    def task_log_owners(self, timeout: float) -> list[tuple[str, str]]:
+        """Each checkout whose ``data/.tasks/`` holds flow logs, as ``(owner name, checkout path)``.
+
+        The workspace's own comes first; then every worktree mngr lists an agent
+        working in, named for that agent. A checkout is named once however many
+        agents work in it -- every chat works in the workspace's own -- so each is
+        compared by its resolved path (the workspace is reached through a symlink).
+        """
+        owners = [(WORKSPACE_TASK_LOG_OWNER, self.workspace_dir)]
+        seen = {os.path.realpath(self.workspace_dir)}
+        for agent in self.list_agents(timeout):
+            if not agent.work_dir:
+                continue
+            resolved = os.path.realpath(agent.work_dir)
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            owners.append((agent.name, agent.work_dir))
+        return owners
+
+    def select_task_log_files(self, checkout: str) -> list[str]:
+        """One checkout's flow logs under ``data/.tasks/``, within the services' recency window."""
+        tasks_dir = os.path.join(checkout, TASKS_DIR_REL)
+        paths: set[str] = set()
+        for pattern in TASK_LOG_GLOBS:
+            paths.update(glob.glob(os.path.join(tasks_dir, pattern)))
+        cutoff = time.time() - LOG_RECENCY_WINDOW_SECONDS
+        return [path for path in paths if safe_mtime(path) >= cutoff]
+
+    def collect_task_log_members(
+        self, timeout: float
+    ) -> tuple[list[tuple[str, str, float]], int]:
+        """The flows' recent logs from every checkout, as ``(member name, content, mtime)``, and the drop count.
+
+        What a flow ran is often the whole account of why it failed, and the
+        agent's transcript holds at most the excerpt it chose to read: an update
+        pass's test gate, for one, writes each suite's output to a log in its
+        worker's worktree. Ordered newest-first across every checkout, so the
+        class budget keeps whatever ran last.
+        """
+        members: list[tuple[str, str, float]] = []
+        used_names: set[str] = set()
+        for owner, checkout in self.task_log_owners(timeout):
+            tasks_dir = os.path.join(checkout, TASKS_DIR_REL)
+            for path in self.select_task_log_files(checkout):
+                relative_parts = os.path.relpath(path, tasks_dir).split(os.sep)
+                member = unique_member_name(
+                    "/".join(
+                        [
+                            TASK_LOG_MEMBER_DIR,
+                            safe_member_component(owner),
+                            *(safe_member_component(part) for part in relative_parts),
+                        ]
+                    ),
+                    used_names,
+                )
+                members.append(
+                    (member, read_tail(path, MAX_LINES_PER_LOG), safe_mtime(path))
+                )
+        members.sort(key=lambda item: item[2], reverse=True)
+        kept, dropped = take_within_byte_budget(
+            members[:MAX_LOG_FILES], MAX_TASK_LOG_CLASS_BYTES
+        )
+        return kept, dropped + max(0, len(members) - MAX_LOG_FILES)
+
     def select_agent_log_files(self, agent_id: str) -> list[str]:
         """One agent's harness log files, newest first, within the same recency window as the services'.
 
@@ -1347,7 +1438,8 @@ class Collector:
         local state. A label the agent does not carry renders empty rather than
         failing the listing, so the chat columns cost nothing in a workspace whose
         agents have none. ``agent_activity_time`` is what picks the chats worth
-        fetching.
+        fetching, and ``work_dir`` is where each worker's task logs are. It comes
+        last, so even a path holding the delimiter cannot shift another column.
         """
         if self._listed_agents is not None:
             return self._listed_agents
@@ -1357,7 +1449,7 @@ class Collector:
                 "--provider",
                 "local",
                 "--format",
-                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}",
+                "{name}|{id}|{id}@{host.id}.{host.provider_name}|{labels.chat_id}|{labels.chat_seq}|{state}|{agent_activity_time}|{work_dir}",
             ],
             timeout,
         )
@@ -1366,10 +1458,10 @@ class Collector:
             return self._listed_agents
         agents: list[ListedAgent] = []
         for line in listed.splitlines():
-            parts = line.split("|")
-            if len(parts) != 7:
+            parts = line.split("|", 7)
+            if len(parts) != 8:
                 continue
-            name, agent_id, target, chat_id, chat_seq, state, active = (
+            name, agent_id, target, chat_id, chat_seq, state, active, work_dir = (
                 p.strip() for p in parts
             )
             if not name or not agent_id or not target:
@@ -1383,6 +1475,7 @@ class Collector:
                     parse_chat_seq(chat_seq),
                     state,
                     parse_listed_time(active),
+                    work_dir,
                 )
             )
         self._listed_agents = tuple(agents)
@@ -1665,11 +1758,17 @@ class Collector:
                 what
                 for what, is_requested in (
                     ("agent logs", is_logs_requested),
+                    ("task logs from agents' own worktrees", is_logs_requested),
                     ("chats", is_chats_requested),
                 )
                 if is_requested
             ]
-            return [NOTE_LISTING_OUT_OF_TIME.format(" or ".join(unlisted))]
+            listed_in_words = (
+                unlisted[0]
+                if len(unlisted) == 1
+                else "{} or {}".format(", ".join(unlisted[:-1]), unlisted[-1])
+            )
+            return [NOTE_LISTING_OUT_OF_TIME.format(listed_in_words)]
         notes: list[str] = []
         agents = self._listed_agents or ()
         chats_cut = sum(
@@ -1749,6 +1848,12 @@ class Collector:
             update_members, dropped_update = self.collect_update_apply_members()
             dropped_by_key[UPDATE_APPLY_KEY] = dropped_update
             collected.append((UPDATE_APPLY_KEY, "update records", update_members))
+
+            task_log_members, dropped_task_logs = self.collect_task_log_members(
+                scan_timeout_seconds
+            )
+            dropped_by_key[TASK_LOGS_KEY] = dropped_task_logs
+            collected.append((TASK_LOGS_KEY, "task logs", task_log_members))
 
             # The pane needs the chats consent as well as this one: it is where a TUI
             # harness renders the conversation, so its scrollback is chat content and

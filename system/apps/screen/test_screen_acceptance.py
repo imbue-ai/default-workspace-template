@@ -574,7 +574,8 @@ def _kill_processes_referencing(tokens: tuple[str, ...]) -> None:
     """End every process whose command line carries one of this run's names (the root name, or the data home the
     app's detached latchkey forwarder is pointed at), each by its exact pid."""
     own_pid = os.getpid()
-    listing = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, check=False, timeout=30)
+    # -ww: ps otherwise cuts each line to the COLUMNS=80 that pytest's readline import exports.
+    listing = subprocess.run(["ps", "-ww", "-eo", "pid=,args="], capture_output=True, text=True, check=False, timeout=30)
     pids = [
         int(line.split(None, 1)[0])
         for line in listing.stdout.splitlines()

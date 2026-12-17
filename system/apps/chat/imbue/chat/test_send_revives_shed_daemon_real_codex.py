@@ -43,7 +43,9 @@ def _codex_pids_whose_command_line_contains(*fragments: str) -> list[int]:
     Only processes whose executable is codex count: the agent's launch shells carry the daemon's command text in
     their own command lines, and an npm install runs codex's native binary under a node wrapper.
     """
-    listing = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, check=True).stdout
+    # -ww: pytest imports readline, which exports COLUMNS=80 when there is no terminal, and ps cuts each line to
+    # that width -- before the daemon's --listen argument, behind its long native-binary path.
+    listing = subprocess.run(["ps", "-ww", "-eo", "pid=,args="], capture_output=True, text=True, check=True).stdout
     pids: list[int] = []
     for line in listing.splitlines():
         pid_text, _, command_line = line.strip().partition(" ")
