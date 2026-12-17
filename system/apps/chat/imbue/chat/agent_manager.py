@@ -490,8 +490,9 @@ _VENV_SYNC_TIMEOUT_SECONDS: Final[float] = 300.0
 # its two /proc reads 30s.
 DESTROY_TIMEOUT_SECONDS: Final[float] = 180.0
 # mngr's EXIT_CODE_AGENT_LEFT_RUNNING (``imbue.mngr.cli.exit_codes``): the stop left the agent running, untouched,
-# because not all of its processes could be listed. Spelled out rather than imported, since the workspace's pinned
-# mngr may predate it.
+# because not all of its processes could be listed.
+# CLEANUP: import EXIT_CODE_AGENT_LEFT_RUNNING from imbue.mngr.cli.exit_codes in place of this copy once the mngr
+# that pyproject.toml pins ships it.
 _MNGR_EXIT_CODE_AGENT_LEFT_RUNNING: Final[int] = 12
 # How many of the observe stream's full snapshots may omit an agent this server created before it
 # is let go. A create lands seconds before the stream reports it, so one snapshot can legitimately
