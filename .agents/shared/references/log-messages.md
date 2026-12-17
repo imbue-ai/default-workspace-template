@@ -28,10 +28,12 @@ works, and a failure worded as anything else is never seen.
   `synced 12 messages`, not `synced 12 messages, 0 failed`, and
   `left out 3 duplicates` or `3 already present`, not `skipped 3 duplicates`.
 - **A count is a field and its value**: `name=N`, `name: N`, or JSON
-  `"name": N`. The scan reads a failure word followed by `=` or `:` and a lone
-  `0` as a count of nothing, so `sent=3 failed=0` and
+  `"name": N`. The scan reads `failed`, `failure`, `refused` or `skipped`, or
+  a field name built on one (`failures`, `failed_uploads`), followed by `=` or
+  `:` and a lone `0` as a count of nothing, so `sent=3 failed=0` and
   `{"sent": 3, "failed": 0}` are not failures. Any other way of writing a zero
-  (`0 failed`, `failed 0`, `no failures`) reads as one.
+  (`0 failed`, `failed 0`, `no failures`, or a zero after another failure
+  word, such as `timed out: 0`) reads as one.
 - **An error field that holds nothing** is `error=None` or `"error": null`.
   `Errors: 0` and `Error=None` are fine too. Never write `error: none` or
   `error: 0`: either reads as a hard error.
