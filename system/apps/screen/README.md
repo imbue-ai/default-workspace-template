@@ -123,8 +123,9 @@ other route (`/api/run`, the agent verbs, the screenshot, the window tools, a se
   command drives (see "The browser").
 - `/neko/...`: the reverse proxy to neko's HTTP and WebSocket on `127.0.0.1:8091`, with
   a rate limit on `/neko/api/login`.
-- `GET /_static/app_contract.js` and `/_static/context_menu.js`: the shell's modules,
-  served from this origin as every app serves them.
+- `GET /_static/<name>`: the shell's modules (`app_contract.js`, `context_menu.js`)
+  and page kit, fetched from the shell and served from this origin as every app
+  serves them (the app SDK's `register_shell_module_routes`).
 - `GET /health`: `{"status", "lifecycle"}`.
 - `GET /api/schema`: the OpenAPI document of this API, built from the routes and the route table
   (`api_models.py` names what every route takes and answers; the manifest's `api_schema_path`;
