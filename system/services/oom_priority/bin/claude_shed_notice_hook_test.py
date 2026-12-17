@@ -135,22 +135,21 @@ def test_a_resumed_session_with_the_shell_in_a_subfolder_reads_the_project_ledge
     assert not pending_shed_timestamps(read_records(), _AGENT)
 
 
-def test_a_stop_the_user_made_to_free_memory_is_told_once_with_the_background_commands_it_ended(
+def test_a_stop_the_user_made_to_free_memory_is_told_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime_dir = tmp_path / "runtime"
     monkeypatch.setenv("OOM_PRIORITY_RUNTIME_DIR", str(runtime_dir))
-    append_memory_stop("chat", "agent-1", _AGENT, "chat-1", [41, 42], ["Run the tests", "Wait 30 minutes"])
+    append_memory_stop("chat", "agent-1", _AGENT, "chat-1", [41, 42])
     location = {"OOM_PRIORITY_RUNTIME_DIR": str(runtime_dir)}
-
     runs = [tmp_path / "first", tmp_path / "again"]
     for run in runs:
         run.mkdir()
+
     first, _ = _run_hook(runs[0], location)
     again, _ = _run_hook(runs[1], location)
 
     assert "stopped on purpose to free memory" in first
-    assert "Run the tests; Wait 30 minutes" in first
     assert "memory-pressure" not in first
     assert again == ""
 
@@ -160,11 +159,10 @@ def test_a_stop_and_a_shed_since_the_last_start_are_both_told(
 ) -> None:
     runtime_dir = tmp_path / "runtime"
     _write_ledger(monkeypatch, runtime_dir, [_AGENT])
-    append_memory_stop("chat", "agent-1", _AGENT, "chat-1", [41], [])
+    append_memory_stop("chat", "agent-1", _AGENT, "chat-1", [41])
 
     stdout, _ = _run_hook(tmp_path, {"OOM_PRIORITY_RUNTIME_DIR": str(runtime_dir)})
 
     assert "stopped on purpose to free memory" in stdout
-    assert "none of them will report" not in stdout
     assert "memory-pressure" in stdout
     assert not pending_shed_timestamps(read_records(), _AGENT)

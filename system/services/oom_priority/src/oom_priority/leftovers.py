@@ -11,8 +11,8 @@ runs, and is left behind once the agent has stopped or is gone. An agent whose p
 still has its terminal, and what waits on it is cleaned up with the agent (``stopping.clean_up``), so it is not
 counted here. A ``run_in_background.py`` runner names its agent and its chat on its command line
 (``background_runners``), and drops the agent's id from its environment: it outlives a stop of its agent on purpose,
-to report how its command ended once the chat runs again, so it is left behind only once the chat app no longer
-lists its chat.
+to report how its command ended to the chat's next agent, and may retry that delivery for hours, so it is left
+behind only once the chat app no longer lists its chat.
 
 A zombie has exited but its parent never collected its exit status. Nothing can kill it: only its parent can
 collect it, or its parent's exit hands it to pid 1, which does. Under gVisor the memory guard can also keep

@@ -14,8 +14,8 @@ Five record types share the file:
   revived agent it was paused, recording the latest shed timestamp covered so
   the same notice is not injected twice.
 - ``memory_stop`` -- written by ``stopping`` when a chat or worker is stopped to
-  free memory: its process tree and its background commands are killed at once
-  (the record names what each of those commands was for), and the stop its owner
+  free memory: its process tree and its background commands are killed at once,
+  and the stop its owner
   records (the chat app's, or a worker's archive) is left for later, when it
   no longer competes for the memory just freed. The revival-notice hook also
   tells the agent of it on its next start.
@@ -122,15 +122,10 @@ def append_notice_delivered(agent_name: str, up_to_timestamp: str) -> None:
 
 
 def append_memory_stop(
-    kind: str,
-    agent_id: str,
-    agent_name: str,
-    chat_id: str,
-    pids: list[int],
-    background_tasks: list[str],
+    kind: str, agent_id: str, agent_name: str, chat_id: str, pids: list[int]
 ) -> str:
-    """Record that ``agent_id``'s processes (``pids``) were killed to free memory, with what each background
-    command the kill ended was for; answers the record's timestamp, which its ``memory_stop_cleaned`` names."""
+    """Record that ``agent_id``'s processes (``pids``) were killed to free memory; answers the record's
+    timestamp, which its ``memory_stop_cleaned`` names."""
     timestamp = now_timestamp()
     _append(
         {
@@ -141,7 +136,6 @@ def append_memory_stop(
             "agent_name": agent_name,
             "chat_id": chat_id,
             "pids": pids,
-            "background_tasks": background_tasks,
         }
     )
     return timestamp
@@ -285,38 +279,17 @@ def pending_shed_timestamps(records: list[dict], agent_name: str) -> list[str]:
     return pending
 
 
-class NoticedMemoryStop(NamedTuple):
-    """A stop of an agent to free memory that its revival notice tells it of: when, and what each background
-    command it ended was for."""
-
-    timestamp: str
-    background_tasks: tuple[str, ...]
-
-
-def pending_memory_stop_notices(
-    records: list[dict], agent_name: str
-) -> list[NoticedMemoryStop]:
-    """``agent_name``'s ``memory_stop`` records not yet covered by a delivered notice, oldest first."""
+def pending_memory_stop_timestamps(records: list[dict], agent_name: str) -> list[str]:
+    """Timestamps of ``agent_name``'s ``memory_stop`` records not yet covered by a delivered notice."""
     after = latest_delivered_timestamp(records, agent_name)
-    pending: list[NoticedMemoryStop] = []
-    for record in records:
-        if record.get("type") != RECORD_TYPE_MEMORY_STOP:
-            continue
-        if record.get("agent_name") != agent_name:
-            continue
-        timestamp = record.get("timestamp")
-        if not isinstance(timestamp, str) or timestamp <= after:
-            continue
-        tasks = record.get("background_tasks")
-        pending.append(
-            NoticedMemoryStop(
-                timestamp,
-                tuple(task for task in tasks if isinstance(task, str))
-                if isinstance(tasks, list)
-                else (),
-            )
-        )
-    return pending
+    return [
+        timestamp
+        for record in records
+        if record.get("type") == RECORD_TYPE_MEMORY_STOP
+        and record.get("agent_name") == agent_name
+        and isinstance(timestamp := record.get("timestamp"), str)
+        and timestamp > after
+    ]
 
 
 def has_pending_shed(agent_name: str) -> bool:

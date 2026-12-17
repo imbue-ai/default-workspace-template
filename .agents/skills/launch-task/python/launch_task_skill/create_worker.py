@@ -2425,20 +2425,40 @@ def stop(name: str, runner: Runner | None = None, recursive: bool = True) -> int
     subtree's worktrees are still there to read.
     """
     runner = runner or Runner()
-    subtree = _subtree_of(name, _agent_records(runner))
+    records = _agent_records(runner)
+    subtree = _subtree_of(name, records)
     outcomes: list[_LifecycleOutcome] = []
     if not recursive:
         _orphan_warning(name, subtree, "stopped")
         subtree = ()
     for record in subtree:
         child = _record_name(record)
+        _stop_background_commands(child, _record_chat_id(record))
         outcomes.append(
             _mngr_lifecycle_call("stop", child, ["--archive"], "stopped", runner)
         )
+    root = _record_named(records, name)
+    _stop_background_commands(name, None if root is None else _record_chat_id(root))
     outcomes.append(
         _mngr_lifecycle_call("stop", name, ["--archive"], "stopped", runner)
     )
     return _print_outcomes(outcomes)
+
+
+def _stop_background_commands(name: str, chat_id: str | None) -> None:
+    """End the worker's ``run_in_background.py`` commands before it is stopped, keeping their markers. The stop
+    ends each command, and its runner, left running, would report that through the chat app, which starts the
+    archived worker again to take it; a reply that brings the worker back tells it which will never report. A
+    worker whose markers cannot be read is stopped all the same, with a warning."""
+    if chat_id is None:
+        return
+    try:
+        markers.stop_runners(markers.marker_root(os.environ), chat_id)
+    except OSError as e:
+        print(
+            f"create_worker: warning: could not end the background commands of {name} before stopping it: {e}",
+            file=sys.stderr,
+        )
 
 
 # The chat app's chat listing, which carries each chat's switch while one is under way.

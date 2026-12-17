@@ -6681,8 +6681,25 @@ class AgentManager:
             raise ChatConvergingError(_converging_detail_of(chat.transition))
         if agent_state is None:
             raise AgentStopError(f"Chat '{chat_id}' has no agent to stop")
+        self._stop_runners_of_chat(chat_id)
         with self.letting_go_of_unrecorded_sends(agent_state.id):
             self._run_mngr_stop(agent_state.name)
+
+    def _stop_runners_of_chat(self, chat_id: ChatId) -> None:
+        """End the chat's ``run_in_background.py`` runners before its agent stops, keeping their markers. The stop
+        ends each runner's command, and a runner left running would report that, which starts the stopped chat
+        again; its agent hears of them after its next message instead. A chat whose runners cannot be read is
+        stopped all the same."""
+        reader = self._background_tasks
+        if reader is None:
+            return
+        try:
+            stopped = reader.stop_runners(chat_id)
+        except OSError as e:
+            _loguru_logger.warning("Could not end the background commands of chat {} before stopping it: {}", chat_id, e)
+            return
+        if stopped:
+            _loguru_logger.info("Chat {}: ended {} background command(s) before stopping it", chat_id, len(stopped))
 
     def _run_mngr_stop(self, agent_name: str) -> None:
         """Run ``mngr stop`` for one agent. Raises ``AgentStopError`` when mngr refuses or fails.

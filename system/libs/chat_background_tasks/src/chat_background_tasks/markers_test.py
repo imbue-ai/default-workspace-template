@@ -171,6 +171,27 @@ def test_ending_a_chats_runners_ends_each_live_runner_and_its_command_and_remove
         assert not (markers.chat_dir(marker_root, _CHAT_ID) / task.file_name).exists()
 
 
+def test_stopping_a_chats_runners_ends_each_live_one_and_keeps_every_marker_for_the_chat_to_be_told_of(
+    marker_root: Path, exited_pid: int
+) -> None:
+    dead = runner_task("dead", "2026-10-08T09:00:00+00:00", pid=exited_pid)
+    markers.write_marker(marker_root, _CHAT_ID, dead)
+    with stand_in_runner() as runner:
+        live = runner_task("live", "2026-10-08T10:00:00+00:00", pid=runner.process.pid)
+        markers.write_marker(marker_root, _CHAT_ID, live)
+
+        stopped = markers.stop_runners(marker_root, _CHAT_ID)
+
+        assert runner.process.wait(timeout=_EXIT_SECONDS) == -signal.SIGTERM
+        assert runner.has_command_exited(_EXIT_SECONDS)
+    assert stopped == [live]
+    # Neither keeps the chat busy, and both stay for the chat app to tell the agent they will never report.
+    assert markers.list_live_tasks(marker_root, _CHAT_ID) == []
+    assert sorted(
+        task.id for task in markers.read_markers(markers.chat_dir(marker_root, _CHAT_ID))
+    ) == ["dead", "live"]
+
+
 def test_ending_a_chats_runners_removes_a_dead_runners_marker_and_returns_nothing_for_it(
     marker_root: Path, exited_pid: int
 ) -> None:

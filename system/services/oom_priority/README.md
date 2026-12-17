@@ -434,16 +434,14 @@ again in a real workspace before a release reaches production
   `workspace_memory.py stop` (or a System Monitor Stop) killed to free memory,
   a `memory_stop_cleaned` line the `cleanup` that finished it, and an
   `ended_agent_stopped` line a chat or worker whose process ended by itself that
-  `cleanup` stopped. A `memory_stop` line names the background commands the stop
-  ended (`background_tasks`), and the revival-notice hook tells the agent of the
-  stop, and of them, on its next start. The chat app can keep listing a stopped agent `DONE` for
+  `cleanup` stopped. The revival-notice hook tells an agent of a `memory_stop`
+  on its next start: the user stopped it on purpose, it did not crash. The chat app can keep listing a stopped agent `DONE` for
   minutes, so these lines, not the listing, say that `cleanup` already stopped it.
 - **Processes left behind** (`oom_priority.leftovers`, read by the Caretaker's
   nightly check): a process whose parent is pid 1 that is neither one of the
   container's own nor a running agent's, and a zombie its parent never
   collected. A `run_in_background.py` runner counts as its chat's while the chat
-  app lists the chat in any state, since it may be holding a report for a stopped
-  chat. Nothing here stops either: the Caretaker reports them and asks.
+  app lists the chat in any state, since it may still be delivering its report. Nothing here stops either: the Caretaker reports them and asks.
 - **Agent-pid registry** (`data/.state/oom_priority/agent_pids/<pid>.json`): written
   by the launch wrapper (`system/services/oom_priority/bin/agent_oom_launch.py`), read by the kill hook,
   the chat app's prioritizer, System Monitor, the resource sampler and the workspace memory command.
@@ -637,10 +635,12 @@ on a gVisor workspace with about 50 MiB left before the guard's line, a worker's
 archive pushed it over and the guard stopped seven other processes, the Screen's
 display among them. So `stop` ends the agent's processes at once (SIGKILL to its
 main processes from the agent-pid registry, and everything under them, then the
-process group of each command it started with `run_in_background.py`), which
-frees their memory and costs almost none, and writes a `memory_stop` line to
-the shed ledger naming those background commands. On the chat's next message
-the chat app tells it which of its background commands will never report. `cleanup` finishes each one later, one at a time, once the stops
+process group of each command the chat started with `run_in_background.py`,
+by any of its agents), which frees their memory and costs almost none, and
+writes a `memory_stop` line to the shed ledger. Left running, a runner would
+report its command's end, and the chat app would start the stopped chat to take
+it. Its marker stays, so on the chat's next message the chat app tells it which
+of its background commands will never report. `cleanup` finishes each one later, one at a time, once the stops
 have freed memory: the `free-workspace-memory` skill runs it after the stops the
 user approved, and the Caretaker's nightly check runs it too.
 

@@ -23,31 +23,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from oom_priority.ledger import (
-    NoticedMemoryStop,
     append_notice_delivered,
-    pending_memory_stop_notices,
+    pending_memory_stop_timestamps,
     pending_shed_timestamps,
     read_records,
 )
 
-
-def memory_stop_notice(stops: list[NoticedMemoryStop]) -> str:
-    """What the agent is told of the stops the user made to free memory, naming the background commands they
-    ended."""
-    tasks = [task or "a command with no description" for stop in stops for task in stop.background_tasks]
-    ended = (
-        " The commands you had running in the background were ended with you, and none of them will report: "
-        + "; ".join(tasks)
-        + ". Do not start them again unless the user asks: memory may still be short."
-        if tasks
-        else ""
-    )
-    return (
-        "Note: you were stopped on purpose to free memory in this workspace; the user chose to stop you, so "
-        "this was not a crash." + ended + " If you were in the middle of multi-step work, re-check the current "
-        "state before continuing rather than assuming your last action completed."
-    )
-
+MEMORY_STOP_NOTICE = (
+    "Note: you were stopped on purpose to free memory in this workspace; the user chose to stop you, so this "
+    "was not a crash. If you were in the middle of multi-step work, re-check the current state before continuing "
+    "rather than assuming your last action completed."
+)
 
 SHED_NOTICE = (
     "Note: you were previously stopped to relieve a memory-pressure "
@@ -68,18 +54,16 @@ def main() -> None:
     if not agent_name:
         return
     records = read_records()
-    stops = pending_memory_stop_notices(records, agent_name)
+    stops = pending_memory_stop_timestamps(records, agent_name)
     sheds = pending_shed_timestamps(records, agent_name)
     notices = [
-        *([memory_stop_notice(stops)] if stops else []),
+        *([MEMORY_STOP_NOTICE] if stops else []),
         *([SHED_NOTICE] if sheds else []),
     ]
     if not notices:
         return
     print("\n\n".join(notices))
-    append_notice_delivered(
-        agent_name, max([*sheds, *(stop.timestamp for stop in stops)])
-    )
+    append_notice_delivered(agent_name, max([*sheds, *stops]))
 
 
 if __name__ == "__main__":

@@ -710,7 +710,7 @@ def test_language_servers_stop_as_asked_and_a_test_run_only_when_forced(
     )
 
 
-def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
+def test_a_chats_background_commands_are_killed_with_it_whichever_of_its_agents_started_them(
     tmp_path: Path, owners: FakeOwnerRoutes, proc_dir: Path
 ) -> None:
     owners.documents[owner_facts.AGENTS_ROUTE] = {
@@ -746,8 +746,9 @@ def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
             "chat-trip",
             "--description",
             "Run the tests",
+            # Started by the chat's earlier agent, which a handoff retired: the chat's all the same.
             "--agent-id",
-            "agent-chat",
+            "agent-retired",
             "--",
             "sleep",
             "61437",
@@ -765,5 +766,4 @@ def test_a_chats_background_commands_are_killed_with_it_and_named_in_its_record(
         for record in ledger.read_records()
         if record["type"] == ledger.RECORD_TYPE_MEMORY_STOP
     ]
-    assert record["background_tasks"] == ["Run the tests"]
     assert runner.pid in record["pids"]

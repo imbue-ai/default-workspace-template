@@ -1,0 +1,1 @@
+Stopping a chat (`POST /api/chats/<id>/stop`) ends its `run_in_background.py` commands first, keeping their markers. The stop ended each command anyway, and its runner then reported that through the chat app, which started the stopped chat again within seconds; now the agent is told, after its next message, which of its commands will never report.

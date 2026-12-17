@@ -40,16 +40,12 @@ its process group. It also drops the caller's ``MNGR_AGENT_ID`` from its own env
 process whose environment carries the agent's id, and the runner must outlive that to
 report (the chat app revives a stopped agent to take the message). The command gets the
 id back, so it is still the agent's work and ends with a stop, which the report then says.
+A Stop through the chat app, and a stop to free memory, end the runner with its command
+first, so no report starts the stopped chat again: the chat app tells the agent on its next
+message which of its commands will never report.
 A send that fails is retried with backoff for hours, since the
 chat may be mid-handoff or its agent shed for memory until its lead restarts it; only a
-chat that no longer exists ends the retries at once. The report is held, not sent, while its
-chat is stopped on purpose (a Stop, or a stop to free memory), since the chat app starts a
-stopped chat to take a message: the stop would be undone within seconds. Held means no process
-of the chat's agent runs (``is_chat_running``) and either a signal ended the command, as a stop
-ends it, or the chat app lists every agent of the chat as stopped (``message_chat.py
---is-stopped``); a chat shed for memory keeps its agent's other processes, so its report is
-delivered as before. The runner looks again every ``HELD_REPORT_POLL_SECONDS`` and delivers once
-the chat runs again, within the same hours. The command keeps the caller's OOM
+chat that no longer exists ends the retries at once. The command keeps the caller's OOM
 band, so a command shed for memory is reported like any other exit; the detached process
 then moves itself down to the user-service band, below every agent but the workspace's
 primary, because it holds next to no memory and shedding it would lose the report.
@@ -133,13 +129,6 @@ EXIT_COMMAND_NOT_RUNNABLE = 127
 DELIVERY_RETRY_INITIAL_SECONDS = 20.0
 DELIVERY_RETRY_MAX_INTERVAL_SECONDS = 600.0
 DELIVERY_GIVE_UP_AFTER_SECONDS = 4 * 3600.0
-
-# How often a held report's chat is looked at again, to deliver the report once the chat runs.
-HELD_REPORT_POLL_SECONDS = 15.0
-# The flag that asks ``message_chat.py`` whether a chat is stopped on purpose; an older tree's copy refuses it,
-# which reads as "not stopped".
-IS_STOPPED_FLAG = "--is-stopped"
-EXIT_CHAT_STOPPED = 0
 
 # oom_priority's ``USER_SERVICE`` band, copied because this script is standard library only;
 # a test pins it to ``bands.py``.
@@ -341,90 +330,6 @@ def messenger_argv(repo_root: Path, chat_id: str, message_file: Path) -> list[st
     # from, reaches minds-v0.6.1, the first to ship message_chat.py: only update-self's staged
     # copy, running in a workspace older than that, gets here.
     return ["mngr", "message", chat_id, "--start", "--message-file", str(message_file)]
-
-
-def is_stopped_query_argv(repo_root: Path, chat_id: str) -> list[str] | None:
-    """The command that asks the chat app whether the chat is stopped on purpose; None in a tree without the chat
-    messenger, where nothing can be asked."""
-    messenger = repo_root / MESSAGE_CHAT_REL
-    if not messenger.is_file():
-        return None
-    return [messenger_python(), str(messenger), chat_id, IS_STOPPED_FLAG]
-
-
-def _is_runner_session(leader: int, proc_dir: Path) -> bool:
-    """Whether ``leader`` is a detached runner of this script, which leads the session its command runs in."""
-    try:
-        argv = (proc_dir / str(leader) / "cmdline").read_bytes().split(b"\0")
-    except OSError:
-        return False
-    return (
-        len(argv) > 2
-        and Path(argv[1].decode(errors="replace")).name == Path(__file__).name
-        and b"--foreground" in argv
-    )
-
-
-def is_chat_running(chat_id: str, proc_dir: Path = Path("/proc")) -> bool:
-    """Whether a process of the chat's agent runs: one whose environment carries an ``MNGR_AGENT_ID`` and names
-    the chat (its ``MINDS_CHAT_ID``, or, for an agent that is its own chat, its ``MNGR_AGENT_ID``), outside every
-    runner's session (a command run here carries the same ids without being the agent), and not the shared tmux
-    server. True where ``/proc`` is absent, since nothing then says the chat is not running."""
-    if not proc_dir.is_dir():
-        return True
-    names = (f"MINDS_CHAT_ID={chat_id}".encode(), f"{AGENT_ID_ENV}={chat_id}".encode())
-    agent_prefix = f"{AGENT_ID_ENV}=".encode()
-    runner_sessions: dict[int, bool] = {}
-    for entry in proc_dir.iterdir():
-        if not entry.name.isdigit():
-            continue
-        try:
-            environ = (entry / "environ").read_bytes().split(b"\0")
-            # The session (``stat`` field 6) follows the command name, which may hold anything but a ``)``.
-            session = int(
-                (entry / "stat").read_text(errors="replace").rpartition(")")[2].split()[3]
-            )
-        except (OSError, ValueError, IndexError):
-            continue
-        if not any(name in environ for name in names) or not any(
-            variable.startswith(agent_prefix) and variable != agent_prefix
-            for variable in environ
-        ):
-            continue
-        if session not in runner_sessions:
-            runner_sessions[session] = _is_runner_session(session, proc_dir)
-        if runner_sessions[session]:
-            continue
-        try:
-            comm = (entry / "comm").read_text(errors="replace").strip()
-        except OSError:
-            comm = ""
-        if comm != TMUX_SERVER_COMM:
-            return True
-    return False
-
-
-def hold_while_chat_is_stopped(
-    is_held: Callable[[], bool],
-    sleep: Callable[[float], None],
-    clock: Callable[[], float],
-) -> bool:
-    """Wait while ``is_held`` says the report's chat is stopped, looking again every ``HELD_REPORT_POLL_SECONDS``;
-    whether it ran again before the delivery budget was spent."""
-    started_at = clock()
-    is_logged = False
-    while is_held():
-        if not is_logged:
-            _log(
-                "Holding the report: its chat is stopped, and sending it would start the chat again"
-            )
-            is_logged = True
-        if clock() - started_at + HELD_REPORT_POLL_SECONDS > DELIVERY_GIVE_UP_AFTER_SECONDS:
-            return False
-        sleep(HELD_REPORT_POLL_SECONDS)
-    if is_logged:
-        _log("The chat runs again; delivering the held report")
-    return True
 
 
 def describe_exit(returncode: int) -> str:
@@ -702,25 +607,6 @@ def _run_and_deliver(
         ),
         encoding="utf-8",
     )
-    is_signal_ended = is_signal_exit(returncode)
-    if is_signal_ended:
-        # A stop ends the command first and the agent moments later: let it finish before reading whether the chat
-        # runs.
-        time.sleep(WAITER_REARM_SETTLE_SECONDS)
-    query = is_stopped_query_argv(script_repo_root(), chat_id)
-
-    def is_held() -> bool:
-        if is_chat_running(chat_id):
-            return False
-        if is_signal_ended:
-            return True
-        return query is not None and _run_messenger(query) == EXIT_CHAT_STOPPED
-
-    if not hold_while_chat_is_stopped(is_held, sleep=time.sleep, clock=time.monotonic):
-        _log(
-            f"Gave up delivering the report to chat {chat_id}, which stayed stopped; it is in {message_file}"
-        )
-        return 1
     if deliver_report(
         lambda: messenger_argv(script_repo_root(), chat_id, message_file),
         run=_run_messenger,
