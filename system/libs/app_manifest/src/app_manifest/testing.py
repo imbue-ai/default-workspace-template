@@ -23,7 +23,10 @@ from app_manifest.records import AppOrigin
 from app_manifest.records import AppRecord
 from app_manifest.records import RecordReference
 from app_manifest.records import write_record
+from app_manifest.registry import APP_CONTRACT_ROUTE
+from app_manifest.registry import CONTEXT_MENU_ROUTE
 from app_manifest.registry import SHELL_APP_CONTRACT_PATH
+from app_manifest.registry import SHELL_CONTEXT_MENU_PATH
 from app_manifest.registry import SHELL_MODULE_PATHS
 from app_manifest.selection import ALWAYS_RUN_GUARDS
 
@@ -342,6 +345,34 @@ def built_app_contract_source() -> str:
     if not SHELL_APP_CONTRACT_PATH.is_file():
         pytest.skip(f"the shell's frontend is not built: no {SHELL_APP_CONTRACT_PATH} (`cd system && npm run build`)")
     return SHELL_APP_CONTRACT_PATH.read_text()
+
+
+# The checkout this file is in (``system/libs/app_manifest/src/app_manifest/testing.py``), which a user-built app's
+# environment installs app-manifest from, by path.
+_CHECKOUT_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
+_SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
+    APP_CONTRACT_ROUTE: SHELL_APP_CONTRACT_PATH,
+    CONTEXT_MENU_ROUTE: SHELL_CONTEXT_MENU_PATH,
+}
+
+
+def built_shell_module_source(path: str) -> bytes:
+    """What the running shell answers a GET of ``path`` (``/_static/app_contract.js`` or ``/_static/context_menu.js``)
+    with, read from this checkout's build of the shell's frontend: the stand-in for the app SDK's
+    ``shell_modules.fetch_from_shell`` in a test that drives an app's real shell modules in a browser, such as its
+    right-click menu (``monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_module_source)``). Fails
+    the test, naming the build to run, when the checkout's shell frontend is not built."""
+    module_path = _SHELL_MODULE_PATH_BY_ROUTE.get(path)
+    if module_path is None:
+        pytest.fail(f"the shell serves no module at {path}, only at {', '.join(_SHELL_MODULE_PATH_BY_ROUTE)}")
+    built = _CHECKOUT_ROOT / module_path
+    if not built.is_file():
+        pytest.fail(
+            f"the shell's frontend is not built in this checkout: no {built}. Build it from {_CHECKOUT_ROOT} with "
+            "`uv run --no-sync app-manifest ensure-frontends`, which the test gate's select-tests runs before an "
+            "app's suite in a checkout that lacks it."
+        )
+    return built.read_bytes()
 
 
 _SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>

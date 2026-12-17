@@ -1,0 +1,84 @@
+"""Every user-built app gets the shell's two browser modules from the running shell, never from its build.
+
+A page imports ``/_static/app_contract.js`` and ``/_static/context_menu.js``, which every app
+serves from its own origin. The shell's frontend build writes them into a gitignored directory
+of the shell's. An app that reads them from there, by a path relative to the repo root, serves
+them only when it runs from the repo root of a checkout that has been built: its own suite,
+which runs from the app's directory, and a fresh worktree find nothing. The app SDK's
+``register_shell_module_routes`` fetches them from the running shell instead, and a test
+stands in for the shell through ``shell_modules.fetch_from_shell``.
+
+The user's own apps are held to this. An app installed from elsewhere is left as it came, and
+a server that is not a Python package (a wrapped tool) has no SDK to reach for.
+"""
+
+import re
+from pathlib import Path
+
+from app_manifest.records import AppOrigin, app_directory_prefix, load_all_records
+from workspace_bare_scripts import user_packages
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_APPS_DIRECTORY = "system/apps/"
+_SKIPPED_DIRECTORIES = frozenset({".venv", "node_modules", "__pycache__"})
+# The registry's names for the built files, and the build directory itself.
+_SHELL_BUILD_READ = re.compile(
+    r"\bSHELL_(APP_CONTRACT_PATH|CONTEXT_MENU_PATH|MODULE_PATHS)\b|system_interface/static"
+)
+_CODE_REFERENCE = ".agents/shared/references/apps/code.md"
+
+
+def _user_app_directories() -> list[Path]:
+    installed_apps = {
+        app_directory_prefix(record)
+        for record in load_all_records(_REPO_ROOT)
+        if record.origin is AppOrigin.INSTALLED
+    }
+    return [
+        _REPO_ROOT / relative
+        for relative in user_packages.user_packages(_REPO_ROOT)
+        if relative.startswith(_APPS_DIRECTORY) and relative not in installed_apps
+    ]
+
+
+def _python_files(directory: Path) -> list[Path]:
+    return [
+        path
+        for path in sorted(directory.rglob("*.py"))
+        if not _SKIPPED_DIRECTORIES.intersection(path.relative_to(directory).parts)
+    ]
+
+
+def test_no_user_app_reads_the_shells_build() -> None:
+    reads: list[str] = []
+    for directory in _user_app_directories():
+        for path in _python_files(directory):
+            for number, line in enumerate(path.read_text().splitlines(), start=1):
+                if _SHELL_BUILD_READ.search(line):
+                    reads.append(
+                        f"{path.relative_to(_REPO_ROOT)}:{number}: {line.strip()}"
+                    )
+
+    assert not reads, (
+        "These user-built apps read the shell's browser modules (app_contract.js, context_menu.js) "
+        "from the shell's gitignored build, by path:\n"
+        + "\n".join(reads)
+        + "\nThe goal is that the app gets them from the running shell through the app SDK, so it "
+        "serves them wherever it runs and its suite passes in any checkout, a fresh worktree included. "
+        "Restructure the app to reach that goal, even where it takes more than a one-line edit; do not "
+        "rewrite the path to slip past this check.\n"
+        "- A route serving the modules from the build: delete it and call "
+        "`register_shell_module_routes(app)` from `imbue.app_sdk.shell_modules`, with its "
+        "`SHELL_MODULE_ROUTE_KEY` entry in the app's ROUTE_TABLE, as a scaffolded app does; an app "
+        "with no SDK yet gets it the scaffold's way, a dependency on app-schema by path.\n"
+        "- A test of those routes: stand in for the shell with "
+        '`monkeypatch.setattr(shell_modules, "fetch_from_shell", ...)`, a function that returns the '
+        "module's bytes, or raises `ShellUnreachableError` for an app running with no shell.\n"
+        "- A browser test of the real modules, such as the right-click menu: "
+        '`monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_module_source)`, from '
+        '`app_manifest.testing` ("app-manifest[testing]" in the dev group, with '
+        '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources]). '
+        "It reads this "
+        "checkout's build and fails, naming the command that builds it, when that is missing.\n"
+        f"{_CODE_REFERENCE} ('The shell page script') has the rules."
+    )
