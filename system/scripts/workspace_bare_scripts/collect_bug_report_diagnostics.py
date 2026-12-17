@@ -32,8 +32,9 @@ into its pane, so its scrollback needs the chats consent as well as the logs
 one. An image inlined as a ``data:`` URL in anything collected rides as a short
 stub naming its type and size, not its bytes. The workspace logs, the update
 records, the task logs, the harness logs, the log databases and the chats are
-each scanned, and every file in them is released or withheld on its own; a chat the scan flags on specific lines can instead ship
-without just those records. Anything requested that is not in the archive -- a
+each scanned, and every file in them is released or withheld on its own; a
+chat the scan flags on specific lines can instead ship without just those
+records. Anything requested that is not in the archive -- a
 file or chat record withheld by the secret scan, one the size budget could not
 fit, or a part the deadline did not reach -- is a plain-words line in the
 archive's own ``collection-notes.txt`` member, so the archive explains itself; a
