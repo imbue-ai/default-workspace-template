@@ -81,12 +81,11 @@ unreadable). The other parts' results above it still stand. A wrong
   count such as `"failed": 0` or `failed=0`. A line in the user's own app,
   service or routine that only looks like a failure is fixed in its wording;
   before you reword it, read `.agents/shared/references/log-messages.md`.
-  A traceback is one
-  entry at its first line, named by the exception that ends it; read the
-  frames above that exception with `sed -n '<line>,+40p' <log>`, the end of a
-  log with `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it
-  live while you reproduce the problem with
-  `supervisorctl tail -f <name> stderr`.
+  A traceback is one entry at its first line, named by the exception that
+  ends it; read the frames above that exception with
+  `sed -n '<line>,+40p' <log>`, the end of a log with
+  `tail -n 200 /var/log/supervisor/<name>-stderr.log`, or follow it live
+  while you reproduce the problem with `supervisorctl tail -f <name> stderr`.
 - **More lines than the report shows.** Each kind is capped per log ("N more
   distinct matching lines not shown"), followed by the `grep` commands that
   list every matching line of that log.
