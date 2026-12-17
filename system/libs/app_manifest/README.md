@@ -610,10 +610,10 @@ tests, in `system/scripts`, `.agents` and the skills, are its consumers.
 A run that can drive a browser comes after `app-manifest ensure-frontends`: a run of
 an own-root suite with an npm package beneath it that includes its `browser`
 tests, or its files named on their own (those tests skip when the bundles are
-missing). A user package's lines come
-after `uv sync --locked --project <its directory>`, the one sync the gate
-prints: a worker's checkout leaves a user package's venv empty, and that fills
-it from the package's own lock without ever rewriting the lock. An app's pages
+missing). A user package's lines come after
+`uv sync --locked --project <its directory>`, the one sync the gate prints: a
+worker's checkout leaves a user package's venv empty, and that fills it from
+the package's own lock without ever rewriting the lock. An app's pages
 import the shell's built modules (`_static/app_contract.js` and
 `_static/context_menu.js`, in the shell's gitignored `static/`), so when the
 tree lacks them, as a fresh worktree does, the full root suite, every
