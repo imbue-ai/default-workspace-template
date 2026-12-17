@@ -108,6 +108,7 @@ def test_only_what_outlived_its_agent_or_nothing_accounts_for_is_left_behind(
         read_process_facts(proc),
         running_agent_ids={"agent-main"},
         ended_agent_ids={"agent-shed"},
+        listed_chat_ids=set(),
     )
 
     # The running agent's loop is its own, and the ended agent's goes when it is cleaned up.
@@ -131,7 +132,10 @@ def test_without_knowing_which_agents_run_a_process_that_names_one_is_not_judged
 
     assert (
         find_leftovers(
-            read_process_facts(proc), running_agent_ids=None, ended_agent_ids=set()
+            read_process_facts(proc),
+            running_agent_ids=None,
+            ended_agent_ids=set(),
+            listed_chat_ids=set(),
         )
         == []
     )
@@ -162,5 +166,78 @@ def test_a_zombie_is_named_with_the_parent_that_never_collected_it(
     ]
     assert [
         leftover.pid
-        for leftover in find_leftovers(facts, {"agent-main"}, {"agent-shed"})
+        for leftover in find_leftovers(facts, {"agent-main"}, {"agent-shed"}, set())
     ] == [302, 500]
+
+
+def _runner_argv(chat_id: str, agent_id: str) -> list[str]:
+    return [
+        "/var/cache/user/venvs/w/bin/python3",
+        "/mngr-vol/home/workspace/system/scripts/workspace_bare_scripts/run_in_background.py",
+        "--foreground",
+        "--chat-id",
+        chat_id,
+        "--description",
+        "Wait 30 minutes",
+        "--agent-id",
+        agent_id,
+        "--",
+        "sleep",
+        "1800",
+    ]
+
+
+def test_a_background_commands_runner_is_left_behind_only_once_its_chat_is_gone(
+    tmp_path: Path,
+) -> None:
+    proc = tmp_path / "proc"
+    _write_workspace(proc)
+    # Its chat runs, its chat is stopped (its runner holding the report until the chat runs again), and its chat
+    # was destroyed. The runner carries the chat's id in its environment but not the agent's.
+    for pid, chat in ((600, "chat-running"), (601, "chat-stopped"), (602, "chat-destroyed")):
+        write_fake_process(
+            proc,
+            pid,
+            pid,
+            comm="python3",
+            ppid=1,
+            argv=_runner_argv(chat, f"agent-of-{chat}"),
+            environ={"MINDS_CHAT_ID": chat},
+        )
+    facts = read_process_facts(proc)
+
+    leftovers = find_leftovers(
+        facts,
+        running_agent_ids={"agent-main", "agent-of-chat-running"},
+        ended_agent_ids=set(),
+        listed_chat_ids={"chat-running", "chat-stopped"},
+    )
+    unknown = find_leftovers(
+        facts, running_agent_ids=None, ended_agent_ids=set(), listed_chat_ids=set()
+    )
+
+    assert [(leftover.pid, leftover.agent_id) for leftover in leftovers if leftover.pid >= 600] == [
+        (602, "agent-of-chat-destroyed")
+    ]
+    assert [leftover.pid for leftover in unknown if leftover.pid >= 600] == []
+
+
+def test_a_command_line_spread_over_lines_is_named_on_one(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    _write_workspace(proc)
+    write_fake_process(
+        proc,
+        700,
+        700,
+        comm="python3",
+        ppid=1,
+        argv=["python3", "-c", "\nimport time\ntime.sleep(3000)"],
+    )
+
+    [leftover] = [
+        leftover
+        for leftover in find_leftovers(read_process_facts(proc), {"agent-main"}, set(), set())
+        if leftover.pid == 700
+    ]
+
+    assert leftover.command == "python3 -c import time time.sleep(3000)"
