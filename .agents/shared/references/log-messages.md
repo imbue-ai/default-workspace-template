@@ -36,9 +36,9 @@ never seen.
 - **An error field that holds nothing** is `error=None` or `"error": null`.
   `Errors: 0` and `Error=None` are fine too. Never write `error: none` or
   `error: 0`: either reads as a hard error.
-- **Error words appear only in hard errors.** A line is a hard error wherever
-  it has `Traceback`, `Exception`, `Error:`, `Fatal`, or upper-case `ERROR`,
-  `CRITICAL` or `FATAL`; lower-case `error:`, `fatal:` or `critical:`
-  (`sync error: retrying` is one); or lower-case `error`, `fatal` or
-  `critical` at the start of a message or after a timestamp, or as `[error]`
-  or `level=error`. Use them for nothing else.
+- **These forms of an error word appear only in hard errors.** A line is a
+  hard error wherever it has `Traceback`, `Exception`, `Error:`, `Fatal`, or
+  upper-case `ERROR`, `CRITICAL` or `FATAL`; lower-case `error:`, `fatal:` or
+  `critical:` (`sync error: retrying` is one); or lower-case `error`, `fatal`
+  or `critical` at the start of a message or after a timestamp, or as
+  `[error]` or `level=error`. Use them for nothing else.
