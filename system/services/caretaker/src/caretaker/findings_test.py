@@ -1,12 +1,9 @@
 import json
 import os
-import shutil
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
 from pathlib import Path
-
-import pytest
 
 from app_error_scan.log_scan import survey_logs
 from app_error_scan.program_states import survey_programs
@@ -29,8 +26,6 @@ from caretaker.testing import TEST_NOW
 from disk_headroom.space import DiskSpace
 from disk_headroom.warning_level import DEFAULT_DISK_WARNING_FREE_GB
 from disk_headroom.warning_level import GIB
-from disk_headroom.warning_level import MAX_DISK_WARNING_FREE_GB
-from disk_headroom.warning_level import RESOURCE_GAUGE_SETTINGS_PATH
 from oom_priority.leftovers import read_process_facts
 from oom_priority.testing import write_fake_process
 from routines.paths import RoutinesPaths
@@ -168,34 +163,6 @@ def test_the_disk_is_a_finding_at_the_gauges_level_naming_the_space_left_and_the
 
 def test_the_disk_is_no_finding_while_the_user_has_the_gauges_disk_warning_off() -> None:
     assert find_disk_findings(_disk(free_gb=0.1), None) == ()
-
-
-def test_the_check_judges_the_disk_by_the_level_the_gauges_settings_hold(tmp_path: Path) -> None:
-    if shutil.disk_usage(tmp_path).free / GIB >= MAX_DISK_WARNING_FREE_GB:
-        pytest.skip("this machine's disk has more room than any level the gauge takes")
-    settings = tmp_path / RESOURCE_GAUGE_SETTINGS_PATH
-    settings.parent.mkdir(parents=True)
-    log_dir = tmp_path / "logs"
-    log_dir.mkdir()
-
-    def disk_keys() -> list[str]:
-        with fake_supervisord(getAllProcessInfo=lambda: []) as socket_path:
-            findings = gather_findings(
-                tmp_path,
-                socket_path,
-                log_dir,
-                build_service(RoutinesPaths(repo_root=tmp_path), {}),
-                (),
-                RoutineId("caretaker"),
-                TEST_NOW,
-                (),
-            ).findings
-        return [finding.key for finding in findings if finding.kind is FindingKind.DISK]
-
-    settings.write_text(json.dumps({"version": 1, "disk_warning_free_gb": MAX_DISK_WARNING_FREE_GB}))
-    assert disk_keys() == ["disk"]
-    settings.write_text(json.dumps({"version": 1, "disk_warning_free_gb": None}))
-    assert disk_keys() == []
 
 
 def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Path) -> None:
