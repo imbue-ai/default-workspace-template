@@ -1,7 +1,12 @@
 import threading
 from collections.abc import Callable
+from collections.abc import Generator
+from collections.abc import Iterable
 from collections.abc import Mapping
 from collections.abc import Sequence
+from collections.abc import Set
+from contextlib import ExitStack
+from contextlib import contextmanager
 from datetime import datetime
 from datetime import timedelta
 from enum import auto
@@ -120,6 +125,33 @@ def _group_for(entry: PendingEntry, pending: Sequence[PendingEntry]) -> _SendGro
 
 
 @pure
+def _narrowed_to(group: _SendGroup, reserved_entry_ids: Set[str]) -> _SendGroup:
+    """The part of ``group`` its sender reserved: a request carries only entries no other request is sending."""
+    reserved = [entry for entry in group.entries if entry.entry_id in reserved_entry_ids]
+    if not reserved:
+        return group.model_copy_update(to_update(group.field_ref().entries, ()))
+    return _group_for(reserved[-1], reserved)
+
+
+@pure
+def _queued_unless_reserved(admissions: Sequence[_Admission], reserved_entry_ids: Set[str]) -> list[_Admission]:
+    """A request's admissions, with each one to be tried whose entry the request did not reserve queued instead,
+    since another request carries it; of two that make the same entry, only the first is tried."""
+    unclaimed_entry_ids = set(reserved_entry_ids)
+    result: list[_Admission] = []
+    for admission in admissions:
+        if admission.held_outcome is None:
+            if admission.entry.entry_id in unclaimed_entry_ids:
+                unclaimed_entry_ids.remove(admission.entry.entry_id)
+            else:
+                admission = admission.model_copy_update(
+                    to_update(admission.field_ref().held_outcome, InboxOutcome.QUEUED)
+                )
+        result.append(admission)
+    return result
+
+
+@pure
 def _is_too_old_to_send(entry: PendingEntry, now: datetime) -> bool:
     return now - entry.created_at >= GIVE_UP_AFTER
 
@@ -155,7 +187,7 @@ class OutboxDrainer(MutableModel):
     """The outbox service's rules: what it queues, when it sends each entry, and what it gives up.
 
     One lock guards the store, the ledger and the retry state, and is never held across a connector request; an
-    entry being sent is marked in flight under it."""
+    entry being sent is marked in flight under it, by ``_reserving`` alone."""
 
     store: OutboxStore = Field(frozen=True, description="The outbox on disk")
     connector: ConnectorClientInterface = Field(frozen=True, description="Where entries are sent")
@@ -164,7 +196,8 @@ class OutboxDrainer(MutableModel):
     )
     clock: Callable[[], datetime] = Field(frozen=True, description="The time now, in UTC")
 
-    _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
+    # Reentrant, so a reservation can be taken in the same critical section as the admission or listing it follows.
+    _lock: threading.RLock = PrivateAttr(default_factory=threading.RLock)
     _in_flight_entry_ids: set[str] = PrivateAttr(default_factory=set)
     _retry_by_entry_id: dict[str, _RetryState] = PrivateAttr(default_factory=dict)
     _adds_held_until: datetime | None = PrivateAttr(default=None)
@@ -195,56 +228,58 @@ class OutboxDrainer(MutableModel):
                     for admission in admissions
                 ]
             )
-        # Each new entry is marked in flight as it is admitted, so no drain pass sends what this ingest will try.
-        with self._lock:
-            admissions = [
-                self._reserved(admission) for admission in self._admit_request(request, now, is_from_drop_box=False)
-            ]
-        return self._attempt_admitted(materials, admissions, now)
+        # Each new entry is reserved as it is admitted, so no drain pass sends what this ingest will try.
+        with ExitStack() as reservations:
+            with self._lock:
+                admissions = self._admit_request(request, now, is_from_drop_box=False)
+                reserved_entry_ids = reservations.enter_context(
+                    self._reserving(
+                        admission.entry.entry_id for admission in admissions if admission.held_outcome is None
+                    )
+                )
+            return self._attempt_admitted(materials, _queued_unless_reserved(admissions, reserved_entry_ids), now)
 
-    def _reserved(self, admission: _Admission) -> _Admission:
-        """An admission to be tried, marked in flight; one whose entry another request already carries is queued
-        instead. Under the lock."""
-        if admission.held_outcome is not None:
-            return admission
-        if admission.entry.entry_id in self._in_flight_entry_ids:
-            return admission.model_copy_update(to_update(admission.field_ref().held_outcome, InboxOutcome.QUEUED))
-        self._in_flight_entry_ids.add(admission.entry.entry_id)
-        return admission
+    @contextmanager
+    def _reserving(self, entry_ids: Iterable[str]) -> Generator[frozenset[str], None, None]:
+        """Mark in flight, for the block, each of ``entry_ids`` that no other request has in flight, answering those
+        it marked; they are released when the block ends, whatever happens in it. Nothing else marks or releases an
+        entry."""
+        with self._lock:
+            reserved_entry_ids = frozenset(
+                entry_id for entry_id in entry_ids if entry_id not in self._in_flight_entry_ids
+            )
+            self._in_flight_entry_ids.update(reserved_entry_ids)
+        try:
+            yield reserved_entry_ids
+        finally:
+            with self._lock:
+                self._in_flight_entry_ids.difference_update(reserved_entry_ids)
 
     def _attempt_admitted(
         self, materials: ShareMaterials, admissions: Sequence[_Admission], now: datetime
     ) -> InboxOutcome:
-        """Make an ingest's attempts and combine their outcomes. A settled report's views are tried in turn until
-        one fails, and the rest wait in the outbox for the drain. One nothing holds, its write having failed, gets
-        its one attempt whatever came before, and the report is not sent unless every such view was taken."""
+        """Make an ingest's attempts, each of an entry it reserved, and combine their outcomes. A settled report's
+        views are tried in turn until one fails, and the rest wait in the outbox for the drain. One nothing holds,
+        its write having failed, gets its one attempt whatever came before, and the report is not sent unless every
+        such view was taken."""
         outcomes: list[InboxOutcome] = []
         is_failing = False
         is_any_unwritten_view_lost = False
-        # Entries reserved and not yet handed to an attempt, which releases its own; the rest are released here.
-        unattempted_entry_ids = {
-            admission.entry.entry_id for admission in admissions if admission.held_outcome is None
-        }
-        try:
-            for admission in admissions:
-                if admission.held_outcome is not None:
-                    outcomes.append(admission.held_outcome)
-                elif is_failing and admission.is_persisted:
-                    outcomes.append(InboxOutcome.QUEUED)
+        for admission in admissions:
+            if admission.held_outcome is not None:
+                outcomes.append(admission.held_outcome)
+            elif is_failing and admission.is_persisted:
+                outcomes.append(InboxOutcome.QUEUED)
+            else:
+                outcome = _outcome_of_attempt(self._attempt(materials, admission, now), admission.is_persisted)
+                if admission.is_persisted:
+                    is_failing = outcome is not InboxOutcome.ACCEPTED
                 else:
-                    unattempted_entry_ids.discard(admission.entry.entry_id)
-                    outcome = _outcome_of_attempt(self._attempt(materials, admission, now), admission.is_persisted)
-                    if admission.is_persisted:
-                        is_failing = outcome is not InboxOutcome.ACCEPTED
-                    else:
-                        # Nothing holds it, so it gets no retry.
-                        with self._lock:
-                            self._retry_by_entry_id.pop(admission.entry.entry_id, None)
-                        is_any_unwritten_view_lost = is_any_unwritten_view_lost or outcome is not InboxOutcome.ACCEPTED
-                    outcomes.append(outcome)
-        finally:
-            with self._lock:
-                self._in_flight_entry_ids.difference_update(unattempted_entry_ids)
+                    # Nothing holds it, so it gets no retry.
+                    with self._lock:
+                        self._retry_by_entry_id.pop(admission.entry.entry_id, None)
+                    is_any_unwritten_view_lost = is_any_unwritten_view_lost or outcome is not InboxOutcome.ACCEPTED
+                outcomes.append(outcome)
         return InboxOutcome.NOT_SENT if is_any_unwritten_view_lost else _combined_outcome(outcomes)
 
     def ingest_drop_box(self) -> None:
@@ -255,42 +290,35 @@ class OutboxDrainer(MutableModel):
         materials = self._current_materials()
         now = self.clock()
         unwritten_by_file_name: dict[str, list[_Admission]] = {}
-        with self._lock:
-            incoming = self.store.list_incoming()
-            if materials is _ShareEnvProblem.ABSENT:
-                for request in incoming:
-                    self.store.discard_incoming(request.file_name)
-                if incoming:
-                    logger.debug("Dropped {} drop box requests unsent, since web access is off", len(incoming))
-                return
-            for request in incoming:
-                unwritten = self._admit_drop_box_request(request, now)
-                if not unwritten:
-                    self.store.discard_incoming(request.file_name)
-                    continue
-                # A request nothing but its file holds waits for its turn, and for share.env to be usable.
-                if materials is _ShareEnvProblem.UNUSABLE or self._is_connector_held(now):
-                    continue
-                if not all(self._is_due(admission.entry, now) for admission in unwritten):
-                    continue
-                unwritten_by_file_name[request.file_name] = [self._reserved(admission) for admission in unwritten]
-        if not isinstance(materials, ShareMaterials):
-            return
-        # Each file's attempt releases its own reservations; those of the files after one that raised are released
-        # here.
-        unattempted_file_names = list(unwritten_by_file_name)
-        try:
-            for file_name, admissions in unwritten_by_file_name.items():
-                unattempted_file_names.remove(file_name)
-                self._attempt_unwritten_drop_box_request(materials, file_name, admissions, now)
-        finally:
+        with ExitStack() as reservations:
             with self._lock:
-                for file_name in unattempted_file_names:
-                    self._in_flight_entry_ids.difference_update(
-                        admission.entry.entry_id
-                        for admission in unwritten_by_file_name[file_name]
-                        if admission.held_outcome is None
-                    )
+                incoming = self.store.list_incoming()
+                if materials is _ShareEnvProblem.ABSENT:
+                    for request in incoming:
+                        self.store.discard_incoming(request.file_name)
+                    if incoming:
+                        logger.debug("Dropped {} drop box requests unsent, since web access is off", len(incoming))
+                    return
+                for request in incoming:
+                    unwritten = self._admit_drop_box_request(request, now)
+                    if not unwritten:
+                        self.store.discard_incoming(request.file_name)
+                        continue
+                    # A request nothing but its file holds waits for its turn, and for share.env to be usable.
+                    if materials is _ShareEnvProblem.UNUSABLE or self._is_connector_held(now):
+                        continue
+                    if not all(self._is_due(admission.entry, now) for admission in unwritten):
+                        continue
+                    entry_ids = [admission.entry.entry_id for admission in unwritten]
+                    reserved_entry_ids = reservations.enter_context(self._reserving(entry_ids))
+                    # Its entries are due, so no other request has them in flight; a file that makes one entry twice
+                    # reserves it once, and waits for the next scan.
+                    if len(reserved_entry_ids) == len(entry_ids):
+                        unwritten_by_file_name[request.file_name] = unwritten
+            if not isinstance(materials, ShareMaterials):
+                return
+            for file_name, admissions in unwritten_by_file_name.items():
+                self._attempt_unwritten_drop_box_request(materials, file_name, admissions, now)
 
     def _admit_drop_box_request(self, request: IncomingRequest, now: datetime) -> list[_Admission]:
         """Admit a drop box request, answering the admissions that could not be written and still need an attempt;
@@ -310,22 +338,7 @@ class OutboxDrainer(MutableModel):
     ) -> None:
         """Try every entry of a drop box request that could not be written, all reserved, deleting its file once
         the connector took or refused each; otherwise the file waits for the next scan, on the entries' schedule."""
-        if any(admission.held_outcome is not None for admission in admissions):
-            # Another request carries part of it: the file waits, and nothing reserved here stays in flight.
-            with self._lock:
-                self._in_flight_entry_ids.difference_update(
-                    admission.entry.entry_id for admission in admissions if admission.held_outcome is None
-                )
-            return
-        answers: list[ConnectorAnswer | None] = []
-        unattempted_entry_ids = {admission.entry.entry_id for admission in admissions}
-        try:
-            for admission in admissions:
-                unattempted_entry_ids.discard(admission.entry.entry_id)
-                answers.append(self._attempt(materials, admission, now))
-        finally:
-            with self._lock:
-                self._in_flight_entry_ids.difference_update(unattempted_entry_ids)
+        answers = [self._attempt(materials, admission, now) for admission in admissions]
         if all(answer in (ConnectorAnswer.ACCEPTED, ConnectorAnswer.REFUSED) for answer in answers):
             with self._lock:
                 self.store.discard_incoming(file_name)
@@ -374,15 +387,22 @@ class OutboxDrainer(MutableModel):
 
     def _attempt(self, materials: ShareMaterials, admission: _Admission, now: datetime) -> ConnectorAnswer | None:
         """Make one attempt to send a new entry the caller reserved, answering the connector's answer, or None when
-        the connector or adds are being held and nothing was sent. Releases the reservation."""
+        the connector or adds are being held and nothing was sent. A chat read carries with it each other read of
+        its chat that no other request has in flight."""
         entry = admission.entry
-        with self._lock:
-            if self._is_connector_held(now) or (entry.kind is EntryKind.ADD and self._is_holding_adds(now)):
-                self._in_flight_entry_ids.discard(entry.entry_id)
-                return None
-            pending = self.store.list_pending() if entry.kind is EntryKind.CHAT_READ else []
-            group = self._claim(_group_for(entry, pending), reserved_entry_id=entry.entry_id)
-        return self._send(materials, group)
+        with ExitStack() as reservations:
+            with self._lock:
+                if self._is_connector_held(now) or (entry.kind is EntryKind.ADD and self._is_holding_adds(now)):
+                    return None
+                pending = self.store.list_pending() if entry.kind is EntryKind.CHAT_READ else []
+                listed_group = _group_for(entry, pending)
+                carried_entry_ids = reservations.enter_context(
+                    self._reserving(
+                        member.entry_id for member in listed_group.entries if member.entry_id != entry.entry_id
+                    )
+                )
+                group = _narrowed_to(listed_group, carried_entry_ids | {entry.entry_id})
+            return self._send(materials, group)
 
     def drain_due(self) -> None:
         """Ingest the drop box, give up what is too old or beyond the cap, then send every entry that is due, oldest
@@ -406,18 +426,25 @@ class OutboxDrainer(MutableModel):
         for entry in pending:
             if entry.entry_id in claimed_entry_ids:
                 continue
-            with self._lock:
-                # Another request may have delivered part of what the pass listed since it listed it.
-                if not self._is_due(entry, now) or not self.store.has_pending(entry.entry_id):
+            with ExitStack() as reservations:
+                with self._lock:
+                    # Another request may have delivered part of what the pass listed since it listed it.
+                    if not self._is_due(entry, now) or not self.store.has_pending(entry.entry_id):
+                        continue
+                    listed_group = _group_for(entry, pending)
+                    reserved_entry_ids = reservations.enter_context(
+                        self._reserving(
+                            member.entry_id
+                            for member in listed_group.entries
+                            if self.store.has_pending(member.entry_id)
+                        )
+                    )
+                    group = _narrowed_to(listed_group, reserved_entry_ids)
+                if not group.entries:
                     continue
-                listed_group = _group_for(entry, pending)
-                still_pending = [member for member in listed_group.entries if self.store.has_pending(member.entry_id)]
-                group = self._claim(_group_for(entry, still_pending), reserved_entry_id=None)
-            if not group.entries:
-                continue
-            claimed_entry_ids.update(member.entry_id for member in group.entries)
-            if self._send(materials, group) is ConnectorAnswer.UNREACHABLE:
-                return
+                claimed_entry_ids.update(member.entry_id for member in group.entries)
+                if self._send(materials, group) is ConnectorAnswer.UNREACHABLE:
+                    return
 
     def _current_materials(self) -> ShareMaterials | _ShareEnvProblem:
         """The share's materials now, or why there are none: web access is off only when share.env is absent, and
@@ -510,29 +537,11 @@ class OutboxDrainer(MutableModel):
         retry = self._retry_by_entry_id.get(entry.entry_id)
         return retry is None or retry.next_attempt_at <= now
 
-    def _claim(self, group: _SendGroup, reserved_entry_id: str | None) -> _SendGroup:
-        """Mark the group's entries in flight, leaving out any another request already carries, and keeping the one
-        the caller reserved; the group's request then carries only what it claimed. Under the lock."""
-        claimed = [
-            entry
-            for entry in group.entries
-            if entry.entry_id == reserved_entry_id or entry.entry_id not in self._in_flight_entry_ids
-        ]
-        self._in_flight_entry_ids.update(entry.entry_id for entry in claimed)
-        if not claimed:
-            return group.model_copy_update(to_update(group.field_ref().entries, ()))
-        return _group_for(claimed[-1], claimed)
-
     def _send(self, materials: ShareMaterials, group: _SendGroup) -> ConnectorAnswer:
-        """Post a claimed group, outside the lock, and settle its entries by the answer; whatever happens, its
-        entries are no longer in flight afterwards."""
-        try:
-            reply = self.connector.post(materials, group.path, group.body)
-            with self._lock:
-                self._settle(group, reply)
-        finally:
-            with self._lock:
-                self._in_flight_entry_ids.difference_update(entry.entry_id for entry in group.entries)
+        """Post a group the caller reserved, outside the lock, and settle its entries by the answer."""
+        reply = self.connector.post(materials, group.path, group.body)
+        with self._lock:
+            self._settle(group, reply)
         return reply.answer
 
     def _settle(self, group: _SendGroup, reply: ConnectorReply) -> None:

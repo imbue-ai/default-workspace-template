@@ -225,3 +225,19 @@ class FillingOutboxStore(OutboxStore):
         if entry.entry_id in self.unwritable_entry_ids:
             raise OutboxStoreError(f"cannot write {entry.entry_id}.json: No space left on device")
         super().put(entry)
+
+
+class ListingFailingOutboxStore(OutboxStore):
+    """An outbox whose next listing of pending entries raises once ``fail_next_listing`` is called, as an outbox
+    that breaks partway through a request would; every other listing lists."""
+
+    _is_next_listing_failing: bool = PrivateAttr(default=False)
+
+    def fail_next_listing(self) -> None:
+        self._is_next_listing_failing = True
+
+    def list_pending(self) -> list[PendingEntry]:
+        if self._is_next_listing_failing:
+            self._is_next_listing_failing = False
+            raise OutboxStoreError("cannot list pending/: Input/output error")
+        return super().list_pending()

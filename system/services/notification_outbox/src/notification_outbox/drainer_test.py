@@ -11,6 +11,7 @@ import pytest
 
 from notification_outbox.drainer import OutboxDrainer
 from notification_outbox.errors import InvalidOutboxRequestError
+from notification_outbox.errors import OutboxStoreError
 from notification_outbox.outbox_requests import add_entry
 from notification_outbox.outbox_requests import chat_read_entry
 from notification_outbox.outbox_requests import new_chat_read_entry_id
@@ -18,6 +19,7 @@ from notification_outbox.store import OutboxStore
 from notification_outbox.testing import FakeClock
 from notification_outbox.testing import FakeConnector
 from notification_outbox.testing import FillingOutboxStore
+from notification_outbox.testing import ListingFailingOutboxStore
 from notification_outbox.testing import RecordedConnectorCall
 from notification_outbox.testing import TEST_NOON
 from notification_outbox.testing import TEST_RELAY_TOKEN
@@ -956,6 +958,52 @@ def test_a_request_that_raises_leaves_no_entry_in_flight_so_the_next_drain_sends
 
     assert fake_connector.paths() == [_ADDS, _ADDS]
     assert outbox_store.list_pending() == []
+
+
+def test_an_attempt_that_raises_before_its_request_leaves_no_entry_in_flight_so_the_next_drain_sends_it(
+    workspace_root: Path, fake_connector: FakeConnector, fake_clock: FakeClock
+) -> None:
+    store = ListingFailingOutboxStore(root=workspace_root / OUTBOX_DIR)
+    drainer = OutboxDrainer(
+        store=store, connector=fake_connector, share_env_path=workspace_root / MATERIALS_FILE, clock=fake_clock.now
+    )
+    # A chat read's attempt lists the outbox for the chat's other reads, after the entry is written and reserved.
+    store.fail_next_listing()
+    with pytest.raises(OutboxStoreError):
+        drainer.ingest(OutboxRoute.CHAT_READS, _chat_read("chat-7", TEST_NOON))
+    assert fake_connector.calls == []
+    assert len(store.list_pending()) == 1
+
+    drainer.drain_due()
+
+    assert fake_connector.paths() == [_CHAT_READS]
+    assert store.list_pending() == []
+
+
+def test_the_same_unwritten_add_ingested_by_two_requests_at_once_is_sent_once_and_free_again_after(
+    workspace_root: Path, fake_connector: FakeConnector, fake_clock: FakeClock
+) -> None:
+    # On a full disk nothing holds the add but the request carrying it, so only its reservation keeps a second
+    # request from sending it too.
+    drainer, _store = _drainer_over_a_full_disk(workspace_root, fake_connector, fake_clock)
+    fake_connector.held_path = _ADDS
+    first_outcomes: list[InboxOutcome] = []
+    first = threading.Thread(
+        target=lambda: first_outcomes.append(drainer.ingest(OutboxRoute.NOTIFICATIONS, _message("msg-7f")))
+    )
+    first.start()
+    assert fake_connector.wait_for_held_request()
+
+    # The second request ends while the first still sends, and its end must not free what the first holds.
+    assert drainer.ingest(OutboxRoute.NOTIFICATIONS, _message("msg-7f")) is InboxOutcome.QUEUED
+    assert drainer.ingest(OutboxRoute.NOTIFICATIONS, _message("msg-7f")) is InboxOutcome.QUEUED
+    assert len(fake_connector.calls) == 1
+    fake_connector.release()
+    first.join(timeout=5)
+    assert first_outcomes == [InboxOutcome.ACCEPTED]
+
+    assert drainer.ingest(OutboxRoute.NOTIFICATIONS, _message("msg-7f")) is InboxOutcome.ACCEPTED
+    assert fake_connector.paths() == [_ADDS, _ADDS]
 
 
 def test_the_same_add_ingested_again_while_it_waits_keeps_one_file_and_sends_nothing(
