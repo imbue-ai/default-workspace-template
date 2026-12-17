@@ -15,8 +15,7 @@ class FakeProcessTree(ProcessTreeInterface):
         found: list[int] = []
         frontier = [pid]
         while frontier:
-            current = frontier.pop()
-            children = sorted(child for child, parent in self.parents.items() if parent == current)
+            children = self.children(frontier.pop())
             found.extend(children)
             frontier.extend(children)
         return found
