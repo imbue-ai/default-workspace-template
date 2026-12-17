@@ -11,6 +11,8 @@ so a crash on start fails the call at once with the stderr log. ``--open`` and
 ``--loads-cleanly`` renders the page and fails on a script error or on a request
 to the app that fails while the page loads, which is how a page wired to routes
 the app does not serve as the page expects is caught without a hand-written check.
+``--graphics`` adds a report of how much of the browser's memory for drawing the
+page takes as it loads (``graphics_report.py``); the report never fails the call.
 
 Usage:
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name-or-port>
@@ -19,6 +21,7 @@ Usage:
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "Add a task" --screenshot /tmp/mock.png --open
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "Add a task" --refresh
     uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --restart --marker "Add a task" --loads-cleanly
+    uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --marker "Add a task" --graphics
 """
 
 import argparse
@@ -51,13 +54,17 @@ from workspace_layout.cli import (
     run_layout_cli,
 )
 
+from workspace_scripts.headless_fortress import (
+    HEADLESS_LAUNCH_ARGS,
+    fortress_executable_path,
+)
+
 # Where a verified page is shown: opened beside the chat, or reloaded in the windows already showing it.
 Surface = Literal["open", "refresh"]
 
 LOCALHOST_PORT_RE = re.compile(r"http://(?:localhost|127\.0\.0\.1):(\d+)")
 SUPERVISOR_URL_RE = re.compile(r"--url\s+http://(?:localhost|127\.0\.0\.1):(\d+)")
 PORT_ASSIGN_RE = re.compile(r"PORT\s*=\s*(?:int\(.*,\s*)?(\d+)")
-DEFAULT_FORTRESS_PATH = Path("/opt/fortress/tilion-fortress/tilion")
 # After a start, any of these means the program died (or never ran) instead
 # of settling: supervisord reports BACKOFF within a tenth of a second of a
 # crash, long before the startsecs window would have made supervisorctl
@@ -69,6 +76,8 @@ _DEAD_AFTER_START_STATES = frozenset(
 # plain check keeps the short default.
 RESTART_MIN_TIMEOUT = 15.0
 DEFAULT_TIMEOUT = 5.0
+# The graphics report's browser draws with no GPU, and a page heavy enough to need the report loads slowly in it.
+_GRAPHICS_MIN_TIMEOUT = 30.0
 DEFAULT_POLL_INTERVAL = 0.05
 
 
@@ -344,19 +353,10 @@ def _run_playwright_check(
             "`uv run --no-sync system/scripts/workspace_scripts/verify_app.py ...`."
         )
 
-    executable_path = (
-        str(DEFAULT_FORTRESS_PATH) if DEFAULT_FORTRESS_PATH.exists() else None
-    )
-
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            executable_path=executable_path,
-            args=[
-                "--no-sandbox",
-                "--disable-gpu",
-                "--disable-dev-shm-usage",
-                "--single-process",
-            ],
+            executable_path=fortress_executable_path(),
+            args=list(HEADLESS_LAUNCH_ARGS),
             headless=True,
         )
         page = browser.new_page()
@@ -411,6 +411,22 @@ def _run_playwright_check(
         browser.close()
 
 
+def _graphics_report(url: str, timeout: float) -> str:
+    """What the page at ``url`` takes of the browser's tile-memory budget as it loads, as text."""
+    # Imported here because it brings Playwright with it, which the checks that render nothing never load.
+    from workspace_scripts.graphics_report import (
+        GraphicsMeasurementError,
+        measuring_graphics,
+        render_graphics_report,
+    )
+
+    try:
+        with measuring_graphics(url, timeout_seconds=timeout) as measurement:
+            return render_graphics_report(measurement.report())
+    except GraphicsMeasurementError as error:
+        sys.exit(f"error: the page's graphics could not be measured: {error}")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument(
@@ -453,6 +469,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         help="render the page in a browser and fail on a script error, or a request to the app that "
         "fails, while it loads; the marker is then looked for in the page as rendered",
     )
+    parser.add_argument(
+        "--graphics",
+        action="store_true",
+        help="after the checks pass, report how much of the browser's memory for drawing the page takes "
+        "as it loads, and which of its layers take it; the report never fails the call",
+    )
     surface = parser.add_mutually_exclusive_group()
     surface.add_argument(
         "--open",
@@ -475,6 +497,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         is_waiting_for_reload=args.wait_reload,
         is_restarting=args.restart,
         is_checking_load=args.loads_cleanly,
+        is_reporting_graphics=args.graphics,
         surface="open" if args.open else "refresh" if args.refresh else None,
     )
 
@@ -490,6 +513,7 @@ def check_app(
     is_waiting_for_reload: bool = False,
     is_restarting: bool = False,
     is_checking_load: bool = False,
+    is_reporting_graphics: bool = False,
     surface: Surface | None = None,
 ) -> None:
     """Check the app ``target`` names (a name, a port or a URL) as the command line describes, optionally
@@ -553,6 +577,9 @@ def check_app(
 
     if marker:
         print(f"Marker confirmed: {marker!r}")
+
+    if is_reporting_graphics:
+        print(_graphics_report(url, max(timeout, _GRAPHICS_MIN_TIMEOUT)))
 
     # 4. Surface the verified page
     if surface is not None:
