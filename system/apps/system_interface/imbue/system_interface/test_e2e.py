@@ -196,11 +196,14 @@ def _get_json(url: str) -> Any:
         return json.loads(response.read())
 
 
-def _post_json(url: str, payload: dict[str, Any]) -> Any:
-    request = urllib.request.Request(
+def _json_post_request(url: str, payload: dict[str, Any]) -> urllib.request.Request:
+    return urllib.request.Request(
         url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"
     )
-    with urllib.request.urlopen(request, timeout=5) as response:
+
+
+def _post_json(url: str, payload: dict[str, Any]) -> Any:
+    with urllib.request.urlopen(_json_post_request(url, payload), timeout=5) as response:
         return json.loads(response.read())
 
 
@@ -3977,12 +3980,7 @@ def _report_chats_activity(base_url: str, statuses: list[str]) -> None:
         {"chat_id": f"agent-{index}", "title": f"Chat {index}", "status": status, "kind": "agent"}
         for index, status in enumerate(statuses)
     ]
-    request = urllib.request.Request(
-        f"{base_url}/api/chats-activity",
-        data=json.dumps({"chats": chats}).encode(),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+    request = _json_post_request(f"{base_url}/api/chats-activity", {"chats": chats})
     with urllib.request.urlopen(request, timeout=5) as response:
         assert response.status == 204
 
