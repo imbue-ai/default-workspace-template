@@ -181,6 +181,22 @@ def test_parse_raises_for_a_turn_that_did_not_end_on_an_answer(stdout: str) -> N
         parse_grok_output(stdout)
 
 
+@pytest.mark.parametrize("stop_reason", ["max_tokens", "refusal"])
+def test_a_cut_off_or_refused_answer_is_not_read_as_the_reason_it_failed(
+    stop_reason: str,
+) -> None:
+    """The model's own words about a credential or a limit are no failure of the account."""
+    stdout = _result(
+        stopReason=stop_reason,
+        result="Your error says Invalid API key: you've hit your usage limit and",
+    )
+
+    with pytest.raises(ProviderCallError) as failure:
+        parse_grok_output(stdout)
+
+    assert (type(failure.value), failure.value.kind) == (ProviderCallError, None)
+
+
 def test_parse_raises_with_the_message_of_an_error_object() -> None:
     stdout = json.dumps({"type": "error", "message": "Couldn't start session: x"})
 

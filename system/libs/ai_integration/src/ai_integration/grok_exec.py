@@ -221,10 +221,12 @@ def parse_grok_output(stdout: str) -> GrokRunOutcome:
     # A refusal or a cut-off at the token limit reports a success that did not end on end_turn
     if result.is_error or result.stop_reason != _END_TURN_STOP_REASON or not answer:
         details = f": {answer[-_LINE_DETAIL_CHARS:]}" if answer else ""
+        # Only an error result's text is grok's; a cut-off or refused success's is the model's prose
         raise provider_call_error(
             f"grok gave no answer (stopReason={result.stop_reason!r}){details}",
             classify_grok_failure(
-                finish_reason=result.stop_reason or "", error_details=answer
+                finish_reason=result.stop_reason or "",
+                error_details=answer if result.is_error else "",
             ),
         )
     usage = (
