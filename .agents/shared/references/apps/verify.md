@@ -53,9 +53,9 @@ uv run --no-sync system/scripts/workspace_scripts/verify_app.py <name> --graphic
   window for drawing the page takes as it loads and, when the page is close to
   it or over it, which of its layers take it. It is for a page that flickers
   or is mostly visual effect, and it takes some seconds, so leave it off any
-  other check. The report is advice: whatever it says, the call passes. A page
-  that could not be measured fails the call with the reason, and is not opened
-  or refreshed.
+  other check. The report is advice: whatever it says, the call passes, and
+  with `--open` or `--refresh` the page is shown before it is measured. A page
+  that could not be measured fails the call with the reason.
 - `--open` opens the window only after the checks pass, beside the chat that
   asked (`workspace-layout open <name> --beside`; with no chat on that desktop
   `--beside` changes nothing). The open waits a few seconds for a freshly

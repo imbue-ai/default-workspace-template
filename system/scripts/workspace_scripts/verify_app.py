@@ -581,9 +581,6 @@ def check_app(
     if marker:
         print(f"Marker confirmed: {marker!r}")
 
-    if is_reporting_graphics:
-        print(_graphics_report(url, max(timeout, _GRAPHICS_MIN_TIMEOUT)))
-
     # 4. Surface the verified page
     if surface is not None:
         assert app_name is not None
@@ -593,6 +590,10 @@ def check_app(
             surface,
             context._replace(apps_file=repo_root / context.apps_file),
         )
+
+    # 5. The graphics report, last: it is advice about a page that passed, so it never holds the page back.
+    if is_reporting_graphics:
+        print(_graphics_report(url, max(timeout, _GRAPHICS_MIN_TIMEOUT)))
 
 
 if __name__ == "__main__":
