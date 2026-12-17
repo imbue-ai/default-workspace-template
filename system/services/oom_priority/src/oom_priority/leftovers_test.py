@@ -192,8 +192,8 @@ def test_a_background_commands_runner_is_left_behind_only_once_its_chat_is_gone(
 ) -> None:
     proc = tmp_path / "proc"
     _write_workspace(proc)
-    # Its chat runs, its chat is stopped (its runner holding the report until the chat runs again), and its chat
-    # was destroyed. The runner carries the chat's id in its environment but not the agent's.
+    # Its chat runs, its chat is stopped (its runner may still be retrying its report), and its chat was
+    # destroyed. The runner carries the chat's id in its environment but not the agent's.
     for pid, chat in (
         (600, "chat-running"),
         (601, "chat-stopped"),
