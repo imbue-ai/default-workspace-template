@@ -16,8 +16,8 @@ warning clears only once its resource is comfortably back past its level, so a v
 not raise it again and again.
 
 A raised warning reaches three places. The tray shows it: a disk or memory warning as a pill in words, a CPU
-warning as the CPU bar, drawn in the warning colour. The user gets one Imbue Studio notification per disk or memory
-warning (retried until it is delivered, and remembered across a restart of the shell in
+warning as the CPU bar, drawn in the warning colour. The user gets one Imbue Studio notification per disk or memory warning, also sent to the owner's
+inbox (retried until it is delivered, and remembered across a restart of the shell in
 ``resource_gauge_state.json``, so a restart does not send it again); a busy CPU sends none, since it is not a fault
 and usually clears by itself. The agents get a short notice file their prompt hook reads
 (``system/scripts/agent_resource_notice.sh``), so they stop adding to the problem. And the tray's card lists the
@@ -40,10 +40,17 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
-import httpx
 from disk_headroom.space import read_disk_space
-from latchkey_access.gateway import GatewayAccess
 from loguru import logger
+from notification_sender.outbox_client import DEFAULT_SOCKET_PATH
+from notification_sender.outbox_client import OutboxClientInterface
+from notification_sender.outbox_client import SocketOutboxClient
+from notification_sender.sender import DesktopRoute
+from notification_sender.sender import HttpClient
+from notification_sender.sender import InvalidNotificationError
+from notification_sender.sender import new_agent_message
+from notification_sender.sender import new_message_id
+from notification_sender.sender import send_notification
 from oom_priority import resource_sampler
 from oom_priority.ledger import RECORD_TYPE_PROCESS_SHED
 from oom_priority.ledger import read_records
@@ -124,7 +131,6 @@ SYSTEM_MONITOR_APP_NAME: Final[str] = "system-monitor"
 # handles it by showing the view the message names.
 SHOW_SYSTEM_MONITOR_MESSAGE_TYPE: Final[str] = "minds:show-system-monitor"
 AGENT_ID_ENV: Final[str] = "MNGR_AGENT_ID"
-NOTIFY_TIMEOUT_SECONDS: Final[float] = 10.0
 
 
 class GaugeVisibility(LowerCaseStrEnum):
@@ -623,42 +629,47 @@ class ResourceNotifierInterface(MutableModel, ABC):
     """Where the user is told of a warning."""
 
     @abstractmethod
-    def notify(self, title: str, message: str, view: GaugeResource) -> bool:
-        """Tell the user, pointing at the System Monitor view about ``view``; whether the notification was taken."""
+    def notify(self, title: str, message: str, view: GaugeResource, notification_id: str) -> bool:
+        """Tell the user, pointing at the System Monitor view about ``view``, as the notification ``notification_id``
+        (the same id for a retry of the same warning); whether the notification was taken."""
 
 
 class GatewayResourceNotifier(ResourceNotifierInterface):
     """Posts to the Imbue Studio feed as the services agent, the way the routines runner posts; opening the entry
     shows the System Monitor on the resource's view."""
 
-    environ: Mapping[str, str] = Field(frozen=True, description="The process environment the gateway is named in")
+    model_config = {"arbitrary_types_allowed": True}
 
-    def notify(self, title: str, message: str, view: GaugeResource) -> bool:
-        gateway = GatewayAccess.from_environ(dict(self.environ))
-        agent_id = self.environ.get(AGENT_ID_ENV, "")
-        if gateway is None or not agent_id:
-            logger.debug("Skipped a resource notification: the latchkey gateway environment is not set")
-            return False
-        payload = {
-            "title": title,
-            "message": message,
-            "destination": {"type": SHOW_SYSTEM_MONITOR_MESSAGE_TYPE, "view": str(view)},
-        }
-        url = gateway.url(f"/minds-api-proxy/api/v1/agents/{agent_id}/notifications")
+    environ: Mapping[str, str] = Field(frozen=True, description="The process environment the gateway is named in")
+    outbox: OutboxClientInterface | None = Field(
+        default=None, frozen=True, description="Where the inbox copy goes; None for the workspace's outbox service"
+    )
+
+    def notify(self, title: str, message: str, view: GaugeResource, notification_id: str) -> bool:
+        destination = {"type": SHOW_SYSTEM_MONITOR_MESSAGE_TYPE, "view": str(view)}
         try:
-            response = httpx.post(
-                url,
-                json=payload,
-                headers={"Content-Type": "application/json", **gateway.headers()},
-                timeout=NOTIFY_TIMEOUT_SECONDS,
+            notification = new_agent_message(
+                chat_id="",
+                title=title,
+                message=message,
+                destination=destination,
+                notification_id=notification_id,
             )
-        except httpx.HTTPError as e:
-            logger.warning("Could not send a resource notification: {}", e)
+        except InvalidNotificationError as e:
+            logger.warning("Skipped a resource notification: {}", e)
             return False
-        if response.status_code != 200:
-            logger.warning("Imbue Studio refused a resource notification: HTTP {}", response.status_code)
-            return False
-        return True
+        desktop = DesktopRoute.from_environ(self.environ, self.environ.get(AGENT_ID_ENV, ""))
+        if desktop is None:
+            logger.debug("Skipped the desktop copy of a resource notification: the latchkey gateway is not set")
+        result = send_notification(
+            notification,
+            desktop=desktop,
+            outbox=self.outbox if self.outbox is not None else SocketOutboxClient(DEFAULT_SOCKET_PATH, Path.cwd()),
+            http=HttpClient(),
+        )
+        if not result.is_sent:
+            logger.warning("Neither Imbue Studio nor the inbox took a resource notification (inbox: {})", result.inbox)
+        return result.is_sent
 
 
 @pure
@@ -724,6 +735,8 @@ class ResourceGaugeMonitor(MutableModel):
     _pushed: ResourceGaugeView | None = PrivateAttr(default=None)
     _pushed_at: float = PrivateAttr(default=0.0)
     _retry_at: float = PrivateAttr(default=0.0)
+    # The id each undelivered warning was first sent under, so a retry is the same notification to the inbox.
+    _pending_ids: dict[GaugeResource, str] = PrivateAttr(default_factory=dict)
     _stop: threading.Event = PrivateAttr(default_factory=threading.Event)
     _wake: threading.Event = PrivateAttr(default_factory=threading.Event)
     _thread: threading.Thread | None = PrivateAttr(default=None)
@@ -857,6 +870,7 @@ class ResourceGaugeMonitor(MutableModel):
         notified = tuple(resource for resource in record.notified if resource in standing)
         record = record.model_copy_update(to_update(record.field_ref().notified, notified))
         self._keep_delivery(record)
+        self._pending_ids = {resource: id_ for resource, id_ in self._pending_ids.items() if resource in standing}
 
         notifier = self.notifier
         if notifier is None or now < self._retry_at:
@@ -866,7 +880,9 @@ class ResourceGaugeMonitor(MutableModel):
             if alert.resource in record.notified or alert.resource not in NOTIFIED_RESOURCES:
                 continue
             title, message = describe_notification(alert)
-            if notifier.notify(title, message, alert.resource):
+            notification_id = self._pending_ids.setdefault(alert.resource, new_message_id())
+            if notifier.notify(title, message, alert.resource, notification_id):
+                del self._pending_ids[alert.resource]
                 record = record.model_copy_update(
                     to_update(record.field_ref().notified, (*record.notified, alert.resource))
                 )

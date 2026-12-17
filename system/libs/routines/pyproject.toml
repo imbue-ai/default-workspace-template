@@ -10,8 +10,6 @@ dependencies = [
     "click>=8.1",
     "httpx>=0.27",
     "imbue-common",
-    # The latchkey gateway the notifier posts the feed entries through.
-    "latchkey-access",
     "loguru>=0.7",
     # Sends the routine notices to the desktop and the inbox.
     "notification-sender",
