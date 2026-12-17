@@ -1,0 +1,1 @@
+The conversation can now draw a card right after any agent message, as part of the turn's timeline (under its step when the turn is drawn as steps, visible while the step is folded), with the timeline line stopping at the card's edges. Nothing uses it yet; the memory cards that follow in this stack do.
