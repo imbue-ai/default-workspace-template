@@ -261,6 +261,25 @@ def test_the_command_prints_the_reach_of_a_diff_and_nothing_for_a_change_that_re
     assert unreached.output == ""
 
 
+def test_the_command_diffs_the_diff_ref_rather_than_the_checkout_it_judges_by(workspace: Path) -> None:
+    """The careful flow's freshness check judges by the worker's checkout what the served branch
+    changed, so the diffed ref is not the checkout's HEAD."""
+    base = run_git(workspace, ("rev-parse", "HEAD")).strip()
+    run_git(workspace, ("checkout", "-q", "-b", "served"))
+    commit_changes(workspace, {"system/libs/midlib/src/midlib/core.py": "VALUE = 2\n"}, "served changes midlib")
+    run_git(workspace, ("checkout", "-q", "main"))
+    commit_changes(workspace, {"system/apps/notes/src/notes/core.py": "X = 1\n"}, "worker changes notes")
+    arguments = ["critical-reach", "--repo-root", str(workspace), "--diff-base", base]
+
+    served = CliRunner().invoke(app_manifest_cli, [*arguments, "--diff-ref", "served"])
+    own = CliRunner().invoke(app_manifest_cli, arguments)
+
+    assert served.exit_code == 0, served.output
+    assert served.output == "chat <- system/libs/midlib (python dependency)\n"
+    assert own.exit_code == 0, own.output
+    assert own.output == ""
+
+
 def test_the_command_fails_on_a_path_that_is_not_repo_root_relative(workspace: Path) -> None:
     """An absolute path would match no source and read as reaching nothing, so it fails instead."""
     absolute = CliRunner().invoke(
