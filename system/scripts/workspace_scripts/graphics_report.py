@@ -24,7 +24,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, NamedTuple, assert_never
 
 from oom_priority.meminfo import read_meminfo
 from playwright.sync_api import CDPSession, Page, sync_playwright
@@ -279,35 +279,37 @@ def _layer_lines(
 
 def render_graphics_report(report: GraphicsReport) -> str:
     in_use = f"{report.in_use_bytes / report.budget_bytes:.0%}"
-    if report.verdict is GraphicsVerdict.FITS:
-        in_layers = (
-            ""
-            if report.layers is None
-            else f" in {_counted(len(report.layers), 'layer')}"
-        )
-        return (
-            f"Graphics: fits the tile-memory budget, using {in_use} of it{in_layers}."
-        )
-
     ran_out = (
         "The browser ran out of memory for what is on screen "
         f"({_counted(report.out_of_memory_count, 'time')})"
     )
-    if report.verdict is GraphicsVerdict.OVER:
-        # A page that stopped drawing logs nothing more, and is still out of memory.
-        out_of_memory = (
-            ran_out
-            if report.out_of_memory_count > 0
-            else "The browser is out of memory for what is on screen"
-        )
-        headline = (
-            f"Graphics: OVER the tile-memory budget. {out_of_memory}, so parts of the page will blink, "
-            "go blank or show stale content."
-        )
-    elif report.out_of_memory_count > 0:
-        headline = f"Graphics: CLOSE to the tile-memory budget, using {in_use} of it. {ran_out}, then recovered."
-    else:
-        headline = f"Graphics: CLOSE to the tile-memory budget, using {in_use} of it."
+    match report.verdict:
+        case GraphicsVerdict.FITS:
+            in_layers = (
+                ""
+                if report.layers is None
+                else f" in {_counted(len(report.layers), 'layer')}"
+            )
+            return f"Graphics: fits the tile-memory budget, using {in_use} of it{in_layers}."
+        case GraphicsVerdict.OVER:
+            # A page that stopped drawing logs nothing more, and is still out of memory.
+            out_of_memory = (
+                ran_out
+                if report.out_of_memory_count > 0
+                else "The browser is out of memory for what is on screen"
+            )
+            headline = (
+                f"Graphics: OVER the tile-memory budget. {out_of_memory}, so parts of the page will blink, "
+                "go blank or show stale content."
+            )
+        case GraphicsVerdict.CLOSE:
+            headline = (
+                f"Graphics: CLOSE to the tile-memory budget, using {in_use} of it."
+            )
+            if report.out_of_memory_count > 0:
+                headline += f" {ran_out}, then recovered."
+        case _ as unreachable:
+            assert_never(unreachable)
     lines = [
         headline,
         f"  Measured in a {VIEWPORT_WIDTH}x{VIEWPORT_HEIGHT} window: the share is what a full window takes "
