@@ -1,0 +1,1 @@
+`screen-session.conf` runs `dbus-run-session -- startxfce4`, and the Screen's env.d unit checks that `dbus-run-session` is installed, so the session's D-Bus bus no longer outlives a stop that lands while the session starts.

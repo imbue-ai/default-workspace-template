@@ -295,7 +295,7 @@ A supervisord group `screen` of four programs, each tagged `oom_tag_service.py s
 | program | command |
 |---|---|
 | `screen-xorg` | `Xorg :99 -config data/.state/screen/xorg.conf -noreset -nolisten tcp` |
-| `screen-session` | `startxfce4` with `DISPLAY=:99` |
+| `screen-session` | `dbus-run-session -- startxfce4` with `DISPLAY=:99` |
 | `screen-pulse` | `pulseaudio --daemonize=no --exit-idle-time=-1` with the null sink loaded |
 | `screen-neko` | `neko serve --config data/.state/screen/neko.yaml` |
 

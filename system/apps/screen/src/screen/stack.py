@@ -106,6 +106,7 @@ def describe_missing_install() -> str | None:
         for name, is_present in (
             ("Xorg", shutil.which("Xorg") is not None),
             ("startxfce4", shutil.which("startxfce4") is not None),
+            ("dbus-run-session", shutil.which("dbus-run-session") is not None),
             ("pulseaudio", shutil.which("pulseaudio") is not None),
             ("neko", NEKO_BINARY_PATH.is_file() and os.access(NEKO_BINARY_PATH, os.X_OK)),
             ("neko's input driver", NEKO_INPUT_MODULE_PATH.is_file()),
