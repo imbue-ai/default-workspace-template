@@ -450,7 +450,7 @@ class GraphicsMeasurement:
 def _read_available_memory() -> int | None:
     try:
         return read_meminfo()["available"]
-    except OSError:
+    except FileNotFoundError:
         # No /proc/meminfo: not a workspace, so there is no memory guard to stay clear of.
         return None
 
