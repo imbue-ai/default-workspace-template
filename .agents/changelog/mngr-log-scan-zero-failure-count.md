@@ -1,3 +1,3 @@
-`check-app-errors` and the Caretaker's nightly check no longer flag a routine or a log line whose only "failure" is a zero count written as a field, such as `"failed": 0` or `failed=0`.
+`check-app-errors` and the Caretaker's nightly check no longer flag a routine or a log line whose only "failure" is a zero count of `failed`, `failure`, `refused`, `skipped` or `skipping` written as a field, such as `"failed": 0` or `failed=0`.
 
 New shared reference `.agents/shared/references/log-messages.md`: how an app, service or routine should word what it prints so the error scan reads it right (a failure as `error: ...` or a line with a failure word, a count as `name=N` or `"name": N`, no failure words in lines about work that succeeded). `apps/code.md` (read by `build-app` and `update-app`), `build-app`'s worker, `manage-routines` and `check-app-errors` point at it.
