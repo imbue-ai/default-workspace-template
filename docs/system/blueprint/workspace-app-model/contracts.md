@@ -86,6 +86,7 @@ Built-in manifests:
 | `chat` | true | `chat` | `{launch = "root", mode = "focus"}`; also a `[pin]` (`/`, avatar, independent) and `suggestion_settings_path = "/api/settings/suggestions"` and `cloud_connections_path = "/api/cloud-connections"` and `chat_message_path = "/api/chats/{chat_id}/message"` and `first_run_provider_step_path = "/api/first-run/provider-step"` | `root` ("Chat" at `/`, param `draft` optional), `new` ("New Chat" at `/new`, params `account_id` optional: a signed-in account to launch on; `message` optional: the first message the chat sends once it runs) | `chat-app --secondary` over `copies = {data = "data/.apps/chat"}` (`CHAT_DATA_DIR`), health `/api/health`, opens on `/?chat={key}` |
 | `terminal` | true | `terminal` | `{launch = "new", mode = "new"}`; also `window_closed_path = "/api/window-closed"` | `new` ("New Terminal" at `/new`, param `workdir` optional) | `terminal-app --no-register` over `copies = {store = "data/.apps/terminal"}`, a `{scratch}` state dir, and `MINDS_APPS_FILE = "{registry}"` (booted `--with terminal-pty`), health `/api/health` |
 | `terminal-pty` | true | `terminal` | none | none; also `internal = true` and `program = "terminal-pty"`: ttyd on its own origin, framed by the terminal's wrapper page | `terminal-pty --no-register` over a `{scratch}` state dir, health `/` |
+| `inbox` | true | `inbox` | none | none; also `internal = true`: a service with routes and no window, which senders inside the workspace post notifications to and the shell's workspace route relays the owner's calls to | `inbox-app` over `copies = {data = "data/.apps/inbox"}` (`INBOX_DATA_DIR = "{copy:data}"`), `INBOX_APP_PORT = "{port:main}"` and `INBOX_APP_HOST = "{host}"`, health `/api/health` |
 | `getting-started` | false | `getting-started` | `{launch = "open", mode = "focus"}`; also `launcher_rank = 5` | none; the shell synthesizes `open` at `/` | `getting-started --no-register --state-dir {scratch}/state` over `GETTING_STARTED_PORT = "{port:main}"` and `GETTING_STARTED_HOST = "{host}"` (unregistered: it does not re-point the live row), health `/api/health` |
 | `files` | false | `files` | `{launch = "new", mode = "new"}` | `new` ("New File Viewer" at `/home/user/workspace/`, param `path` optional) | the convention |
 | `screen` | false | `screen` | `{launch = "screen", mode = "focus"}`; also `launcher_rank = 30`, `stop_when_no_windows = false`, `[wiring] programs` naming its stack's four programs and `screen-watch`, and `[[message_handlers]] type = "open:url", path = "/api/open-url"` | `screen` ("Screen" at `/`), `browser` ("Browser", POST `/launch/browser`, param `url` optional) | the convention |
@@ -94,7 +95,7 @@ Built-in manifests:
 
 The chat, terminal, Screen, Getting Started, System Monitor, Files, and Routines declare `system = true`: each is part of every workspace rather than an app built on it, so the share panel lists it under System and the desktop app's home screen does not count it among the workspace's own apps.
 
-Every built-in except the shell and the terminal's pty points `icon` at an `icon.svg` beside its manifest; those two are `internal` and have none.
+Every built-in except the shell, the terminal's pty and the inbox points `icon` at an `icon.svg` beside its manifest; those three are `internal` and have none.
 
 ## 3. The registry (`data/.state/apps.toml`)
 
