@@ -1,0 +1,1 @@
+The shell serves the page kit (`/_static/workspace_theme.js` and `/_static/workspace_theme.css`) beside its two browser modules, so the app SDK can fetch every file an app serves from it. Only the two modules are open to other origins.

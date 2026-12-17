@@ -1,0 +1,1 @@
+The terminal's wrapper pages serve the shell's app contract and page kit by fetching them from the running shell through the app SDK (`register_shell_module_routes`) instead of reading the shell's build by path.

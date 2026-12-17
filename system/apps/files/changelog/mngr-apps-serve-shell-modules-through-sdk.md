@@ -1,0 +1,1 @@
+Files' not-found and refused pages load the page kit and app contract from `/_static/` on Files' own origin, which the server fetches from the running shell through the app SDK, instead of from the shell's build by its path in the workspace's files. They no longer depend on the workspace living at `/home/user/workspace`.

@@ -1,0 +1,1 @@
+`serving_built_shell_modules()` serves the checkout's build of the page kit as well as the two modules, and `app_manifest.registry` names the page kit's build paths (`SHELL_PAGE_KIT_PATHS`). The unused `testing.built_app_contract_source()`, which read the contract from the build by path, is gone.
