@@ -128,8 +128,8 @@ and rendered-page rules. App specifics:
   (`register_shell_module_routes`) and answers 404 for both when no shell
   runs, so its pages load without the shell's features. Its tests stand in for
   the shell, and a browser test of the real modules, such as the right-click
-  menu, reads this checkout's build of them through
-  `app_manifest.testing.built_shell_modules`. A built-in app may instead read
+  menu, gets this checkout's build of them from the stand-in
+  `app_manifest.testing.serving_built_shell_modules`. A built-in app may instead read
   them from the shell's `static/` directory by a path relative to the repo
   root, where its suite runs; a user-built app may not. That build is
   gitignored and a fresh worktree lacks it: build it once before you run

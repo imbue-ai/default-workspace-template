@@ -744,7 +744,7 @@ def test_a_user_apps_run_builds_the_frontends_first_only_where_the_shells_module
     workspace: Path, path: str, own_run: str, is_fresh_worktree: bool
 ) -> None:
     # A browser test of the app's real right-click menu reads the shell's built modules
-    # (``built_shell_modules``), which a fresh worktree lacks.
+    # (``serving_built_shell_modules``), which a fresh worktree lacks.
     _user_app(workspace)
     if is_fresh_worktree:
         remove_shell_modules(workspace)

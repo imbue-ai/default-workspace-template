@@ -5,7 +5,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable
+import threading
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -17,7 +17,10 @@ from typing import Final
 import pytest
 from loguru import logger
 from playwright.sync_api import Page
+from werkzeug.serving import make_server
 from werkzeug.test import TestResponse
+from werkzeug.wrappers import Request
+from werkzeug.wrappers import Response
 
 from app_manifest.primitives import AppName
 from app_manifest.records import AppOrigin
@@ -357,12 +360,9 @@ _SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
 }
 
 
-def built_shell_modules() -> Callable[[str], bytes]:
-    """A stand-in for the app SDK's ``shell_modules.fetch_from_shell`` that answers with this checkout's build of the
-    shell's frontend, for a test that drives an app's real shell modules in a browser, such as its right-click menu:
-    ``monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())``. Reads the build here, in the
-    test, and fails the test, naming the build to run, when it is missing: the app calls the stand-in from its
-    server's thread, where a failure would only answer the page with an error."""
+def _read_built_shell_modules() -> dict[str, bytes]:
+    """Each of the shell's two browser modules by its route, read from this checkout's build; fails the test, naming
+    what to do, when app-manifest is not installed from a checkout or the build is missing."""
     if _THIS_FILE.parts[-len(_PATH_IN_CHECKOUT.parts) :] != _PATH_IN_CHECKOUT.parts:
         pytest.fail(
             f"app_manifest.testing is imported from {_THIS_FILE}, not from a checkout, so it cannot find "
@@ -381,10 +381,35 @@ def built_shell_modules() -> Callable[[str], bytes]:
             f"{checkout_root} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
             "select-tests runs before an app's suite in a checkout that lacks it."
         )
-    source_by_route = {
-        route: (checkout_root / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()
-    }
-    return source_by_route.__getitem__
+    return {route: (checkout_root / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()}
+
+
+@contextmanager
+def serving_built_shell_modules() -> Generator[str]:
+    """A stand-in for the workspace shell on a free loopback port, for a browser test of an app's real shell modules
+    such as its right-click menu: it answers a GET of ``/_static/app_contract.js`` or ``/_static/context_menu.js``
+    with this checkout's build of that module, and 404 for anything else. Yields its URL, which the test points the
+    app SDK at through the SDK's own setting:
+    ``monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)``, with the name from ``imbue.app_sdk.shell_client``.
+    Reads the build before serving, and fails the test there, naming the build to run, when it is missing."""
+    source_by_route = _read_built_shell_modules()
+
+    @Request.application
+    def answer(request: Request) -> Response:
+        source = source_by_route.get(request.path)
+        if source is None:
+            return Response("Not found", status=404)
+        return Response(source, mimetype="text/javascript")
+
+    server = make_server("127.0.0.1", 0, answer, threaded=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}"
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 _SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>

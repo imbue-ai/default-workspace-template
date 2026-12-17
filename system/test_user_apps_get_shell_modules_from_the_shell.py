@@ -6,7 +6,7 @@ of the shell's. An app that reads them from there, by a path relative to the rep
 them only when it runs from the repo root of a checkout that has been built: its own suite,
 which runs from the app's directory, and a fresh worktree find nothing. The app SDK's
 ``register_shell_module_routes`` fetches them from the running shell instead, and a test
-stands in for the shell through ``shell_modules.fetch_from_shell``.
+points it at a stand-in for the shell through the SDK's ``MINDS_WORKSPACE_SERVER_URL``.
 
 The user's own apps are held to this. An app installed from elsewhere is left as it came, and
 a server that is not a Python package (a wrapped tool) has no SDK to reach for. The rest of that
@@ -34,8 +34,11 @@ _SHELL_MODULE_BUILD_PATH = re.compile(
 # A module named by its bare file name, as a set of the names served from the build directory
 # names it. A page's import of ``"/_static/context_menu.js"`` is no bare name.
 _SHELL_MODULE_FILE_NAME = re.compile(r"""["'](app_contract|context_menu)\.js["']""")
-# A test standing in for the shell, which reads the build directory only to answer for a module.
-_SHELL_STAND_IN = re.compile(r"\bfetch_from_shell\b")
+# A test standing in for the shell (replacing the SDK's fetch, or pointing the SDK at a server of
+# its own), which reads the build directory only to answer for a module.
+_SHELL_STAND_IN = re.compile(
+    r"\b(fetch_from_shell|SHELL_URL_ENVIRONMENT_VARIABLE|MINDS_WORKSPACE_SERVER_URL)\b"
+)
 _CODE_REFERENCE = ".agents/shared/references/apps/code.md"
 
 
@@ -132,13 +135,13 @@ def test_no_user_app_reads_the_shells_build() -> None:
         "`register_shell_module_routes(app)` from `imbue.app_sdk.shell_modules`, with its "
         "`SHELL_MODULE_ROUTE_KEY` entry in the app's ROUTE_TABLE, as a scaffolded app does; an app "
         "with no SDK yet gets it the scaffold's way, a dependency on app-schema by path.\n"
-        "- A test of those routes: stand in for the shell with "
-        '`monkeypatch.setattr(shell_modules, "fetch_from_shell", ...)`, a function that returns the '
-        "module's bytes, or raises `ShellUnreachableError` for an app running with no shell.\n"
-        "- A browser test of the real modules, such as the right-click menu: "
-        '`monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())`, from '
+        "- A test of those routes: point the SDK at a stand-in for the shell with "
+        "`monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, url)`, the name from "
+        "`imbue.app_sdk.shell_client`; an unused loopback port stands in for no shell.\n"
+        "- A browser test of the real modules, such as the right-click menu: take `url` from "
+        "`with serving_built_shell_modules() as url:`, from "
         '`app_manifest.testing` ("app-manifest[testing]" in the dev group, with '
         '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources]). '
-        "It reads this checkout's build and fails, naming the command that builds it, when that is missing.\n"
+        "It serves this checkout's build and fails, naming the command that builds it, when that is missing.\n"
         f"{_CODE_REFERENCE} ('The shell page script') has the rules."
     )
