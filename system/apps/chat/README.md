@@ -199,7 +199,7 @@ observe`, its own supervised service) writes, and serves:
   pinned window comes up at `/`. The shell picks the window, never moving one that still holds an app's or
   agent's earlier show nobody has touched (desktop contracts.md section 4.4a). The show says the person asked
   for it (`is_asked_by_person`), so the window it lands in is not held in turn, and once the chat is on
-  screen the owner has seen it ("Presence and seeing"). It
+  screen the person who asked has seen it, the shell passing on who that was ("Presence and seeing"). It
   answers the shell's `shown` and window id; `400` for a chat or client id of the wrong shape, `403` in a
   secondary chat, and `502` when the shell cannot be reached, refuses, or answers something else.
 - `GET /api/chats/unseen` and `POST /api/chats/<chat-id>/seen`: the requester's chats with a finished turn
