@@ -1,0 +1,3 @@
+`app-manifest select-tests` builds the frontends (`app-manifest ensure-frontends`) before any run of a user-built app's suite (a user package under `system/apps`) when the checkout lacks the shell's built modules, as a fresh worker worktree does. Before, a user app's browser tests of its real right-click menu failed there with 404s on `context_menu.js` and `app_contract.js`. A checkout that has them, and user services and libs, get no build.
+
+`app_manifest.testing.built_shell_modules()` returns a stand-in for the app SDK's `fetch_from_shell` that answers with the checkout's build of the shell's modules, for a browser test of an app's real right-click menu. It fails the test, naming the build command, when the build is missing.

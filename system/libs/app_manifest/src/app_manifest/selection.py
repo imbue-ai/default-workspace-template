@@ -1132,7 +1132,7 @@ def _browser_run_reasons(
     does, also every root-collected run of an app, every run of a user-built app (a user
     package under ``system/apps``), and the full root suite: an app's pages import those
     modules, so a browser test of its real right-click menu needs them built
-    (``app_manifest.testing.built_shell_module_source``)."""
+    (``app_manifest.testing.built_shell_modules``)."""
     runs_browser = [
         request
         for request in requests

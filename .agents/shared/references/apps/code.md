@@ -131,11 +131,11 @@ The rules that follow from it:
   of those routes replaces the SDK's fetch:
   `monkeypatch.setattr(shell_modules, "fetch_from_shell", ...)`. A browser
   test of the real modules, such as the right-click menu, passes
-  `built_shell_module_source` from `app_manifest.testing` there (a dev
-  dependency on `app-manifest[testing]`), which reads this checkout's build of
-  the shell; the test gate builds it before the app's suite. Never read the
-  shell's `static/` directory by path: `system/test_user_apps_get_shell_modules_from_the_shell.py`
-  fails on it.
+  `built_shell_modules()` from `app_manifest.testing` there (a dev dependency
+  on `app-manifest[testing]`), which reads this checkout's build of the shell;
+  the test gate builds it before the app's suite. Never read the shell's
+  `static/` directory by path:
+  `system/test_user_apps_get_shell_modules_from_the_shell.py` fails on it.
 - **Write plain `<a href>` links** and no link handling of your own. A
   `window.open` to any of the workspace's own addresses is routed the same way
   and returns `null`.

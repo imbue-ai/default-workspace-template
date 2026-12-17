@@ -1,0 +1,1 @@
+The app code reference (`apps/code.md`) and `harden-worker`'s app guidance say how an app's tests reach the shell's browser modules: a stand-in shell for ordinary tests, and `app_manifest.testing.built_shell_modules()` for a browser test of the real right-click menu. They also say that the test gate builds those modules before a user-built app's suite in a fresh worktree.

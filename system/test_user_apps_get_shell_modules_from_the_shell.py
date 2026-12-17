@@ -75,7 +75,7 @@ def test_no_user_app_reads_the_shells_build() -> None:
         '`monkeypatch.setattr(shell_modules, "fetch_from_shell", ...)`, a function that returns the '
         "module's bytes, or raises `ShellUnreachableError` for an app running with no shell.\n"
         "- A browser test of the real modules, such as the right-click menu: "
-        '`monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_module_source)`, from '
+        '`monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())`, from '
         '`app_manifest.testing` ("app-manifest[testing]" in the dev group, with '
         '`app-manifest = { path = "../../libs/app_manifest", editable = true }` under [tool.uv.sources]). '
         "It reads this "

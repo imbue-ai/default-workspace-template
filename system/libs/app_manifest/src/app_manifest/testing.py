@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from collections.abc import Generator
 from collections.abc import Mapping
 from collections.abc import Sequence
@@ -356,23 +357,27 @@ _SHELL_MODULE_PATH_BY_ROUTE: Final[Mapping[str, Path]] = {
 }
 
 
-def built_shell_module_source(path: str) -> bytes:
-    """What the running shell answers a GET of ``path`` (``/_static/app_contract.js`` or ``/_static/context_menu.js``)
-    with, read from this checkout's build of the shell's frontend: the stand-in for the app SDK's
-    ``shell_modules.fetch_from_shell`` in a test that drives an app's real shell modules in a browser, such as its
-    right-click menu (``monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_module_source)``). Fails
-    the test, naming the build to run, when the checkout's shell frontend is not built."""
-    module_path = _SHELL_MODULE_PATH_BY_ROUTE.get(path)
-    if module_path is None:
-        pytest.fail(f"the shell serves no module at {path}, only at {', '.join(_SHELL_MODULE_PATH_BY_ROUTE)}")
-    built = _CHECKOUT_ROOT / module_path
-    if not built.is_file():
+def built_shell_modules() -> Callable[[str], bytes]:
+    """A stand-in for the app SDK's ``shell_modules.fetch_from_shell`` that answers with this checkout's build of the
+    shell's frontend, for a test that drives an app's real shell modules in a browser, such as its right-click menu:
+    ``monkeypatch.setattr(shell_modules, "fetch_from_shell", built_shell_modules())``. Reads the build here, in the
+    test, and fails the test, naming the build to run, when it is missing: the app calls the stand-in from its
+    server's thread, where a failure would only answer the page with an error."""
+    missing = [
+        str(_CHECKOUT_ROOT / path)
+        for path in _SHELL_MODULE_PATH_BY_ROUTE.values()
+        if not (_CHECKOUT_ROOT / path).is_file()
+    ]
+    if missing:
         pytest.fail(
-            f"the shell's frontend is not built in this checkout: no {built}. Build it from {_CHECKOUT_ROOT} with "
-            "`uv run --no-sync app-manifest ensure-frontends`, which the test gate's select-tests runs before an "
-            "app's suite in a checkout that lacks it."
+            f"the shell's frontend is not built in this checkout: no {', '.join(missing)}. Build it from "
+            f"{_CHECKOUT_ROOT} with `uv run --no-sync app-manifest ensure-frontends`, which the test gate's "
+            "select-tests runs before an app's suite in a checkout that lacks it."
         )
-    return built.read_bytes()
+    source_by_route = {
+        route: (_CHECKOUT_ROOT / path).read_bytes() for route, path in _SHELL_MODULE_PATH_BY_ROUTE.items()
+    }
+    return source_by_route.__getitem__
 
 
 _SHELL_STAND_IN_TEMPLATE: Final[str] = """<!doctype html>
