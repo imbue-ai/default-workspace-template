@@ -1,6 +1,7 @@
 from enum import auto
 
 from imbue.imbue_common.enums import UpperCaseStrEnum
+from inbox_app.data_types import RefusalCode
 
 
 class InboxError(Exception):
@@ -14,6 +15,15 @@ class InvalidValueKind(UpperCaseStrEnum):
     MALFORMED = auto()
     # Of the right form, but over one of the contract's sizes.
     OVER_LIMIT = auto()
+
+
+class CallerRefusedError(InboxError):
+    """A call the inbox refuses for who made it or how it reached the app, answered under its code."""
+
+    def __init__(self, code: RefusalCode, detail: str) -> None:
+        self.code = code
+        self.detail = detail
+        super().__init__(f"{code}: {detail}")
 
 
 class InvalidValueError(InboxError, ValueError):

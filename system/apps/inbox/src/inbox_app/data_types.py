@@ -1,12 +1,16 @@
 from collections.abc import Mapping
 from datetime import datetime
 from datetime import timezone
+from enum import auto
 from typing import Annotated
 from typing import Final
 
+from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import PlainSerializer
 
+from imbue.app_sdk.api_schema import ErrorResponse
+from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.pure import pure
 
@@ -27,6 +31,96 @@ class HealthResponse(FrozenModel):
     """What the health probe answers."""
 
     status: str = Field(description="Always 'ok'")
+
+
+class RefusalCode(UpperCaseStrEnum):
+    """Why the inbox refused a call, named in every refusal it answers."""
+
+    # Not one JSON object, a member missing or of the wrong type, a value breaking its rule, a cursor or a limit
+    # this app does not take.
+    INVALID_REQUEST = auto()
+    # A body over 256 KiB.
+    TOO_LARGE = auto()
+    # A title, message or destination over its size.
+    OVER_LIMIT = auto()
+    # The workspace added as many new entries in 24 hours as the daily cap allows.
+    CAP_REACHED = auto()
+    # A sender route called through a proxy.
+    IN_WORKSPACE_ONLY = auto()
+    # An owner route called by anyone but the owner.
+    OWNER_ONLY = auto()
+    # A version or an operation this app does not serve.
+    NOT_FOUND = auto()
+    # A file of the inbox could not be written; sending the call again finishes it.
+    STORAGE_FAILED = auto()
+
+
+class InboxRefusal(ErrorResponse):
+    """What the inbox answers under a refusal: the detail for the caller to read, and the code to act on."""
+
+    code: RefusalCode = Field(description="Why the call was refused")
+
+
+class CapReachedRefusal(InboxRefusal):
+    """The refusal of an add over the daily cap, which names the cap."""
+
+    limit: int = Field(description="The most new entries the workspace may add in 24 hours")
+
+
+# The bodies of the contract's version 1, as the API document describes them. The views read each body with the
+# readers of inbox_app.values, which ignore members they do not know, so a sender or client written against a later
+# revision of the version is still understood (D12); these models ignore them too, and check nothing themselves.
+
+
+class AddRequest(FrozenModel):
+    """What a sender adds."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    notification_id: str = Field(
+        description="1 to 128 characters of A-Za-z0-9._:-, led by a letter or digit; unique within the workspace"
+    )
+    chat_id: str = Field(description="The chat it came from: '' or of the notification id's rule")
+    title: str = Field(description="0 to 200 characters")
+    message: str = Field(description="1 to 2,000 characters")
+    destination: dict[str, str] | None = Field(
+        description="null, or at most 10 members, each key 1 to 100 characters and each value 0 to 1,000"
+    )
+    sent_at: str = Field(description="When it was sent: RFC 3339 with a UTC offset")
+    is_watched: bool = Field(description="Whether the owner was watching its chat when it was sent")
+
+
+class ChatReadRequest(FrozenModel):
+    """What a sender reports when the owner looked at a chat."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    chat_id: str = Field(description="The chat looked at; not empty")
+    looked_at: str = Field(description="When the owner looked: RFC 3339 with a UTC offset")
+
+
+class ViewRequest(FrozenModel):
+    """What a sender reports when an entry was viewed inside the workspace."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    notification_id: str = Field(description="The id viewed, held or not")
+
+
+class DismissRequest(FrozenModel):
+    """What the owner's client dismisses by id."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    notification_ids: list[str] = Field(description="1 to 200 ids; one breaking the id rule refuses them all")
+
+
+class DismissAllRequest(FrozenModel):
+    """What the owner's client dismisses all through."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    listed_through: str = Field(description="The next_cursor of the client's last listing; '' views nothing")
 
 
 # The answers of the contract's version 1, whose fields are its members exactly.

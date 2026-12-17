@@ -2,8 +2,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from flask.testing import FlaskClient
 from loguru import logger
 
+from inbox_app.server import create_app
 from inbox_app.settings import SettingsFile
 from inbox_app.store import InboxStore
 from inbox_app.testing import MovableClock
@@ -48,6 +50,12 @@ def store(inbox_directory: Path, settings_file: SettingsFile, clock: MovableCloc
 
 
 @pytest.fixture
+def client(store: InboxStore) -> FlaskClient:
+    """The app over ``store``, called from inside the workspace unless a test sends an identity header."""
+    return create_app(store).test_client()
+
+
+@pytest.fixture
 def file_writer() -> RecordingFileWriter:
     return RecordingFileWriter()
 
@@ -58,3 +66,9 @@ def recording_store(
 ) -> InboxStore:
     """A store whose every write goes through ``file_writer``."""
     return InboxStore.open_with_file_writer(inbox_directory, settings_file, clock.now, file_writer.write_file)
+
+
+@pytest.fixture
+def recording_client(recording_store: InboxStore) -> FlaskClient:
+    """The app over ``recording_store``, whose every write goes through ``file_writer``."""
+    return create_app(recording_store).test_client()
