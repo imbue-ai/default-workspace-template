@@ -2139,7 +2139,7 @@ class AgentManager:
     # Every chat page's presence reports: what the OOM prioritizer reads open and visible from, and
     # who is watching a chat (a page shown and focused), which the notify path asks.
     _presence: PresenceTracker
-    # Tells the Imbue Studio app a chat was read when it becomes attended (a person's input in it). Reaches the
+    # Tells the Imbue Studio app a chat was read when it goes from unwatched to watched. Reaches the
     # app only when ``build`` was given the gateway; the default drops every call.
     _imbue_studio_notifications: ImbueStudioNotificationsClient
     # The chats whose current sign-in failure the app's feed was already told of.
@@ -3681,9 +3681,9 @@ class AgentManager:
     def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
         open or showing or carried a person's input, and marks the chat read in the Imbue Studio app when the report
-        is a person's first touch of the chat in a while (a chat merely on screen may have nobody at it)."""
+        is what made someone watch it."""
         transition = self._oom_prioritizer.record_presence(chat_id, report)
-        if transition.is_newly_attended:
+        if transition.is_newly_watched:
             self._imbue_studio_notifications.mark_chat_read(chat_id)
 
     def notify_owner_mentioned(self, mentioned_in: ChatId, title: str, message: str) -> None:

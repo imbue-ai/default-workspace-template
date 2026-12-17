@@ -37,7 +37,6 @@ import {
   startPresenceReporting,
 } from "./presence";
 import type { ChatPageEmbedApi } from "./embedApi";
-import { framingChatRoot } from "./embedApi";
 import { setCompactFromRoot } from "./compactLayout";
 import { rootPathFor } from "./root/selection";
 import { uploadFilesToComposer } from "./models/ComposerAttachments";
@@ -326,15 +325,8 @@ export function connectChatToShell(chatId: string, options: ChatShellOptions): S
     });
     window.addEventListener("focus", reportFocusChange);
     window.addEventListener("blur", reportFocusChange);
-    const onInput = (): void => {
-      reportInput();
-      // CLEANUP: drop the ``typeof`` check once the release that gave ``ChatRootEmbedApi`` ``noteTouched`` has rolled
-      // out and no chat root loaded before it is still open.
-      const root = framingChatRoot();
-      if (root !== null && typeof root.noteTouched === "function") root.noteTouched(chatId);
-    };
     for (const type of ["pointerdown", "keydown"]) {
-      window.addEventListener(type, onInput, { capture: true, passive: true });
+      window.addEventListener(type, reportInput, { capture: true, passive: true });
     }
   }
   window.addEventListener("focus", () => {

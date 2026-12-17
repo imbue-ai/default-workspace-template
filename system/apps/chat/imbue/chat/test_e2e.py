@@ -471,44 +471,6 @@ def test_a_chat_waiting_on_background_tasks_shows_the_wait_in_the_list_and_the_s
         expect(_chat(page).locator(".background-tasks-line")).to_have_count(0)
 
 
-def _run_a_turn_of_the_fixture_chat(server: RunningWorkspace, page: Page) -> None:
-    """Put the fixture chat through one turn, as its list row sees it: working, then idle again."""
-    manager = server.chat_state.agent_manager
-    agent = manager.get_agent_by_id(FIXTURE_AGENT_ID)
-    assert agent is not None
-    row = _chat_root(page).locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]')
-    for activity_state, status in ((ActivityState.THINKING, "working"), (ActivityState.IDLE, None)):
-        seed_agent_state(
-            manager, FIXTURE_AGENT_ID, name=agent.name, labels=agent.labels, activity_state=activity_state
-        )
-        manager._broadcast_chats_updated()
-        if status is not None:
-            expect(row).to_have_attribute("data-status", status, timeout=15000)
-        else:
-            expect(row).not_to_have_attribute("data-status", "working", timeout=15000)
-
-
-@pytest.mark.timeout(90, func_only=False)
-def test_a_chat_that_finishes_on_screen_with_nobody_touching_it_keeps_its_done_mark_until_a_click_in_it(
-    e2e_server: RunningWorkspace, page: Page
-) -> None:
-    """A link put the chat on screen, and nobody has clicked or typed in it: a turn that finishes there leaves the
-    list's done mark, which a click in the chat takes off. A turn the person was there for, right after a click in
-    the chat, finishes with no mark."""
-    _open_fixture_chat(page, e2e_server)
-    row = _chat_root(page).locator(f'.chat-rail-row[data-chat-id="{FIXTURE_AGENT_ID}"]')
-    expect(row).to_have_attribute("data-status", "idle", timeout=15000)
-
-    _run_a_turn_of_the_fixture_chat(e2e_server, page)
-    expect(row).to_have_attribute("data-status", "done", timeout=15000)
-
-    _chat(page).locator(".message-list").first.click()
-    expect(row).to_have_attribute("data-status", "idle", timeout=15000)
-
-    _run_a_turn_of_the_fixture_chat(e2e_server, page)
-    expect(row).to_have_attribute("data-status", "idle")
-
-
 @pytest.mark.timeout(60, func_only=False)
 def test_conversation_and_composer_render(e2e_server: RunningWorkspace, page: Page) -> None:
     """The opened chat shows both sides of its conversation and a composer whose send button lights up with the text."""

@@ -3184,14 +3184,13 @@ def _manager_with_capturing_prioritizer(writes: list[tuple[int, int]], pids: dic
 
 
 def _presence_body(
-    state: str, instance_id: str = "page-1", is_focused: bool = False, sequence: int = 1, is_input: bool = False
+    state: str, instance_id: str = "page-1", is_focused: bool = False, sequence: int = 1
 ) -> dict[str, Any]:
     return {
         "instance_id": instance_id,
         "client_id": "client-1",
         "state": state,
         "is_focused": is_focused,
-        "is_input": is_input,
         "sequence": sequence,
     }
 
@@ -3303,9 +3302,7 @@ def test_watchers_route_refuses_an_id_that_is_not_an_agent_id() -> None:
     assert client.get("/api/chats/not-an-agent/watchers").status_code == 404
 
 
-def test_a_persons_first_touch_of_a_chat_marks_it_read_in_the_app_once_and_a_watched_page_alone_never_does() -> None:
-    """A page on screen and focused may have nobody at it (a sleeping laptop's brief wakes), so only a key or pointer
-    press in a visible page marks the chat read, and only the first in a while: the presses that follow it do not."""
+def test_a_report_that_starts_someone_watching_marks_the_chat_read_in_the_app_once() -> None:
     gateway = RecordingGateway(status=200)
     with serve_app(gateway.application) as served:
         manager = AgentManager.build(
@@ -3315,7 +3312,7 @@ def test_a_persons_first_touch_of_a_chat_marks_it_read_in_the_app_once_and_a_wat
             ),
         )
         with manager._lock:
-            for agent_id in ("agent-c0ffee", "agent-beef01", "agent-cafe02"):
+            for agent_id in ("agent-c0ffee", "agent-beef01"):
                 manager._agents[agent_id] = AgentStateItem(
                     id=agent_id, name=agent_id, state="RUNNING", labels={"user_created": "true"}, work_dir=None
                 )
@@ -3328,29 +3325,18 @@ def test_a_persons_first_touch_of_a_chat_marks_it_read_in_the_app_once_and_a_wat
             )
             client.post(
                 "/api/chats/agent-c0ffee/presence",
-                json=_presence_body("visible", "page-1", is_focused=True, sequence=3, is_input=True),
+                json=_presence_body("visible", "page-1", is_focused=True, sequence=3),
             )
-            client.post(
-                "/api/chats/agent-c0ffee/presence",
-                json=_presence_body("visible", "page-1", is_focused=True, sequence=4, is_input=True),
-            )
-            client.post(
-                "/api/chats/agent-c0ffee/presence",
-                json=_presence_body("visible", "page-2", is_focused=True, is_input=True),
-            )
+            client.post("/api/chats/agent-c0ffee/presence", json=_presence_body("visible", "page-2", is_focused=True))
+            # The calls run one at a time in order, so once this second chat's lands nothing is left for the first.
             client.post("/api/chats/agent-beef01/presence", json=_presence_body("visible", "page-3", is_focused=True))
-            # The calls run one at a time in order, so once this third chat's lands nothing is left for the others.
-            client.post(
-                "/api/chats/agent-cafe02/presence",
-                json=_presence_body("visible", "page-4", is_focused=True, is_input=True),
-            )
             wait_for(lambda: len(gateway.received) >= 2, timeout=15.0, error_message="the read calls never arrived")
         finally:
             manager._imbue_studio_notifications.shutdown()
 
     assert [received.path for received in gateway.received] == [
         "/minds-api-proxy/api/v1/agents/agent-c0ffee/notifications/read",
-        "/minds-api-proxy/api/v1/agents/agent-cafe02/notifications/read",
+        "/minds-api-proxy/api/v1/agents/agent-beef01/notifications/read",
     ]
 
 
