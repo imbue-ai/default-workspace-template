@@ -127,8 +127,8 @@ The rules that follow from it:
   shell. Keep that call, and its `SHELL_MODULE_ROUTE_KEY` entry in
   `ROUTE_TABLE`. A module import is a fetch without cookies, which the
   forwarder refuses across origins.
-- **Test against a stand-in shell, never the shell's build directory.** A test
-  of those routes replaces the SDK's fetch:
+- **Test through a stand-in for the shell, never a path into its build.** A
+  test of those routes replaces the SDK's fetch:
   `monkeypatch.setattr(shell_modules, "fetch_from_shell", ...)`. A browser
   test of the real modules, such as the right-click menu, passes
   `built_shell_modules()` from `app_manifest.testing` there, which reads this
