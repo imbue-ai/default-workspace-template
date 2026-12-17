@@ -2446,11 +2446,12 @@ workspace every frontend belongs to.
 Each chat page reports its presence to `POST /api/chats/<chat-id>/presence`
 (`presence.py`; the contract is `docs/system/blueprint/desktop-interface/contracts.md`
 section 7, "Chat presence"): whether it is shown, whether its document has focus,
-and, at most every 20 seconds, that a person pressed a key or the pointer in it or
-scrolled it, or pressed one in the chat root around it while the root shows it,
-keyed by an instance id the page mints once per load, so two pages of one chat never
-overwrite each other, and numbered in the order the page sent them, so a report that
-arrives after a later one from its page is dropped. Each instance also keeps whose
+and, at most every 20 seconds (and always the first after the page is shown again),
+that a person pressed a key or the pointer in it or scrolled it, or pressed one in
+the chat root around it while the root shows it, keyed by an instance id the page
+mints once per load, so two pages of one chat never overwrite each other, and
+numbered in the order the page sent them, so a report that arrives after a later one
+from its page is dropped. Each instance also keeps whose
 page it is (the request's identity, below). A person *attends* a chat while a page
 of theirs that is shown carried their input (any of those) in the last 90 seconds.
 Being shown and focused is not attending: a sleeping laptop's brief wakes show a
