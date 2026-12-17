@@ -509,8 +509,8 @@ def quiet_hours_set_command(start_hour: int, end_hour: int) -> None:
 def finding_command(key: str, outcome: str) -> None:
     """Record what came of a problem the check found: resolved, a repair that could not be completed, or one the
     user explained or said to leave. A failed or dismissed one does not wake the chat again while the problem stays
-    as it is or eases, and a yes leaves it be; a resolved one that the next check still finds wakes it as a new
-    problem."""
+    as it is or eases, and a yes leaves it be; a dismissed one also stays quiet when it goes away and returns no
+    worse. A resolved one that the next check still finds wakes it as a new problem."""
     status = _FINDING_STATUS_BY_OUTCOME[outcome]
     now = _now()
 

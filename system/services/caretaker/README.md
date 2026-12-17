@@ -106,7 +106,7 @@ hardened again from scratch.
 A problem wakes the chat once. It wakes it again when its fingerprint changes
 (a failing routine that is now broken, a low disk that is now critical, though
 not a critical one that eased back to low), or when it went away and came
-back. A pass that failed is not started again until one of its
+back, unless the user dismissed it and it came back no worse. A pass that failed is not started again until one of its
 creations changes.
 
 When the chat is to be woken, the check writes
@@ -135,7 +135,9 @@ The agent never edits the state file. It runs:
   whether updates start in the hours too.
 - `caretaker finding <key> resolved|failed|dismissed`: what came of a problem.
   `dismissed` is one the user explained or said to leave: like a failed repair
-  it wakes the chat again only once it gets worse, and a yes leaves it be. What
+  it wakes the chat again only once it gets worse, and a yes leaves it be; its
+  record is also kept when the problem goes away, so its return no worse is
+  not new. What
   the user said is kept as a note in the workspace's memory (`data/memories/`),
   which every run reads before it raises a problem, and not in the state.
 - `caretaker in-turn <name>`: prints `IN_TURN` while that agent has a turn in

@@ -16,9 +16,9 @@ Read `data/memories/MEMORY.md`, and open each note whose line is about one of
 the briefing's `problems` or `known_problems`: the same app, routine or
 service, or the disk. A note says what the user told you and when.
 
-- **It stands as the note says, or has eased:** leave it out of your message.
-  Record it `dismissed`, as the next section says, when the briefing lists it
-  under `problems`: the check found it again after it went away for a while.
+- **It stands as the note says, or has eased:** leave it out of your message,
+  and record it `dismissed` as the next section says, so the check stays quiet
+  about it too.
 - **It is worse than when they told you** (less room left than the note says,
   a routine that now never runs at all): raise it, and say what they told you
   and what has changed since ("You told me this disk is shared with your

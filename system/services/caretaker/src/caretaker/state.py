@@ -143,7 +143,9 @@ class CaretakerState(FrozenModel):
     )
     introduced_at: datetime | None = Field(default=None, description="When the Caretaker introduced itself")
     asked_at: datetime | None = Field(default=None, description="When the user was last asked for their answer")
-    findings: tuple[FindingRecord, ...] = Field(default=(), description="The problems still there, by key")
+    findings: tuple[FindingRecord, ...] = Field(
+        default=(), description="The problems still there, and those the user dismissed even while gone, by key"
+    )
     passes: tuple[PassRecord, ...] = Field(default=(), description="The passes started and not finished")
     markers_backfilled_at: datetime | None = Field(
         default=None,
