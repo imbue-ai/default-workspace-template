@@ -575,13 +575,33 @@ def test_a_notification_neither_the_app_nor_the_inbox_took_is_not_taken() -> Non
     assert not unconfigured.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
 
 
-def test_a_notification_the_inbox_took_counts_with_the_desktop_down_or_unconfigured() -> None:
+def test_a_notification_the_inbox_took_counts_with_the_desktop_down_or_unconfigured(
+    loguru_records: list[str],
+) -> None:
     accepted = RecordingOutboxClient(InboxOutcome.ACCEPTED)
     unreachable = GatewayResourceNotifier(environ=_gateway_environ("http://127.0.0.1:9"), outbox=accepted)
     assert unreachable.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+    (warning,) = [record for record in loguru_records if record.startswith("WARNING")]
+    assert warning.startswith("WARNING Could not send a resource notification to Imbue Studio (")
+    assert warning.endswith("; the inbox took it")
     assert GatewayResourceNotifier(environ={}, outbox=accepted).notify(
         "Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID
     )
+
+
+def test_a_notification_the_app_refused_and_the_inbox_took_counts_with_a_warning_naming_the_refusal(
+    loguru_records: list[str],
+) -> None:
+    # Breaks: a desktop refusing every resource warning goes unlogged while the inbox takes them.
+    received: list[dict[str, Any]] = []
+    with serve_app(message_handling_app(received, _NOTIFICATIONS_PATH, 403)) as served:
+        notifier = GatewayResourceNotifier(
+            environ=_gateway_environ(served.http_url), outbox=RecordingOutboxClient(InboxOutcome.ACCEPTED)
+        )
+        assert notifier.notify("Disk space is low", "x", GaugeResource.DISK, _NOTIFICATION_ID)
+    assert [record for record in loguru_records if record.startswith("WARNING")] == [
+        "WARNING Imbue Studio refused a resource notification: HTTP 403; the inbox took it"
+    ]
 
 
 def test_a_warning_only_the_inbox_took_is_recorded_as_notified_and_not_sent_again(tmp_path: Path) -> None:

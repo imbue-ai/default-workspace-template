@@ -15,7 +15,9 @@ from notification_sender.outbox_client import (
     OutboxRoute,
 )
 from notification_sender.sender import (
+    DesktopAnswer,
     DesktopRoute,
+    HttpClient,
     InvalidNotificationError,
     NaiveTimeError,
     Notification,
@@ -332,7 +334,10 @@ def test_a_send_both_take_posts_to_the_agents_route_with_the_password() -> None:
         http=http,
     )
 
-    assert result == SendResult(is_desktop_accepted=True, inbox=InboxOutcome.ACCEPTED)
+    assert result == SendResult(
+        desktop=DesktopAnswer(status=200, detail="{}"), inbox=InboxOutcome.ACCEPTED
+    )
+    assert result.is_desktop_accepted is True
     assert result.is_sent is True
     assert len(http.posts) == 1
     post = http.posts[0]
@@ -396,8 +401,104 @@ def test_a_send_counts_as_sent_when_the_desktop_or_the_inbox_took_it(
         http=RecordingHttpClient(post_answer=desktop_answer),
     )
 
-    assert result == SendResult(is_desktop_accepted=is_desktop_accepted, inbox=inbox)
+    assert result.inbox is inbox
+    assert result.is_desktop_accepted is is_desktop_accepted
     assert result.is_sent is is_sent
+
+
+def test_a_send_keeps_the_status_and_text_of_a_desktop_refusal() -> None:
+    # Breaks: a desktop refusing every notification leaves no trace once the inbox takes the copy.
+    result = send_notification(
+        _message(),
+        desktop=_DESKTOP,
+        outbox=RecordingOutboxClient(InboxOutcome.ACCEPTED),
+        http=RecordingHttpClient(post_answer=(403, '{"detail": "forbidden"}\n')),
+    )
+
+    assert result.desktop == DesktopAnswer(status=403, detail='{"detail": "forbidden"}')
+
+
+def test_a_send_keeps_why_the_desktop_could_not_be_reached() -> None:
+    result = send_notification(
+        _message(),
+        desktop=_DESKTOP,
+        outbox=RecordingOutboxClient(InboxOutcome.QUEUED),
+        http=RecordingHttpClient(
+            post_answer=(None, "<urlopen error [Errno 61] Connection refused>")
+        ),
+    )
+
+    assert result.desktop == DesktopAnswer(
+        status=None, detail="<urlopen error [Errno 61] Connection refused>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("password", "permissions_override", "secret"),
+    [
+        pytest.param("secret-pw-123\n", None, "secret-pw-123", id="password"),
+        pytest.param("pw", "jwt.secret\ntoken", "jwt.secret", id="override"),
+    ],
+)
+def test_a_gateway_secret_http_cannot_send_never_reaches_the_desktop_answer(
+    password: str, permissions_override: str | None, secret: str
+) -> None:
+    # Breaks: a password read with its trailing newline lands in the callers' warning logs, as http.client's
+    # "Invalid header value b'...'" names it. The real client refuses the header before it connects anywhere.
+    desktop = DesktopRoute(
+        gateway_url="http://127.0.0.1:9/",
+        password=password,
+        permissions_override=permissions_override,
+        agent_id="agent-self",
+    )
+
+    result = send_notification(
+        _message(),
+        desktop=desktop,
+        outbox=RecordingOutboxClient(InboxOutcome.ACCEPTED),
+        http=HttpClient(),
+    )
+
+    assert result.desktop is not None
+    assert result.desktop.status is None
+    assert secret not in result.desktop.detail
+    assert result.desktop.detail != ""
+
+
+def test_a_gateway_address_no_request_can_be_built_for_is_unreachable_rather_than_raised() -> (
+    None
+):
+    # Breaks: a malformed LATCHKEY_GATEWAY crashes the notify skill, a routine run or the gauge.
+    desktop = DesktopRoute(
+        gateway_url="gateway.invalid",
+        password="pw",
+        permissions_override=None,
+        agent_id="agent-self",
+    )
+
+    result = send_notification(
+        _message(),
+        desktop=desktop,
+        outbox=RecordingOutboxClient(InboxOutcome.ACCEPTED),
+        http=HttpClient(),
+    )
+
+    assert result.desktop == DesktopAnswer(
+        status=None,
+        detail="the request could not be sent (a header or the URL is malformed)",
+    )
+
+
+def test_a_long_desktop_answer_is_cut_to_its_first_200_characters() -> None:
+    # Breaks: a desktop's HTML error page fills the caller's log line.
+    result = send_notification(
+        _message(),
+        desktop=_DESKTOP,
+        outbox=RecordingOutboxClient(InboxOutcome.ACCEPTED),
+        http=RecordingHttpClient(post_answer=(500, "a" * 200 + "b" * 100)),
+    )
+
+    assert result.desktop == DesktopAnswer(status=500, detail="a" * 200)
 
 
 def test_a_send_without_a_desktop_route_posts_nothing_and_the_inbox_decides() -> None:
@@ -411,7 +512,8 @@ def test_a_send_without_a_desktop_route_posts_nothing_and_the_inbox_decides() ->
     )
 
     assert http.posts == []
-    assert result == SendResult(is_desktop_accepted=False, inbox=InboxOutcome.ACCEPTED)
+    assert result == SendResult(desktop=None, inbox=InboxOutcome.ACCEPTED)
+    assert result.is_desktop_accepted is False
     assert result.is_sent is True
 
 
@@ -533,12 +635,13 @@ def test_no_settled_requests_send_nothing() -> None:
 
 
 def test_settled_requests_are_reported_together_with_the_time_of_the_report() -> None:
-    outbox = RecordingOutboxClient()
+    outbox = RecordingOutboxClient(InboxOutcome.QUEUED)
 
     before = datetime.now(UTC)
-    report_permission_requests_settled(["r1", "r2"], outbox=outbox)
+    outcome = report_permission_requests_settled(["r1", "r2"], outbox=outbox)
     after = datetime.now(UTC)
 
+    assert outcome is InboxOutcome.QUEUED
     assert len(outbox.deliveries) == 1
     delivery = outbox.deliveries[0]
     assert delivery.route is OutboxRoute.SETTLED
@@ -575,8 +678,11 @@ def test_settled_ids_that_all_break_the_rule_send_nothing(
     outbox = RecordingOutboxClient()
 
     with caplog.at_level(logging.WARNING, logger="notification_sender"):
-        report_permission_requests_settled(["../approve/req-7", "a/b"], outbox=outbox)
+        outcome = report_permission_requests_settled(
+            ["../approve/req-7", "a/b"], outbox=outbox
+        )
 
+    assert outcome is None
     assert outbox.deliveries == ()
     assert [record.levelno for record in caplog.records] == [
         logging.WARNING,
@@ -610,6 +716,24 @@ def test_a_chat_read_marks_the_desktop_read_and_tells_the_inbox_when_it_was_look
             route=OutboxRoute.CHAT_READS,
             body={"chat_id": "agent-chat", "looked_at": "2026-12-16T13:00:00+00:00"},
         ),
+    )
+
+
+def test_a_chat_read_says_what_the_desktop_answered_and_what_became_of_the_inbox_copy() -> (
+    None
+):
+    # Breaks: a desktop without the read route, or one refusing it, leaves the chat unread with no trace.
+    result = report_chat_read(
+        "agent-chat",
+        _LOOKED_AT,
+        desktop=_DESKTOP,
+        outbox=RecordingOutboxClient(InboxOutcome.QUEUED),
+        http=RecordingHttpClient(post_answer=(404, '{"detail": "Not Found"}')),
+    )
+
+    assert result == SendResult(
+        desktop=DesktopAnswer(status=404, detail='{"detail": "Not Found"}'),
+        inbox=InboxOutcome.QUEUED,
     )
 
 

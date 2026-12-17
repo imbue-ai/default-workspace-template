@@ -40,8 +40,13 @@ are best-effort and only logged.
 - `send_notification(notification, desktop=..., outbox=..., http=...)` posts the notification to
   the desktop's per-agent notifications route through the gateway's `minds-api-proxy` and, on
   a second thread at the same time, hands its inbox copy to the outbox. Its `SendResult` counts
-  it sent (`is_sent`) when the desktop answered 200 or the outbox says the connector took it
-  (`InboxOutcome.ACCEPTED`); a copy only queued for later does not count.
+  it sent (`is_sent`) when the desktop answered 200 (`is_desktop_accepted`) or the outbox says
+  the connector took it (`InboxOutcome.ACCEPTED`); a copy only queued for later does not count.
+  It keeps what each side answered: `desktop` is a `DesktopAnswer` (the HTTP status, or None when
+  the desktop could not be reached, and the first 200 characters of its answer or the reason it
+  could not be reached), or None with no route to the desktop, and `inbox` is the copy's
+  outcome. The library logs neither; each caller logs a desktop that refused or could not be
+  reached, even when the inbox took the copy.
 - `DesktopRoute.from_environ(environ, agent_id)` reads the gateway's address, password and
   permissions override from the environment mngr injects; it is None without the address, the
   password or an agent to send as, and then only the inbox is told.
@@ -49,8 +54,9 @@ are best-effort and only logged.
   inbox only, under the request's own id; the desktop has it from the gateway already. A
   request id that breaks the id rule gets no inbox entry, with a warning on stderr.
 - `report_chat_read(chat_id, looked_at, ...)` tells the desktop that the chat was read and the
-  inbox when it was looked at; `report_permission_requests_settled(ids, outbox=...)` tells the
-  inbox which requests were settled, and sends nothing for none. An id that breaks the id rule
+  inbox when it was looked at, and answers a `SendResult`;
+  `report_permission_requests_settled(ids, outbox=...)` tells the inbox which requests were
+  settled and answers its `InboxOutcome`, and sends nothing, answering None, for none. An id that breaks the id rule
   is dropped from the report with a warning, since the service would refuse the whole batch
   for it.
 

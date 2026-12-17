@@ -135,6 +135,16 @@ class ImbueStudioNotificationsClient(MutableModel):
         result = send_notification(
             notification, desktop=self._desktop_route_of(chat_id, self.gateway), outbox=self.outbox, http=self._http
         )
+        if result.desktop is not None and not result.desktop.is_accepted:
+            if result.desktop.status is None:
+                logger.debug("Could not reach the Imbue Studio app when {}: {}", purpose, result.desktop.detail)
+            else:
+                logger.warning(
+                    "The Imbue Studio app answered {} when {}: {}",
+                    result.desktop.status,
+                    purpose,
+                    result.desktop.detail,
+                )
         if not result.is_desktop_accepted and result.inbox is InboxOutcome.NOT_SENT:
             logger.warning("Neither the Imbue Studio app nor the inbox took it when {}", purpose)
         else:
@@ -146,14 +156,34 @@ class ImbueStudioNotificationsClient(MutableModel):
         if self.gateway is None:
             logger.debug("Not marking chat {} read: no latchkey gateway", chat_id)
             return
-        report_chat_read(
+        result = report_chat_read(
             str(chat_id),
             looked_at,
             desktop=self._desktop_route_of(chat_id, self.gateway),
             outbox=self.outbox,
             http=self._http,
         )
-        logger.debug("Reported chat {} read to the Imbue Studio app and the inbox", chat_id)
+        if result.desktop is not None:
+            match result.desktop.status:
+                case 200:
+                    logger.debug("Marked chat {} read in the Imbue Studio app", chat_id)
+                case 404:
+                    logger.debug("The Imbue Studio app has no read route; chat {} stays unread there", chat_id)
+                case None:
+                    logger.debug(
+                        "Could not reach the Imbue Studio app to mark chat {} read: {}", chat_id, result.desktop.detail
+                    )
+                case status:
+                    logger.warning(
+                        "The Imbue Studio app answered {} to marking chat {} read: {}",
+                        status,
+                        chat_id,
+                        result.desktop.detail,
+                    )
+        if result.inbox is InboxOutcome.NOT_SENT:
+            logger.debug("Chat {}'s read was not reported to the inbox", chat_id)
+        else:
+            logger.debug("Reported chat {} read to the inbox ({})", chat_id, result.inbox.value)
 
     def _file_permission_requests(self, chat_id: ChatId, request_ids: tuple[str, ...]) -> None:
         if self.gateway is None:

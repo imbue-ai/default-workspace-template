@@ -667,8 +667,20 @@ class GatewayResourceNotifier(ResourceNotifierInterface):
             outbox=self.outbox if self.outbox is not None else SocketOutboxClient(DEFAULT_SOCKET_PATH, Path.cwd()),
             http=HttpClient(),
         )
-        if not result.is_sent:
-            logger.warning("Neither Imbue Studio nor the inbox took a resource notification (inbox: {})", result.inbox)
+        answer = result.desktop
+        if answer is None or answer.is_accepted:
+            if not result.is_sent:
+                logger.warning(
+                    "Neither Imbue Studio nor the inbox took a resource notification (inbox: {})", result.inbox
+                )
+        else:
+            what_studio_did = (
+                f"Could not send a resource notification to Imbue Studio ({answer.detail})"
+                if answer.status is None
+                else f"Imbue Studio refused a resource notification: HTTP {answer.status}"
+            )
+            what_became_of_it = "the inbox took it" if result.is_sent else f"the inbox did not (inbox: {result.inbox})"
+            logger.warning("{}; {}", what_studio_did, what_became_of_it)
         return result.is_sent
 
 

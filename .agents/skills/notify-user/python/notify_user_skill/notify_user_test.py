@@ -109,13 +109,23 @@ def test_main_reports_a_notification_the_desktop_and_the_inbox_took(
     assert capsys.readouterr().err == "notify-user: notification sent.\n"
 
 
-def test_main_reports_success_when_only_the_inbox_took_it_because_the_desktop_refused(
-    environ: dict[str, str],
+def test_main_reports_success_when_only_the_inbox_took_it_and_names_the_apps_refusal(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    http = _http(app=(502, "bad gateway"))
+    # Breaks: an app refusing every notification goes unnoticed while the inbox takes them.
+    http = _http(app=(403, '{"detail": "forbidden"}'))
     outbox = RecordingOutboxClient(InboxOutcome.ACCEPTED)
 
-    assert notify_user.main(["Done."], http=http, outbox=outbox, environ=environ) == 0
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 0
+    lines = capsys.readouterr().err.splitlines()
+    assert [line for line in lines if "403" in line] == lines[:1]
+    assert 'the Imbue Studio app answered 403 ({"detail": "forbidden"})' in lines[0]
+    # Breaks: the agent tells the user about a refusal that cost them nothing.
+    assert lines[0].endswith(notify_user._DO_NOT_MENTION_SENT)
+    assert notify_user._DO_NOT_MENTION not in lines[0]
+    assert lines[1:] == ["notify-user: notification sent."]
 
 
 def test_main_reports_success_when_only_the_desktop_took_it(
@@ -138,6 +148,41 @@ def test_main_fails_when_the_desktop_is_unreachable_and_the_inbox_only_queued_it
     assert exit_code == 1
     stderr = capsys.readouterr().err
     assert "notification sent" not in stderr
+    assert "the Imbue Studio app was unreachable (connection refused)" in stderr
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_main_fails_naming_what_the_app_answered_when_the_inbox_only_queued_it(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Breaks: a gateway refusing the agent cannot be told apart from an app that is down.
+    answer = '{"detail": "upstream failed"}' + "x" * 250
+    http = _http(app=(502, answer))
+    outbox = RecordingOutboxClient(InboxOutcome.QUEUED)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert f"the Imbue Studio app answered 502 ({answer[:200]})" in stderr
+    assert "the notification inbox only queued it" in stderr
+    assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
+
+
+def test_main_fails_naming_the_apps_refusal_when_the_app_refused_and_the_inbox_sent_nothing(
+    environ: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Breaks: a gateway refusing the agent is reported as "both unavailable", as if the env were missing.
+    http = _http(app=(403, '{"detail": "forbidden"}'))
+    outbox = RecordingOutboxClient(InboxOutcome.NOT_SENT)
+
+    exit_code = notify_user.main(["Done."], http=http, outbox=outbox, environ=environ)
+
+    assert exit_code == 1
+    stderr = capsys.readouterr().err
+    assert 'the Imbue Studio app answered 403 ({"detail": "forbidden"})' in stderr
+    assert "the notification inbox was unavailable" in stderr
+    assert "both unavailable" not in stderr
     assert _last_line(stderr).endswith(notify_user._DO_NOT_MENTION)
 
 

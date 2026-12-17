@@ -1,5 +1,6 @@
 """What the chat app tells the Imbue Studio app and the account's inbox: chat reads, mentions, sign-in notices,
-filed and settled permission requests; their shape and headers, and that every failure is dropped quietly."""
+filed and settled permission requests; their shape and headers, and that every failure is dropped and logged at the
+level it calls for."""
 
 import logging
 import re
@@ -11,6 +12,7 @@ from datetime import timezone
 
 import pytest
 from latchkey_access.gateway import GatewayAccess
+from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OutboxRoute
 from notification_sender.testing import RecordedDelivery
 from notification_sender.testing import RecordingOutboxClient
@@ -105,6 +107,26 @@ def test_mark_chat_read_tells_the_inbox_the_chat_and_when_it_was_looked_at() -> 
     )
 
 
+def test_a_chat_read_both_sides_took_is_logged_at_debug_as_marked_and_reported(loguru_records: list[str]) -> None:
+    # Breaks: every look at a chat warns that the app "answered 200", flooding the chat app's log.
+    with _served_client(200, {"agent-chat1": "agent-chat1"}) as (_gateway, _outbox, client):
+        client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS)
+
+    assert [record for record in loguru_records if record.startswith("WARNING")] == []
+    assert "DEBUG Marked chat agent-chat1 read in the Imbue Studio app" in loguru_records
+    assert "DEBUG Reported chat agent-chat1 read to the inbox (accepted)" in loguru_records
+
+
+def test_a_chat_read_the_inbox_was_not_sent_is_never_logged_as_reported(loguru_records: list[str]) -> None:
+    # Breaks: the log claims the inbox was told of a read it never got.
+    with _served_client(200, {"agent-chat1": "agent-chat1"}) as (_gateway, outbox, client):
+        outbox.outcome = InboxOutcome.NOT_SENT
+        client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS)
+
+    assert not any("Reported chat agent-chat1 read" in record for record in loguru_records)
+    assert "DEBUG Chat agent-chat1's read was not reported to the inbox" in loguru_records
+
+
 def test_mark_chat_read_sends_no_override_header_to_a_vps_gateway() -> None:
     with _served_client(200, {"agent-chat1": "agent-chat1"}) as (gateway, _outbox, client):
         client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS)
@@ -113,20 +135,42 @@ def test_mark_chat_read_sends_no_override_header_to_a_vps_gateway() -> None:
     assert "X-Latchkey-Gateway-Permissions-Override" not in received.headers
 
 
-def test_an_app_without_the_read_route_is_ignored() -> None:
+def test_an_app_without_the_read_route_is_ignored_at_debug(loguru_records: list[str]) -> None:
+    # Breaks: every chat read on an older desktop raises a warning, or claims the chat was marked read.
     with _served_client(404, {"agent-chat1": "agent-chat1"}) as (gateway, _outbox, client):
         assert client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS) is None
     assert len(gateway.received) == 1
+    assert [record for record in loguru_records if record.startswith("WARNING")] == []
+    assert any(record.startswith("DEBUG") and "no read route" in record for record in loguru_records)
+    assert not any("Marked chat agent-chat1 read" in record for record in loguru_records)
 
 
-def test_an_unreachable_gateway_is_ignored_and_the_inbox_is_still_told() -> None:
+def test_an_app_refusing_a_chat_read_is_a_warning_naming_its_answer(loguru_records: list[str]) -> None:
+    # Breaks: a desktop refusing reads leaves the chat's notifications unread with no trace.
+    with _served_client(500, {"agent-chat1": "agent-chat1"}) as (_gateway, _outbox, client):
+        client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS)
+    # RecordingGateway answers every request with {"ok": true}.
+    assert [record for record in loguru_records if record.startswith("WARNING")] == [
+        'WARNING The Imbue Studio app answered 500 to marking chat agent-chat1 read: {"ok": true}'
+    ]
+    assert not any("Marked chat agent-chat1 read" in record for record in loguru_records)
+
+
+def test_an_unreachable_gateway_is_ignored_at_debug_and_the_inbox_is_still_told(loguru_records: list[str]) -> None:
     outbox = RecordingOutboxClient()
     client = _client(f"http://127.0.0.1:{find_free_port()}", None, {"agent-chat1": "agent-chat1"}, outbox)
     try:
         assert client.mark_chat_read(ChatId("agent-chat1"), _LOOKED_AT).result(timeout=_FUTURE_TIMEOUT_SECONDS) is None
+        client.notify_mention(ChatId("agent-chat1"), "title", "message").result(timeout=_FUTURE_TIMEOUT_SECONDS)
     finally:
         client.shutdown()
-    assert [delivery.route for delivery in outbox.deliveries] == [OutboxRoute.CHAT_READS]
+    assert [delivery.route for delivery in outbox.deliveries] == [OutboxRoute.CHAT_READS, OutboxRoute.NOTIFICATIONS]
+    # Not a warning, as before the shared sender: a desktop that is away is no fault.
+    assert [record for record in loguru_records if record.startswith("WARNING")] == []
+    unreachable = [
+        record for record in loguru_records if record.startswith("DEBUG Could not reach the Imbue Studio app")
+    ]
+    assert len(unreachable) == 2
 
 
 def test_notify_mention_posts_the_title_the_message_a_focus_destination_and_an_id_as_the_chats_own_agent() -> None:
@@ -146,6 +190,20 @@ def test_notify_mention_posts_the_title_the_message_a_focus_destination_and_an_i
         "destination": {"type": "minds:focus-chat", "chatId": "agent-lounge"},
     }
     assert received.headers["X-Latchkey-Gateway-Password"] == "gateway-password-7731"
+
+
+def test_an_app_refusing_a_mention_is_a_warning_naming_its_answer_though_the_inbox_took_it(
+    loguru_records: list[str],
+) -> None:
+    # Breaks: a desktop refusing every notification goes unlogged while the inbox takes the copies.
+    with _served_client(403, {"agent-lounge": "agent-lounge"}) as (_gateway, outbox, client):
+        client.notify_mention(ChatId("agent-lounge"), "Bob mentioned you in Lounge", "@Josh look").result(
+            timeout=_FUTURE_TIMEOUT_SECONDS
+        )
+    assert outbox.outcome is InboxOutcome.ACCEPTED
+    assert [record for record in loguru_records if record.startswith("WARNING")] == [
+        'WARNING The Imbue Studio app answered 403 when notifying the owner of a mention in agent-lounge: {"ok": true}'
+    ]
 
 
 def test_notify_mention_adds_an_unwatched_agent_message_to_the_inbox_under_the_desktops_id() -> None:

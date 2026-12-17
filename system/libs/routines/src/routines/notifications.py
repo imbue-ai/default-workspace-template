@@ -51,10 +51,20 @@ def post_agent_notification(
         outbox=outbox if outbox is not None else SocketOutboxClient(DEFAULT_SOCKET_PATH, Path.cwd()),
         http=HttpClient(),
     )
-    if not result.is_sent:
-        logger.warning(
-            "Skipped a notification: neither the Imbue Studio app nor the inbox took it (inbox: {})", result.inbox
+    answer = result.desktop
+    if answer is None or answer.is_accepted:
+        if not result.is_sent:
+            logger.warning(
+                "Skipped a notification: neither the Imbue Studio app nor the inbox took it (inbox: {})", result.inbox
+            )
+    else:
+        what_the_app_did = (
+            f"could not be reached for a notification ({answer.detail})"
+            if answer.status is None
+            else f"answered {answer.status} to a notification"
         )
+        what_became_of_it = "the inbox took it" if result.is_sent else f"it was skipped (inbox: {result.inbox})"
+        logger.warning("The Imbue Studio app {}; {}", what_the_app_did, what_became_of_it)
     return result.is_sent
 
 

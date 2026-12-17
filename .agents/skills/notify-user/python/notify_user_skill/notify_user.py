@@ -87,6 +87,7 @@ from notification_sender.outbox_client import (
 from notification_sender.sender import (
     ENV_GATEWAY,
     ENV_GATEWAY_PASSWORD,
+    DesktopAnswer,
     DesktopRoute,
     HttpClient,
     SendResult,
@@ -105,6 +106,8 @@ _CHAT_APP_TIMEOUT_SECONDS = 2.0
 # Ends every delivery failure: agents otherwise tell the user that the app was
 # unavailable, which is noise to them.
 _DO_NOT_MENTION = "This is not something the user needs to hear about: do not mention it in your reply, and do not retry."
+# Ends a warning about the app on a send the inbox took, for the same reason.
+_DO_NOT_MENTION_SENT = "The notification went out; this is not something the user needs to hear about: do not mention it in your reply."
 
 # This module sits five directories below the repo root
 # (.agents/skills/notify-user/python/notify_user_skill/).
@@ -179,19 +182,31 @@ def watchers_of_chat(http: HttpClient, environ: dict[str, str]) -> list[str]:
     return watched_by
 
 
-def _report_not_sent(result: SendResult, desktop: DesktopRoute | None) -> None:
+def _what_the_app_answered(answer: DesktopAnswer) -> str:
+    if answer.status is None:
+        return f"the Imbue Studio app was unreachable ({answer.detail})"
+    return f"the Imbue Studio app answered {answer.status} ({answer.detail})"
+
+
+def _report_not_sent(result: SendResult) -> None:
     """Say on stderr why neither the app nor the inbox took the notification."""
-    if result.inbox is InboxOutcome.QUEUED:
-        what = "the Imbue Studio app did not accept the notification and the notification inbox only queued it"
+    unset_env = f"{ENV_GATEWAY}, {ENV_GATEWAY_PASSWORD} and {ENV_AGENT_ID} must all be set to reach the app"
+    if result.desktop is None and result.inbox is InboxOutcome.NOT_SENT:
+        what = f"the Imbue Studio app and the notification inbox were both unavailable ({unset_env})"
     else:
-        what = "the Imbue Studio app and the notification inbox were both unavailable"
-    detail = (
-        ""
-        if desktop is not None
-        else f" ({ENV_GATEWAY}, {ENV_GATEWAY_PASSWORD} and {ENV_AGENT_ID} must all be set to reach the app)"
-    )
+        app = (
+            f"the Imbue Studio app was not reached ({unset_env})"
+            if result.desktop is None
+            else _what_the_app_answered(result.desktop)
+        )
+        inbox = (
+            "the notification inbox only queued it"
+            if result.inbox is InboxOutcome.QUEUED
+            else "the notification inbox was unavailable"
+        )
+        what = f"{app} and {inbox}"
     sys.stderr.write(
-        f"notify-user: {what}{detail}; no delivery was confirmed. {_DO_NOT_MENTION}\n"
+        f"notify-user: {what}; no delivery was confirmed. {_DO_NOT_MENTION}\n"
     )
 
 
@@ -228,8 +243,14 @@ def notify(
         outbox=outbox,
         http=http,
     )
-    if not result.is_sent:
-        _report_not_sent(result, desktop)
+    if result.is_sent:
+        if result.desktop is not None and not result.desktop.is_accepted:
+            sys.stderr.write(
+                f"notify-user: {_what_the_app_answered(result.desktop)}; the inbox took the notification. "
+                f"{_DO_NOT_MENTION_SENT}\n"
+            )
+    else:
+        _report_not_sent(result)
     return result.is_sent
 
 

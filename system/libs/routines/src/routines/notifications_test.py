@@ -1,3 +1,7 @@
+from collections.abc import Generator
+from contextlib import contextmanager
+
+from loguru import logger
 from notification_sender.outbox_client import InboxOutcome
 from notification_sender.outbox_client import OutboxRoute
 from notification_sender.testing import RecordingOutboxClient
@@ -63,21 +67,43 @@ def test_the_inbox_gets_the_same_notification_as_an_agent_message_with_no_chat(h
     assert delivery.body["is_watched"] is False
 
 
-def test_an_unreachable_or_refusing_app_still_counts_as_sent_when_the_inbox_took_it(
+@contextmanager
+def _captured_warnings() -> Generator[list[str], None, None]:
+    """The messages of the warnings loguru logs in the block."""
+    messages: list[str] = []
+    handler_id = logger.add(lambda message: messages.append(message.record["message"]), level="WARNING")
+    try:
+        yield messages
+    finally:
+        logger.remove(handler_id)
+
+
+def test_an_unreachable_or_refusing_app_still_counts_as_sent_when_the_inbox_took_it_with_a_warning_naming_why(
     http_server: FakeHttpServer,
 ) -> None:
+    # Breaks: a desktop refusing every notification goes unlogged while the inbox takes them.
     http_server.answer("POST", _PATH, (403, {}))
     outbox = RecordingOutboxClient(InboxOutcome.ACCEPTED)
-    assert GatewayNotifier(environ=_environ(http_server), outbox=outbox).notify(DIGEST, "Digest", "x")
+    with _captured_warnings() as refused_warnings:
+        assert GatewayNotifier(environ=_environ(http_server), outbox=outbox).notify(DIGEST, "Digest", "x")
+    assert refused_warnings == ["The Imbue Studio app answered 403 to a notification; the inbox took it"]
     unreachable = {**_environ(http_server), "LATCHKEY_GATEWAY": "http://127.0.0.1:9"}
-    assert GatewayNotifier(environ=unreachable, outbox=outbox).notify(DIGEST, "Digest", "x")
+    with _captured_warnings() as unreachable_warnings:
+        assert GatewayNotifier(environ=unreachable, outbox=outbox).notify(DIGEST, "Digest", "x")
+    (warning,) = unreachable_warnings
+    assert warning.startswith("The Imbue Studio app could not be reached for a notification (")
+    assert warning.endswith("); the inbox took it")
 
 
 def test_a_notification_neither_the_app_nor_the_inbox_took_is_not_sent(http_server: FakeHttpServer) -> None:
     http_server.answer("POST", _PATH, (403, {}))
     for outcome in (InboxOutcome.QUEUED, InboxOutcome.NOT_SENT):
         outbox = RecordingOutboxClient(outcome)
-        assert not GatewayNotifier(environ=_environ(http_server), outbox=outbox).notify(DIGEST, "Digest", "x")
+        with _captured_warnings() as warnings:
+            assert not GatewayNotifier(environ=_environ(http_server), outbox=outbox).notify(DIGEST, "Digest", "x")
+        assert warnings == [
+            f"The Imbue Studio app answered 403 to a notification; it was skipped (inbox: {outcome.value})"
+        ]
         unreachable = {**_environ(http_server), "LATCHKEY_GATEWAY": "http://127.0.0.1:9"}
         assert not GatewayNotifier(environ=unreachable, outbox=outbox).notify(DIGEST, "Digest", "x")
 

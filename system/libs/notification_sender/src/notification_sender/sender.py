@@ -42,6 +42,12 @@ _PERMISSIONS_OVERRIDE_HEADER: Final = "X-Latchkey-Gateway-Permissions-Override"
 
 # One round trip to the desktop app; a wedged app must not stall the sender.
 _DESKTOP_TIMEOUT_SECONDS: Final = 10.0
+# How much of the desktop's answer a caller's log line carries.
+_DESKTOP_DETAIL_LENGTH: Final = 200
+# Why a request that never left was not sent, in words that name none of its values.
+_UNSENDABLE_REQUEST_REASON: Final = (
+    "the request could not be sent (a header or the URL is malformed)"
+)
 
 # With no handler configured (the notify skill's bare python3), a warning goes to stderr.
 _logger = logging.getLogger(__name__)
@@ -54,19 +60,23 @@ class HttpClient:
         self, url: str, payload: dict, headers: dict, timeout: float
     ) -> tuple[int | None, str]:
         """POST a JSON body; return ``(status, response text)``, status ``None`` if unreachable, too slow, or
-        garbled."""
+        garbled, or if the request could not be sent at all, with a reason that never names a header's value."""
         body = json.dumps(payload).encode("utf-8")
-        request = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
+            request = urllib.request.Request(
+                url, data=body, headers=headers, method="POST"
+            )
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return int(response.status), response.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             return int(exc.code), exc.read().decode("utf-8", "replace")
+        except ValueError:
+            # http.client's text quotes the offending header value, which may be the gateway's password.
+            return None, _UNSENDABLE_REQUEST_REASON
         except (
             urllib.error.URLError,
             OSError,
             http.client.HTTPException,
-            ValueError,
         ) as exc:
             return None, str(exc)
 
@@ -190,9 +200,30 @@ class DesktopRoute(NamedTuple):
         return headers
 
 
+class DesktopAnswer(NamedTuple):
+    """What the desktop answered a post: its HTTP status, or None when it could not be reached, and its answer's
+    text or the reason it could not be reached, cut to fit a log line. A post that could not be sent at all gets a
+    fixed reason, so it never holds the post's headers: never the gateway's password or the permissions override.
+    ``detail`` may echo what the desktop returned, which for a body it refused can include part of that body."""
+
+    status: int | None
+    detail: str
+
+    @property
+    def is_accepted(self) -> bool:
+        return self.status == 200
+
+
 class SendResult(NamedTuple):
-    is_desktop_accepted: bool
+    """What became of a send on each side: the desktop's answer (None when there was no route to it) and the inbox
+    copy's outcome. The callers log a desktop that refused or could not be reached; this library does not."""
+
+    desktop: DesktopAnswer | None
     inbox: InboxOutcome
+
+    @property
+    def is_desktop_accepted(self) -> bool:
+        return self.desktop is not None and self.desktop.is_accepted
 
     @property
     def is_sent(self) -> bool:
@@ -238,14 +269,14 @@ def new_agent_message(
 
 def _post_to_desktop(
     http: HttpClient, desktop: DesktopRoute, path: str, payload: dict[str, object]
-) -> bool:
-    status, _ = http.post_json(
+) -> DesktopAnswer:
+    status, text = http.post_json(
         desktop.agent_url(path),
         payload,
         desktop.headers(),
         timeout=_DESKTOP_TIMEOUT_SECONDS,
     )
-    return status == 200
+    return DesktopAnswer(status=status, detail=text.strip()[:_DESKTOP_DETAIL_LENGTH])
 
 
 def _deliver_beside_desktop_post(
@@ -257,17 +288,19 @@ def _deliver_beside_desktop_post(
     desktop: DesktopRoute | None,
     desktop_path: str,
     desktop_payload: dict[str, object],
-) -> tuple[bool, InboxOutcome]:
+) -> SendResult:
     """Hand ``body`` to the outbox on a second thread while posting to the desktop on this one, so the wait is the
     longer of the two rather than their sum."""
     with ThreadPoolExecutor(
         max_workers=1, thread_name_prefix="notification-outbox"
     ) as executor:
         inbox_future = executor.submit(outbox.deliver, route, body)
-        is_desktop_accepted = desktop is not None and _post_to_desktop(
-            http, desktop, desktop_path, desktop_payload
+        desktop_answer = (
+            None
+            if desktop is None
+            else _post_to_desktop(http, desktop, desktop_path, desktop_payload)
         )
-        return is_desktop_accepted, inbox_future.result()
+        return SendResult(desktop=desktop_answer, inbox=inbox_future.result())
 
 
 def send_notification(
@@ -280,7 +313,7 @@ def send_notification(
     """Post an agent message to the desktop (when there is a route to it) and hand it to the inbox, at once."""
     if notification.kind is not NotificationKind.AGENT_MESSAGE:
         raise InvalidNotificationError("only an agent message is sent to the desktop")
-    is_desktop_accepted, inbox = _deliver_beside_desktop_post(
+    return _deliver_beside_desktop_post(
         outbox,
         OutboxRoute.NOTIFICATIONS,
         notification.inbox_body(),
@@ -289,7 +322,6 @@ def send_notification(
         desktop_path="/notifications",
         desktop_payload=notification.desktop_body(),
     )
-    return SendResult(is_desktop_accepted=is_desktop_accepted, inbox=inbox)
 
 
 def file_permission_request(
@@ -314,10 +346,10 @@ def report_chat_read(
     desktop: DesktopRoute | None,
     outbox: OutboxClientInterface,
     http: HttpClient,
-) -> None:
+) -> SendResult:
     """Tell the desktop (when there is a route to it) and the inbox that somebody looked at a chat at ``looked_at``,
-    which views what it was sent before then."""
-    _deliver_beside_desktop_post(
+    which views what it was sent before then; answer what became of the report on each side."""
+    return _deliver_beside_desktop_post(
         outbox,
         OutboxRoute.CHAT_READS,
         {"chat_id": chat_id, "looked_at": _utc_rfc3339(looked_at)},
@@ -330,10 +362,10 @@ def report_chat_read(
 
 def report_permission_requests_settled(
     notification_ids: Sequence[str], *, outbox: OutboxClientInterface
-) -> None:
-    """Tell the inbox that these permission requests were settled, as of now; nothing for no requests. An id that
-    breaks the connector's id rule is dropped with a warning, since the service would refuse the whole batch for
-    it."""
+) -> InboxOutcome | None:
+    """Tell the inbox that these permission requests were settled, as of now, and answer what became of the report;
+    nothing, and None, for no requests. An id that breaks the connector's id rule is dropped with a warning, since
+    the service would refuse the whole batch for it."""
     valid_ids: list[str] = []
     for notification_id in notification_ids:
         if is_valid_id(notification_id):
@@ -343,8 +375,8 @@ def report_permission_requests_settled(
                 "A settled permission request's id breaks the connector's id rule, so it is not reported"
             )
     if not valid_ids:
-        return
-    outbox.deliver(
+        return None
+    return outbox.deliver(
         OutboxRoute.SETTLED,
         {
             "notification_ids": valid_ids,
