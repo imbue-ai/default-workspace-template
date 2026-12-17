@@ -666,14 +666,14 @@ def _exit_error(proc: subprocess.CompletedProcess[str]) -> ClaudeCLIError:
         payload = None
     if payload is not None and payload.is_error_result:
         return _error_result_error(payload)
-    detail = (
-        proc.stderr.strip()[:_EXIT_DETAIL_CHARS]
-        or proc.stdout.strip()[-_EXIT_DETAIL_CHARS:]
-    )
+    stderr_detail = proc.stderr.strip()[:_EXIT_DETAIL_CHARS]
+    detail = stderr_detail or proc.stdout.strip()[-_EXIT_DETAIL_CHARS:]
+    # A success result's text is the model's answer, not why the run failed
+    claude_words = stderr_detail if payload is not None else detail
     return ClaudeCLIError(
         f"claude -p exited {proc.returncode}: {detail or 'no output'}",
         kind=classify_claude_failure(
-            error_kind="", status=None, api_error=None, text=detail
+            error_kind="", status=None, api_error=None, text=claude_words
         ),
     )
 

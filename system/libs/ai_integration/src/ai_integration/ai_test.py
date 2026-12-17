@@ -2094,6 +2094,24 @@ _PI_REJECTED_KEY = _pi_failed_call(
             id="claude-context-too-long-on-stderr",
         ),
         pytest.param(
+            "claude",
+            json.dumps(
+                {
+                    "type": "result",
+                    "subtype": "success",
+                    "is_error": False,
+                    "result": "Your error says Invalid API key: you've hit your 5-hour limit.",
+                    "total_cost_usd": 0.001,
+                }
+            ),
+            "",
+            1,
+            ProviderCallError,
+            None,
+            "claude -p exited 1: .*Invalid API key",
+            id="claude-answer-exiting-1",
+        ),
+        pytest.param(
             "codex",
             _codex_failed_turn(_CODEX_USAGE_LIMIT_MESSAGE),
             "",
