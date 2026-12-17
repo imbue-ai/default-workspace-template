@@ -1,8 +1,10 @@
 import pytest
 from ai_integration.data_types import AIEffort
 from ai_integration.errors import AICallError
+from ai_integration.errors import ProviderAuthError
 from ai_integration.errors import ProviderCallError
 from ai_integration.errors import ProviderTimeoutError
+from ai_integration.errors import ProviderUsageLimitError
 
 from imbue.chat.completion import complete_on_model_or_default
 from imbue.chat.mock_completion_test import ScriptedCompletion
@@ -41,10 +43,14 @@ def test_a_named_model_the_account_refuses_is_followed_by_its_default_within_the
     ("model", "error"),
     [
         ("claude-haiku-5-5", ProviderTimeoutError("did not finish within 60s")),
+        ("claude-haiku-5-5", ProviderUsageLimitError("You've hit your 5-hour limit")),
+        ("claude-haiku-5-5", ProviderAuthError("Invalid API key")),
         (None, ProviderCallError("claude -p exited 1")),
     ],
 )
-def test_a_timeout_or_a_failure_on_the_default_is_not_tried_again(model: str | None, error: AICallError) -> None:
+def test_a_timeout_an_account_wide_failure_or_a_failure_on_the_default_is_not_tried_again(
+    model: str | None, error: AICallError
+) -> None:
     completion = ScriptedCompletion([error, "Five days in Rome"])
 
     with pytest.raises(type(error)):

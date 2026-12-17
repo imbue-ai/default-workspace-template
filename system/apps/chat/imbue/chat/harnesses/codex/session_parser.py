@@ -51,16 +51,17 @@ from __future__ import annotations
 import binascii
 import hashlib
 import json
-import re
 from datetime import datetime
 from datetime import timezone
 from typing import Any
 from typing import Final
 
+from ai_integration.data_types import AIFailureKind
+from ai_integration.failures import is_provider_fault
+from ai_integration.harnesses.codex.failures import classify_codex_failure
 from loguru import logger as _loguru_logger
 from pydantic import Field
 
-from imbue.chat.harnesses.auth_errors import is_auth_error_text
 from imbue.chat.harnesses.codex.tool_labels import WAIT_TOOL_NAME
 from imbue.chat.harnesses.codex.tool_labels import action_parts
 from imbue.chat.harnesses.codex.tool_labels import generates_images
@@ -69,10 +70,6 @@ from imbue.chat.harnesses.codex.tool_labels import shell_command
 from imbue.chat.harnesses.codex.tool_labels import shell_commands
 from imbue.chat.harnesses.codex.tool_labels import tool_labels
 from imbue.chat.harnesses.codex.tool_labels import yielded_cell_id
-from imbue.chat.harnesses.error_patterns import CONTEXT_TOO_LONG_KIND
-from imbue.chat.harnesses.error_patterns import USAGE_LIMIT_KIND
-from imbue.chat.harnesses.error_patterns import classify_api_error
-from imbue.chat.harnesses.error_patterns import is_provider_fault
 from imbue.chat.harnesses.event_images import EventImage
 from imbue.chat.harnesses.event_images import decode_image_data_url
 from imbue.chat.harnesses.event_images import served_media_type
@@ -109,23 +106,6 @@ SETTINGS_CHANGED_SINCE_TURN_KEY: Final[str] = "settings_changed_since_turn"
 # between a ``task_started`` and that turn's end. Codex commits a message sent while it works (a
 # steer) inside the running turn, after the message that opened it.
 _TURN_USER_MESSAGE_IDS_KEY: Final[str] = "turn_user_message_ids"
-
-# codex's own `codex_error_info` tags (its `CodexErrorInfo` enum, 0.169.0), mapped to the shared
-# kind vocabulary. Preferred over reading the prose: the tag is the part that survives codex
-# rewording its messages. codex files a spent plan, a spent API quota and a plan without codex
-# all under `usage_limit_exceeded`.
-_CODEX_ERROR_KINDS: Final[dict[str, str]] = {
-    "internal_server_error": "api_error",
-    "rate_limit_exceeded": "rate_limit",
-    "server_overloaded": "overloaded",
-    "context_window_exceeded": CONTEXT_TOO_LONG_KIND,
-    "model_not_found": "not_found",
-    "usage_limit_exceeded": USAGE_LIMIT_KIND,
-}
-# The tag codex gives a credential it could not use or refresh.
-_CODEX_UNAUTHORIZED_TAG: Final[str] = "unauthorized"
-# codex's wording for a spent plan (0.169.0), read when the turn's tag names no kind.
-_USAGE_LIMIT_PROSE_RE: Final[re.Pattern[str]] = re.compile(r"hit your usage limit", re.IGNORECASE)
 
 
 def _join_output_text(content: Any) -> str:
@@ -418,20 +398,12 @@ def _turn_error_event(
     """The failure that ended a turn, as a message the transcript can show.
 
     Classified off ``codex_error_info`` where codex tells us the kind outright, and off the
-    prose otherwise -- the structured tag is the part that survives codex rewording its
-    messages. Auth wins either way: `classify_api_error` yields to the auth vocabulary, so a
-    message never carries both subtexts.
+    prose otherwise (``classify_codex_failure``). Auth wins either way, so a message never
+    carries both subtexts.
     """
-    tag = _codex_error_tag(payload.get("error"))
-    is_auth = tag == _CODEX_UNAUTHORIZED_TAG or is_auth_error_text(detail)
-    if is_auth:
-        api_error_kind = None
-    elif tag in _CODEX_ERROR_KINDS:
-        api_error_kind = _CODEX_ERROR_KINDS[tag]
-    elif _USAGE_LIMIT_PROSE_RE.search(detail):
-        api_error_kind = USAGE_LIMIT_KIND
-    else:
-        api_error_kind = classify_api_error(detail)
+    kind = classify_codex_failure(error_tag=_codex_error_tag(payload.get("error")), message=detail)
+    is_auth = kind is AIFailureKind.AUTH
+    api_error_kind = None if is_auth else kind
     return {
         "timestamp": timestamp,
         "type": "assistant_message",

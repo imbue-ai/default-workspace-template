@@ -35,6 +35,27 @@ class AIBilling(StrEnum):
     API_KEY = "api_key"
 
 
+class AIFailureKind(StrEnum):
+    """Why a model call failed, as far as the provider's answer says."""
+
+    # The credential was refused, or the entitlement behind it (a credit balance, a key's
+    # budget) is spent: different credentials are the way forward.
+    AUTH = "auth"
+    # The account's plan has run out (a 5-hour, weekly or monthly limit) rather than being
+    # throttled: it lifts on its own, and another account can answer meanwhile.
+    USAGE_LIMIT = "usage_limit"
+    RATE_LIMIT = "rate_limit"
+    # The conversation is too long for the model's context, so trying again fails the same way.
+    CONTEXT_TOO_LONG = "context_too_long"
+    INVALID_REQUEST = "invalid_request"
+    PERMISSION = "permission"
+    NOT_FOUND = "not_found"
+    REQUEST_TOO_LARGE = "request_too_large"
+    # The provider's servers failed, not the request.
+    API_ERROR = "api_error"
+    OVERLOADED = "overloaded"
+
+
 class AIAccountListing(BaseModel):
     """One row of the workspace's accounts, as the skill lists them."""
 

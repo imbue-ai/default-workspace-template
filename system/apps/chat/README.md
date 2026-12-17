@@ -1223,8 +1223,10 @@ effort with 120 seconds to answer: a Claude chat on Sonnet (`claude-sonnet-5-5`,
 `claude -p` and litellm take), a Codex chat on the newest "terra" model in the account's kept
 model list (`minds_codex_model_options.json` in the account folder), and every other chat, or a
 Codex account that lists no terra model, on the model `complete()` picks for it. A model the
-account refuses is asked again on the one `complete()` picks, within the same 120 seconds, and a
-call that takes over 15 seconds is logged as a warning. The `use-ai-integration` skill's
+account refuses is asked again on the one `complete()` picks, within the same 120 seconds (not
+after a timeout, which the default would wait out as long, nor after a usage limit or a refused
+credential, which it would meet too), and a call that takes over 15 seconds is logged as a
+warning. The `use-ai-integration` skill's
 `providers.md` has each account type's model and effort levels. The
 system prompt asks for a draft, a critique, and a shorter second list, usually two or three suggestions, each as a
 `<suggestion>` element with `recommended="true"` on a clear best one; a reply whose one main
@@ -1633,9 +1635,9 @@ a small one where it picks: the newest "luna" or "mini" model the account offers
 on a ChatGPT sign-in (the account's default when it offers none, or refuses it),
 and the account's or the provider's default elsewhere. A model the account
 refuses is asked again on the one `complete()` picks, within the same 60
-seconds. A room and a chat from before accounts have no account to ask on and
-are not named. The `use-ai-integration` skill's `providers.md` has each account
-type in full.
+seconds; not after a timeout, a usage limit or a refused credential. A room and
+a chat from before accounts have no account to ask on and are not named. The
+`use-ai-integration` skill's `providers.md` has each account type in full.
 
 The message goes to the model inside `<message>` tags, with the instruction
 repeated after it, and the system prompt says it is text to title: a small model

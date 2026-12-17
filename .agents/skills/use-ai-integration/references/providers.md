@@ -71,8 +71,10 @@ completion is the exception, run with thinking `off`.
   OpenAI's smallest families the account offers (`luna` or `mini`, e.g.
   `gpt-6-luna`), else the account's own (`result.model` is `None`); when the
   account refuses the small model, the call runs again on the account's own,
-  within the same `timeout_seconds`. `run_task()` runs the account's own. The
-  account's model list is the one kept in the account folder
+  within the same `timeout_seconds`, unless the refusal is a usage limit or a
+  refused credential, which the account's own would meet too. `run_task()`
+  runs the account's own. The account's model list is the one kept in the
+  account folder
   (`minds_codex_model_options.json`). A folder that keeps none has its codex
   asked for it (`codex app-server` with `CODEX_HOME` set to the folder, for up
   to 30 seconds) by the first `complete()`, or the first `run_task()` naming an

@@ -69,7 +69,8 @@ from ai_integration.account_index import (
     find_accounts_root,
     read_account_index,
 )
-from ai_integration.data_types import AIEffort
+from ai_integration.data_types import AIEffort, AIFailureKind
+from ai_integration.harnesses.claude.failures import classify_claude_failure
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 # AIEffort.OFF is thinking turned off, at the lowest --effort
@@ -89,12 +90,19 @@ _AMBIENT_CREDENTIAL_VARS = (
 _DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 # How long a process group has to exit after SIGTERM before it is sent SIGKILL.
 _PROCESS_GROUP_GRACE_SECONDS = 2.0
+# How much of a failed run's output its error quotes.
+_EXIT_DETAIL_CHARS = 500
 
 _DEFAULT_MODEL = "claude-haiku-4-5"
 
 
 class ClaudeCLIError(RuntimeError):
     """A ``claude -p`` invocation failed or returned unparseable / error output."""
+
+    def __init__(self, message: str, *, kind: AIFailureKind | None = None) -> None:
+        # Why the call failed, when what claude printed says; None otherwise
+        self.kind = kind
+        super().__init__(message)
 
 
 class ClaudeCLITimeoutError(ClaudeCLIError):
@@ -424,10 +432,13 @@ class _ResultModel(BaseModel):
     the **success arm** (``subtype == "success"``) carries ``result`` and
     ``total_cost_usd``, while the **error arm** (``is_error`` true, e.g.
     ``error_max_turns`` / ``error_during_execution``) carries ``errors`` and no
-    ``result``. ``_parse_result`` decides the arm and rejects the error arm or a
-    success arm missing its text. pydantic enforces each field's *type*, so a
-    wrong-typed ``result`` or ``total_cost_usd`` (or a non-object payload) raises
-    instead of slipping through.
+    ``result``. A failed model request is an error arm too, under ``subtype ==
+    "success"``: ``is_error`` true, the failure's wording in ``result``, and
+    ``api_error_status`` / ``api_error`` saying what failed (2.1.328).
+    ``_parse_result`` decides the arm and rejects the error arm or a success arm
+    missing its text. pydantic enforces each field's *type*, so a wrong-typed
+    ``result`` or ``total_cost_usd`` (or a non-object payload) raises instead of
+    slipping through.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -438,6 +449,30 @@ class _ResultModel(BaseModel):
     total_cost_usd: float | None = None
     usage: _UsageModel = Field(default_factory=_UsageModel)
     errors: list[object] = Field(default_factory=list)
+    api_error_status: int | None = None
+    api_error: str | None = None
+
+    @property
+    def is_error_result(self) -> bool:
+        return self.is_error or self.subtype != "success"
+
+
+def _error_result_error(payload: _ResultModel) -> ClaudeCLIError:
+    """The error a result ``claude -p`` reported as failed raises, with what it said and why."""
+    detail = (
+        "; ".join(str(error) for error in payload.errors)
+        or (payload.result or "").strip()
+    )
+    return ClaudeCLIError(
+        f"claude -p returned an error result (subtype={payload.subtype!r}): "
+        f"{detail or 'no error detail reported'}",
+        kind=classify_claude_failure(
+            error_kind="",
+            status=payload.api_error_status,
+            api_error=payload.api_error,
+            text=detail,
+        ),
+    )
 
 
 def _parse_result(data: object) -> ClaudeResult:
@@ -456,12 +491,8 @@ def _parse_result(data: object) -> ClaudeResult:
         raise ClaudeCLIError(
             f"claude -p JSON did not match the expected result shape: {exc}"
         ) from exc
-    if payload.is_error or payload.subtype != "success":
-        detail = "; ".join(str(error) for error in payload.errors)
-        raise ClaudeCLIError(
-            f"claude -p returned an error result (subtype={payload.subtype!r}): "
-            f"{detail or 'no error detail reported'}"
-        )
+    if payload.is_error_result:
+        raise _error_result_error(payload)
     if payload.result is None:
         raise ClaudeCLIError("claude -p success result was missing the 'result' text")
     if payload.total_cost_usd is None:
@@ -615,14 +646,46 @@ def _run_blocking(
             f"claude -p did not finish within {exc.timeout:g}s"
         ) from exc
     if proc.returncode != 0:
-        raise ClaudeCLIError(
-            f"claude -p exited {proc.returncode}: {proc.stderr.strip()[:500]}"
-        )
+        raise _exit_error(proc)
     try:
         decoded = json.loads(proc.stdout)
     except ValueError as exc:
         raise ClaudeCLIError(f"claude -p output was not valid JSON: {exc}") from exc
     return _parse_result(decoded)
+
+
+def _exit_error(proc: subprocess.CompletedProcess[str]) -> ClaudeCLIError:
+    """The error a ``claude -p`` that exited non-zero raises.
+
+    A failed model request exits 1 with its result on stdout and nothing on stderr, so the
+    result is read first, with stderr after it and naming the kind when the result names none;
+    then stderr, then the end of stdout.
+    """
+    try:
+        payload = _ResultModel.model_validate(json.loads(proc.stdout))
+    except (ValueError, ValidationError):
+        payload = None
+    stderr_detail = proc.stderr.strip()[:_EXIT_DETAIL_CHARS]
+    if payload is not None and payload.is_error_result:
+        result_error = _error_result_error(payload)
+        if not stderr_detail:
+            return result_error
+        return ClaudeCLIError(
+            f"{result_error}; stderr: {stderr_detail}",
+            kind=result_error.kind
+            or classify_claude_failure(
+                error_kind="", status=None, api_error=None, text=stderr_detail
+            ),
+        )
+    detail = stderr_detail or proc.stdout.strip()[-_EXIT_DETAIL_CHARS:]
+    # A success result's text is the model's answer, not why the run failed
+    claude_words = stderr_detail if payload is not None else detail
+    return ClaudeCLIError(
+        f"claude -p exited {proc.returncode}: {detail or 'no output'}",
+        kind=classify_claude_failure(
+            error_kind="", status=None, api_error=None, text=claude_words
+        ),
+    )
 
 
 def claude_p_completion(

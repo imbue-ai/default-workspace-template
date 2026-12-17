@@ -7,7 +7,9 @@ from typing import runtime_checkable
 
 from ai_integration.data_types import AIEffort
 from ai_integration.data_types import AIResult
+from ai_integration.errors import ProviderAuthError
 from ai_integration.errors import ProviderCallError
+from ai_integration.errors import ProviderUsageLimitError
 from loguru import logger as _loguru_logger
 
 logger = _loguru_logger
@@ -43,7 +45,8 @@ def complete_on_model_or_default(
 ) -> AIResult:
     """The answer on ``model``, else, when the account refuses it, on the model ``completion`` picks for the account.
 
-    Both attempts share ``timeout_seconds``; a timeout is not tried again. Raises what ``completion`` raises.
+    Both attempts share ``timeout_seconds``. A timeout, a usage limit or a refused credential is not tried again:
+    the default model would wait as long, or meet the same account. Raises what ``completion`` raises.
     """
     started_at = time.monotonic()
     try:
@@ -52,7 +55,7 @@ def complete_on_model_or_default(
         )
     except ProviderCallError as e:
         seconds_left = timeout_seconds - (time.monotonic() - started_at)
-        if model is None or seconds_left <= 0:
+        if model is None or seconds_left <= 0 or isinstance(e, (ProviderUsageLimitError, ProviderAuthError)):
             raise
         logger.info("Account {} refused {}; asking the model it defaults to: {}", account, model, e)
         result = completion(

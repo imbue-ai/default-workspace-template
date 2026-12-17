@@ -1,0 +1,1 @@
+The use-ai-integration skill names the errors to catch to move a call to another account: `ProviderUsageLimitError` for a plan at its limit and `ProviderAuthError` for a refused credential, and the `kind` every `ProviderCallError` now carries.

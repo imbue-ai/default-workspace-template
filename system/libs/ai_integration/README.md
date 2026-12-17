@@ -6,10 +6,10 @@ The `use-ai-integration` skill is the guide to using it: which account a call ru
 | Module | What it holds |
 | --- | --- |
 | `ai_integration.ai` | `complete()`, `run_task()`, `list_accounts()`, `list_providers()` and `pin_anthropic_key()` |
-| `ai_integration.data_types` | The result and listing models (`AIResult`, `AIUsage`, `AIAccountListing`, `AIProviderListing`) and the `AIProvider`, `AIBilling` and `AIEffort` values |
-| `ai_integration.errors` | `AICallError` and its subclasses |
+| `ai_integration.data_types` | The result and listing models (`AIResult`, `AIUsage`, `AIAccountListing`, `AIProviderListing`) and the `AIProvider`, `AIBilling`, `AIEffort` and `AIFailureKind` values |
+| `ai_integration.errors` | `AICallError` and its subclasses; a `ProviderCallError`'s `kind` says why the provider refused the call |
 
-The other modules are the pieces behind them: the account types (`account_types`), the account index (`account_index`), the account and credential reader (`ai_accounts`), a call on one account (`account_calls`), the effort levels each way of calling a model takes (`effort`), a codex account's model list and the model a ChatGPT completion runs on (`codex_models`), one runner per CLI (`claude_p`, `codex_exec`, `agy_exec`, `grok_exec`, `pi_exec`), and the litellm call on an Anthropic, OpenAI or Gemini API key (`litellm_call`).
+The other modules are the pieces behind them: the account types (`account_types`), the account index (`account_index`), the account and credential reader (`ai_accounts`), a call on one account (`account_calls`), the effort levels each way of calling a model takes (`effort`), a codex account's model list and the model a ChatGPT completion runs on (`codex_models`), one runner per CLI (`claude_p`, `codex_exec`, `agy_exec`, `grok_exec`, `pi_exec`), the litellm call on an Anthropic, OpenAI or Gemini API key (`litellm_call`), and why a call failed (`failures`, with one `harnesses/<name>/failures` per harness, which the chat app reads too).
 An app imports only those three; the other modules change from one template release to the next.
 Importing `ai_integration.ai` loads pydantic, imbue-common's model base and the standard library; litellm and openai are imported by a call on an API key.
 

@@ -135,7 +135,7 @@ def _imported_modules(source: str) -> set[str]:
 def _library_sources() -> list[Path]:
     return [
         path
-        for path in sorted(Path(__file__).parent.glob("*.py"))
+        for path in sorted(Path(__file__).parent.rglob("*.py"))
         if not path.name.endswith("_test.py") and path.name != "conftest.py"
     ]
 
@@ -157,11 +157,11 @@ def test_the_librarys_code_imports_only_its_direct_dependencies() -> None:
     direct = _direct_dependencies()
 
     assert {
-        path.name: _undeclared(
+        str(path): _undeclared(
             _imported_modules(path.read_text(encoding="utf-8")), direct
         )
         for path in sources
-    } == {path.name: [] for path in sources}
+    } == {str(path): [] for path in sources}
 
 
 def test_a_module_in_a_namespace_package_is_provided_only_by_its_own_distribution() -> (

@@ -13,6 +13,8 @@ from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.effort import none_spelled_effort_value
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.failures import provider_call_error
+from ai_integration.harnesses.grok.failures import classify_grok_failure
 
 # The sign-in of an account folder, which grok reads and refreshes in place through GROK_AUTH_PATH
 GROK_AUTH_FILENAME: Final = "auth.json"
@@ -210,12 +212,22 @@ def parse_grok_output(stdout: str) -> GrokRunOutcome:
         )
     decoded, result = found
     if result.type == _ERROR_RESULT_TYPE:
-        raise ProviderCallError(f"grok failed: {result.message or 'no error reported'}")
+        message = result.message or ""
+        raise provider_call_error(
+            f"grok failed: {message or 'no error reported'}",
+            classify_grok_failure(finish_reason="", error_details=message),
+        )
     answer = (result.result or "").strip()
     # A refusal or a cut-off at the token limit reports a success that did not end on end_turn
     if result.is_error or result.stop_reason != _END_TURN_STOP_REASON or not answer:
-        raise ProviderCallError(
-            f"grok gave no answer (stopReason={result.stop_reason!r})"
+        details = f": {answer[-_LINE_DETAIL_CHARS:]}" if answer else ""
+        # Only an error result's text is grok's; a cut-off or refused success's is the model's prose
+        raise provider_call_error(
+            f"grok gave no answer (stopReason={result.stop_reason!r}){details}",
+            classify_grok_failure(
+                finish_reason=result.stop_reason or "",
+                error_details=answer if result.is_error else "",
+            ),
         )
     usage = (
         AIUsage(
@@ -236,17 +248,28 @@ def parse_grok_output(stdout: str) -> GrokRunOutcome:
     )
 
 
-def _failure_detail(stdout: str, stderr: str) -> str:
-    """What a failed run said: its error object's message, then the end of its stderr."""
-    stderr_tail = stderr.strip()[-_STDERR_DETAIL_CHARS:]
-    found = _read_result(stdout)
-    message = found[1].message if found is not None else None
+def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
+    """The error a grok that exited non-zero raises: its error object's message or its error result's text, then the end of its stderr, read with the result's stop reason."""
+    stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]
+    found = _read_result(finished.stdout)
+    result = found[1] if found is not None else None
+    # Only an error result's text is grok's; a cut-off or refused success's is the model's prose
+    message = (
+        result.message or (result.result if result.is_error else None)
+        if result is not None
+        else None
+    )
     if message and stderr_tail:
-        return f"{message}; stderr: {stderr_tail}"
-    elif message:
-        return message
+        detail = f"{message}; stderr: {stderr_tail}"
     else:
-        return stderr_tail or "no output"
+        detail = message or stderr_tail or "no output"
+    return provider_call_error(
+        f"grok exited {finished.returncode}: {detail}",
+        classify_grok_failure(
+            finish_reason=(result.stop_reason or "") if result is not None else "",
+            error_details=detail,
+        ),
+    )
 
 
 def run_grok(
@@ -280,9 +303,7 @@ def run_grok(
         except OSError as e:
             raise ProviderCallError(f"could not start grok: {e}") from e
     if finished.returncode != 0:
-        raise ProviderCallError(
-            f"grok exited {finished.returncode}: {_failure_detail(finished.stdout, finished.stderr)}"
-        )
+        raise _exit_error(finished)
     return parse_grok_output(finished.stdout)
 
 

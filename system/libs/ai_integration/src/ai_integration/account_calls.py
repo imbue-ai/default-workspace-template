@@ -48,9 +48,12 @@ from ai_integration.effort import (
 from ai_integration.errors import (
     EmptySystemPromptError,
     ModelRequiredError,
+    ProviderAuthError,
     ProviderCallError,
     ProviderTimeoutError,
+    ProviderUsageLimitError,
 )
+from ai_integration.failures import provider_call_error
 from ai_integration.grok_exec import GrokRunOutcome, grok_complete, grok_run_task
 from ai_integration.litellm_call import (
     LiteLLMCaller,
@@ -240,7 +243,8 @@ def _complete_on_chatgpt(
 ) -> AIResult:
     """A completion on ``model``, else on the account's newest small model, else on its default; a small model refused falls back to the default.
 
-    The model list, the small model and the fallback share ``timeout_seconds``.
+    A usage limit or a refused credential is not retried: the default model would meet the same account. The model list,
+    the small model and the fallback share ``timeout_seconds``.
     """
     with _codex_deadline(timeout_seconds) as seconds_left:
         models = (
@@ -260,7 +264,11 @@ def _complete_on_chatgpt(
                 timeout_seconds=seconds_left(),
             )
         except ProviderCallError as e:
-            if small is None or small.is_default:
+            if (
+                small is None
+                or small.is_default
+                or isinstance(e, (ProviderUsageLimitError, ProviderAuthError))
+            ):
                 raise
             small_failure = e
         try:
@@ -273,8 +281,9 @@ def _complete_on_chatgpt(
                 timeout_seconds=seconds_left(),
             )
         except ProviderCallError as e:
-            raise ProviderCallError(
-                f"{small.model}: {small_failure}; the account's default model: {e}"
+            raise provider_call_error(
+                f"{small.model}: {small_failure}; the account's default model: {e}",
+                e.kind,
             ) from e
 
 
@@ -667,6 +676,6 @@ def _claude_failures_as_ai_errors() -> Generator[None, None, None]:
     except ClaudeCLITimeoutError as e:
         raise ProviderTimeoutError(str(e)) from e
     except ClaudeCLIError as e:
-        raise ProviderCallError(str(e)) from e
+        raise provider_call_error(str(e), e.kind) from e
     except OSError as e:
         raise ProviderCallError(f"could not start claude: {e}") from e

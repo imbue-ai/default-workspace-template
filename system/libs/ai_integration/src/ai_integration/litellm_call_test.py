@@ -5,9 +5,13 @@ import openai
 import pytest
 from pydantic import SecretStr
 
-from ai_integration.data_types import AIEffort, AIProvider, AIUsage
+from ai_integration.data_types import AIEffort, AIFailureKind, AIProvider, AIUsage
 from ai_integration.effort import EFFORT_LEVELS_BY_ROUTE, EffortRoute
-from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.errors import (
+    ProviderAuthError,
+    ProviderCallError,
+    ProviderTimeoutError,
+)
 from ai_integration.litellm_call import (
     LiteLLMRequest,
     call_litellm_with,
@@ -189,6 +193,75 @@ def test_call_raises_provider_call_error_on_an_api_error() -> None:
             cost_function=_fixed_cost,
             effort_levels=(),
         )
+
+
+def _status_error(
+    error_class: type[openai.APIStatusError], status: int, body: str
+) -> openai.APIStatusError:
+    response = httpx.Response(
+        status, request=httpx.Request("POST", "https://api.example.invalid")
+    )
+    return error_class(body, response=response, body=None)
+
+
+@pytest.mark.parametrize(
+    ("error", "raised", "kind"),
+    [
+        pytest.param(
+            _status_error(
+                openai.AuthenticationError,
+                401,
+                '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+            ),
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            id="rejected-key",
+        ),
+        pytest.param(
+            _status_error(
+                openai.BadRequestError,
+                400,
+                '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}',
+            ),
+            ProviderAuthError,
+            AIFailureKind.AUTH,
+            id="spent-credit-balance",
+        ),
+        pytest.param(
+            _status_error(
+                openai.RateLimitError,
+                429,
+                '{"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}',
+            ),
+            ProviderCallError,
+            AIFailureKind.RATE_LIMIT,
+            id="throttled",
+        ),
+        # litellm raises Anthropic's refusal as a ContextWindowExceededError, a 400 that keeps its wording.
+        pytest.param(
+            _status_error(
+                openai.BadRequestError,
+                400,
+                'AnthropicError - {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 214332 tokens > 200000 maximum"}}',
+            ),
+            ProviderCallError,
+            AIFailureKind.CONTEXT_TOO_LONG,
+            id="conversation-too-long",
+        ),
+    ],
+)
+def test_a_failed_call_raises_the_error_the_providers_answer_names(
+    error: openai.APIStatusError, raised: type[ProviderCallError], kind: AIFailureKind
+) -> None:
+    with pytest.raises(ProviderCallError) as failure:
+        call_litellm_with(
+            _REQUEST,
+            completion_function=_raising_completion(error),
+            cost_function=_fixed_cost,
+            effort_levels=(),
+        )
+
+    assert (type(failure.value), failure.value.kind) == (raised, kind)
 
 
 def _effort_sent(

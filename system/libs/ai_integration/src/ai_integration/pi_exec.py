@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.failures import provider_call_error
+from ai_integration.harnesses.pi_coding.failures import classify_pi_failure
 
 PI_AGENT_DIR_ENV_VAR: Final = "PI_CODING_AGENT_DIR"
 
@@ -267,8 +269,9 @@ def parse_pi_json_output(stdout: str) -> PiRunOutcome:
     # The last message is the answer; an earlier failed attempt pi retried is not the run's failure
     last = assistant_messages[-1]
     if last.stop_reason in _FAILED_STOP_REASONS:
-        raise ProviderCallError(
-            f"pi's model call failed: {last.error_message or last.stop_reason}"
+        raise provider_call_error(
+            f"pi's model call failed: {last.error_message or last.stop_reason}",
+            classify_pi_failure(last.error_message or ""),
         )
     text = _message_text(last)
     if not text.strip():
@@ -313,9 +316,30 @@ def run_pi(
     except OSError as e:
         raise ProviderCallError(f"could not start pi: {e}") from e
     if finished.returncode != 0:
-        detail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:] or "no output"
-        raise ProviderCallError(f"pi exited {finished.returncode}: {detail}")
+        raise _exit_error(finished)
     return parse_pi_json_output(finished.stdout)
+
+
+def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
+    """The error a pi that exited non-zero raises: the failure its stdout records, then the end of its stderr.
+
+    With nothing on stdout, or an answer there, the end of its stderr says what failed, else the
+    end of its stdout. The recorded failure's kind wins, and stderr's decides when it names none.
+    """
+    prefix = f"pi exited {finished.returncode}"
+    stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]
+    stderr_kind = classify_pi_failure(stderr_tail)
+    stdout = finished.stdout.strip()
+    if stdout:
+        try:
+            parse_pi_json_output(finished.stdout)
+        except ProviderCallError as e:
+            stderr_suffix = f"; stderr: {stderr_tail}" if stderr_tail else ""
+            return provider_call_error(
+                f"{prefix}: {e}{stderr_suffix}", e.kind or stderr_kind
+            )
+    detail = stderr_tail or stdout[-_STDERR_DETAIL_CHARS:] or "no output"
+    return provider_call_error(f"{prefix}: {detail}", stderr_kind)
 
 
 def pi_complete(

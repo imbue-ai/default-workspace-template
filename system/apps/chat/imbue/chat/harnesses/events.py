@@ -28,10 +28,13 @@ gives a re-added entry a new id and makes those impossible. A harness synthesise
 content only where the source truly carries none, and does so position-independently.
 """
 
+import json
+import re
 from enum import StrEnum
 from typing import Final
 
-from imbue.chat.harnesses.error_patterns import provider_error_message
+from loguru import logger
+
 from imbue.imbue_common.frozen_model import FrozenModel
 
 # The `type` field of the fourth event kind. The three core types are string literals in
@@ -127,6 +130,35 @@ class DisplayKind(StrEnum):
         """Whether a user message of this kind sits inside the turn it arrives in rather than opening one; the
         frontend's ``KIND_SPEC`` marks the same kinds ``boundary: false``."""
         return self in (DisplayKind.HIDDEN, DisplayKind.SKILL_EXPANSION, DisplayKind.STATUS)
+
+
+_WHITESPACE_RUN_RE: Final[re.Pattern[str]] = re.compile(r"\s+")
+# Where a response body begins in a failure text: a brace that opens a JSON object, not one in prose.
+_JSON_BODY_START_RE: Final[re.Pattern[str]] = re.compile(r'\{\s*"')
+
+
+def provider_error_message(text: str) -> str | None:
+    """The provider's own message out of the response body a failure ``text`` carries, on one line; ``None`` when
+    the text carries no JSON body, or one that names no message.
+
+    Reads the shapes providers answer with: Anthropic's and OpenAI's ``{"error": {"message": ...}}``, and a bare
+    ``{"message": ...}``.
+    """
+    body_start = _JSON_BODY_START_RE.search(text)
+    if body_start is None:
+        return None
+    try:
+        body, _ = json.JSONDecoder().raw_decode(text, body_start.start())
+    except json.JSONDecodeError as e:
+        logger.warning("A failed turn's response body could not be read for the provider's message: {}", e)
+        return None
+    if not isinstance(body, dict):
+        return None
+    error = body.get("error")
+    message = error.get("message") if isinstance(error, dict) else body.get("message")
+    if not isinstance(message, str):
+        return None
+    return _WHITESPACE_RUN_RE.sub(" ", message).strip() or None
 
 
 class FailedTurnText(FrozenModel):
