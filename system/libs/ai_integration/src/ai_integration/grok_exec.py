@@ -248,10 +248,10 @@ def parse_grok_output(stdout: str) -> GrokRunOutcome:
     )
 
 
-def _failure_detail(stdout: str, stderr: str) -> str:
-    """What a failed run said: its error object's message or its error result's text, then the end of its stderr."""
-    stderr_tail = stderr.strip()[-_STDERR_DETAIL_CHARS:]
-    found = _read_result(stdout)
+def _exit_error(finished: subprocess.CompletedProcess[str]) -> ProviderCallError:
+    """The error a grok that exited non-zero raises: its error object's message or its error result's text, then the end of its stderr, read with the result's stop reason."""
+    stderr_tail = finished.stderr.strip()[-_STDERR_DETAIL_CHARS:]
+    found = _read_result(finished.stdout)
     result = found[1] if found is not None else None
     # Only an error result's text is grok's; a cut-off or refused success's is the model's prose
     message = (
@@ -260,11 +260,16 @@ def _failure_detail(stdout: str, stderr: str) -> str:
         else None
     )
     if message and stderr_tail:
-        return f"{message}; stderr: {stderr_tail}"
-    elif message:
-        return message
+        detail = f"{message}; stderr: {stderr_tail}"
     else:
-        return stderr_tail or "no output"
+        detail = message or stderr_tail or "no output"
+    return provider_call_error(
+        f"grok exited {finished.returncode}: {detail}",
+        classify_grok_failure(
+            finish_reason=(result.stop_reason or "") if result is not None else "",
+            error_details=detail,
+        ),
+    )
 
 
 def run_grok(
@@ -298,11 +303,7 @@ def run_grok(
         except OSError as e:
             raise ProviderCallError(f"could not start grok: {e}") from e
     if finished.returncode != 0:
-        detail = _failure_detail(finished.stdout, finished.stderr)
-        raise provider_call_error(
-            f"grok exited {finished.returncode}: {detail}",
-            classify_grok_failure(finish_reason="", error_details=detail),
-        )
+        raise _exit_error(finished)
     return parse_grok_output(finished.stdout)
 
 

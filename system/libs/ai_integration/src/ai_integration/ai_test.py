@@ -2238,6 +2238,24 @@ _PI_REJECTED_KEY = _pi_failed_call(
             "grok",
             json.dumps(
                 {
+                    "stopReason": "rate_limit",
+                    "type": "result",
+                    "subtype": "error",
+                    "is_error": True,
+                    "result": "Rate limit exceeded",
+                }
+            ),
+            "",
+            1,
+            ProviderCallError,
+            AIFailureKind.RATE_LIMIT,
+            "grok exited 1: Rate limit exceeded",
+            id="grok-throttle-named-by-its-stop-reason-exiting-1",
+        ),
+        pytest.param(
+            "grok",
+            json.dumps(
+                {
                     "stopReason": "max_tokens",
                     "type": "result",
                     "subtype": "success",
