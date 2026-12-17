@@ -129,10 +129,11 @@ const MIC_CLASS =
   "motion-reduce:transition-none";
 const MIC_HIDDEN_CLASS = "pointer-events-none scale-60 opacity-0";
 // Centred on the 16px glyph's bottom-right corner inside the 28px button (the offsets count from inside the
-// button's 1px border), ringed in the composer's surface so it separates from the glyph.
+// button's 1px border), with a hairline of the composer's surface round it so it separates from the glyph: the disc
+// is drawn a third of a pixel inside its 10px box, and the ring adds half a pixel to that.
 const BADGE_CLASS =
   "dictation-setup-badge pointer-events-none absolute top-4 left-4 flex size-2.5 rounded-full " +
-  "bg-surface-raised text-content-warning ring-1 ring-surface-raised";
+  "bg-surface-raised text-content-warning ring-[0.5px] ring-surface-raised";
 
 let instanceCounter = 0;
 
@@ -231,7 +232,8 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
     );
   };
 
-  const badge = (): m.Vnode => m("span", { class: BADGE_CLASS, "aria-hidden": "true" }, m.trust(alertDotIcon(12)));
+  const badge = (): m.Vnode =>
+    m("span", { class: BADGE_CLASS, "aria-hidden": "true" }, m.trust(alertDotIcon(12, "size-full")));
 
   /** The label the mic eases into while the model's load is shown, which dismisses the load when pressed. At
    *  rest it is collapsed to nothing, and so kept out of reach of the pointer, the keyboard and a screen reader. */
