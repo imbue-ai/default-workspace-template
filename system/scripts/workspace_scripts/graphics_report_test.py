@@ -258,7 +258,7 @@ def test_a_report_over_the_budget_ranks_layers_by_what_their_visible_part_needs(
         "      1%  LayoutBlockFlow DIV class='frame 2'  9500x1004 px  (3DTransform, Transform3DSceneLeaf)\n"
         "      1%  LayoutBlockFlow DIV class='frame 3'  9500x1004 px  (3DTransform, Transform3DSceneLeaf)\n"
         "      3%  4 more layers\n"
-        "  What uses it up and how to lower it: .agents/shared/references/apps/graphics.md"
+        "  What uses it up and how to lower it: .agents/shared/references/apps/code/graphics.md"
     )
 
 

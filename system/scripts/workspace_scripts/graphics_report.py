@@ -55,7 +55,7 @@ _FRAME_SNAPSHOT_EVENTS: Final[frozenset[str]] = frozenset(
 _BYTES_PER_PIXEL: Final[int] = 4
 _SHOWN_LAYER_COUNT: Final[int] = 6
 _TRACE_TIMEOUT_SECONDS: Final[float] = 60.0
-_GUIDANCE_PATH: Final[str] = ".agents/shared/references/apps/graphics.md"
+_GUIDANCE_PATH: Final[str] = ".agents/shared/references/apps/code/graphics.md"
 
 _TILE_MANAGER_NAME: Final[re.Pattern[str]] = re.compile(r"cc/tile_manager_(-?\d+)$")
 _TILE_RESOURCE_NAME: Final[re.Pattern[str]] = re.compile(
