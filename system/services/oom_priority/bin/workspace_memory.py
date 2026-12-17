@@ -774,7 +774,7 @@ def collect_agent_section(
             NotRunning(
                 StopKind.WORKER if agent.kind is AgentKind.WORKER else StopKind.CHAT,
                 agent.name,
-                (agent.agent_id, agent.chat_id),
+                (agent.agent_id, agent.chat_id, agent.title),
                 agent.state,
             )
             for agent in agents

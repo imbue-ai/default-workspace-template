@@ -1732,7 +1732,9 @@ def test_a_stop_of_a_chat_worker_or_browser_that_runs_nothing_says_so_rather_tha
     _write_meminfo(proc, {"MemTotal": 4 * 1024 * 1024, "MemAvailable": 900 * 1024})
     listing = _listing(
         chat_app_agent("agent-w", name="memworker", kind="worker", state="STOPPED"),
-        chat_app_agent("agent-z", name="zeta", chat_id="chat-zeta", state="DONE"),
+        chat_app_agent(
+            "agent-z", name="zeta", chat_id="chat-zeta", title="Trip plan", state="DONE"
+        ),
     )
     report = workspace_memory.collect_report(
         _sources(
@@ -1754,6 +1756,7 @@ def test_a_stop_of_a_chat_worker_or_browser_that_runs_nothing_says_so_rather_tha
         for kind, target in (
             (StopKind.WORKER, "memworker"),
             (StopKind.CHAT, "chat-zeta"),
+            (StopKind.CHAT, "trip plan"),
             (StopKind.BROWSER, "browser-1"),
             (StopKind.BROWSER, "browser-2"),
         )
@@ -1762,6 +1765,10 @@ def test_a_stop_of_a_chat_worker_or_browser_that_runs_nothing_says_so_rather_tha
     assert refusals == [
         (
             "Not stopped: memworker is not running (STOPPED), so it holds no memory to free.\n",
+            False,
+        ),
+        (
+            "Not stopped: zeta is not running (DONE), so it holds no memory to free.\n",
             False,
         ),
         (
