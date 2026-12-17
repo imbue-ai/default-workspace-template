@@ -2152,7 +2152,7 @@ class AgentManager:
     # left alone long enough.
     _oom_prioritizer: ChatOomPrioritizer
     # Every chat page's presence reports: what the OOM prioritizer reads open and visible from, and
-    # who is watching a chat (a page shown and focused), which the notify path asks.
+    # who is watching a chat (an owner's page shown and focused), which the notify path asks.
     _presence: PresenceTracker
     # Tells the Imbue Studio app a chat was read when it goes from unwatched to watched. Reaches the
     # app only when ``build`` was given the gateway; the default drops every call.
@@ -3704,12 +3704,13 @@ class AgentManager:
                 queued.content.strip() == text.strip() for queued in agent.queued_messages
             )
 
-    def record_presence(self, chat_id: ChatId, report: PresenceReport) -> None:
+    def record_presence(self, chat_id: ChatId, report: PresenceReport, is_owner_page: bool) -> None:
         """Record one chat page's presence report: has the chats re-tagged when it changed whether the chat is
         open or showing or carried a person's input, and marks the chat read in the Imbue Studio app and the inbox,
-        as of now, when the report is what made someone watch it."""
+        as of now, when the report is what made one of the owner's pages watch it. ``is_owner_page`` says whether
+        the page is the owner's; a visitor's page counts for the re-tagging only."""
         looked_at = datetime.now(timezone.utc)
-        transition = self._oom_prioritizer.record_presence(chat_id, report)
+        transition = self._oom_prioritizer.record_presence(chat_id, report, is_owner_page)
         if transition.is_newly_watched:
             self._imbue_studio_notifications.mark_chat_read(chat_id, looked_at)
 
@@ -3740,8 +3741,13 @@ class AgentManager:
         return None if session is None else session.read_streamed_reply()
 
     def chat_watchers(self, chat_id: ChatId) -> list[str]:
-        """The page instances watching the chat now (shown and focused, recently reported)."""
+        """The owner's page instances watching the chat now (shown and focused, recently reported): whom a
+        notification about the chat counts as already seen by."""
         return self._presence.watchers(chat_id)
+
+    def is_chat_looked_at(self, chat_id: ChatId) -> bool:
+        """Whether any page, the owner's or a visitor's, has the chat shown and focused now."""
+        return self._presence.is_looked_at(chat_id)
 
     def current_agent_id_of_chat(self, chat_id: ChatId) -> str | None:
         """The tracked agent the chat runs on now; None for an id that names no chat, or a chat with no agent yet."""

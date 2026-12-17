@@ -195,12 +195,14 @@ class ChatOomPrioritizer:
             for chat_id, messaged_at in last_message_at_by_chat_id.items():
                 self._stamp_message_locked(chat_id, messaged_at)
 
-    def record_presence(self, chat_id: ChatId, report: PresenceReport) -> PresenceTransition:
+    def record_presence(self, chat_id: ChatId, report: PresenceReport, is_owner_page: bool) -> PresenceTransition:
         """Apply one page instance's presence report about one chat, re-tag if it changed anything, and say what.
 
         The report replaces that instance's standing one unless it is numbered at or
         below it (self-healing: the page's heartbeat corrects any missed one). Non-chat
         ids are accepted and ignored by the pass, which only iterates the managed chats.
+        A visitor's page counts here as the owner's does: ``is_owner_page`` decides only
+        who watches the chat for notifications (``presence.py``).
 
         Engagement is stamped on a person's input in the page, never on visibility: a page
         becomes visible again without anyone there (a heartbeat returning after its report
@@ -210,7 +212,7 @@ class ChatOomPrioritizer:
         would write is already written, and a page that vanished unannounced stops counting by
         expiry, which the sweep notices.
         """
-        transition = self._presence.record(chat_id, report)
+        transition = self._presence.record(chat_id, report, is_owner_page)
         if report.is_input:
             now = self._clock()
             with self._lock:

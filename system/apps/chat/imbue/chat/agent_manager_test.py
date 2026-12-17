@@ -6319,7 +6319,7 @@ def test_agent_removed_event_drops_pending_permissions_and_presence(
     agent_manager._handle_observe_event(make_agent_state_event(agent))
     with agent_manager._lock:
         agent_manager._pending_permission_ids_by_agent[str_id] = {"evt-1"}
-    agent_manager.record_presence(ChatId(str_id), _visible_report())
+    agent_manager.record_presence(ChatId(str_id), _visible_report(), is_owner_page=True)
     assert agent_manager.has_pending_permission(ChatId(str_id))
     assert agent_manager._oom_prioritizer._presence.is_open(ChatId(str_id))
 
@@ -7637,6 +7637,7 @@ def test_looking_at_a_chat_reports_it_read_to_the_app_and_the_inbox_as_of_the_lo
             PresenceReport(
                 instance_id="page-7", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
             ),
+            is_owner_page=True,
         )
         after = datetime.now(timezone.utc)
 
@@ -7769,6 +7770,7 @@ def test_a_manager_without_a_gateway_sends_nothing_to_the_inbox(
             PresenceReport(
                 instance_id="page-7", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
             ),
+            is_owner_page=True,
         )
         manager.update_session_events(_INBOX_CHAT_ID, [_filing(_FILED_REQUEST_ID)])
         manager.update_session_events(_INBOX_CHAT_ID, [_settling(_FILED_REQUEST_ID)])
@@ -9070,7 +9072,7 @@ def test_an_archived_members_removal_leaves_its_chats_records_and_transcripts_st
     evicted: list[str] = []
     manager.set_watcher_eviction_callback(evicted.append)
     try:
-        manager.record_presence(ChatId(first), _visible_report())
+        manager.record_presence(ChatId(first), _visible_report(), is_owner_page=True)
         manager.remove_agent(first)
         # The chat's per-chat state (its presence, here) belongs to the chat, not the member.
         assert manager._oom_prioritizer._presence.is_open(ChatId(first))
@@ -9316,7 +9318,7 @@ def test_removing_an_archived_member_through_the_observe_stream_keeps_the_chat(
 ) -> None:
     manager, _store, first, second = _recorded_chat(broadcaster)
     try:
-        manager.record_presence(ChatId(first), _visible_report())
+        manager.record_presence(ChatId(first), _visible_report(), is_owner_page=True)
         manager._handle_observe_event(make_agent_state_event(_agent_details("Chat-1", agent_id=MngrAgentId(second))))
         first_details = _agent_details(
             f"archived-1-Chat-1-{first}", agent_id=MngrAgentId(first), state=AgentLifecycleState.STOPPED
@@ -12439,6 +12441,7 @@ def test_a_chat_refusing_turns_for_sign_in_notifies_the_app_once_per_run_naming_
                     is_focused=True,
                     sequence=1,
                 ),
+                is_owner_page=True,
             )
             manager.report_sign_in_failures(chat_id, refused)
             manager.report_sign_in_failures(chat_id, refused)
@@ -15790,6 +15793,7 @@ def test_reply_drafts_read_a_next_agent_only_once_the_chats_transcript_holds_it(
         PresenceReport(
             instance_id="page-1", client_id="client-1", state=PresenceState.VISIBLE, is_focused=True, sequence=1
         ),
+        is_owner_page=True,
     )
     archive = f"rename {chat.chat_id} archived-1-"
     mngr.hold("archive", archive)

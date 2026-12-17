@@ -2514,11 +2514,14 @@ and, at most every 20 seconds, that a person pressed a key or the pointer in it,
 keyed by an instance id the page mints once per load, so two pages of one chat never
 overwrite each other, and numbered in the order the page sent them, so a report that
 arrives after a later one from its page is dropped. A page is *watching* its chat
-while its last report is shown, focused, and under 90 seconds old;
-`GET /api/chats/<chat-id>/watchers` (loopback only) lists the watching instances, and
-the notify-user skill's script sends that list on with its notification so the Imbue
-Studio app shows nothing to a user already reading the chat, and the inbox stores it
-already viewed. A page in a browser on the share counts the same as one on the
+while its last report is shown, focused, and under 90 seconds old, and only the
+owner's pages watch: the route reads the `X-Imbue-Identity` header (below), since a
+visitor's look must neither clear the owner's notifications nor have one stored
+already viewed (a visitor's page still counts for reply drafts and for keeping its
+chat's agent from being shed first). `GET /api/chats/<chat-id>/watchers` (loopback
+only) lists the watching instances, and the notify-user skill's script sends that
+list on with its notification so the Imbue Studio app shows nothing to a user
+already reading the chat, and the inbox stores it already viewed. An owner's page in a browser on the share counts the same as one on the
 desktop. When a report turns a chat from unwatched to watched, the app is told the
 chat was read, and the inbox when it was looked at, which views the chat's agent
 messages sent before then, never its permission requests

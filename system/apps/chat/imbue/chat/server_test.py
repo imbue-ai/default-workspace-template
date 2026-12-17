@@ -39,6 +39,7 @@ from flask import Response
 from flask.testing import FlaskClient
 from latchkey_access.gateway import GatewayAccess
 from mngr_cli_contract.contract import assert_mngr_argv_valid
+from notification_sender.outbox_client import OutboxRoute
 from notification_sender.testing import RecordingOutboxClient
 from onboarding_activity.markers import Marker
 from onboarding_activity.markers import is_marked
@@ -1185,22 +1186,50 @@ def test_reply_drafts_read_only_a_chat_a_page_streams_and_shows_focused(tmp_path
     chat_id = ChatId("looked-at-agent")
     try:
         state.get_or_create_watcher(agent_info)
-        state.agent_manager.record_presence(chat_id, _presence(1, PresenceState.VISIBLE, is_focused=True))
+        state.agent_manager.record_presence(
+            chat_id, _presence(1, PresenceState.VISIBLE, is_focused=True), is_owner_page=True
+        )
         # Shown and focused, but no page streams it.
         assert state.list_watched_agents() == []
 
         stream = state.event_queues.register(str(chat_id))
         assert [agent_id for _, agent_id, _ in state.list_watched_agents()] == ["looked-at-agent"]
 
-        state.agent_manager.record_presence(chat_id, _presence(2, PresenceState.VISIBLE, is_focused=False))
+        state.agent_manager.record_presence(
+            chat_id, _presence(2, PresenceState.VISIBLE, is_focused=False), is_owner_page=True
+        )
         assert state.list_watched_agents() == []
 
-        state.agent_manager.record_presence(chat_id, _presence(3, PresenceState.HIDDEN, is_focused=True))
+        state.agent_manager.record_presence(
+            chat_id, _presence(3, PresenceState.HIDDEN, is_focused=True), is_owner_page=True
+        )
         assert state.list_watched_agents() == []
 
-        state.agent_manager.record_presence(chat_id, _presence(4, PresenceState.VISIBLE, is_focused=True))
+        state.agent_manager.record_presence(
+            chat_id, _presence(4, PresenceState.VISIBLE, is_focused=True), is_owner_page=True
+        )
         state.event_queues.unregister(str(chat_id), stream)
         assert state.list_watched_agents() == []
+    finally:
+        state.shutdown()
+
+
+def test_reply_drafts_read_a_chat_a_visitors_page_streams_and_shows_focused(tmp_path: Path) -> None:
+    """A visitor's page is no watcher for notifications, but its stream carries the drafts like any other page's, so
+    a visitor looking at the chat alone still sees the reply being written."""
+    state = build_test_state()
+    seed_agent_state(state.agent_manager, "looked-at-agent", name="looked-at-agent", state="RUNNING")
+    agent_info = _claude_agent_info_with_one_message(tmp_path, "looked-at-agent", "RUNNING")
+    chat_id = ChatId("looked-at-agent")
+    try:
+        state.get_or_create_watcher(agent_info)
+        state.event_queues.register(str(chat_id))
+        state.agent_manager.record_presence(
+            chat_id, _presence(1, PresenceState.VISIBLE, is_focused=True), is_owner_page=False
+        )
+
+        assert state.agent_manager.chat_watchers(chat_id) == []
+        assert [agent_id for _, agent_id, _ in state.list_watched_agents()] == ["looked-at-agent"]
     finally:
         state.shutdown()
 
@@ -3344,6 +3373,91 @@ def test_a_report_that_starts_someone_watching_marks_the_chat_read_in_the_app_on
         "/minds-api-proxy/api/v1/agents/agent-c0ffee/notifications/read",
         "/minds-api-proxy/api/v1/agents/agent-beef01/notifications/read",
     ]
+
+
+_PRESENCE_OWNER_HEADER: Final[str] = json.dumps({"owner": True, "user_id": "user-josh-0001"})
+_PRESENCE_VISITOR_HEADER: Final[str] = json.dumps({"owner": False, "user_id": "user-bob-4471"})
+
+
+@contextmanager
+def _client_reporting_chat_reads() -> Generator[
+    tuple[FlaskClient, RecordingGateway, RecordingOutboxClient], None, None
+]:
+    """A client of an app tracking ``agent-c0ffee`` whose chat reads go to a recording gateway (the desktop app) and a
+    recording outbox (the inbox). Every read queued in the block has been sent by the time the block ends."""
+    gateway = RecordingGateway(status=200)
+    outbox = RecordingOutboxClient()
+    with serve_app(gateway.application) as served:
+        manager = AgentManager.build(
+            WebSocketBroadcaster(),
+            imbue_studio_gateway=GatewayAccess(
+                base_url=served.http_url, password=SecretStr("gateway-password-5517"), permissions_override=None
+            ),
+            notification_outbox=outbox,
+        )
+        with manager._lock:
+            manager._agents["agent-c0ffee"] = AgentStateItem(
+                id="agent-c0ffee", name="agent-c0ffee", state="RUNNING", labels={"user_created": "true"}, work_dir=None
+            )
+        try:
+            yield create_application(build_test_state(agent_manager=manager)).test_client(), gateway, outbox
+            # The client sends one call at a time in order, so once this empty report settles every read has.
+            manager._imbue_studio_notifications.settle_permission_requests(()).result(timeout=15.0)
+        finally:
+            manager._imbue_studio_notifications.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("identity_header", "expected_read_count"),
+    [(None, 1), (_PRESENCE_OWNER_HEADER, 1), (_PRESENCE_VISITOR_HEADER, 0)],
+    ids=["no header", "owner", "visitor"],
+)
+def test_only_the_owners_page_starting_to_watch_a_chat_reports_it_read(
+    identity_header: str | None, expected_read_count: int
+) -> None:
+    """A visitor looking at a chat clears nothing of the owner's, in the desktop app or the inbox; a page with no
+    identity header is the owner's."""
+    headers = {} if identity_header is None else {IDENTITY_HEADER: identity_header}
+    with _client_reporting_chat_reads() as (client, gateway, outbox):
+        response = client.post(
+            "/api/chats/agent-c0ffee/presence", json=_presence_body("visible", is_focused=True), headers=headers
+        )
+
+    assert response.status_code == 200
+    assert len(gateway.received) == expected_read_count
+    assert [delivery.route for delivery in outbox.deliveries] == [OutboxRoute.CHAT_READS] * expected_read_count
+
+
+def test_the_watchers_route_lists_the_owners_watching_page_and_not_a_visitors() -> None:
+    client = _client_with_tracked_chat([], "agent-c0ffee", 4242)
+    client.post(
+        "/api/chats/agent-c0ffee/presence",
+        json=_presence_body("visible", "page-visitor", is_focused=True),
+        headers={IDENTITY_HEADER: _PRESENCE_VISITOR_HEADER},
+    )
+    client.post(
+        "/api/chats/agent-c0ffee/presence",
+        json=_presence_body("visible", "page-owner", is_focused=True),
+        headers={IDENTITY_HEADER: _PRESENCE_OWNER_HEADER},
+    )
+
+    assert client.get("/api/chats/agent-c0ffee/watchers").get_json() == {"watched_by": ["page-owner"]}
+
+
+def test_a_visitors_page_neither_marks_the_chat_read_nor_counts_as_a_watcher() -> None:
+    """The notification inbox spec's "Only the owner's look counts": with only a visitor looking at the chat, a
+    message sent now is not stored as already viewed, and nothing of the owner's is cleared."""
+    with _client_reporting_chat_reads() as (client, gateway, outbox):
+        client.post(
+            "/api/chats/agent-c0ffee/presence",
+            json=_presence_body("visible", "page-visitor", is_focused=True),
+            headers={IDENTITY_HEADER: _PRESENCE_VISITOR_HEADER},
+        )
+        watchers = client.get("/api/chats/agent-c0ffee/watchers").get_json()
+
+    assert watchers == {"watched_by": []}
+    assert gateway.received == []
+    assert outbox.deliveries == ()
 
 
 def test_send_records_the_message_for_the_chats_recency() -> None:
