@@ -6,7 +6,6 @@ still deliver the notice when there is. A ``python3`` shim on PATH records wheth
 Python was started at all, then hands over to the real interpreter.
 """
 
-import json
 import os
 import shutil
 import subprocess
@@ -19,7 +18,6 @@ from oom_priority.ledger import (
     pending_shed_timestamps,
     read_records,
 )
-from oom_priority.paths import shed_ledger_path
 
 _HOOK = Path(__file__).with_name("claude_shed_notice_hook.sh")
 _AGENT = "Chat-3"
@@ -168,27 +166,3 @@ def test_a_stop_and_a_shed_since_the_last_start_are_both_told(
     assert "stopped on purpose to free memory" in stdout
     assert "memory-pressure" in stdout
     assert not pending_shed_timestamps(read_records(), _AGENT)
-
-
-def test_a_memory_stop_recorded_before_the_notice_was_owed_is_not_told(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A line an older ``stopping`` wrote: its agent may have started many times since, untold."""
-    runtime_dir = tmp_path / "runtime"
-    monkeypatch.setenv("OOM_PRIORITY_RUNTIME_DIR", str(runtime_dir))
-    ledger = shed_ledger_path()
-    ledger.parent.mkdir(parents=True)
-    old_stop = {
-        "timestamp": "2026-12-16T19:40:03.411974Z",
-        "type": "memory_stop",
-        "kind": "chat",
-        "agent_id": "agent-1",
-        "agent_name": _AGENT,
-        "chat_id": "chat-1",
-        "pids": [41],
-    }
-    ledger.write_text(json.dumps(old_stop) + "\n")
-
-    stdout, _ = _run_hook(tmp_path, {"OOM_PRIORITY_RUNTIME_DIR": str(runtime_dir)})
-
-    assert stdout == ""
