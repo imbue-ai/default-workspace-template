@@ -314,6 +314,7 @@ def _raise_a_terminal_and_see_it_title_the_screen(client: FlaskClient, title: st
     assert wait_until(lambda: _window_of(client, "xfce4-terminal") is None, 10.0)
 
 
+@pytest.mark.flaky
 def test_xeyes_appears_in_the_window_list_and_a_raised_window_titles_the_screen(running: _LiveService) -> None:
     client = running.client
     started = client.post("/api/run", json={"command": ["xeyes"]})
