@@ -99,7 +99,7 @@ print(json.dumps({
 
 # Stands in for codex exec --json: reports what it was run with as its agent message, failing for a model
 # STUB_REFUSED_MODEL names (after STUB_REFUSAL_SECONDS) and hanging for one STUB_HANGING_MODEL names, or for the
-# default when STUB_HANGING_DEFAULT is set.
+# default when STUB_HANGING_DEFAULT is set; the default fails with the message STUB_DEFAULT_FAILURE names, when set.
 _STUB_CODEX = (
     STUB_CODEX_APP_SERVER
     + """
@@ -110,6 +110,9 @@ if model is not None and model == os.environ.get("STUB_HANGING_MODEL"):
     signal.pause()
 if model is None and os.environ.get("STUB_HANGING_DEFAULT"):
     signal.pause()
+if model is None and os.environ.get("STUB_DEFAULT_FAILURE"):
+    print(json.dumps({"type": "turn.failed", "error": {"message": os.environ["STUB_DEFAULT_FAILURE"]}}))
+    sys.exit(1)
 if model is not None and model == os.environ.get("STUB_REFUSED_MODEL"):
     threading.Event().wait(float(os.environ.get("STUB_REFUSAL_SECONDS", "0")))
     print(json.dumps({"type": "turn.failed", "error": {"message": f"model {model} is not supported"}}))
@@ -2425,20 +2428,15 @@ def test_a_small_model_the_account_refuses_falls_back_to_the_default(
     assert (_codex_effort_of(argv), result.effort) == ("max", AIEffort.MAX)
 
 
-def test_a_failure_on_the_default_model_too_names_both_failures(
+def test_a_failure_on_the_default_model_too_names_both_failures_and_keeps_its_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stub_bin_dir: Path
 ) -> None:
-    _failing_cli(
-        monkeypatch,
-        stub_bin_dir,
-        "codex",
-        stdout=_codex_failed_turn("stream disconnected before completion"),
-        stderr="",
-        exit_code=1,
-    )
+    write_stub_executable(stub_bin_dir, "codex", _STUB_CODEX)
     _openai_sign_in_root(tmp_path, monkeypatch, _DEFAULT_SOL, _LUNA)
+    monkeypatch.setenv("STUB_REFUSED_MODEL", "gpt-5.6-luna")
+    monkeypatch.setenv("STUB_DEFAULT_FAILURE", _CODEX_USAGE_LIMIT_MESSAGE)
 
-    with pytest.raises(ProviderCallError) as raised:
+    with pytest.raises(ProviderUsageLimitError) as raised:
         complete("hello", system="Answer briefly.", timeout_seconds=8.0)
 
     assert "gpt-5.6-luna: " in str(raised.value)
