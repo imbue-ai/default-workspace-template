@@ -53,10 +53,10 @@ request, and the page's JavaScript derives the inner iframe's ``src`` from
 ``location.host`` by swapping the wrapper's own leading label for that label.
 A share routes only registered labels, never a bare service name.
 
-It runs from the root venv, from the repo root (where the page kit and the
-themes are read from); ``serve_isolated_instance`` launches it by its path under
-its own interpreter. The Flask server itself is ``preview_wrapper_app``. To run
-it by hand:
+It runs from the root venv, from the repo root (where the themes are read from;
+the page kit comes from the running shell); ``serve_isolated_instance`` launches
+it by its path under its own interpreter. The Flask server itself is
+``preview_wrapper_app``. To run it by hand:
 
     uv run --no-sync .agents/shared/scripts/agents_shared/preview_wrapper_server.py --port 8200 \\
         --apps-file data/.state/apps.toml --inner-service chat-preview-app --title "Chat"
