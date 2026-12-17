@@ -136,7 +136,9 @@ The data itself:
   records (kept 7 days), and the adds of the last 24 hours.
 
 Every write goes to a temporary file that replaces the old one, and the app rebuilds its counter
-from both after a crash, so no change number is given twice. A sweep runs at start and hourly,
+from both after a crash, so no change number is given twice. A dismiss-all or a chat read over
+many notifications commits them in chunks of at most 200, so a listing made meanwhile may see
+part of it done; sending it again finishes it. A sweep runs at start and hourly,
 once the app holds its port; `/api/health` answers `sweeper_alive`, and the log says so at error
 level if the sweep stops.
 The log holds ids, kinds and outcomes, never a title, a message or a destination.

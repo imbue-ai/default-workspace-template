@@ -1,3 +1,4 @@
+import errno
 import json
 import threading
 from datetime import timedelta
@@ -5,7 +6,10 @@ from pathlib import Path
 from typing import Final
 
 import pytest
+from flask import Flask
 from flask.testing import FlaskClient
+from werkzeug.serving import BaseWSGIServer
+from werkzeug.serving import make_server
 
 from imbue.app_sdk.app_testing import OWNER_IDENTITY_HEADERS
 from imbue.app_sdk.app_testing import assert_api_schema_describes_app
@@ -14,6 +18,8 @@ from imbue.app_sdk.identity import IDENTITY_HEADER
 from inbox_app.contract_cases import CallIdentity
 from inbox_app.contract_cases import IDENTITY_HEADER_VALUE_BY_IDENTITY
 from inbox_app.server import InboxSweeper
+from inbox_app.server import bind_then_start_sweeping
+from inbox_app.server import create_app
 from inbox_app.store import InboxStorageError
 from inbox_app.store import InboxStore
 from inbox_app.testing import MovableClock
@@ -382,6 +388,88 @@ def test_a_listing_never_writes_even_past_retention(
 
     assert [entry["notification_id"] for entry in listing["entries"]] == ["msg-1"]
     assert file_writer.written_paths == written_before
+
+
+def test_health_reports_whether_the_sweeper_is_alive(store: InboxStore) -> None:
+    sweeper = InboxSweeper(sweep=store.sweep, interval_seconds=3600)
+    health_client = create_app(store, sweeper).test_client()
+    assert health_client.get("/api/health").get_json() == {"status": "ok", "sweeper_alive": False}
+
+    sweeper.start()
+    try:
+        assert health_client.get("/api/health").get_json() == {"status": "ok", "sweeper_alive": True}
+    finally:
+        sweeper.stop()
+
+    assert health_client.get("/api/health").get_json() == {"status": "ok", "sweeper_alive": False}
+
+
+class _SweepBugError(Exception):
+    """A fault in a sweep that is not a failed write, which the sweeper does not survive."""
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")
+def test_a_sweeper_stopped_by_an_unexpected_error_says_so_and_reports_itself_dead(
+    store: InboxStore, log_lines: list[str]
+) -> None:
+    def sweep() -> None:
+        raise _SweepBugError("a fault in the sweep")
+
+    sweeper = InboxSweeper(sweep=sweep, interval_seconds=3600)
+    health_client = create_app(store, sweeper).test_client()
+    sweeper.start()
+    pause = threading.Event()
+    for _ in range(500):
+        if not sweeper.is_alive:
+            break
+        pause.wait(0.01)
+
+    assert health_client.get("/api/health").get_json() == {"status": "ok", "sweeper_alive": False}
+    assert any(line.startswith("ERROR") and "sweeper" in line for line in log_lines)
+    sweeper.stop()
+
+
+def test_a_stopped_sweeper_logs_no_error(store: InboxStore, log_lines: list[str]) -> None:
+    sweeper = InboxSweeper(sweep=store.sweep, interval_seconds=3600)
+    sweeper.start()
+    sweeper.stop()
+
+    assert not any(line.startswith("ERROR") for line in log_lines)
+
+
+def test_an_app_that_cannot_bind_its_port_never_sweeps(
+    client: FlaskClient, store: InboxStore, clock: MovableClock
+) -> None:
+    client.post(ENTRIES_PATH, json=_add_body("msg-1"))
+    clock.advance(timedelta(days=31))
+    sweeper = InboxSweeper(sweep=store.sweep, interval_seconds=3600)
+
+    def bind_a_port_taken(app: Flask) -> BaseWSGIServer:
+        raise OSError(errno.EADDRINUSE, "Address already in use")
+
+    with pytest.raises(OSError):
+        bind_then_start_sweeping(create_app(store, sweeper), sweeper, bind_a_port_taken)
+    sweeper.stop()
+
+    # The expired entry is still there: a second copy of the app that could not bind left the data alone.
+    assert [entry["notification_id"] for entry in client.get(ENTRIES_PATH).get_json()["entries"]] == ["msg-1"]
+
+
+def test_an_app_that_binds_its_port_then_sweeps(client: FlaskClient, store: InboxStore, clock: MovableClock) -> None:
+    client.post(ENTRIES_PATH, json=_add_body("msg-1"))
+    clock.advance(timedelta(days=31))
+    sweeper = InboxSweeper(sweep=store.sweep, interval_seconds=3600)
+
+    server = bind_then_start_sweeping(
+        create_app(store, sweeper), sweeper, lambda app: make_server("127.0.0.1", 0, app, threaded=True)
+    )
+    try:
+        assert sweeper.is_alive
+    finally:
+        sweeper.stop()
+        server.server_close()
+
+    assert client.get(ENTRIES_PATH).get_json()["removals"] == ["msg-1"]
 
 
 def test_the_sweeper_sweeps_once_as_it_starts(client: FlaskClient, store: InboxStore, clock: MovableClock) -> None:

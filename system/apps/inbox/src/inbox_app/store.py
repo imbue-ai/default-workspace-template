@@ -8,9 +8,11 @@ Every change takes the next change number, which a listing's cursor counts by. I
 entry's metadata and the whole state; it reads an entry's text only to answer a listing. One lock guards every read
 and change, since the server is threaded.
 
-Within one call every entry file it changes is written first, then ``state.json`` once, and memory moves only after
-both. A call that fails partway reads back the entries it touched, so memory matches what was written; sending the
-call again finishes it, since every call is idempotent (D16).
+Within one commit every entry file it changes is written first, made durable together, then ``state.json`` once, and
+memory moves only after both. A call is one commit, except that a dismissal of all and a chat read view a backlog in
+commits of at most 200 entries, letting other calls take the lock between them. A call that fails partway reads back
+the entries it touched, so memory matches what was written; sending the call again finishes it, since every call is
+idempotent (D16).
 """
 
 import hashlib
@@ -66,6 +68,9 @@ ENTRIES_DIRECTORY_NAME: Final[str] = "entries"
 STATE_FILE_NAME: Final[str] = "state.json"
 # The sliding window the daily cap counts new entries over.
 ADD_CAP_WINDOW: Final[timedelta] = timedelta(hours=24)
+# The most entries a dismissal of all or a chat read views in one commit, under one hold of the lock, so a backlog
+# never keeps the other calls waiting for long.
+MAX_ENTRIES_PER_COMMIT: Final[int] = 200
 # How long a removal is remembered and listed; a client that missed one after that is reset (D6).
 REMOVAL_RECORD_RETENTION: Final[timedelta] = timedelta(days=7)
 
@@ -105,12 +110,42 @@ class _Cursor(FrozenModel):
     mark: int = Field(description="The inbox's removal mark when the cursor was answered")
 
 
-def write_file_durably(path: Path, text: str) -> None:
-    """Replace ``path`` with ``text`` so a crash leaves the old file or the new one: write a scratch file, flush and
-    sync it, move it over the old one, and sync the directory."""
+class FileToWrite(FrozenModel):
+    """One file a commit writes whole."""
+
+    path: Path = Field(description="Where the file goes, replacing any file there")
+    text: str = Field(description="Everything the file holds")
+
+
+def write_files_durably(files: Sequence[FileToWrite]) -> None:
+    """Replace each file so a crash leaves its old version or its new one, then sync each directory once, so every
+    file of the batch is durable when this returns."""
+    write_files_then_sync_directories(files, replace_file_synced, sync_directory)
+
+
+def write_files_then_sync_directories(
+    files: Sequence[FileToWrite],
+    replace_file: Callable[[Path, str], None],
+    sync_directory_of_files: Callable[[Path], None],
+) -> None:
+    """Replace each file in turn, then sync once each directory a file was replaced in. When a file fails, the
+    directories of the files already replaced are synced before the error leaves, since a reader may already see
+    those files and their change numbers must survive a crash (D16)."""
+    replaced_directories: dict[Path, None] = {}
+    try:
+        for file in files:
+            replace_file(file.path, file.text)
+            replaced_directories[file.path.parent] = None
+    finally:
+        for directory in replaced_directories:
+            sync_directory_of_files(directory)
+
+
+def replace_file_synced(path: Path, text: str) -> None:
+    """Write a scratch file beside ``path``, flush and sync it, and move it over ``path``."""
     if not path.parent.is_dir():
         path.parent.mkdir(parents=True, exist_ok=True)
-        _sync_directory(path.parent.parent)
+        sync_directory(path.parent.parent)
     scratch = path.with_name(f"{path.name}.tmp")
     try:
         with scratch.open("w", encoding="utf-8") as handle:
@@ -122,10 +157,9 @@ def write_file_durably(path: Path, text: str) -> None:
         with suppress(OSError):
             scratch.unlink(missing_ok=True)
         raise
-    _sync_directory(path.parent)
 
 
-def _sync_directory(directory: Path) -> None:
+def sync_directory(directory: Path) -> None:
     """Make a directory's entries durable, so a file moved into it survives a crash."""
     directory_descriptor = os.open(directory, os.O_RDONLY)
     try:
@@ -307,8 +341,8 @@ class InboxStore(MutableModel):
     directory: Path = Field(frozen=True, description="The inbox's data directory")
     settings: SettingsFile = Field(frozen=True, description="The tunable values, read again when the file changes")
     clock: Callable[[], datetime] = Field(frozen=True, description="Answers the time now, in UTC")
-    write_file: Callable[[Path, str], None] = Field(
-        frozen=True, description="Writes one file whole; write_file_durably outside tests"
+    write_files: Callable[[Sequence[FileToWrite]], None] = Field(
+        frozen=True, description="Writes a batch of files whole and durably; write_files_durably outside tests"
     )
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
     _state: InboxState = PrivateAttr(default_factory=_new_state)
@@ -322,7 +356,7 @@ class InboxStore(MutableModel):
     @classmethod
     def open(cls, directory: Path, settings: SettingsFile, clock: Callable[[], datetime]) -> "InboxStore":
         """Read the inbox kept in ``directory``, writing nothing; an absent directory is an empty inbox."""
-        return cls.open_with_file_writer(directory, settings, clock, write_file_durably)
+        return cls.open_with_file_writer(directory, settings, clock, write_files_durably)
 
     @classmethod
     def open_with_file_writer(
@@ -330,10 +364,10 @@ class InboxStore(MutableModel):
         directory: Path,
         settings: SettingsFile,
         clock: Callable[[], datetime],
-        write_file: Callable[[Path, str], None],
+        write_files: Callable[[Sequence[FileToWrite]], None],
     ) -> "InboxStore":
-        """As open, with the function every file is written through."""
-        store = cls(directory=directory, settings=settings, clock=clock, write_file=write_file)
+        """As open, with the function every batch of files is written through."""
+        store = cls(directory=directory, settings=settings, clock=clock, write_files=write_files)
         store._load()
         return store
 
@@ -457,11 +491,12 @@ class InboxStore(MutableModel):
     def read_chat(self, chat_id: str, looked_at: datetime) -> ViewedCountAnswer:
         """View each unviewed entry of the chat sent at or before the look, and keep the latest look, so an entry
         arriving later that was sent at or before it is stored viewed. A chat id of '' names no chat."""
+        if chat_id == "":
+            logger.warning("Ignored a chat read that names no chat")
+            return ViewedCountAnswer(viewed_count=0)
         with self._lock:
+            # The time is read under the lock, so no add can store an entry after it and before the view.
             now = self.clock()
-            if chat_id == "":
-                logger.warning("Ignored a chat read that names no chat")
-                return ViewedCountAnswer(viewed_count=0)
             look = min(looked_at, now)
             state = self._state
             held_read = state.chat_read_by_chat_id.get(chat_id)
@@ -474,7 +509,9 @@ class InboxStore(MutableModel):
             if not is_later_look and len(ids_to_view) == 0:
                 logger.info("Changed nothing for a chat read of {} no later than the one held", chat_id)
                 return ViewedCountAnswer(viewed_count=0)
-            entry_writes = self._viewed_copies(ids_to_view, now)
+            # The first commit keeps the look with its first chunk, so an entry arriving between chunks that was
+            # sent at or before the look is stored viewed.
+            entry_writes = self._viewed_copies(ids_to_view[:MAX_ENTRIES_PER_COMMIT], now)
             chat_read_by_chat_id = (
                 {
                     **state.chat_read_by_chat_id,
@@ -487,9 +524,13 @@ class InboxStore(MutableModel):
                 to_update(state.field_ref().chat_read_by_chat_id, chat_read_by_chat_id)
             )
             self._commit(entry_writes, next_state)
-            for stored in entry_writes:
-                logger.info("Viewed {} by a chat read of {}", stored.metadata.notification_id, chat_id)
-            return ViewedCountAnswer(viewed_count=len(entry_writes))
+        for stored in entry_writes:
+            logger.info("Viewed {} by a chat read of {}", stored.metadata.notification_id, chat_id)
+        viewed_count = len(entry_writes)
+        for chunk_start in range(MAX_ENTRIES_PER_COMMIT, len(ids_to_view), MAX_ENTRIES_PER_COMMIT):
+            chunk = ids_to_view[chunk_start : chunk_start + MAX_ENTRIES_PER_COMMIT]
+            viewed_count = viewed_count + self._view_in_one_commit(chunk, f"a chat read of {chat_id}")
+        return ViewedCountAnswer(viewed_count=viewed_count)
 
     def view_by_workspace(self, notification_id: str) -> ViewedCountAnswer:
         """View a held entry; remember an id not held, unlisted, so an entry arriving with it is stored viewed."""
@@ -553,28 +594,47 @@ class InboxStore(MutableModel):
         """View each unviewed entry that arrived at or before the cursor's change, which the client was shown; ''
         views nothing. A cursor of another inbox, or ahead of this one, views nothing and answers a reset (D7).
         Raises StaleCursorError for a cursor this app did not write."""
+        if listed_through == "":
+            logger.info("Changed nothing for a dismissal of all listed from the start")
+            return DismissAllAnswer(viewed_count=0, is_reset=False)
+        cursor = _read_cursor(listed_through)
         with self._lock:
-            now = self.clock()
-            if listed_through == "":
-                logger.info("Changed nothing for a dismissal of all listed from the start")
-                return DismissAllAnswer(viewed_count=0, is_reset=False)
-            cursor = _read_cursor(listed_through)
             if cursor.inbox_id != self._state.inbox_id or cursor.change > self._counter:
                 logger.info("Changed nothing for a dismissal of all through a cursor of another inbox or ahead")
                 return DismissAllAnswer(viewed_count=0, is_reset=True)
+            # Fixed now: an entry arriving later takes a number above the counter, so above the cursor's.
             ids_to_view = tuple(
                 metadata.notification_id
                 for metadata in sorted(self._entry_by_id.values(), key=lambda metadata: metadata.arrival_change)
                 if metadata.viewed_at is None and metadata.arrival_change <= cursor.change
             )
+        if len(ids_to_view) == 0:
+            logger.info("Changed nothing for a dismissal of all through change {}", cursor.change)
+            return DismissAllAnswer(viewed_count=0, is_reset=False)
+        viewed_count = 0
+        for chunk_start in range(0, len(ids_to_view), MAX_ENTRIES_PER_COMMIT):
+            chunk = ids_to_view[chunk_start : chunk_start + MAX_ENTRIES_PER_COMMIT]
+            viewed_count = viewed_count + self._view_in_one_commit(chunk, "a dismissal of all")
+        return DismissAllAnswer(viewed_count=viewed_count, is_reset=False)
+
+    def _view_in_one_commit(self, notification_ids: Sequence[str], viewed_by: str) -> int:
+        """View those of the ids still held and unviewed in one commit under one hold of the lock, answering how
+        many it viewed. The time is read before the lock is taken, so a caller viewing in chunks lets other calls
+        in between them."""
+        now = self.clock()
+        with self._lock:
+            ids_to_view = tuple(
+                notification_id
+                for notification_id in notification_ids
+                if (metadata := self._entry_by_id.get(notification_id)) is not None and metadata.viewed_at is None
+            )
             if len(ids_to_view) == 0:
-                logger.info("Changed nothing for a dismissal of all through change {}", cursor.change)
-                return DismissAllAnswer(viewed_count=0, is_reset=False)
+                return 0
             entry_writes = self._viewed_copies(ids_to_view, now)
             self._commit(entry_writes, self._state)
-            for stored in entry_writes:
-                logger.info("Viewed {} by a dismissal of all", stored.metadata.notification_id)
-            return DismissAllAnswer(viewed_count=len(entry_writes), is_reset=False)
+        for stored in entry_writes:
+            logger.info("Viewed {} by {}", stored.metadata.notification_id, viewed_by)
+        return len(entry_writes)
 
     def sweep(self) -> None:
         """Remove entries past retention, drop expired and excess reports (a dismissal becoming a removal), forget
@@ -739,8 +799,8 @@ class InboxStore(MutableModel):
         )
 
     def _viewed_copies(self, notification_ids: Sequence[str], now: datetime) -> tuple[StoredEntry, ...]:
-        """Each held entry viewed now, each taking a change number of its own in the order given. An entry whose
-        file cannot be read is passed over, and stays unviewed."""
+        """Each held entry viewed now, never before it was stored, each taking a change number of its own in the
+        order given. An entry whose file cannot be read is passed over, and stays unviewed."""
         viewed: list[StoredEntry] = []
         for notification_id in notification_ids:
             stored = self._read_entry_file(notification_id)
@@ -748,7 +808,8 @@ class InboxStore(MutableModel):
                 continue
             metadata = stored.metadata
             viewed_metadata = metadata.model_copy_update(
-                to_update(metadata.field_ref().viewed_at, now),
+                # A clock read before the lock, or stepped back, could otherwise put the view before the store.
+                to_update(metadata.field_ref().viewed_at, max(now, metadata.stored_at)),
                 to_update(metadata.field_ref().last_change, self._take_change_number()),
             )
             viewed.append(stored.model_copy_update(to_update(stored.field_ref().metadata, viewed_metadata)))
@@ -788,15 +849,20 @@ class InboxStore(MutableModel):
         return stored
 
     def _commit(self, entry_writes: Sequence[StoredEntry], next_state: InboxState) -> None:
-        """Write each entry file, then the state once, then move memory to match."""
+        """Write the entry files as one batch, durable before the state is written, then the state once, then move
+        memory to match."""
         written_state = next_state.model_copy_update(to_update(next_state.field_ref().counter, self._counter))
+        entry_files = tuple(
+            FileToWrite(
+                path=self._entries_directory / entry_file_name(stored.metadata.notification_id),
+                text=stored.model_dump_json(),
+            )
+            for stored in entry_writes
+        )
         try:
-            for stored in entry_writes:
-                self.write_file(
-                    self._entries_directory / entry_file_name(stored.metadata.notification_id),
-                    stored.model_dump_json(),
-                )
-            self.write_file(self._state_path, written_state.model_dump_json())
+            if entry_files:
+                self.write_files(entry_files)
+            self.write_files((FileToWrite(path=self._state_path, text=written_state.model_dump_json()),))
         except OSError as e:
             logger.warning(
                 "Failed to write the inbox's files ({}); reading back the entries the call changed", e.strerror

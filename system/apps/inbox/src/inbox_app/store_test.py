@@ -134,6 +134,16 @@ def test_chat_read_of_a_look_later_than_the_clock_counts_as_the_clock(store: Inb
     assert not store.add(make_agent_message("after", chat_id="c", sent_at=T0 + timedelta(minutes=1))).is_viewed
 
 
+def test_a_chat_read_never_views_an_entry_before_it_was_stored(store: InboxStore, clock: MovableClock) -> None:
+    # The chat read's time is earlier than the add's, as when its clock was read before the add took the lock.
+    clock.move_to(T0 + timedelta(seconds=1))
+    store.add(make_agent_message("a", chat_id="c", sent_at=T0))
+    clock.move_to(T0)
+    assert store.read_chat("c", T0).viewed_count == 1
+    entry = store.list("", 200).entries[0]
+    assert entry.viewed_at is not None and entry.viewed_at >= entry.stored_at == T0 + timedelta(seconds=1)
+
+
 def test_workspace_view_of_an_id_not_held_views_it_on_arrival_and_is_not_listed(store: InboxStore) -> None:
     assert store.view_by_workspace("m").viewed_count == 0
     assert _ids(store.list("", 200)) == ((), (), ())
@@ -732,6 +742,124 @@ def test_an_add_over_a_dismissal_failing_at_its_state_write_leaves_the_id_in_one
     assert _ids(recording_store.list("", 200)) == (("m",), (), ())
     assert recording_store.add(make_agent_message("m")).is_new is False
     assert _ids(_reopen(inbox_directory, clock).list("", 200)) == (("m",), (), ())
+
+
+def test_a_batch_failing_at_its_second_file_syncs_the_directory_of_the_first_before_the_error_leaves(
+    recording_store: InboxStore, file_writer: RecordingFileWriter, inbox_directory: Path
+) -> None:
+    for notification_id in ("a", "b"):
+        recording_store.add(make_agent_message(notification_id))
+    file_writer.synced_directories.clear()
+    written_before = len(file_writer.written_paths)
+    # The dismissal writes a's and b's entry files as one batch; b's fails.
+    file_writer.writes_before_failure = 1
+    with pytest.raises(InboxStorageError):
+        recording_store.dismiss(["a", "b"])
+    entries_directory = inbox_directory / ENTRIES_DIRECTORY_NAME
+    assert file_writer.written_paths[written_before:] == [entries_directory / entry_file_name("a")]
+    # a's file, which the read-back now lists as viewed, was made durable before the error reached the store.
+    assert file_writer.synced_directories == [entries_directory]
+    assert _viewed_by_id(recording_store) == {"a": True, "b": False}
+
+
+def _batch_sizes(file_writer: RecordingFileWriter, inbox_directory: Path) -> list[int | str]:
+    """Each call of the writer as the number of entry files it wrote, or "state" for a write of the state."""
+    return ["state" if batch == (inbox_directory / STATE_FILE_NAME,) else len(batch) for batch in file_writer.batches]
+
+
+def _add_entries(store: InboxStore, count: int, chat_id: str) -> None:
+    for index in range(count):
+        store.add(make_agent_message(f"e-{index}", chat_id=chat_id))
+
+
+def test_dismiss_all_over_450_entries_commits_in_chunks_of_200_each_with_one_batch_of_entry_files(
+    recording_store: InboxStore, file_writer: RecordingFileWriter, inbox_directory: Path
+) -> None:
+    _add_entries(recording_store, 450, "chat-1")
+    listed_through = recording_store.list("", 1).next_cursor.split(".")
+    recording_store.add(make_agent_message("after"))
+    file_writer.batches.clear()
+    answer = recording_store.dismiss_all(f"{listed_through[0]}.450.{listed_through[2]}")
+    assert (answer.viewed_count, answer.is_reset) == (450, False)
+    assert _batch_sizes(file_writer, inbox_directory) == [200, "state", 200, "state", 50, "state"]
+    listing = [recording_store.list("", 200)]
+    for _ in range(2):
+        listing.append(recording_store.list(listing[-1].next_cursor, 200))
+    viewed_by_id = {entry.notification_id: entry.viewed_at is not None for page in listing for entry in page.entries}
+    assert viewed_by_id == {**{f"e-{index}": True for index in range(450)}, "after": False}
+    # The changes run on from the adds' 451 without a gap: one per entry viewed.
+    assert listing[-1].next_cursor.split(".")[1] == "901"
+
+
+def test_dismiss_all_failing_in_its_second_chunk_keeps_the_first_and_a_resend_finishes(
+    recording_store: InboxStore, file_writer: RecordingFileWriter
+) -> None:
+    _add_entries(recording_store, 450, "chat-1")
+    listed_through = recording_store.list("", 450).next_cursor
+    # The first chunk writes 200 entry files and the state; the second fails at its first entry file.
+    file_writer.writes_before_failure = 201
+    with pytest.raises(InboxStorageError):
+        recording_store.dismiss_all(listed_through)
+    assert sum(entry.viewed_at is not None for entry in recording_store.list("", 450).entries) == 200
+    assert recording_store.dismiss_all(listed_through).viewed_count == 250
+    assert all(entry.viewed_at is not None for entry in recording_store.list("", 450).entries)
+
+
+def test_chat_read_over_450_entries_commits_in_chunks_of_200_and_keeps_the_look_from_the_first(
+    recording_store: InboxStore, file_writer: RecordingFileWriter, inbox_directory: Path, clock: MovableClock
+) -> None:
+    _add_entries(recording_store, 450, "c")
+    clock.advance(timedelta(minutes=1))
+    file_writer.batches.clear()
+    assert recording_store.read_chat("c", T0).viewed_count == 450
+    assert _batch_sizes(file_writer, inbox_directory) == [200, "state", 200, "state", 50, "state"]
+    assert recording_store.add(make_agent_message("later", chat_id="c", sent_at=T0)).is_viewed
+
+
+def test_a_listing_takes_the_lock_between_the_chunks_of_a_dismiss_all(store: InboxStore, clock: MovableClock) -> None:
+    _add_entries(store, 450, "chat-1")
+    listed_through = store.list("", 450).next_cursor
+    listings_between_chunks: list[ListAnswer] = []
+
+    def list_from_another_thread() -> None:
+        lister = threading.Thread(target=lambda: listings_between_chunks.append(store.list("", 450)))
+        lister.start()
+        # The dismiss-all is between its chunks here, so the listing finishes at once; a lock still held would
+        # leave it waiting, and the join would end without it.
+        lister.join(timeout=10)
+
+    # The dismiss-all reads the clock once per chunk, before it takes the lock for that chunk.
+    clock.next_call_hooks.extend([lambda: None, list_from_another_thread])
+    assert store.dismiss_all(listed_through).viewed_count == 450
+    assert len(listings_between_chunks) == 1
+    # The listing saw the first chunk of 200 viewed, and nothing of the second.
+    assert sum(entry.viewed_at is not None for entry in listings_between_chunks[0].entries) == 200
+
+
+def test_a_state_time_without_an_offset_opens_a_new_inbox(
+    inbox_directory: Path, clock: MovableClock, log_lines: list[str]
+) -> None:
+    _write_state_file(inbox_directory, counter=0, dismissal_by_id={}, removal_by_id={})
+    state_path = inbox_directory / STATE_FILE_NAME
+    state_path.write_text(state_path.read_text().replace('"add_times":[]', '"add_times":["2026-12-17T10:00:00"]'))
+    assert '"2026-12-17T10:00:00"' in state_path.read_text()
+    store = _reopen(inbox_directory, clock)
+    assert any(line.startswith("WARNING ") and STATE_FILE_NAME in line for line in log_lines)
+    assert _inbox_id(store) != "0123456789abcdef"
+    store.sweep()
+    assert store.add(make_agent_message("a")).is_new
+
+
+def test_an_entry_time_without_an_offset_is_passed_over(
+    store: InboxStore, clock: MovableClock, inbox_directory: Path, log_lines: list[str]
+) -> None:
+    store.add(make_agent_message("a"))
+    entry_path = inbox_directory / ENTRIES_DIRECTORY_NAME / entry_file_name("a")
+    entry_path.write_text(entry_path.read_text().replace("2026-12-17T10:00:00Z", "2026-12-17T10:00:00"))
+    reopened = _reopen(inbox_directory, clock)
+    assert _ids(reopened.list("", 200)) == ((), (), ())
+    assert any(line.startswith("WARNING ") and entry_file_name("a") in line for line in log_lines)
+    reopened.sweep()
 
 
 def test_no_text_in_logs_only_ids(

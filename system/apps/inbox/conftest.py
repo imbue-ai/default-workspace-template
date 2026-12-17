@@ -65,7 +65,7 @@ def recording_store(
     inbox_directory: Path, settings_file: SettingsFile, clock: MovableClock, file_writer: RecordingFileWriter
 ) -> InboxStore:
     """A store whose every write goes through ``file_writer``."""
-    return InboxStore.open_with_file_writer(inbox_directory, settings_file, clock.now, file_writer.write_file)
+    return InboxStore.open_with_file_writer(inbox_directory, settings_file, clock.now, file_writer.write_files)
 
 
 @pytest.fixture

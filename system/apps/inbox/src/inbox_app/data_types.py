@@ -5,6 +5,7 @@ from enum import auto
 from typing import Annotated
 from typing import Final
 
+from pydantic import AwareDatetime
 from pydantic import ConfigDict
 from pydantic import Field
 from pydantic import PlainSerializer
@@ -31,6 +32,11 @@ class HealthResponse(FrozenModel):
     """What the health probe answers."""
 
     status: str = Field(description="Always 'ok'")
+    sweeper_alive: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Whether the thread that applies retention is running; absent when the app runs no sweeper",
+    )
 
 
 class RefusalCode(UpperCaseStrEnum):
@@ -184,7 +190,8 @@ class ListAnswer(FrozenModel):
     is_reset: bool = Field(description="Whether this lists from the start although a cursor was named")
 
 
-# What the store keeps on disk under its data directory.
+# What the store keeps on disk under its data directory. Every time carries its offset, so a file holding one that
+# does not reads as unreadable rather than failing later arithmetic with aware times.
 
 
 class EntryMetadata(FrozenModel):
@@ -192,9 +199,9 @@ class EntryMetadata(FrozenModel):
 
     notification_id: str = Field(description="The id the sender gave it")
     chat_id: str = Field(description="The chat it came from, or '' for none")
-    sent_at: datetime = Field(description="When the sender sent it, at most when it was stored")
-    stored_at: datetime = Field(description="When the inbox stored it")
-    viewed_at: datetime | None = Field(description="When it was first viewed, or None while unviewed")
+    sent_at: AwareDatetime = Field(description="When the sender sent it, at most when it was stored")
+    stored_at: AwareDatetime = Field(description="When the inbox stored it")
+    viewed_at: AwareDatetime | None = Field(description="When it was first viewed, or None while unviewed")
     arrival_change: int = Field(ge=1, description="The change number its arrival took")
     last_change: int = Field(ge=1, description="The change number of its latest change")
 
@@ -218,15 +225,15 @@ class ChatReadRecord(FrozenModel):
     """The latest look at one chat the owner reported."""
 
     chat_id: str = Field(description="The chat looked at")
-    looked_at: datetime = Field(description="The latest time of a look reported")
-    reported_at: datetime = Field(description="When that look was reported")
+    looked_at: AwareDatetime = Field(description="The latest time of a look reported")
+    reported_at: AwareDatetime = Field(description="When that look was reported")
 
 
 class ViewReportRecord(FrozenModel):
     """A view reported inside the workspace of an id the inbox held no entry for."""
 
     notification_id: str = Field(description="The id viewed")
-    reported_at: datetime = Field(description="When it was last reported")
+    reported_at: AwareDatetime = Field(description="When it was last reported")
 
 
 class DismissalRecord(FrozenModel):
@@ -234,7 +241,7 @@ class DismissalRecord(FrozenModel):
 
     notification_id: str = Field(description="The id dismissed")
     change: int = Field(ge=1, description="The change number of its latest dismissal")
-    dismissed_at: datetime = Field(description="When it was last dismissed")
+    dismissed_at: AwareDatetime = Field(description="When it was last dismissed")
 
 
 class RemovalRecord(FrozenModel):
@@ -242,7 +249,7 @@ class RemovalRecord(FrozenModel):
 
     notification_id: str = Field(description="The id whose entry or dismissal was deleted")
     change: int = Field(ge=1, description="The change number of the removal")
-    removed_at: datetime = Field(description="When it was deleted")
+    removed_at: AwareDatetime = Field(description="When it was deleted")
 
 
 class InboxState(FrozenModel):
@@ -255,4 +262,4 @@ class InboxState(FrozenModel):
     view_report_by_id: dict[str, ViewReportRecord] = Field(description="Views of ids held no entry for")
     dismissal_by_id: dict[str, DismissalRecord] = Field(description="Dismissals of ids held no entry for")
     removal_by_id: dict[str, RemovalRecord] = Field(description="Removals not yet forgotten")
-    add_times: tuple[datetime, ...] = Field(description="When each new entry of the last 24 hours was stored")
+    add_times: tuple[AwareDatetime, ...] = Field(description="When each new entry of the last 24 hours was stored")

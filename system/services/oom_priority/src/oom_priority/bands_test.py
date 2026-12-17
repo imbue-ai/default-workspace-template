@@ -49,6 +49,7 @@ _BUILTIN_SERVICE_ORDER = (
     "terminal",
     "terminal-pty",
     "system_interface",
+    "inbox",
     "agent-observer",
     "chat",
     "share-gateway",

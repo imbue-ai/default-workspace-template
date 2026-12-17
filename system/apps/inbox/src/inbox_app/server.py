@@ -34,7 +34,8 @@ from pydantic import PrivateAttr
 from werkzeug.exceptions import MethodNotAllowed
 from werkzeug.exceptions import NotFound
 from werkzeug.exceptions import RequestEntityTooLarge
-from werkzeug.serving import run_simple
+from werkzeug.serving import BaseWSGIServer
+from werkzeug.serving import make_server
 
 from imbue.app_sdk.api_schema import AlternateResponse
 from imbue.app_sdk.api_schema import DEFAULT_API_SCHEMA_PATH
@@ -266,10 +267,23 @@ class InboxSweeper(MutableModel):
             self._thread.join()
             self._thread = None
 
+    @property
+    def is_alive(self) -> bool:
+        """Whether the sweeper's thread is running: false before it starts, after it stops, and after an error
+        ended it."""
+        return self._thread is not None and self._thread.is_alive()
+
     def _sweep_until_stopped(self) -> None:
-        self._sweep_once()
-        while not self._stop.wait(timeout=self.interval_seconds):
+        try:
             self._sweep_once()
+            while not self._stop.wait(timeout=self.interval_seconds):
+                self._sweep_once()
+        finally:
+            if not self._stop.is_set():
+                # The error itself goes to the thread's exception hook, after this line.
+                logger.error(
+                    "The inbox's sweeper stopped on an error: retention is not applied until the app restarts"
+                )
 
     def _sweep_once(self) -> None:
         try:
@@ -279,7 +293,17 @@ class InboxSweeper(MutableModel):
             logger.warning("Failed to sweep the inbox ({}); sweeping again in {} seconds", e, self.interval_seconds)
 
 
-def create_app(store: InboxStore) -> Flask:
+def bind_then_start_sweeping(
+    app: Flask, sweeper: InboxSweeper, bind: Callable[[Flask], BaseWSGIServer]
+) -> BaseWSGIServer:
+    """Take the app's port, then start sweeping. A second copy of the app cannot take the port the live one holds,
+    so it fails before it changes the live data."""
+    server = bind(app)
+    sweeper.start()
+    return server
+
+
+def create_app(store: InboxStore, sweeper: InboxSweeper | None = None) -> Flask:
     app = Flask("inbox_app", static_folder=None)
     app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     install_request_guard(app, exempt_rules=frozenset())
@@ -297,8 +321,8 @@ def create_app(store: InboxStore) -> Flask:
 
     @app.get(HEALTH_PATH)
     def health() -> ResponseReturnValue:
-        """Whether the app is up."""
-        return model_response(HealthResponse(status="ok"))
+        """Whether the app is up, and whether its sweeper is running."""
+        return model_response(HealthResponse(status="ok", sweeper_alive=None if sweeper is None else sweeper.is_alive))
 
     @app.post(ENTRIES_PATH)
     def add_entry() -> ResponseReturnValue:
@@ -351,14 +375,18 @@ def open_inbox_store(directory: Path) -> InboxStore:
     return InboxStore.open(directory, SettingsFile(path=directory / SETTINGS_FILE_NAME), _now_in_utc)
 
 
+def _bind_listen_address(app: Flask) -> BaseWSGIServer:
+    return make_server(HOST, PORT, app, threaded=True)
+
+
 def main() -> None:
     setup_logging(level=os.environ.get("INBOX_APP_LOG_LEVEL", "INFO"))
     store = open_inbox_store(DATA_DIR)
-    # Started before serving, so a workspace stopped for weeks is swept as it comes back.
-    InboxSweeper(sweep=store.sweep, interval_seconds=SWEEP_INTERVAL_SECONDS).start()
-    app = create_app(store)
+    sweeper = InboxSweeper(sweep=store.sweep, interval_seconds=SWEEP_INTERVAL_SECONDS)
+    # The first sweep runs as the app comes up, so a workspace stopped for weeks is swept as it comes back.
+    server = bind_then_start_sweeping(create_app(store, sweeper), sweeper, _bind_listen_address)
     logger.info("Serving the inbox app at http://{}:{}/, keeping its data in {}", HOST, PORT, DATA_DIR)
-    run_simple(HOST, PORT, app, threaded=True, use_reloader=False, use_debugger=False)
+    server.serve_forever()
 
 
 if __name__ == "__main__":
