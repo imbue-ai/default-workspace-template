@@ -161,8 +161,9 @@ def test_the_disk_is_a_finding_at_the_gauges_level_naming_the_space_left_and_the
     )
 
 
-def test_the_disk_is_no_finding_while_the_user_has_the_gauges_disk_warning_off() -> None:
+def test_the_disk_is_no_finding_while_the_warning_is_off_or_the_disk_reads_as_no_size() -> None:
     assert find_disk_findings(_disk(free_gb=0.1), None) == ()
+    assert find_disk_findings(DiskSpace(total=0, used=0, free=0, filesystem_free=0, quota_free=None), 5.0) == ()
 
 
 def test_only_hard_errors_written_since_the_last_note_are_gathered(tmp_path: Path) -> None:

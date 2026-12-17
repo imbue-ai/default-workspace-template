@@ -181,8 +181,9 @@ def find_service_findings(survey: ProgramSurvey) -> tuple[Finding, ...]:
 @pure
 def find_disk_findings(space: DiskSpace, level_gb: float | None) -> tuple[Finding, ...]:
     """The disk, once what the workspace can still write is at or below the resource gauge's warning level
-    (``level_gb``, None while the user has that warning off). The fingerprint is how short of space it is."""
-    if level_gb is None:
+    (``level_gb``, None while the user has that warning off). The fingerprint is how short of space it is. A disk
+    that reads as no size at all is no reading, as it is to the gauge."""
+    if level_gb is None or space.total <= 0:
         return ()
     shortage = find_disk_shortage(space.free, level_gb)
     if shortage is None:
