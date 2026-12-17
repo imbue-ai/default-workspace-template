@@ -2,9 +2,9 @@
 
 The agent's memory: the notes in `data/memories/` (the folder every harness's agent
 saves memories to), the record of every change an agent made to them, with undo, and
-the user's own edits. The chat app records the agents' changes and shows each as a
-card; the Memory app (`system/apps/memory/`) lists and edits every note. Both run as
-separate processes and go through this library only.
+the user's own edits. It is meant for the chat app, to record the agents' changes and
+show each as a card, and for the Memory app (`system/apps/memory/`), to list and edit
+every note: separate processes that go through this library only.
 
 ## The folder
 
@@ -14,8 +14,8 @@ One markdown file per note, with YAML frontmatter (`name`, `description`,
 count; hidden files and `README.md` are not notes, and neither is an index line
 pointing at `README.md`. An index line may put `—`, `–`, `-` or `:` before its summary;
 lines the library writes use `—`. A list item in the index that points at no file is a
-note written straight into the index; `convert_loose_lines()` soon gives it a file of
-its own, so every memory has one. Headings and other lines are left as they are.
+note written straight into the index; `convert_loose_lines()`, which every write through
+the library runs first, gives it a file of its own, so every memory has one. Headings and other lines are left as they are.
 
 A note keeps a `metadata.type` this library does not know. A note without a
 `description` takes its summary from its index line. A file that is not valid UTF-8 is

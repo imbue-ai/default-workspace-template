@@ -3,14 +3,13 @@
 The Memory app: one window over every memory the workspace's agents save in
 `data/memories/` (one markdown note per memory, and `MEMORY.md`, the index each
 agent loads). It reads and writes them only through the `agent_memory` library
-(`system/libs/agent_memory/`), which the chat app's memory cards use too, so a
-change made here is never shown as an agent's.
+(`system/libs/agent_memory/`), so a change made here is never shown as an
+agent's.
 
 - **`/`**, the list: every memory with its title, summary, type and when it
   last changed, with search, a type filter and "Add memory".
 - **`/notes/<note id>`**, a memory: its title, type, summary and text, the
   saved file as it is, which chat saved it when that is known, and Remove.
-  The chat's memory cards link here.
 - **`/changes`**, the recent changes: every change an agent made, newest
   first, those no chat could be tied to included, with Undo or Restore.
 
@@ -32,8 +31,9 @@ document carries the chat app's origin label (`memory-chat-label`), so the
 page links a chat on the chat app's real origin.
 
 The app keeps nothing of its own: the notes are `data/memories/`, and the
-change history is the library's state under `data/.apps/memory/`, which the
-chat app records. It runs no recorder; the chat app does.
+change history is the library's state under `data/.apps/memory/`. The app runs
+no recorder of its own: the agents' changes, and which chat saved a memory,
+appear once the chat app records them.
 
 Served on port 8020 by the `memory` program; `MEMORY_APP_PORT`,
 `MEMORY_APP_HOST` and `MEMORY_APP_PREVIEW` (a read-only boot beside the live
