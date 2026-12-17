@@ -10,6 +10,7 @@ Usage, from the repo root (every skill's cwd)::
     python3 system/scripts/message_chat.py <chat-id> --interrupt [-m "text to send once it is back"]
     python3 system/scripts/message_chat.py --create --name "assist-1a2b3c" --label auto_open=true -m "/assist ..."
     python3 system/scripts/message_chat.py --recurrence-key update --name Updates --request-id a1 -m "/update-self"
+    python3 system/scripts/message_chat.py <chat-id> --is-stopped
 
 This is the in-workspace replacement for ``mngr message <agent>``, for a chat with an
 agent. A chat room (a chat among the people here, with no agent of its own) is answered
@@ -68,6 +69,11 @@ chat transcript renders as a collapsed "Browser fleet" chip instead of a user
 bubble; the browser app's wake-up nudges are wrapped the same way, calling
 ``wrap_browser_fleet_nudge`` and ``send`` in-process. The tag is pinned against
 the chat app's copy by a test there.
+
+``--is-stopped`` sends nothing: it exits 0 when the chat app lists the chat and every agent it
+lists for it as ``STOPPED`` (stopped on purpose, so a message would start it again), and 1 when
+any of them is not, the chat app does not list it, or the chat app cannot be asked. A sender that
+must not start a stopped chat (``run_in_background.py``, holding a report) asks it first.
 
 ``--interrupt`` restarts the chat's agent first, through the chat app's
 interrupt route (the process is replaced and resumes its own conversation, any
@@ -167,6 +173,13 @@ EXIT_DELIVERED = 0
 EXIT_FAILED = 1
 EXIT_DELIVERED_BUT_BLOCKED = 7
 EXIT_CHAT_GONE = 8
+# The chat app's listing of every agent, ``--is-stopped``'s source, and the state it gives an agent stopped on
+# purpose (oom_priority's ``owners.AGENTS_ROUTE`` and ``owners.STOPPED_STATE`` read the same).
+AGENTS_LISTING_PATH = "/api/agents?tracked=true"
+STOPPED_AGENT_STATE = "STOPPED"
+# ``--is-stopped``'s statuses.
+EXIT_CHAT_STOPPED = 0
+EXIT_CHAT_NOT_STOPPED = 1
 # ``--recurrence-key``'s own status, for a call the chat app refused.
 EXIT_RECURRENCE_REFUSED = 9
 # ``--recurrence-key``'s status when nothing started and this chat app cannot take the call: it
@@ -384,6 +397,24 @@ def get_json(base_url: str, path: str) -> ChatAppAnswer:
     finally:
         connection.close()
     return _answer_of(response.status, raw)
+
+
+def is_chat_stopped(base_url: str, chat_id: str) -> bool:
+    """Whether the chat app lists the chat and every agent it lists for it as stopped on purpose; False when it
+    lists none of them, or cannot be asked."""
+    try:
+        answer = get_json(base_url, AGENTS_LISTING_PATH)
+    except ChatAppUnreachableError:
+        return False
+    agents = answer.body.get("agents") if isinstance(answer.body, dict) else None
+    if answer.status != 200 or not isinstance(agents, list):
+        return False
+    states = [
+        agent.get("state")
+        for agent in agents
+        if isinstance(agent, dict) and agent.get("chat_id") == chat_id
+    ]
+    return bool(states) and all(state == STOPPED_AGENT_STATE for state in states)
 
 
 def post_json(
@@ -1076,6 +1107,12 @@ def _build_parser() -> _Parser:
         "--system", dest="browser_fleet", action="store_true", help=argparse.SUPPRESS
     )
     parser.add_argument(
+        "--is-stopped",
+        action="store_true",
+        help="Send nothing: exit 0 when the chat app lists the chat and all its agents as stopped on purpose, "
+        "else 1.",
+    )
+    parser.add_argument(
         "--interrupt",
         action="store_true",
         help="Restart the chat's agent first (ending any turn in progress; its conversation carries over), "
@@ -1141,8 +1178,8 @@ def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
             parser.error(
                 "--recurrence-key names its chat by the key; it takes no chat id"
             )
-        if args.create:
-            parser.error("--recurrence-key and --create are two modes; give one")
+        if args.create or args.is_stopped:
+            parser.error("--recurrence-key is a mode of its own; give no --create or --is-stopped")
         if args.browser_fleet:
             parser.error(
                 "--browser-fleet marks a message to an existing chat; it does not apply to "
@@ -1159,6 +1196,8 @@ def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
             "--template, --account, --adopt-chat and --request-id apply only with --recurrence-key"
         )
     if args.create:
+        if args.is_stopped:
+            parser.error("--create and --is-stopped are two modes; give one")
         if args.chat_id is not None:
             parser.error("--create makes a new chat; it takes no chat id")
         if args.browser_fleet or args.interrupt:
@@ -1172,6 +1211,13 @@ def _validate_mode(parser: argparse.ArgumentParser, args: argparse.Namespace) ->
         )
     if args.name or args.label:
         parser.error("--name and --label apply only with --create or --recurrence-key")
+    if args.is_stopped and (
+        args.message is not None
+        or args.message_file is not None
+        or args.browser_fleet
+        or args.interrupt
+    ):
+        parser.error("--is-stopped sends nothing; it takes only a chat id")
 
 
 def send(
@@ -1311,6 +1357,12 @@ def main(
     _validate_mode(parser, args)
     resolved_environ = os.environ if environ is None else environ
     resolved_stdin = sys.stdin if stdin is None else stdin
+    if args.is_stopped:
+        return (
+            EXIT_CHAT_STOPPED
+            if is_chat_stopped(chat_app_url(resolved_environ, Path.cwd()), args.chat_id)
+            else EXIT_CHAT_NOT_STOPPED
+        )
     if args.recurrence_key is not None:
         return _run_recurrence_mode(
             parser, args, resolved_environ, resolved_stdin, post, clock, sleep

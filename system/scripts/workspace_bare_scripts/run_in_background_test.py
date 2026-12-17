@@ -25,6 +25,7 @@ from chat_background_tasks import markers
 from chat_background_tasks.markers import BackgroundTask, TaskSource
 from mngr_cli_contract.contract import assert_mngr_argv_valid
 from oom_priority import bands
+from oom_priority.background_runners import BackgroundRunner, read_runner
 
 from workspace_bare_scripts import run_in_background
 
@@ -236,37 +237,146 @@ def _kill_processes_tagged_with_agent_id(agent_id: str) -> None:
                 os.kill(pid, signal.SIGKILL)
 
 
+def _start_until_running(
+    tmp_path: Path, env: dict[str, str], description: str
+) -> Path:
+    """Start a command that prints the agent id it was given and then waits; answer its task directory once it
+    runs."""
+    command = _python_command(
+        "import os, time; print('agent', os.environ.get('MNGR_AGENT_ID'), flush=True); time.sleep(60)"
+    )
+    started = _start_runner(tmp_path, env, description, *command)
+    assert started.returncode == 0, started.stderr
+    task_dir = _task_dir_from(started.stdout, tmp_path)
+    output_log = task_dir / "output.log"
+    _wait_until(
+        lambda: "agent" in (output_log.read_text() if output_log.exists() else ""),
+        "the command never started",
+    )
+    return task_dir
+
+
+@contextlib.contextmanager
+def _running_agent(env: dict[str, str]) -> Any:
+    """A process standing in for a chat's running agent: one of its own, carrying ``env``'s ids."""
+    agent = subprocess.Popen(["sleep", "60"], env=env, start_new_session=True)
+    try:
+        yield agent
+    finally:
+        agent.kill()
+        agent.wait()
+
+
+_HELD_DELIVERY_DEADLINE_SECONDS = (
+    run_in_background.WAITER_REARM_SETTLE_SECONDS
+    + run_in_background.HELD_REPORT_POLL_SECONDS
+    + _DELIVERY_DEADLINE_SECONDS
+)
+
+
 @pytest.mark.skipif(
     not Path("/proc/self/environ").exists(),
     reason="needs Linux's /proc/<pid>/environ, which mngr's stop scans",
 )
 @pytest.mark.usefixtures("fake_mngr")
-def test_a_stop_of_the_callers_agent_ends_the_command_but_not_its_report(
+def test_a_stop_of_the_callers_agent_holds_its_report_until_the_chat_runs_again(
     fake_chat_app: Any, tmp_path: Path
 ) -> None:
-    """A handoff retiring the caller's agent, or a restart after a shed, stops it with mngr, which
-    kills every process tagged with the agent's id. The command is the agent's work and ends
-    with it; the runner holds the report and must survive to deliver how the command ended."""
-    command = _python_command(
-        "import os, time; print('agent', os.environ.get('MNGR_AGENT_ID'), flush=True); time.sleep(60)"
-    )
+    """A Stop of the chat, or a stop to free memory, ends the agent with mngr, which kills every process tagged
+    with the agent's id: the command is the agent's work and ends with it. Sending the report then would start
+    the stopped chat again, so the runner survives to hold it, and delivers it once the chat runs again."""
     # An id of its own, so the kill below reaches no other run's processes.
     agent_id = f"agent-{secrets.token_hex(16)}"
-    started = _start_runner(
-        tmp_path, _agent_env(MNGR_AGENT_ID=agent_id), "Outlive a stop", *command
+    task_dir = _start_until_running(
+        tmp_path, _agent_env(MNGR_AGENT_ID=agent_id), "Outlive a stop"
     )
-    assert started.returncode == 0, started.stderr
-    output_log = _task_dir_from(started.stdout, tmp_path) / "output.log"
-    deadline = time.monotonic() + _DELIVERY_DEADLINE_SECONDS
-    while "agent" not in (output_log.read_text() if output_log.exists() else ""):
-        assert time.monotonic() < deadline, "the command never started"
-        time.sleep(0.1)
 
     _kill_processes_tagged_with_agent_id(agent_id)
 
-    [(_, body)] = _wait_for_posts(fake_chat_app, 1)
+    runner_log = task_dir / "runner.log"
+    deadline = time.monotonic() + _HELD_DELIVERY_DEADLINE_SECONDS
+    while "Holding the report" not in runner_log.read_text():
+        assert time.monotonic() < deadline, "the runner never held the report"
+        time.sleep(0.1)
+    assert fake_chat_app.posted == []
+
+    with _running_agent(_agent_env(MNGR_AGENT_ID=agent_id)):
+        [(_, body)] = _wait_for_posts(
+            fake_chat_app, 1, _HELD_DELIVERY_DEADLINE_SECONDS
+        )
     assert "<summary>Outlive a stop (killed by signal 9)</summary>" in body["message"]
     assert f"agent {agent_id}" in body["message"]
+
+
+@pytest.mark.skipif(
+    not Path("/proc/self/environ").exists(),
+    reason="needs Linux's /proc/<pid>/environ, which mngr's stop scans",
+)
+@pytest.mark.usefixtures("fake_mngr")
+def test_a_report_whose_chat_moved_to_another_agent_is_delivered_without_waiting(
+    fake_chat_app: Any, tmp_path: Path
+) -> None:
+    """A handoff retires the caller's agent with a stop while the chat runs on in its next agent: the chat is
+    running, so the report goes to it at once."""
+    chat_id = f"chat-{secrets.token_hex(8)}"
+    retired_id = f"agent-{secrets.token_hex(16)}"
+    task_dir = _start_until_running(
+        tmp_path,
+        _agent_env(MNGR_AGENT_ID=retired_id, MINDS_CHAT_ID=chat_id),
+        "Outlive a handoff",
+    )
+
+    with _running_agent(
+        _agent_env(MNGR_AGENT_ID=f"agent-{secrets.token_hex(16)}", MINDS_CHAT_ID=chat_id)
+    ):
+        _kill_processes_tagged_with_agent_id(retired_id)
+        [(path, body)] = _wait_for_posts(
+            fake_chat_app,
+            1,
+            run_in_background.WAITER_REARM_SETTLE_SECONDS + _DELIVERY_DEADLINE_SECONDS,
+        )
+
+    assert path == f"/api/chats/{chat_id}/message"
+    assert "<summary>Outlive a handoff (killed by signal 9)</summary>" in body["message"]
+    assert "Holding the report" not in (task_dir / "runner.log").read_text()
+
+
+@pytest.mark.skipif(
+    not Path("/proc/self/environ").exists(),
+    reason="needs Linux's /proc/<pid>/environ, which tells a running chat from a stopped one",
+)
+@pytest.mark.usefixtures("fake_mngr")
+def test_a_report_for_a_chat_the_chat_app_lists_as_stopped_waits_until_it_is_not(
+    fake_chat_app: Any, tmp_path: Path
+) -> None:
+    listing_path = "/api/agents?tracked=true"
+    fake_chat_app.get_answers[listing_path] = (
+        200,
+        {"agents": [{"chat_id": _CHAT_ID, "state": "STOPPED"}]},
+    )
+
+    started = _start_runner(
+        tmp_path,
+        _agent_env(MNGR_AGENT_ID=_CHAT_ID),
+        "Say hello",
+        *_python_command("print('hello')"),
+    )
+
+    assert started.returncode == 0, started.stderr
+    runner_log = _task_dir_from(started.stdout, tmp_path) / "runner.log"
+    _wait_until(
+        lambda: "Holding the report" in runner_log.read_text(),
+        "the runner never held the report",
+    )
+    assert fake_chat_app.posted == []
+    fake_chat_app.get_answers[listing_path] = (
+        200,
+        {"agents": [{"chat_id": _CHAT_ID, "state": "RUNNING"}]},
+    )
+    [(_, body)] = _wait_for_posts(
+        fake_chat_app, 1, _HELD_DELIVERY_DEADLINE_SECONDS
+    )
+    assert "<summary>Say hello (finished)</summary>" in body["message"]
 
 
 @pytest.mark.usefixtures("fake_mngr")
@@ -615,25 +725,112 @@ def test_a_shed_waiter_is_started_again_while_its_agent_still_runs(
 
 @_NEEDS_PROC_ENVIRON
 @pytest.mark.usefixtures("fake_mngr")
-def test_a_waiter_ended_with_its_stopped_agent_is_reported_not_restarted(
+def test_a_waiter_ended_with_its_stopped_agent_is_not_restarted_and_reported_once_it_runs(
     fake_chat_app: Any, tmp_path: Path
 ) -> None:
     # No process outside the run carries this id: the agent is stopped.
+    agent_id = f"agent-{secrets.token_hex(16)}"
     started = _start_runner(
         tmp_path,
-        _agent_env(MNGR_AGENT_ID=f"agent-{secrets.token_hex(16)}"),
+        _agent_env(MNGR_AGENT_ID=agent_id),
         "Wait for the worker",
         *_python_command(_SHED_ONCE_SOURCE),
         options=("--waiter",),
     )
     assert started.returncode == 0, started.stderr
+    runner_log = _task_dir_from(started.stdout, tmp_path) / "runner.log"
+    deadline = time.monotonic() + _HELD_DELIVERY_DEADLINE_SECONDS
+    while "Holding the report" not in runner_log.read_text():
+        assert time.monotonic() < deadline, "the runner never held the report"
+        time.sleep(0.1)
+    assert fake_chat_app.posted == []
 
-    [(_, body)] = _wait_for_posts(fake_chat_app, 1, _REARM_DEADLINE_SECONDS)
+    with _running_agent(_agent_env(MNGR_AGENT_ID=agent_id)):
+        [(_, body)] = _wait_for_posts(
+            fake_chat_app, 1, _HELD_DELIVERY_DEADLINE_SECONDS
+        )
     assert (
         "<summary>Wait for the worker (killed by signal 15)</summary>"
         in body["message"]
     )
     assert "started it again" not in body["message"]
+
+
+def _fake_process(
+    proc_dir: Path,
+    pid: int,
+    session: int,
+    environ: dict[str, str],
+    argv: list[str],
+    comm: str,
+) -> None:
+    entry = proc_dir / str(pid)
+    entry.mkdir()
+    (entry / "environ").write_bytes(
+        b"".join(f"{key}={value}\0".encode() for key, value in environ.items())
+    )
+    (entry / "cmdline").write_bytes(b"".join(f"{word}\0".encode() for word in argv))
+    (entry / "comm").write_text(f"{comm}\n")
+    (entry / "stat").write_text(f"{pid} ({comm}) S 1 {session} {session} 0 -1\n")
+
+
+_CHAT = "chat-7a1c"
+_RUNNER_ARGV = [sys.executable, str(_SCRIPT), "--foreground", "--chat-id", _CHAT, "--", "sleep", "60"]
+
+
+_AGENT_IDS = {"MINDS_CHAT_ID": _CHAT, "MNGR_AGENT_ID": "agent-a"}
+
+
+@pytest.mark.parametrize(
+    ("environ", "session_argv", "comm", "is_running"),
+    [
+        (_AGENT_IDS, ["claude"], "claude", True),
+        # An agent that is its own chat, as a worker is.
+        ({"MNGR_AGENT_ID": _CHAT}, ["claude"], "claude", True),
+        ({"MINDS_CHAT_ID": "chat-other", "MNGR_AGENT_ID": "agent-b"}, ["claude"], "claude", False),
+        # A runner keeps the chat's id but drops the agent's: it is not the agent.
+        ({"MINDS_CHAT_ID": _CHAT}, ["claude"], "python3", False),
+        # A command a runner runs carries both, in the runner's session: it is not the agent either.
+        (_AGENT_IDS, _RUNNER_ARGV, "python3", False),
+        (_AGENT_IDS, ["claude"], run_in_background.TMUX_SERVER_COMM, False),
+    ],
+    ids=["chat-agent", "own-chat-agent", "other-chat", "runner", "runners-command", "tmux-server"],
+)
+def test_only_a_process_of_the_chats_agent_counts_as_the_chat_running(
+    tmp_path: Path,
+    environ: dict[str, str],
+    session_argv: list[str],
+    comm: str,
+    is_running: bool,
+) -> None:
+    session_leader, process = 700, 701
+    _fake_process(tmp_path, session_leader, session_leader, {}, session_argv, "leader")
+    _fake_process(tmp_path, process, session_leader, environ, ["child"], comm)
+
+    assert run_in_background.is_chat_running(_CHAT, tmp_path) is is_running
+
+
+def test_a_held_report_is_looked_at_again_until_its_chat_runs() -> None:
+    answers = iter([True, True, True, False])
+    slept: list[float] = []
+
+    assert run_in_background.hold_while_chat_is_stopped(
+        lambda: next(answers), sleep=slept.append, clock=lambda: sum(slept)
+    )
+    assert slept == [run_in_background.HELD_REPORT_POLL_SECONDS] * 3
+
+
+def test_a_report_held_past_the_delivery_budget_is_given_up() -> None:
+    slept: list[float] = []
+
+    assert not run_in_background.hold_while_chat_is_stopped(
+        lambda: True, sleep=slept.append, clock=lambda: sum(slept)
+    )
+    assert sum(slept) <= run_in_background.DELIVERY_GIVE_UP_AFTER_SECONDS
+    assert (
+        sum(slept) + run_in_background.HELD_REPORT_POLL_SECONDS
+        > run_in_background.DELIVERY_GIVE_UP_AFTER_SECONDS
+    )
 
 
 @pytest.mark.parametrize(
@@ -1053,3 +1250,21 @@ def test_a_process_whose_name_is_not_utf8_still_has_a_start_time(
     finally:
         process.kill()
         process.wait()
+
+
+@pytest.mark.parametrize("agent_id", ["agent-5d1e", ""], ids=["an-agents", "no-agent"])
+def test_oom_priority_reads_the_agent_chat_and_description_back_from_the_runners_command_line(
+    agent_id: str,
+) -> None:
+    argv = run_in_background.detached_runner_argv(
+        _SCRIPT,
+        Path("data/.tasks/run-in-background/t1"),
+        "Run   the tests",
+        "chat-9f",
+        agent_id,
+        ["uv", "run", "--no-sync", "pytest", "--chat-id", "not-the-runners"],
+        is_keeping_host_awake=True,
+        is_waiter=True,
+    )
+
+    assert read_runner(argv) == BackgroundRunner(agent_id or None, "chat-9f", "Run the tests")
