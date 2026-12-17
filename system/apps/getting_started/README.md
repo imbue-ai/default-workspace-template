@@ -68,7 +68,7 @@ from the workspace venv (`.venv/bin/getting-started`), serving on
   so nothing outside the workspace changes), reused for six hours, and kept as a last good
   copy under `data/.state/getting-started/template_catalog.json`; `{"catalog": null}` when
   no URL is configured, a 503 when nothing could ever be loaded. A failed fetch is not tried again
-  for a minute, except by `?retry=1`, which the page's "Try again" sends. The catalog carries
+  for a minute, except by `?retry=1`, which the app pop-over's "Try again" sends. The catalog carries
   `templates`, `apps` (empty for a catalog that lists none), and `shelves`; each template's
   drawing and each app's icon is resolved to a URL (`thumbnail_url`, `icon_url`).
 - `GET /_static/app_contract.js`: the shell's browser-side contract module, served from this

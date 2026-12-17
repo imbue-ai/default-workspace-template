@@ -180,7 +180,12 @@ describe("the Showcase page", () => {
   });
 
   it("shows the apps whether or not the catalog loaded, listing needs only when it did", () => {
-    for (const catalog of [{ kind: "loading" }, { kind: "failed" }, { kind: "disabled" }] as TemplateCatalogState[]) {
+    const catalogs: TemplateCatalogState[] = [
+      { kind: "loading" },
+      { kind: "failed", details: "HTTP 502" },
+      { kind: "disabled" },
+    ];
+    for (const catalog of catalogs) {
       const { root } = render(APPS, catalog);
       expect(root.querySelectorAll(".getting-started-featured-card")).toHaveLength(3);
       root.querySelector<HTMLElement>('[data-app="zenbox"]')!.click();
@@ -188,5 +193,36 @@ describe("the Showcase page", () => {
       expect(root.querySelector(".getting-started-need")).toBeNull();
       unmountViews();
     }
+  });
+
+  it("says in the pop-over what the app needs couldn't be loaded when the catalog failed, with Try again and an agent", () => {
+    const { root, retries, asks } = render(APPS, { kind: "failed", details: "HTTP 502" });
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="zenbox"]')!.click();
+    m.redraw.sync();
+    // The shared in-page failure state, inline where the pop-over lists what the app needs.
+    const state = root.querySelector<HTMLElement>('.modal-card[data-app="zenbox"] .getting-started-needs-failed')!;
+    expect(state.classList.contains("failure-state")).toBe(true);
+    expect(state.querySelector(".failure-state-message")!.textContent).toBe("What this app needs couldn't be loaded.");
+    // The reason waits behind a collapsed "See details".
+    const seeDetails = state.querySelector<HTMLDetailsElement>("details")!;
+    expect(seeDetails.open).toBe(false);
+    expect(seeDetails.querySelector("summary")!.textContent).toBe("See details");
+    expect(seeDetails.querySelector("pre")!.textContent).toBe("HTTP 502");
+    // Try again leads and fetches again, in place; then an agent, asked in the chat about this page's app.
+    const buttons = [...state.querySelectorAll<HTMLButtonElement>("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Ask an agent to fix this"]);
+    buttons[0].click();
+    expect(retries).toEqual([1]);
+    buttons[1].click();
+    expect(asks).toHaveLength(1);
+    expect(asks[0]).toContain("Imbue Studio showed the user this failure: What this app needs couldn't be loaded.");
+    expect(asks[0]).toContain("HTTP 502");
+
+    // An app not published yet has no template to look up, so its pop-over owes no failure.
+    root.querySelector<HTMLElement>(".getting-started-popover-close")!.click();
+    m.redraw.sync();
+    root.querySelector<HTMLElement>('[data-showcase="featured"] [data-app="invoice-app"]')!.click();
+    m.redraw.sync();
+    expect(root.querySelector(".getting-started-needs-failed")).toBeNull();
   });
 });

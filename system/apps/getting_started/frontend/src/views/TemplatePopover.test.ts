@@ -25,6 +25,9 @@ function render(
     m(TemplatePopover, {
       app,
       requirements,
+      requirementsFailureDetails: null,
+      onRetryRequirements: () => undefined,
+      connection: null,
       onClose: () => closed.push(1),
       onStartWithText: (text) => started.push(text),
       onAction: (actionKind, actionKey) => actions.push([actionKind, actionKey]),

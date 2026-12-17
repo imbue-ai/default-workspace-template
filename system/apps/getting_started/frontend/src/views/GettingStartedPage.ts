@@ -9,7 +9,8 @@
  * given (``shell:start-with-text``); the page names no app. A pop-over opened, an "Add to my workspace" taken (in
  * the pop-over or under a reel) and a click on the pop-over's repository link are each told to ``onAction`` with
  * the app's slug, never the text the action starts. The template catalog is read only for what a template needs,
- * which the pop-over lists.
+ * which the pop-over lists; when the catalog could not be loaded, the pop-over says so in that place, with Try again
+ * and an agent.
  */
 
 import m from "mithril";
@@ -117,6 +118,9 @@ export function GettingStartedPage(): m.Component<GettingStartedPageAttrs> {
             : m(TemplatePopover, {
                 app: popoverApp,
                 requirements: requirementsForRepository(templates, popoverApp.repositoryUrl),
+                requirementsFailureDetails: attrs.catalog.kind === "failed" ? attrs.catalog.details : null,
+                onRetryRequirements: attrs.onRetryTemplates,
+                connection: attrs.connection,
                 onClose: () => {
                   popoverApp = null;
                 },

@@ -4,7 +4,8 @@
  * less motion), then its screenshots, one large at a time with its caption under it and a strip of thumbnails to
  * switch between them (a screenshot that fails to load is left out). On the right, the title, its category tags,
  * the longer description as the lead, the bullet list of what it does, an inline "View the repository" link, the
- * services it connects to, what it needs (when the template catalog lists it), and at the very bottom the main
+ * services it connects to, what it needs (when the template catalog lists it; when the catalog could not be loaded,
+ * the shared inline failure state in its place, with Try again and an agent), and at the very bottom the main
  * action, "Add to my workspace". Taking it, and a click on the repository link, are told to ``onAction`` with the
  * app's slug. An app not published yet says so instead. It sits on the shared modal shell, so
  * the backdrop, Escape and the close button all dismiss it.
@@ -13,7 +14,8 @@
  */
 
 import m from "mithril";
-import type { GettingStartedActionKind } from "@imbue/workspace-ui/src/app_contract";
+import type { GettingStartedActionKind, ShellConnection } from "@imbue/workspace-ui/src/app_contract";
+import { FailureState } from "@imbue/workspace-ui/src/components/FailureButtons";
 import { Modal } from "@imbue/workspace-ui/src/components/Modal";
 import { icon } from "@imbue/workspace-ui/src/components/icons";
 import type { ShowcaseApp } from "./showcaseApps";
@@ -31,6 +33,8 @@ export const REPOSITORY_LINK_PLACEMENT: "above-connects" | "below-connects" = "b
 export const ADD_TO_WORKSPACE_LABEL = "Add to my workspace";
 const CONNECTS_TO_TITLE = "Connects to";
 export const NOT_PUBLISHED_NOTE = "Not published yet.";
+const NEEDS_TITLE = "Needs";
+export const REQUIREMENTS_FAILED_MESSAGE = "What this app needs couldn't be loaded.";
 
 /** One slide of the pop-over: the demo, or a screenshot with its caption. */
 export interface PopoverSlide {
@@ -58,6 +62,12 @@ export interface TemplatePopoverAttrs {
   app: ShowcaseApp;
   /** What the app needs before it runs, from the template catalog; empty when the catalog does not list it. */
   requirements: readonly TemplateRequirement[];
+  /** Why the template catalog could not be loaded, behind "See details"; null when it could. */
+  requirementsFailureDetails: string | null;
+  /** Fetch the template catalog again, after it could not be loaded. */
+  onRetryRequirements: () => void;
+  /** The page's connection to the shell, through which the failure state asks an agent or reports a bug. */
+  connection: Pick<ShellConnection, "hasShell" | "askAgent" | "canReportBug" | "reportBug"> | null;
   onClose: () => void;
   /** Start a chat whose first message is ``text``. */
   onStartWithText: (text: string) => void;
@@ -166,6 +176,48 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
     );
   }
 
+  /** What the app needs, or, when the catalog that says it could not be loaded, the shared inline failure state:
+   *  Try again (a fresh fetch) leads, then an agent where a shell frames the page. An app not published has no
+   *  template to look up, so it shows neither. */
+  function needs(app: ShowcaseApp, attrs: TemplatePopoverAttrs): m.Vnode | null {
+    const heading = m("h3", { class: "getting-started-overline m-0 text-content-subtlest" }, NEEDS_TITLE);
+    if (attrs.requirementsFailureDetails !== null) {
+      if (!isPublished(app)) return null;
+      return m("section", { class: "mt-6" }, [
+        heading,
+        m(FailureState, {
+          connection: attrs.connection,
+          failure: {
+            message: REQUIREMENTS_FAILED_MESSAGE,
+            details: attrs.requirementsFailureDetails,
+            isHelpOwed: true,
+          },
+          action: { label: "Try again", onclick: attrs.onRetryRequirements },
+          inline: true,
+          extra: "getting-started-needs-failed mt-2",
+        }),
+      ]);
+    }
+    if (attrs.requirements.length === 0) return null;
+    return m("section", { class: "mt-6" }, [
+      heading,
+      m(
+        "ul",
+        { class: "m-0 mt-2 flex list-none flex-wrap gap-2 p-0" },
+        attrs.requirements.map((requirement) =>
+          m(
+            "li",
+            {
+              class: "getting-started-need border border-border text-content",
+              title: requirement.detail,
+            },
+            requirement.label,
+          ),
+        ),
+      ),
+    ]);
+  }
+
   /** The inline link to the app's repository. */
   function repositoryLink(app: ShowcaseApp, attrs: TemplatePopoverAttrs): m.Vnode | null {
     if (!isPublished(app)) return null;
@@ -187,7 +239,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
 
   return {
     view(vnode) {
-      const { app, requirements, onClose } = vnode.attrs;
+      const { app, onClose } = vnode.attrs;
       const slides = popoverSlides(app).filter((slide) => !missingStills.has(slide.still));
       const current = slides.find((slide) => slide.still === shownStill) ?? slides[0];
       const lead = app.description === "" ? app.summary : app.description;
@@ -256,25 +308,7 @@ export function TemplatePopover(): m.Component<TemplatePopoverAttrs> {
                       ),
                     ]),
                 REPOSITORY_LINK_PLACEMENT === "below-connects" ? m("div", repositoryLink(app, vnode.attrs)) : null,
-                requirements.length === 0
-                  ? null
-                  : m("section", { class: "mt-6" }, [
-                      m("h3", { class: "getting-started-overline m-0 text-content-subtlest" }, "Needs"),
-                      m(
-                        "ul",
-                        { class: "m-0 mt-2 flex list-none flex-wrap gap-2 p-0" },
-                        requirements.map((requirement) =>
-                          m(
-                            "li",
-                            {
-                              class: "getting-started-need border border-border text-content",
-                              title: requirement.detail,
-                            },
-                            requirement.label,
-                          ),
-                        ),
-                      ),
-                    ]),
+                needs(app, vnode.attrs),
               ]),
               m("div", { class: "mt-6 shrink-0" }, actions(app, vnode.attrs)),
             ]),
