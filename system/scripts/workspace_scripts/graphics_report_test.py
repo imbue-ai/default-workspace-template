@@ -197,7 +197,7 @@ def test_a_page_drawn_at_another_size_than_the_reference_window_is_refused() -> 
         (0.50, 0, False, GraphicsVerdict.CLOSE),
         # It ran out at some moment and recovered.
         (0.20, 3, False, GraphicsVerdict.CLOSE),
-        # A page that stopped drawing logs only while it loaded, and is still out of memory.
+        # A page that stopped drawing logs few lines while it is measured, and is still out of memory.
         (0.80, 3, True, GraphicsVerdict.OVER),
         (0.80, 200, False, GraphicsVerdict.OVER),
     ],
@@ -246,7 +246,7 @@ def test_a_report_over_the_budget_ranks_layers_by_what_their_visible_part_needs(
     )
 
     rendered = graphics_report.render_graphics_report(report)
-    # Out of memory in the frames the report drew, with nothing logged since the report before it.
+    # Out of memory in the frames the report drew, with nothing logged while it ran.
     rendered_with_nothing_logged = graphics_report.render_graphics_report(
         report._replace(out_of_memory_count=0)
     )
