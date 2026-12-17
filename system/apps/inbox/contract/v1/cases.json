@@ -1,5 +1,5 @@
 {
-  "description": "The inbox app's contract, version 1, as sequences of calls and the answers each must get. Each sequence starts on an empty inbox. system/apps/inbox/test_inbox_contract.py replays every call against the app directly; the shell's tests replay the owner calls through its route /api/workspace/notifications/<version>/<operation>, where through_shell replaces a call's status and answer; the sender (owner calls dropped) and the desktop and web clients (owner calls only) replay copies against their fakes. inbox_app/contract_cases.py reads the format. Rules that hang on the clock (retention, a time later than the app's clock) are the store's unit tests, not cases here. So is 413 TOO_LARGE (a body over 256 KiB), which the app's own unit tests (inbox_app/server_test.py) check, since a case would need a body that large written into this file.",
+  "description": "The inbox app's contract, version 1, as sequences of calls and the answers each must get. Each sequence starts on an empty inbox. Every replayer sends every call of each sequence, in order, to its inbox (the app, or its fake of it), and only the calls of its own side go through its own code: system/apps/inbox/test_inbox_contract.py sends them all to the app directly; the shell's test sends the owner calls through its relay, /api/workspace/notifications/<version>/<operation>, where through_shell replaces a call's status and answer; the sender sends the sender calls through its outbox; the desktop and web clients send the owner calls through their own path to the shell's route. inbox_app/contract_cases.py reads the format. Rules that hang on the clock (retention, a time later than the app's clock) are the store's unit tests, not cases here. So is 413 TOO_LARGE (a body over 256 KiB), which the app's own unit tests (inbox_app/server_test.py) check, since a case would need a body that large written into this file.",
   "version": "v1",
   "sequences": [
     {
@@ -87,6 +87,43 @@
         {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": ""}, "status": 200, "answer": {"entries": [{"notification_id": "msg-b", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00.000000Z", "stored_at": "<time>", "viewed_at": null}, {"notification_id": "msg-a", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00.000000Z", "stored_at": "<time>", "viewed_at": "<time>"}], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}},
         {"side": "owner", "identity": "owner", "method": "POST", "operation": "dismiss-all", "body": {"listed_through": "${listed}"}, "status": 200, "answer": {"viewed_count": 0, "is_reset": false}},
         {"side": "owner", "identity": "owner", "method": "POST", "operation": "dismiss-all", "body": {"listed_through": ""}, "status": 200, "answer": {"viewed_count": 0, "is_reset": false}}
+      ]
+    },
+    {
+      "name": "a cursor of another inbox resets the listing, and dismiss-all through it views nothing",
+      "calls": [
+        {"side": "sender", "method": "POST", "operation": "entries", "body": {"notification_id": "msg-a", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00Z", "is_watched": false}, "status": 200, "answer": {"is_new": true, "is_viewed": false}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": "ffffffffffffffff.5.0"}, "status": 200, "answer": {"entries": [{"notification_id": "msg-a", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00.000000Z", "stored_at": "<time>", "viewed_at": null}], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": true}, "capture": {"reset": "next_cursor"}},
+        {"side": "owner", "identity": "owner", "method": "POST", "operation": "dismiss-all", "body": {"listed_through": "ffffffffffffffff.5.0"}, "status": 200, "answer": {"viewed_count": 0, "is_reset": true}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": "${reset}"}, "status": 200, "answer": {"entries": [], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": ""}, "status": 200, "answer": {"entries": [{"notification_id": "msg-a", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00.000000Z", "stored_at": "<time>", "viewed_at": null}], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}}
+      ]
+    },
+    {
+      "name": "a second dismissal of an id with no entry is remembered and listed again",
+      "calls": [
+        {"side": "owner", "identity": "owner", "method": "POST", "operation": "dismiss", "body": {"notification_ids": ["request-7"]}, "status": 200, "answer": {"viewed_count": 0, "dismissed_count": 1}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": ""}, "status": 200, "answer": {"entries": [], "dismissals": [{"notification_id": "request-7", "dismissed_at": "<time>"}], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}, "capture": {"first": "next_cursor"}},
+        {"side": "owner", "identity": "owner", "method": "POST", "operation": "dismiss", "body": {"notification_ids": ["request-7"]}, "status": 200, "answer": {"viewed_count": 0, "dismissed_count": 1}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": "${first}"}, "status": 200, "answer": {"entries": [], "dismissals": [{"notification_id": "request-7", "dismissed_at": "<time>"}], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}}
+      ]
+    },
+    {
+      "name": "a chat read earlier than the one held changes nothing",
+      "calls": [
+        {"side": "sender", "method": "POST", "operation": "chat-reads", "body": {"chat_id": "chat-1", "looked_at": "2025-06-01T10:05:00Z"}, "status": 200, "answer": {"viewed_count": 0}},
+        {"side": "sender", "method": "POST", "operation": "entries", "body": {"notification_id": "msg-x", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:06:00Z", "is_watched": false}, "status": 200, "answer": {"is_new": true, "is_viewed": false}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": ""}, "status": 200, "answer": {"entries": [{"notification_id": "msg-x", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:06:00.000000Z", "stored_at": "<time>", "viewed_at": null}], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}, "capture": {"before": "next_cursor"}},
+        {"side": "sender", "method": "POST", "operation": "chat-reads", "body": {"chat_id": "chat-1", "looked_at": "2025-06-01T10:01:00Z"}, "status": 200, "answer": {"viewed_count": 0}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": "${before}"}, "status": 200, "answer": {"entries": [], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}},
+        {"side": "sender", "method": "POST", "operation": "entries", "body": {"notification_id": "msg-y", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:03:00Z", "is_watched": false}, "status": 200, "answer": {"is_new": true, "is_viewed": true}}
+      ]
+    },
+    {
+      "name": "an add carrying members the app does not know is stored, the members ignored",
+      "calls": [
+        {"side": "sender", "method": "POST", "operation": "entries", "body": {"notification_id": "msg-a", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00Z", "is_watched": false, "kind": "build", "priority": 3, "labels": {"team": "infra"}}, "status": 200, "answer": {"is_new": true, "is_viewed": false}},
+        {"side": "owner", "identity": "owner", "method": "GET", "operation": "entries", "query": {"after": ""}, "status": 200, "answer": {"entries": [{"notification_id": "msg-a", "chat_id": "chat-1", "title": "Build finished", "message": "The release build passed.", "destination": {"app": "chat", "chat_id": "chat-1"}, "sent_at": "2025-06-01T10:00:00.000000Z", "stored_at": "<time>", "viewed_at": null}], "dismissals": [], "removals": [], "next_cursor": "<cursor>", "has_more": false, "is_reset": false}}
       ]
     },
     {

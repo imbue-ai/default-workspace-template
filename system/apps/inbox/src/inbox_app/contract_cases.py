@@ -17,7 +17,8 @@ The file's format:
 - ``query``, ``body``: the query's members and the JSON body; ``"${name}"`` anywhere in either is replaced with what
   an earlier call captured under that name.
 - ``status`` and ``answer``: the status and the members of the answer to match, each exactly or by form with a
-  placeholder (``"<time>"``, ``"<cursor>"``, ``"<any>"``). An object inside an answer, and a list, is matched whole.
+  placeholder (``"<time>"``, ``"<cursor>"``, ``"<any>"``). Every object, at any depth, is matched by the members the
+  case names, so a member a later revision of the version adds breaks no case; a list is matched whole, item by item.
 - ``capture``: names a member of the answer (a dotted path, list items by index) to keep under a name.
 - ``through_shell``: a ``status`` and an ``answer`` that replace the call's own when it goes through the shell.
 - A sequence's ``settings`` are the app's ``settings.toml`` for that sequence, which starts on an empty inbox.
@@ -239,10 +240,9 @@ def _matches(expected: Any, actual: Any) -> bool:
         # Cursors are opaque: a client only sends one back and compares them for equality.
         return isinstance(actual, str) and actual != ""
     if isinstance(expected, dict):
-        return (
-            isinstance(actual, dict)
-            and expected.keys() == actual.keys()
-            and all(_matches(value, actual[key]) for key, value in expected.items())
+        # The members the case names; a member the app gained in a later revision of the version is not one.
+        return isinstance(actual, dict) and all(
+            key in actual and _matches(value, actual[key]) for key, value in expected.items()
         )
     if isinstance(expected, list):
         return (

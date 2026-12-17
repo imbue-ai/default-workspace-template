@@ -18,7 +18,11 @@ Who calls it:
 ## The contract, version 1
 
 Everything a sender or a client relies on is below, and `contract/v1/cases.json` holds it as
-cases that `test_inbox_contract.py` replays. What the app does behind the routes is the
+cases that `test_inbox_contract.py` replays. Every replayer sends every call of each sequence, in
+order, to its own fake or real inbox, and only its own side goes through its own code: the
+sender's calls through a sender, the owner's through a client's path to the shell's route. An
+answer is matched by the members a case names, so a member the app later gains never fails a
+case. What the app does behind the routes is the
 workspace's own to change: retention, filtering, where else a notification goes. The routes'
 paths, members and answers are not: a change a client of `v1` would misread takes a new
 version, served beside `v1`. A version may gain optional members.
@@ -38,7 +42,8 @@ version, served beside `v1`. A version may gain optional members.
 | A cursor | Opaque. `""` means "from the start". Send back the last `next_cursor` you were given. |
 | Members a route does not know | Ignored. |
 | A body | One JSON object of at most 256 KiB. |
-| A refusal | `{"detail", "code"}` under its status. |
+| A refusal | `{"detail", "code"}` under its status. The one exception is the app SDK's request guard, which answers a malformed identity header with 400 and a caller it does not admit at all with 403, with no `code`; a caller that follows this contract never meets either. |
+| A title, message or destination | Untrusted text: any program inside the workspace, a visiting agent's included, can write one. A client shows a title and a message as plain text, never as markup, and acts only on destination keys and values it recognises. |
 
 ### Sender routes (inside the workspace only)
 
@@ -65,7 +70,8 @@ What a sender does with each answer:
 | 429 `CAP_REACHED`, with `limit` | Adds only: the daily cap is reached | Holds its pending adds 15 minutes |
 | 404 | No inbox of this version | Keeps desktop-only delivery |
 | `AppNotRegisteredError` | No app named `inbox` | Keeps desktop-only delivery |
-| 5xx, a refused connection, a timeout, `ShellUnreachableError` | The app or the shell is down | Retries |
+| 500 `STORAGE_FAILED` | A file could not be written; what was written stands | Retries: the call is idempotent |
+| Other 5xx, a refused connection, a timeout, `ShellUnreachableError` | The app or the shell is down | Retries |
 
 ### Owner routes
 
@@ -73,8 +79,10 @@ They answer a request whose identity header vouches for the workspace's owner, o
 header (a caller inside the workspace), and refuse anyone else with 403 `OWNER_ONLY`.
 
 - `GET /api/notifications/v1/entries?after=<cursor>&limit=<1-200>` changes nothing and answers
-  `{entries, dismissals, removals, next_cursor, has_more, is_reset}`. It lists each id changed
-  after the cursor once, as it now stands, oldest change first:
+  `{entries, dismissals, removals, next_cursor, has_more, is_reset}`. `after` defaults to `""`
+  and `limit` to 200. It lists each id changed after the cursor once, as it now stands, oldest
+  change first, at most `limit` ids across the three lists; `has_more` says that another call
+  with `next_cursor` would list more:
   - `entries`: notifications, each `{notification_id, chat_id, title, message, destination,
     sent_at, stored_at, viewed_at}`;
   - `dismissals`: ids the owner dismissed that no notification holds, each
@@ -82,8 +90,11 @@ header (a caller inside the workspace), and refuse anyone else with 403 `OWNER_O
     records only whether a request was dismissed, and its details are the machine's;
   - `removals`: ids whose notification or dismissal this app deleted. Forget what you hold
     under each.
-  - `is_reset: true` means the answer lists from the start: drop what you hold from this
-    workspace's inbox and keep what this listing and its next pages answer.
+  - `is_reset: true` means the answer lists from the start although you named a cursor: drop
+    what you hold from this workspace's inbox and keep what this listing and its next pages
+    answer. It happens when the cursor is of another inbox (one made again), is ahead of this
+    inbox (a workspace restored from a backup, while your cursor is still above its counter), or
+    is older than a removal this app no longer keeps (removal records are kept 7 days).
 - `POST /api/notifications/v1/dismiss` takes `{notification_ids}` (1 to 200) and answers
   `{viewed_count, dismissed_count}`. An id no notification holds is remembered and listed as a
   dismissal.
@@ -92,10 +103,16 @@ header (a caller inside the workspace), and refuse anyone else with 403 `OWNER_O
   nothing that arrived later. A cursor of another inbox, or one ahead of this inbox, views
   nothing and answers `is_reset: true`.
 
+The owner routes refuse with 400 `INVALID_REQUEST` (a malformed body, cursor or `limit`, no ids
+or more than 200), 403 `OWNER_ONLY`, 404 `NOT_FOUND` (a version, an operation or a method this
+app does not serve under `/api/notifications/`), 413 `TOO_LARGE` and 500 `STORAGE_FAILED`.
+
 A client shows a notification while it is unviewed, and a pending permission request unless its
 id is among the dismissals or is a viewed notification. Through the shell, this app's 404 and a
-missing app are answered 409 `NO_INBOX`, and an app that does not answer is 503
-`INBOX_UNAVAILABLE`: a client reads either as no inbox for that poll.
+missing app are answered 409 `NO_INBOX`, an app that does not answer is 503
+`INBOX_UNAVAILABLE`, and a preview shell refuses with 403 `PREVIEW`. A client reads `NO_INBOX`
+and `INBOX_UNAVAILABLE` as no inbox for that poll. A wrong method is answered as an unserved
+operation, so a client that sends one sees `NO_INBOX`.
 
 ## What the shipped app keeps
 
@@ -119,15 +136,17 @@ The data itself:
   records (kept 7 days), and the adds of the last 24 hours.
 
 Every write goes to a temporary file that replaces the old one, and the app rebuilds its counter
-from both after a crash, so no change number is given twice. A sweep runs at start and hourly.
+from both after a crash, so no change number is given twice. A sweep runs at start and hourly,
+once the app holds its port; `/api/health` answers `sweeper_alive`, and the log says so at error
+level if the sweep stops.
 The log holds ids, kinds and outcomes, never a title, a message or a destination.
 
 ## If you change this app
 
-Run `uv run --no-sync pytest system/apps/inbox` after any change. A failing case of `test_inbox_contract.py`
-means the change breaks the contract: the sender then keeps desktop-only delivery and every
-client treats this workspace's inbox as missing. A change to what a route means takes a new
-version beside `v1`, with its own cases.
+Run `uv run --no-sync pytest system/apps/inbox` after any change. A failing case of
+`test_inbox_contract.py` means the change breaks the contract: the sender then keeps
+desktop-only delivery and every client treats this workspace's inbox as missing. A change to
+what a route means takes a new version beside `v1`, with its own cases.
 
 Retention and the caps are settings: change `settings.toml`, not the code. A defect in the
 shipped app is reported upstream rather than fixed here (the workspace's `AGENTS.md`, "Updates").
