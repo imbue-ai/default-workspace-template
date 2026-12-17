@@ -13,16 +13,34 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from oom_priority import owners
 from oom_priority.app_registry import stoppable_programs
 from oom_priority.meminfo import is_tmpfs, read_meminfo
 from oom_priority.paths import shed_ledger_path
 from oom_priority.processes import has_breakdown, read_processes
 from oom_priority.registry import agent_ids_by_pid
+from oom_priority.stopping import StopAllowance, agent_verdict
 from supervisord_client.rpc import supervised_pids
 
 from system_monitor import cpu, memory, programs, stops, usage
 
 WORKSPACE_DIR = Path("/home/user/workspace")
+
+
+def never_stopped_agents(
+    repo_root: Path, fetch_json: owners.FetchJson = owners.get_json
+) -> frozenset[str]:
+    """The agents the stop rule never stops (the main chat, the services agent, a room's reader), by id, from
+    the chat app's listing; none when it cannot be read, since each Stop asks it again when pressed."""
+    try:
+        agents = owners.read_agents(owners.resolve_chat_app_url(repo_root), fetch_json)
+    except owners.OwnerUnreadableError:
+        return frozenset()
+    return frozenset(
+        agent.agent_id
+        for agent in agents
+        if agent_verdict(agent).allowance is StopAllowance.NEVER
+    )
 
 
 def snapshot(
@@ -84,6 +102,8 @@ def snapshot(
             cpu_usage=reading.usage if reading else None,
             worker_names=worker_names,
             stoppable_programs=stoppable_programs(programs.registry_rows()),
+            # supervisord runs the app from the repo root, the main checkout whose app registry is the live one.
+            never_stopped_agents=never_stopped_agents(Path.cwd()),
         ),
         # "exact": rows are anonymous memory plus Shared and System; "scaled": rows are resident
         # sizes shrunk by one factor, then System for the rest (no process's own memory is readable).
