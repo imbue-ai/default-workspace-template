@@ -44,7 +44,9 @@ leaves the others intact:
   neither critical nor internal itself), with how many windows show it, since that is what decides
   whether stopping it takes something off the user's screen;
 - browsers, from the Screen service's ``GET /browsers``, and who drives the Screen they run on, from
-  its ``GET /api/state``.
+  its ``GET /api/state``;
+- what the memory guard stopped in the last hour, from the shed ledger's ``process_shed`` lines
+  (``oom_priority.ledger``), named on the line under the free memory.
 
 Whatever cannot be stopped is listed with why, down to the processes nothing above started, and
 the shared memory, the files in ``/tmp`` and the rest of what is in use close the list. A source
