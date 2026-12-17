@@ -10,12 +10,12 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.effort import none_spelled_effort_value
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.codex.failures import classify_codex_failure
+from ai_integration.harnesses.process import run_in_own_process_group
 
 
 class CodexSandboxMode(StrEnum):

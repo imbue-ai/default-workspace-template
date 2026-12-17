@@ -9,22 +9,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final, assert_never
 
-from ai_integration.agy_exec import AgyRunOutcome, agy_complete, agy_run_task
 from ai_integration.ai_accounts import AIAccount, AICredential, AICredentialKind
-from ai_integration.claude_p import (
-    ClaudeCLIError,
-    ClaudeCLITimeoutError,
-    ClaudeResult,
-    WorkspaceAICredentials,
-    claude_p_completion,
-    claude_p_task,
-)
-from ai_integration.codex_exec import (
-    CODEX_TASK_SANDBOX,
-    CodexExecOutcome,
-    CodexSandboxMode,
-    run_codex_exec,
-)
 from ai_integration.codex_models import (
     CODEX_MODEL_PROBE_TIMEOUT_SECONDS,
     CodexAccountModel,
@@ -54,14 +39,41 @@ from ai_integration.errors import (
     ProviderUsageLimitError,
 )
 from ai_integration.failures import provider_call_error
-from ai_integration.grok_exec import GrokRunOutcome, grok_complete, grok_run_task
+from ai_integration.harnesses.antigravity.runner import (
+    AgyRunOutcome,
+    agy_complete,
+    agy_run_task,
+)
+from ai_integration.harnesses.claude.runner import (
+    ClaudeCLIError,
+    ClaudeCLITimeoutError,
+    ClaudeResult,
+    WorkspaceAICredentials,
+    claude_p_completion,
+    claude_p_task,
+)
+from ai_integration.harnesses.codex.runner import (
+    CODEX_TASK_SANDBOX,
+    CodexExecOutcome,
+    CodexSandboxMode,
+    run_codex_exec,
+)
+from ai_integration.harnesses.grok.runner import (
+    GrokRunOutcome,
+    grok_complete,
+    grok_run_task,
+)
+from ai_integration.harnesses.pi_coding.runner import (
+    PiRunOutcome,
+    pi_complete,
+    pi_run_task,
+)
 from ai_integration.litellm_call import (
     LiteLLMCaller,
     LiteLLMRequest,
     litellm_api_base,
     litellm_model_name,
 )
-from ai_integration.pi_exec import PiRunOutcome, pi_complete, pi_run_task
 
 DEFAULT_ANTHROPIC_MODEL: Final = "claude-haiku-4-5"
 DEFAULT_OPENAI_API_MODEL: Final = "gpt-5.6-luna"

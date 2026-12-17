@@ -9,11 +9,11 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
-from ai_integration.claude_p import run_in_own_process_group
 from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
 from ai_integration.failures import provider_call_error
 from ai_integration.harnesses.antigravity.failures import classify_agy_failure
+from ai_integration.harnesses.process import run_in_own_process_group
 
 _HOME_ENV_VAR: Final = "HOME"
 _PWD_ENV_VAR: Final = "PWD"

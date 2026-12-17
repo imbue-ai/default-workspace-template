@@ -5,7 +5,7 @@ import pytest
 
 from ai_integration.data_types import AIEffort, AIUsage
 from ai_integration.errors import ProviderCallError
-from ai_integration.grok_exec import (
+from ai_integration.harnesses.grok.runner import (
     grok_completion_argv,
     grok_environment,
     grok_task_argv,

@@ -15,10 +15,10 @@ from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from ai_integration.claude_p import end_process_group
-from ai_integration.codex_exec import codex_exec_environment
 from ai_integration.data_types import AIEffort
 from ai_integration.effort import NO_EFFORT_VALUE
+from ai_integration.harnesses.codex.runner import codex_exec_environment
+from ai_integration.harnesses.process import end_process_group
 
 # The account's models as its codex last listed them, raw, in the account folder
 CODEX_MODEL_OPTIONS_FILENAME: Final = "minds_codex_model_options.json"

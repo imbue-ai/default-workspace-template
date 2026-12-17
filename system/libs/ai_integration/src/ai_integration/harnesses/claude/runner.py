@@ -52,10 +52,8 @@ than silently returning empty text.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
-import signal
 import subprocess
 import tempfile
 from collections.abc import Mapping, Sequence
@@ -71,6 +69,7 @@ from ai_integration.account_index import (
 )
 from ai_integration.data_types import AIEffort, AIFailureKind
 from ai_integration.harnesses.claude.failures import classify_claude_failure
+from ai_integration.harnesses.process import run_in_own_process_group
 
 _MAIN_CLAUDE_SESSION_ID = "MAIN_CLAUDE_SESSION_ID"
 # AIEffort.OFF is thinking turned off, at the lowest --effort
@@ -88,8 +87,6 @@ _AMBIENT_CREDENTIAL_VARS = (
     "CLAUDE_CODE_OAUTH_TOKEN",
 )
 _DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
-# How long a process group has to exit after SIGTERM before it is sent SIGKILL.
-_PROCESS_GROUP_GRACE_SECONDS = 2.0
 # How much of a failed run's output its error quotes.
 _EXIT_DETAIL_CHARS = 500
 
@@ -577,50 +574,6 @@ def _api_key_settings(api_credentials: WorkspaceAICredentials) -> str:
             }
         }
     )
-
-
-def end_process_group(process: subprocess.Popen[str]) -> None:
-    """Signal ``process``'s whole group with SIGTERM, then SIGKILL, collecting what it printed."""
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        # macOS answers EPERM for a group whose members have all exited.
-        with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(process.pid, sig)
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            process.communicate(timeout=_PROCESS_GROUP_GRACE_SECONDS)
-
-
-def run_in_own_process_group(
-    argv: Sequence[str],
-    *,
-    # written to stdin, which is then closed; None for a closed stdin from the start
-    input_text: str | None,
-    env: Mapping[str, str],
-    cwd: str | None,
-    timeout_seconds: float | None,
-) -> subprocess.CompletedProcess[str]:
-    """Run ``argv`` to completion in its own process group, decoding its output as UTF-8.
-
-    On a timeout, or any other exception while it runs, the whole group is ended, so no
-    process it started outlives the call; the timeout raises ``subprocess.TimeoutExpired``.
-    """
-    with subprocess.Popen(
-        list(argv),
-        # A service's inherited stdin never closes, and claude -p waits 3s for it.
-        stdin=subprocess.DEVNULL if input_text is None else subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        encoding="utf-8",
-        errors="replace",
-        env=dict(env),
-        cwd=cwd,
-        start_new_session=True,
-    ) as process:
-        try:
-            stdout, stderr = process.communicate(input_text, timeout=timeout_seconds)
-        except BaseException:
-            end_process_group(process)
-            raise
-    return subprocess.CompletedProcess(list(argv), process.returncode, stdout, stderr)
 
 
 def _run_blocking(

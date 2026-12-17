@@ -41,7 +41,7 @@ from datetime import timezone
 from pathlib import Path
 from typing import Final
 
-from ai_integration.agy_exec import AGY_CREDENTIAL_ENVIRONMENT_VARIABLES
+from ai_integration.harnesses.antigravity.runner import AGY_CREDENTIAL_ENVIRONMENT_VARIABLES
 from loguru import logger
 from pydantic import Field
 from pydantic import ValidationError

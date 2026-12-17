@@ -4,9 +4,9 @@ import os
 from pathlib import Path
 from typing import Final
 
-from ai_integration.grok_exec import GROK_AUTH_FILENAME
-from ai_integration.grok_exec import GROK_AUTH_PATH_ENV_VAR
-from ai_integration.grok_exec import is_ambient_grok_variable
+from ai_integration.harnesses.grok.runner import GROK_AUTH_FILENAME
+from ai_integration.harnesses.grok.runner import GROK_AUTH_PATH_ENV_VAR
+from ai_integration.harnesses.grok.runner import is_ambient_grok_variable
 
 from imbue.chat.harnesses.account_binding import AccountBinding
 from imbue.chat.harnesses.account_binding import BindingError

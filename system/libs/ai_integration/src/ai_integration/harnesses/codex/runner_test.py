@@ -2,7 +2,9 @@ from pathlib import Path
 
 import pytest
 
-from ai_integration.codex_exec import (
+from ai_integration.data_types import AIEffort, AIUsage
+from ai_integration.errors import ProviderCallError
+from ai_integration.harnesses.codex.runner import (
     CODEX_TASK_SANDBOX,
     CodexConfigError,
     CodexSandboxMode,
@@ -11,8 +13,6 @@ from ai_integration.codex_exec import (
     parse_codex_exec_output,
     read_codex_base_url,
 )
-from ai_integration.data_types import AIEffort, AIUsage
-from ai_integration.errors import ProviderCallError
 
 _SUCCESS_OUTPUT = """\
 {"type":"thread.started","thread_id":"0199a213-81c0-7800-8aa1-bbab2a035a53"}
