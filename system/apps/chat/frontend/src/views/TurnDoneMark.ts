@@ -66,7 +66,7 @@ export function TurnDoneMark(): m.Component<{ chatId: string; events: Transcript
         },
         [
           // The glyph, gap and type of a tool chip at rest (ToolChipGroup.ts), as on the last-message line under it.
-          m.trust(icon("check", { size: 16, strokeWidth: 1.75, className: "turn-done-mark__icon shrink-0" })),
+          m.trust(icon("check", { size: 16, className: "turn-done-mark__icon shrink-0" })),
           m("span", { class: "turn-done-mark__label min-w-0" }, label),
         ],
       );

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { drawnIcon } from "@imbue/workspace-ui/src/testing/icons";
 import m from "mithril";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -171,8 +172,7 @@ describe("the last-message line under the latest message", () => {
       expect(glyph?.tagName.toLowerCase()).toBe("svg");
       expect(glyph?.classList.contains("last-message-mark__icon")).toBe(true);
       expect(glyph?.getAttribute("width")).toBe("16");
-      expect(glyph?.getAttribute("stroke-width")).toBe("1.75");
-      expect(glyph?.innerHTML).toContain('<circle cx="12" cy="12" r="10"');
+      expect(drawnIcon(mark ?? null)).toBe("clock");
       expect(mark?.classList.contains("type-caption")).toBe(true);
       expect(mark?.classList.contains("type-literal")).toBe(false);
     } finally {

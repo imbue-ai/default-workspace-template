@@ -1479,7 +1479,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
           },
           isUploading
             ? m("span", { class: "composer-attachment-uploading", "aria-label": "Uploading", role: "img" }, spinner)
-            : m.trust(icon(isDescribed && !isPastedText ? "pointer" : "file", { size: 16, strokeWidth: 1.8 })),
+            : m.trust(icon(isDescribed && !isPastedText ? "pointer" : "file", { size: 16 })),
         ),
         m("span", { class: "composer-attachment-info flex min-w-0 flex-col" }, [
           m(
@@ -3021,7 +3021,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                             m(
                               "span",
                               { class: "ml-1.5 inline-flex items-center" },
-                              m.trust(icon("send", { size: 16, strokeWidth: 2.5 })),
+                              m.trust(icon("send", { size: 16 })),
                             ),
                           ],
                         )
@@ -3048,9 +3048,7 @@ export function MessageInput(): m.Component<MessageInputAttrs> {
                             "aria-label": "Send message",
                             onclick: handleSubmit,
                           },
-                          isSendPendingAfterDictation
-                            ? m.trust(spinnerIcon(16))
-                            : m.trust(icon("send", { size: 16, strokeWidth: 2 })),
+                          isSendPendingAfterDictation ? m.trust(spinnerIcon(16)) : m.trust(icon("send", { size: 16 })),
                         ),
                   ]),
                 ],

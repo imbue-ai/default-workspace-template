@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { drawnIcon } from "@imbue/workspace-ui/src/testing/icons";
 import { beforeEach, describe, expect, it } from "vitest";
 import m from "mithril";
 import type { CompactionCause, UserMessageEvent } from "../models/Response";
@@ -91,9 +92,8 @@ describe("a compaction's chips", () => {
   it("draws package-open on the start chip and package on the finish chip", () => {
     mount(compactionEvent("idle"));
     const [startChip, finishChip] = root.querySelectorAll(".tool-chip");
-    // Each glyph's own first path.
-    expect(startChip.querySelector("svg path")?.getAttribute("d")).toBe("M12 22v-9");
-    expect(finishChip.querySelector("svg polyline")?.getAttribute("points")).toBe("3.29 7 12 12 20.71 7");
+    expect(drawnIcon(startChip)).toBe("package-open");
+    expect(drawnIcon(finishChip)).toBe("package");
   });
 
   it("shows only the start chip for the compaction running now", () => {
@@ -152,13 +152,13 @@ describe("a compaction's chips", () => {
     mount(compactionEvent("manual", SUMMARY));
     let header = root.querySelector(".tool-chip-detail-header")!;
     expect(header.querySelector(".tool-chip-detail-title")?.textContent).toBe("Compacting as requested…");
-    expect(header.querySelector("svg path")?.getAttribute("d")).toBe("M12 22v-9");
+    expect(drawnIcon(header)).toBe("package-open");
 
     root.querySelectorAll<HTMLButtonElement>(".tool-chip")[1].click();
     mount(compactionEvent("manual", SUMMARY));
     header = root.querySelector(".tool-chip-detail-header")!;
     expect(header.querySelector(".tool-chip-detail-title")?.textContent).toBe("Compacted");
-    expect(header.querySelector("svg polyline")).not.toBeNull();
+    expect(drawnIcon(header)).toBe("package");
   });
 
   it("opens the finish chip of an event with no summary, and the running start chip, on the explanation alone", () => {

@@ -124,10 +124,10 @@ describe("DictationButton", () => {
     const rect = button.querySelector<SVGRectElement>("rect.dictation-level")!;
     expect(rect.getAttribute("height")).toBe("0");
     setLevel(0.5);
-    expect(rect.getAttribute("height")).toBe("6.50");
-    expect(rect.getAttribute("y")).toBe("8.50");
+    expect(rect.getAttribute("height")).toBe("3.65");
+    expect(rect.getAttribute("y")).toBe("5.85");
     setLevel(2);
-    expect(rect.getAttribute("height")).toBe("13.00");
+    expect(rect.getAttribute("height")).toBe("7.30");
   });
 
   it("draws the download's progress as a ring and waits, and a spinner while starting or stopping", () => {

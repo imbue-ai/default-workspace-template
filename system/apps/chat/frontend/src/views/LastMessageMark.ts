@@ -53,7 +53,7 @@ export function LastMessageMark(): m.Component<{ chatId: string; events: Transcr
           class: `last-message-mark -mt-3.5 mb-5 ${AGENT_TEXT_EDGE_CLASS} flex items-center gap-1 type-caption text-content-subtlest`,
         },
         [
-          m.trust(icon("clock", { size: 16, strokeWidth: 1.75, className: "last-message-mark__icon shrink-0" })),
+          m.trust(icon("clock", { size: 16, className: "last-message-mark__icon shrink-0" })),
           m("span", { class: "min-w-0" }, [
             "Last message ",
             m(Age, { atMs, format: longAge, tooltipLead: "Last message", class: "last-message-mark__age" }),

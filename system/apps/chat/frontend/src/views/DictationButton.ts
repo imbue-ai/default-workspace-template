@@ -103,9 +103,10 @@ export interface DictationButtonAttrs {
   onMeter(setLevel: ((level: number) => void) | null): void;
 }
 
-// The capsule runs from y=2 to y=15 on the glyph's 24-unit grid; the fill is a rect clipped to it, grown upward.
-const CAPSULE_BOTTOM = 15;
-const CAPSULE_HEIGHT = 13;
+// The capsule's inside runs from y=2.2 to y=9.5 on the glyph's 16-unit grid; the fill is a rect clipped to it, grown
+// upward.
+const CAPSULE_BOTTOM = 9.5;
+const CAPSULE_HEIGHT = 7.3;
 const RING_RADIUS = 12.5;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -157,12 +158,8 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
         class: isFaint ? "dictation-glyph text-content-subtlest" : "dictation-glyph",
         width: 16,
         height: 16,
-        viewBox: "0 0 24 24",
+        viewBox: "0 0 16 16",
         fill: "none",
-        stroke: "currentColor",
-        "stroke-width": 1.5,
-        "stroke-linecap": "round",
-        "stroke-linejoin": "round",
         "aria-hidden": "true",
       },
       [
@@ -175,7 +172,7 @@ export function DictationButton(): m.Component<DictationButtonAttrs> {
               class: "dictation-level",
               x: 0,
               y: CAPSULE_BOTTOM,
-              width: 24,
+              width: 16,
               height: 0,
               oncreate: (rectVnode: m.VnodeDOM) => {
                 levelRect = rectVnode.dom as SVGRectElement;

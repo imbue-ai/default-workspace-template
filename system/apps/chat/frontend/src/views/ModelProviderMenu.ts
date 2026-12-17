@@ -1189,7 +1189,7 @@ export function ModelProviderMenu(): m.Component<ModelProviderMenuAttrs> {
                 ? [m("span", { class: css.TRIGGER_DOT }, "·"), m("span", capitalizeEffort(currentEffort))]
                 : null,
               currentFast
-                ? m("span", { class: "flex items-center" }, m.trust(icon("zap", { size: 12, filled: true })))
+                ? m("span", { class: "flex items-center" }, m.trust(icon("zap-filled", { size: 12 })))
                 : null,
             ],
       );

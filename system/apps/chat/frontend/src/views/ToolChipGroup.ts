@@ -399,7 +399,6 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       // matters only once the title wraps and `items-start` stops doing it.
       icon(entryIcon(entry), {
         size: 16,
-        strokeWidth: 1.75,
         className: "tool-chip-icon mt-0.5 shrink-0",
       }),
     ),
@@ -611,7 +610,6 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
                   m.trust(
                     icon(entryIcon(chip), {
                       size: 16,
-                      strokeWidth: 1.75,
                       className: "tool-chip-icon shrink-0",
                     }),
                   ),
