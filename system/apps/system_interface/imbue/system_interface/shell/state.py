@@ -133,6 +133,7 @@ from imbue.system_interface.shell.desktop_document import default_shortcut_targe
 from imbue.system_interface.shell.desktop_document import desktop_seeded_from
 from imbue.system_interface.shell.desktop_document import find_window
 from imbue.system_interface.shell.desktop_document import find_window_at
+from imbue.system_interface.shell.desktop_document import focused_window_id
 from imbue.system_interface.shell.desktop_document import pinned_apps
 from imbue.system_interface.shell.desktop_document import pinned_window
 from imbue.system_interface.shell.desktop_document import placement_of
@@ -976,19 +977,34 @@ class ShellState(MutableModel):
         """A browser's save of its layout, announced with the window's own save id; None when it changed nothing.
         Raises StalePlacementsSaveError for a save based on an older layout."""
         desktop = self.get_desktop(desktop_id)
+        live_window_ids = {window.id for window in desktop.windows}
+        before = self.placements.read_layout(desktop.id, request.client_id, live_window_ids)
         saved = self.placements.save_browser_layout(
             desktop.id,
             request.client_id,
             request.placements,
             request.base_updated_at,
-            {window.id for window in desktop.windows},
+            live_window_ids,
             datetime.now(timezone.utc),
         )
         if saved is not None:
             self.broadcaster.broadcast_placements_updated(
                 str(desktop.id), str(request.client_id), str(request.save_id)
             )
+            self._note_window_brought_forward(request.client_id, before, saved)
         return saved
+
+    def _note_window_brought_forward(self, client_id: ClientId, before: DesktopLayout, after: DesktopLayout) -> None:
+        """A browser's own save that put a window in front: the person brought it forward (its taskbar entry, its
+        chrome, a launch), so what a show held there has been seen (contracts.md section 4.4a). A show's own raise is
+        the shell's write, never a browser's save, and a save based on a layout older than it is refused as stale."""
+        brought_forward = focused_window_id(after.placements)
+        if brought_forward is None or brought_forward == focused_window_id(before.placements):
+            return
+        try:
+            self.attention.note_attended(client_id, brought_forward, datetime.now(timezone.utc))
+        except ShellStateError as e:
+            logger.opt(exception=e).warning("Failed to clear the attention record of window {}", brought_forward)
 
     def open_window(
         self, desktop_id: str, request: WindowOpenRequest, requester: OpRequester | None
@@ -1275,9 +1291,9 @@ class ShellState(MutableModel):
         written as input. A heartbeat reporting no window reads nothing, and a desktops record the shell cannot bring
         up to date drops the reports with a warning, never the heartbeat.
 
-        An input report also tells the shell the person has seen what a show put in that window before the input
-        (contracts.md section 4.4a): the report's own age dates the input, else, from a page that sends none, the
-        heartbeat's newest input (``heartbeat_input_at``)."""
+        An input report, or a focus report that reached the window unprompted, also tells the shell the person has
+        seen what a show put in that window before then (contracts.md section 4.4a): the report's own age dates it,
+        else, for input from a page that sends none, the heartbeat's newest input (``heartbeat_input_at``)."""
         if not reports:
             return
         self._note_attended_windows(client_id, reports, now, heartbeat_input_at)
@@ -1326,22 +1342,27 @@ class ShellState(MutableModel):
         now: datetime,
         heartbeat_input_at: datetime | None,
     ) -> None:
-        """Clear the attention record of every window the person clicked or typed in after its show."""
+        """Clear the attention record of every window the person clicked or typed in, or that focus reached
+        unprompted in a page that reports no input, after its show."""
         for report in reports:
-            if report.kind is not WindowInputKind.INPUT:
+            if report.kind is WindowInputKind.INPUT:
+                # CLEANUP: drop the heartbeat_input_at fallback (and the parameter, here, in record_window_input and
+                # in the server's heartbeat route) once a template release whose shell page sends each window's
+                # input_age_seconds has shipped and no shell page loaded before it is still open.
+                fallback_at = heartbeat_input_at
+            elif report.is_reached:
+                fallback_at = None
+            else:
                 continue
-            # CLEANUP: drop the heartbeat_input_at fallback (and the parameter, here, in record_window_input and in
-            # the server's heartbeat route) once a template release whose shell page sends each window's
-            # input_age_seconds has shipped and no shell page loaded before it is still open.
-            input_at = (
+            attended_at = (
                 now - timedelta(seconds=report.input_age_seconds)
                 if report.input_age_seconds is not None
-                else heartbeat_input_at
+                else fallback_at
             )
-            if input_at is None:
+            if attended_at is None:
                 continue
             try:
-                self.attention.note_input(client_id, report.window_id, input_at)
+                self.attention.note_attended(client_id, report.window_id, attended_at)
             except ShellStateError as e:
                 logger.opt(exception=e).warning("Failed to clear the attention record of window {}", report.window_id)
 

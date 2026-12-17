@@ -3333,6 +3333,9 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     ]);
   });
 
+  /** Focus landing in win-1 with no raise or message of the shell's behind it: a person reached the window. */
+  const REACHED_WIN_1 = { window_id: "win-1", app: "docs", kind: "focus", input_age_seconds: 0, is_reached: true };
+
   it("notes focus landing in a page that binds no contract, from a raise and from the window's blur, and not in one that does", () => {
     // The setup reconciled with win-1 focused before its page had loaded: a page that may still declare the
     // contract, so the shell's own raise at boot says nothing.
@@ -3358,14 +3361,14 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     window.dispatchEvent(new Event("blur"));
     expect(pendingInputReportsForTesting()).toEqual([
       { window_id: "win-2", app: "notes", kind: "focus" },
-      { window_id: "win-1", app: "docs", kind: "focus" },
+      REACHED_WIN_1,
     ]);
     resetPresenceForTesting();
     window.dispatchEvent(new Event("blur"));
     expect(pendingInputReportsForTesting()).toEqual([]);
     pastTheFocusThrottle();
     window.dispatchEvent(new Event("blur"));
-    expect(pendingInputReportsForTesting()).toEqual([{ window_id: "win-1", app: "docs", kind: "focus" }]);
+    expect(pendingInputReportsForTesting()).toEqual([REACHED_WIN_1]);
 
     // A page that has declared its capabilities reports its own input: neither the window losing focus to it nor
     // a raise of it says anything more.
@@ -3390,6 +3393,24 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     expect(pendingInputReportsForTesting()).toEqual([]);
   });
 
+  it("notes a landing the window's blur sees as reaching the window even right after a raise of the same page was noted", () => {
+    store.restoreWindow("win-2");
+    layer.reconcile();
+    load("win-2");
+    store.raiseWindow("win-1");
+    layer.reconcile();
+    store.raiseWindow("win-2");
+    layer.reconcile();
+    expect(pendingInputReportsForTesting()).toEqual([{ window_id: "win-2", app: "notes", kind: "focus" }]);
+
+    pastThePromptSettle();
+    frameOf("win-2").focus();
+    window.dispatchEvent(new Event("blur"));
+    expect(pendingInputReportsForTesting()).toEqual([
+      { window_id: "win-2", app: "notes", kind: "focus", input_age_seconds: 0, is_reached: true },
+    ]);
+  });
+
   it("notes no use for a landing that answers a message the shell just posted to the page, and notes a landing past it", () => {
     load("win-1");
     frameOf("win-1").focus();
@@ -3398,7 +3419,7 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
 
     pastThePromptSettle();
     window.dispatchEvent(new Event("blur"));
-    expect(pendingInputReportsForTesting()).toEqual([{ window_id: "win-1", app: "docs", kind: "focus" }]);
+    expect(pendingInputReportsForTesting()).toEqual([REACHED_WIN_1]);
   });
 
   it("forgets a page's capabilities on its reload, since a fresh page has declared nothing yet", () => {
@@ -3412,6 +3433,6 @@ describe("input reports for the heartbeat (the app-usage-signals spec, sections 
     load("win-1");
     pastThePromptSettle();
     window.dispatchEvent(new Event("blur"));
-    expect(pendingInputReportsForTesting()).toEqual([{ window_id: "win-1", app: "docs", kind: "focus" }]);
+    expect(pendingInputReportsForTesting()).toEqual([REACHED_WIN_1]);
   });
 });

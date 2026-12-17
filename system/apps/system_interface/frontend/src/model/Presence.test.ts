@@ -10,6 +10,7 @@ import {
   getOwnParticipant,
   getPresentUsers,
   notePageInput,
+  noteReachedFocus,
   pendingInputReportsForTesting,
   resetPresenceForTesting,
   startPresenceHeartbeat,
@@ -153,6 +154,29 @@ describe("startPresenceHeartbeat", () => {
     notePageInput("win-3", "notes", "focus");
     await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS);
     expect(JSON.parse(requests[3].body).input_age_seconds).toBe((3 * HEARTBEAT_INTERVAL_MS) / 1000);
+  });
+
+  it("reports focus that reached a window as reached, dated by its newest, and lets input outrank it", async () => {
+    const requests = stubFetch(() => jsonResponse(200, { identity: { owner: true }, participant: "owner" }));
+    startPresenceHeartbeat("client-1");
+    await vi.advanceTimersByTimeAsync(0);
+
+    noteReachedFocus("win-1", "docs");
+    notePageInput("win-1", "docs", "focus");
+    notePageInput("win-2", "notes", "focus");
+    await vi.advanceTimersByTimeAsync(10_000);
+    noteReachedFocus("win-2", "notes");
+    noteReachedFocus("win-3", "notes");
+    notePageInput("win-3", "notes", "input");
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_INTERVAL_MS - 10_000);
+
+    expect(JSON.parse(requests[1].body).input_windows).toEqual([
+      { window_id: "win-1", app: "docs", kind: "focus", input_age_seconds: 30, is_reached: true },
+      { window_id: "win-2", app: "notes", kind: "focus", input_age_seconds: 20, is_reached: true },
+      { window_id: "win-3", app: "notes", kind: "input", input_age_seconds: 20 },
+    ]);
+    // Reaching a window is not the person being active: the heartbeat's own age counts only input.
+    expect(JSON.parse(requests[1].body).input_age_seconds).toBe(20);
   });
 
   it("keeps the reports of a heartbeat that did not get through for the next one", async () => {

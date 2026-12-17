@@ -323,8 +323,13 @@ class WindowInputReport(FrozenModel):
     )
     input_age_seconds: Annotated[float, Field(ge=0, le=MAX_INPUT_AGE_SECONDS)] | None = Field(
         default=None,
-        description="For an input report, how many seconds before the heartbeat the window's newest input was; absent "
-        "from a page from before the age was sent, and for focus",
+        description="For an input report, or a focus that reached the window, how many seconds before the heartbeat "
+        "the newest was; absent from a page from before the age was sent, and for any other focus",
+    )
+    is_reached: bool = Field(
+        default=False,
+        description="For focus, that it landed with no raise or message of the shell's behind it: a person reached the "
+        "window, the one such sign from a page that reports no input",
     )
 
 

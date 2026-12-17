@@ -2,8 +2,9 @@
 has not touched since, in ``attention_windows.json`` (desktop contracts.md section 4.4a).
 
 A window ``show`` raised, repointed, or opened for an app or an agent holds something put there for the person to
-see. Until a click or a key press in that window after the show, nobody has seen it: the screen can be on with nobody
-at it (a sleeping laptop's brief wakes keep the shell's socket connected). The ``show`` rule never repoints such a
+see. Until the person reaches that window after the show (a click or a key press in it, focus landing in a page that
+reports no input with nothing of the shell's behind it, or bringing it to the front themselves), nobody has seen it:
+the screen can be on with nobody at it (a sleeping laptop's brief wakes keep the shell's socket connected). The ``show`` rule never repoints such a
 window, so a second show cannot replace what the first one put up unseen (contracts.md section 8).
 """
 
@@ -87,14 +88,14 @@ class AttentionWindowStore(MutableModel):
             clients[str(client_id)] = by_window
             self._write_unlocked(clients)
 
-    def note_input(self, client_id: ClientId, window_id: WindowId, input_at: datetime) -> None:
-        """The person clicked or typed in the window at ``input_at``: what a show put there before then has been seen
-        (input from before the show clears nothing)."""
+    def note_attended(self, client_id: ClientId, window_id: WindowId, attended_at: datetime) -> None:
+        """The person reached the window at ``attended_at`` (clicked or typed in it, or brought it to the front): what
+        a show put there before then has been seen, and nothing from before the show clears it."""
         with STATE_FILES_LOCK:
             clients = self._read_unlocked()
             by_window = clients.get(str(client_id), {})
             shown_at = by_window.get(str(window_id))
-            if shown_at is None or input_at < shown_at:
+            if shown_at is None or attended_at < shown_at:
                 return
             del by_window[str(window_id)]
             self._write_unlocked(clients)

@@ -49,15 +49,18 @@ export interface WindowInputReport {
   window_id: string;
   app: string;
   kind: PageInputKind;
-  /** For input, how many seconds before the heartbeat the window's newest input was. */
+  /** For input, or focus that reached the window, how many seconds before the heartbeat the newest was. */
   input_age_seconds?: number;
+  /** For focus, that it landed with no raise or message of the shell's behind it: a person reached the window. */
+  is_reached?: boolean;
 }
 
-/** What the page remembers of one window until a heartbeat carries it: the newest input's time, for input. */
+/** What the page remembers of one window until a heartbeat carries it: the newest input's or reach's time. */
 interface NotedWindow {
   app: string;
   kind: PageInputKind;
   inputAt: Date | null;
+  isReached: boolean;
 }
 
 /** The input events whose newest occurrence the heartbeat reports. */
@@ -103,21 +106,39 @@ function noteInput(): void {
  *  being active: the shell may have put the window on screen itself. */
 export function notePageInput(windowId: string, app: string, kind: PageInputKind): void {
   if (kind === "input") noteInput();
-  rememberInputWindow(windowId, { app, kind, inputAt: kind === "input" ? new Date() : null });
+  rememberInputWindow(windowId, { app, kind, inputAt: kind === "input" ? new Date() : null, isReached: false });
+}
+
+/** Focus landing in a page that reports no input with no raise or message of the shell's behind it: as weak a
+ *  record of use as any focus landing, but the one sign from such a page that a person reached the window, which
+ *  releases what a show held there (desktop contracts.md section 4.4a). */
+export function noteReachedFocus(windowId: string, app: string): void {
+  rememberInputWindow(windowId, { app, kind: "focus", inputAt: new Date(), isReached: true });
+}
+
+function newerOf(first: Date | null, second: Date | null): Date | null {
+  if (first === null) return second;
+  if (second === null) return first;
+  return second > first ? second : first;
 }
 
 function rememberInputWindow(windowId: string, report: NotedWindow): void {
   const known = inputWindows.get(windowId);
-  if (known === undefined || known.kind === "focus") {
+  if (known === undefined || (known.kind === "focus" && report.kind === "input")) {
     inputWindows.set(windowId, report);
-  } else if (report.inputAt !== null && (known.inputAt === null || report.inputAt > known.inputAt)) {
-    inputWindows.set(windowId, { ...known, inputAt: report.inputAt });
+  } else if (known.kind === report.kind) {
+    inputWindows.set(windowId, {
+      ...known,
+      inputAt: newerOf(known.inputAt, report.inputAt),
+      isReached: known.isReached || report.isReached,
+    });
   }
 }
 
 function asReport(windowId: string, noted: NotedWindow, now: number): WindowInputReport {
   const report: WindowInputReport = { window_id: windowId, app: noted.app, kind: noted.kind };
   if (noted.inputAt !== null) report.input_age_seconds = Math.max(0, (now - noted.inputAt.getTime()) / 1000);
+  if (noted.isReached) report.is_reached = true;
   return report;
 }
 
