@@ -2479,6 +2479,28 @@ describe("the avatar's visit to the onboarding checklist the agent's work puts u
     expect(avatar().style.left).toBe(homeLeft);
   });
 
+  it("ends at once on a press on the visiting avatar, which then shows the agent's window as it does at home", async () => {
+    desktopWithTheChecklistPutAway();
+    const homeLeft = avatar().style.left;
+    await introduceTheChecklist();
+    sayTheChecklistsHeight();
+    advance(1000);
+    expect(avatar().getAttribute("data-avatar-away")).toBe("true");
+    expect(avatar().getAttribute("data-focused")).toBe("false");
+
+    const pressed = avatar();
+    (gestureListener as GestureListener).onPressStart({ kind: "floating-entry", app: "buddy", element: pressed });
+    pressed.click();
+    await settle();
+    m.redraw.sync();
+
+    expect(visit.isActive()).toBe(false);
+    expect(speech()).toBeNull();
+    expect(avatar().getAttribute("data-avatar-away")).toBeNull();
+    expect(avatar().style.left).toBe(homeLeft);
+    expect(avatar().getAttribute("data-focused")).toBe("true");
+  });
+
   it("keeps a window still held when a press starts, and slides it in alone once its page says its height", async () => {
     desktopWithTheChecklistPutAway();
     await introduceTheChecklist();
