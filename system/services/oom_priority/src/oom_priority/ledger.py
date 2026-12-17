@@ -263,13 +263,14 @@ def latest_delivered_timestamp(records: list[dict], agent_name: str) -> str:
     return max(delivered) if delivered else ""
 
 
-def pending_shed_timestamps(records: list[dict], agent_name: str) -> list[str]:
-    """Timestamps of ``agent_name``'s own shed records not yet covered by a
-    delivered notice."""
+def _pending_timestamps(
+    records: list[dict], agent_name: str, record_type: str
+) -> list[str]:
+    """Timestamps of ``agent_name``'s ``record_type`` records not yet covered by a delivered notice."""
     after = latest_delivered_timestamp(records, agent_name)
     pending: list[str] = []
     for record in records:
-        if record.get("type") != RECORD_TYPE_PROCESS_SHED:
+        if record.get("type") != record_type:
             continue
         if record.get("agent_name") != agent_name:
             continue
@@ -279,17 +280,15 @@ def pending_shed_timestamps(records: list[dict], agent_name: str) -> list[str]:
     return pending
 
 
+def pending_shed_timestamps(records: list[dict], agent_name: str) -> list[str]:
+    """Timestamps of ``agent_name``'s own shed records not yet covered by a
+    delivered notice."""
+    return _pending_timestamps(records, agent_name, RECORD_TYPE_PROCESS_SHED)
+
+
 def pending_memory_stop_timestamps(records: list[dict], agent_name: str) -> list[str]:
     """Timestamps of ``agent_name``'s ``memory_stop`` records not yet covered by a delivered notice."""
-    after = latest_delivered_timestamp(records, agent_name)
-    return [
-        timestamp
-        for record in records
-        if record.get("type") == RECORD_TYPE_MEMORY_STOP
-        and record.get("agent_name") == agent_name
-        and isinstance(timestamp := record.get("timestamp"), str)
-        and timestamp > after
-    ]
+    return _pending_timestamps(records, agent_name, RECORD_TYPE_MEMORY_STOP)
 
 
 def has_pending_shed(agent_name: str) -> bool:
