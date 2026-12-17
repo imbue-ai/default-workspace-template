@@ -24,7 +24,7 @@ class BuildRecord(NamedTuple):
     reference_branches: tuple[str, ...]
     # The lead's staged fetch scripts and sample, for an app over fetched data.
     staged_scripts: str | None
-    # The current worker's agent id, once its launch has delivered its task.
+    # The current worker's chat id (its first agent's id), once its launch has delivered its task.
     worker_agent_id: str | None
     # The commit holding the scaffolded app, once the lead has scaffolded it and given the build its contract
     # (``contract.md`` beside the record). The worker may have been created before that commit.

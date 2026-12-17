@@ -19,6 +19,7 @@ which that item could go by itself or the condition that ends it.
 - The history rewrite and shallow clones
 - A system Python older than 3.12
 - Sending the worker a message without `message_chat.py`
+- Workers launched before the chat-id stamps
 - Consuming a report by hand
 - Apps built before `stop_when_no_windows`
 - The first apply that lands the recovery machinery
@@ -28,28 +29,21 @@ which that item could go by itself or the condition that ends it.
 ## The history rewrite and shallow clones
 
 Two one-time events in the template's history. Step 2, Step 3a and the
-worker's Step 1 each carry a one-line call for them, a no-op on every other
-workspace.
+worker's Step 1 each run `update_self.py fetch-upstream`, which handles the
+first, and Step 3a's `bridge-history` the second; both are no-ops on every
+other workspace.
 
 **Shallow clones.** A workspace made from a pool host baked before the
 full-history bake fix carries a `--depth 1` clone: `git log` dead-ends at a
 parentless graft commit, `git describe` fails, and "what changed since the
 fork point" has no answer. The upstream template is public, so completing the
-history is one fetch. The lead (before resolving the target) and the worker
-(before its merge) run the same guarded lines:
-
-```bash
-if [ -f "$(git rev-parse --git-common-dir)/shallow" ]; then
-    git fetch --unshallow upstream
-fi
-```
-
-The guard is what makes it a no-op elsewhere: `--unshallow` errors on a repo
-that is not shallow. `--git-common-dir`, not `--git-dir`, because the shallow
-marker is repo-wide state in the common dir, which a worktree shares, so the
-worker's call heals the whole workspace. The lines ship in the target
-release's copy of the skill, so the heal applies on the first update into a
-release that carries them.
+history is one fetch: `fetch-upstream` runs `git fetch --unshallow upstream`
+before it fetches the tags, only when the common dir holds a `shallow`
+marker, since `--unshallow` errors on a repo that is not shallow. The common
+dir, not the git dir, because the marker is repo-wide state a worktree
+shares, so the worker's call heals the whole workspace. The heal ships in the
+target release's copy of the skill, so it applies on the first update into a
+release that carries it.
 
 **The rewrite.** The template's history was rewritten once, so a workspace
 made before that shares no commit with `$REF`, and the worker's merge would
@@ -65,10 +59,10 @@ upstream no longer has those commits, so the fetch succeeds and the clone
 stays shallow. `bridge-history` matches that boundary to its rewritten twin
 instead, which is what gives such a workspace its merge base.
 
-CLEANUP: remove the guarded fetch from SKILL.md Step 2 and the worker guide's
-Step 1, `bridge-history` and `update_history_bridge.py`, its calls in SKILL.md
-Step 3a, `teardown.md` and the two resuming references, and this section,
-once no supported workspace predates the bake fix or the rewrite
+CLEANUP: remove the `--unshallow` fetch from `fetch_upstream` in
+`update_git.py`, `bridge-history` and `update_history_bridge.py`, its calls
+in SKILL.md Step 3a, `teardown.md` and the two resuming references, and this
+section, once no supported workspace predates the bake fix or the rewrite
 (`update_history_bridge.py` carries the same marker).
 
 ## A system Python older than 3.12
@@ -89,8 +83,8 @@ workspace runs a system Python older than 3.12.
 ## Sending the worker a message without `message_chat.py`
 
 `applying-the-update.md` ("Messaging the worker") sends through the chat
-app's `system/scripts/message_chat.py`, addressed by the `worker_agent_id`
-the launcher stamps into the task file, and `question-gates.md` answers a
+app's `system/scripts/message_chat.py`, addressed by the worker id the
+launcher stamps into the task file, and `question-gates.md` answers a
 gate with `create_worker.py reply`. A workspace from before minds-v0.6.1 has
 none of the three. Send with `mngr message`, which also starts a worker that
 stopped, with `MESSAGE` set to the message or to the reply:
@@ -107,6 +101,22 @@ handles a failed send.
 CLEANUP: remove this section, its pointers in `applying-the-update.md` and
 `question-gates.md`, and the `mngr message` fallback in
 `python/update_self_skill/run_in_background.py` at a floor of minds-v0.6.1.
+
+## Workers launched before the chat-id stamps
+
+A worker launched before `launch` stamped chat ids, the update's own worker on
+the first pass across that change included, has `worker_agent_id` in its task
+file instead of `worker_chat_id`, a `lead_agent` that names the launching agent
+rather than its chat, and no `lead_agent_id` label (nor that field, unless its
+task file's author wrote it, as `launching-the-worker.md` does). The commands
+and code that read these fall back to the older fields, so nothing here is done
+by hand.
+
+CLEANUP: once the floor reaches the first release that ships those stamps and
+no workspace keeps a worker from before them, remove this section, the
+`worker_agent_id` pattern from the `WORKER_ID` commands, the
+`${LEAD_AGENT_ID:-$LEAD_AGENT}` fallbacks, and the code marked `CLEANUP` for
+`worker_agent_id` and older `lead_agent` labels.
 
 ## Consuming a report by hand
 

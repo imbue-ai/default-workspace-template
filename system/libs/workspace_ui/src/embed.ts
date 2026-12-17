@@ -101,10 +101,14 @@ export const DETACHED_WINDOWS: "minds:detached-windows" =
   "DETACHED_WINDOWS" in embedContract ? embedContract.DETACHED_WINDOWS : "minds:detached-windows";
 // Embedder -> workspace: what the chrome can do, right after WORKSPACE_READY. Payload: { canPopOut,
 // opensExternalLinks?, opensCustomSchemeLinks?, opensLocalFiles?, immersive?, opensWorkspaceSettings?,
-// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors? }: whether it takes OPEN_EXTERNAL, custom-scheme
-// links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS, whether it draws a coach mark an
-// OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20), so that none is asked of it, and
-// whether it answers LOCATE_CHROME_ANCHOR (contract v21).
+// showsCoachMarks?, declinesProviderRelay?, locatesChromeAnchors?, opensHelp?, grantsMicrophoneOnRequest? }: whether
+// it takes OPEN_EXTERNAL, custom-scheme links there, OPEN_LOCAL_FILES, IMMERSIVE_REQUEST, and OPEN_WORKSPACE_SETTINGS,
+// whether it draws a coach mark an OPEN_SHARE_SETTINGS asks for, whether it relays no provider sign-in (contract v20),
+// so that none is asked of it, whether it answers LOCATE_CHROME_ANCHOR (contract v21), (opensHelp, from contract v22)
+// whether it takes OPEN_HELP with its bug report, so a failure's "Report a bug" can work (absent, the workspace offers
+// no such button), and whether it held the microphone back from this frame and takes REQUEST_MICROPHONE (contract
+// v24), which a page's shell connection sends when the frame refuses its request for the microphone
+// (``app_contract.ts``).
 export const EMBEDDER_CAPABILITIES: "minds:embedder-capabilities" =
   "EMBEDDER_CAPABILITIES" in embedContract ? embedContract.EMBEDDER_CAPABILITIES : "minds:embedder-capabilities";
 // Embedder -> workspace: return a pulled-out window to the desktop. Payload: { windowId, frame? }.
@@ -177,6 +181,17 @@ export const IMMERSIVE_REQUEST: "minds:immersive-request" =
 // Escape, the OS left fullscreen). Payload: { on, keyboardLocked, error? }.
 export const IMMERSIVE_CHANGED: "minds:immersive-changed" =
   "IMMERSIVE_CHANGED" in embedContract ? embedContract.IMMERSIVE_CHANGED : "minds:immersive-changed";
+
+// Workspace -> embedder: whether the chrome's title bar is wanted on screen (contract v25), probed the same way.
+// Payload: { isWanted }. The shell's phone layout says ``false`` while a window fills the screen. A chrome from
+// before v25 ignores the type, and keeps its bar.
+const TITLEBAR_WANTED: "minds:titlebar-wanted" =
+  "TITLEBAR_WANTED" in embedContract ? embedContract.TITLEBAR_WANTED : "minds:titlebar-wanted";
+
+// The longest ``errorDetails`` (the failure a "Report a bug" is about) OPEN_HELP takes from contract v22; an
+// embedder drops a message whose details run longer.
+export const MAX_HELP_ERROR_DETAILS_LENGTH: number =
+  "MAX_HELP_ERROR_DETAILS_LENGTH" in embedContract ? embedContract.MAX_HELP_ERROR_DETAILS_LENGTH : 16384;
 
 type EmbedderMessageHandler = (message: ContractMessage) => void;
 
@@ -287,6 +302,11 @@ export function announceReadyToEmbedder(announcement: ReadyAnnouncement): void {
 /** Tell the embedder this chat's transcript is drawn in a window the user can see. */
 export function reportChatOnScreen(chatId: string): void {
   sendToEmbedder(CHAT_ON_SCREEN, { chatId });
+}
+
+/** Tell the embedder whether its title bar is wanted on screen. */
+export function reportTitlebarWanted(isWanted: boolean): void {
+  sendToEmbedder(TITLEBAR_WANTED, { isWanted });
 }
 
 /** Tell the embedder the chat list's provider chooser is drawn in a window the user can see. */

@@ -7,7 +7,7 @@ as it came, so the check excludes it.
 
 The bare tier -- what the system ``python3`` runs with no venv -- is checked a second time
 against an environment with no third-party packages at all, so an import it cannot make at
-runtime is an ``unresolved-import`` here, at the workspace's floor Python version. Its search
+runtime is an ``import-not-found`` here, at the workspace's floor Python version. Its search
 paths are the only directories a bare file may put on ``sys.path``
 (``entry_points_testing.BARE_SEARCH_PATHS``), so what it resolves is what the runtime imports.
 
@@ -255,7 +255,7 @@ def test_the_bare_check_rejects_a_third_party_import_and_holds_to_the_floor(
     result = _check_bare([leaky, modern, newer], (scripts,), tmp_path)
 
     assert result.returncode != 0
-    assert "unresolved-import" in result.stdout
+    assert "import-not-found" in result.stdout
     assert "leaky.py" in result.stdout
     assert "modern.py" not in result.stdout
     assert "has no member `z85encode`" in result.stdout
@@ -306,9 +306,9 @@ def test_a_bare_skill_is_type_checked_in_its_script_and_its_test(
     script_result = _check_bare([script], BARE_SEARCH_PATHS, tmp_path)
     test_result = _check_bare_skill_test(test_file)
 
-    assert "fruit_report.py:6:12: error[invalid-return-type]" in script_result.stdout
+    assert "fruit_report.py:6:12: error[invalid-explicit-return]" in script_result.stdout
     assert "fruit_report_test.py:5:17: error[invalid-assignment]" in test_result.stdout
-    assert "unresolved-import" not in test_result.stdout
+    assert "import-not-found" not in test_result.stdout
 
 
 def test_the_bare_tier_imports_only_the_stdlib_and_bare_code() -> None:

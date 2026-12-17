@@ -25,6 +25,7 @@ import m from "mithril";
 import { isRefusedResult, type ToolCall, type ToolResultEvent } from "../models/Response";
 import { activityDotClass } from "@imbue/workspace-ui/src/components/activityDot";
 import { Button } from "@imbue/workspace-ui/src/components/Button";
+import { hoverTooltipAttrs } from "@imbue/workspace-ui/src/components/hoverTooltip";
 import { icon, type IconName } from "@imbue/workspace-ui/src/components/icons";
 import { labelForToolCall, runningCallElapsed, runningToolCall } from "./ActivityIndicator";
 import { isBlockExpanded, setBlockExpanded } from "./expansion-state";
@@ -67,25 +68,44 @@ function entryId(entry: ChipEntry): string {
   return entry.kind === "tool" ? entry.call.tool_call_id : entry.id;
 }
 
-/** The glyph for a tool. The names an agent's tools go by are the harness's, so
- *  this maps the ones we see; anything unrecognised gets the wrench rather than
- *  nothing, so an unfamiliar tool still reads as a tool. */
+/** The normalized tool noun for a call: its parser's `header_label` without
+ *  the `Tool: ` prefix, falling back to `tool_name` for unlabelled events.
+ *  Non-Claude harnesses put the real operation in `header_label` (codex's
+ *  `tool_name` is `exec`, antigravity's is snake_case), so icons key off this. */
+function normalizedToolNoun(call: ToolCall): string {
+  const header = (call.header_label ?? "").replace(/^Tool:\s*/, "").trim();
+  return header || call.tool_name;
+}
+
+/** The glyph for a tool, keyed on its normalized noun (see
+ *  {@link normalizedToolNoun}); anything unrecognised gets the wrench so an
+ *  unfamiliar tool still reads as a tool. */
 function toolIcon(toolName: string): IconName {
   switch (toolName) {
     case "Read":
     case "NotebookRead":
+    case "ViewImage":
       return "file";
     case "Bash":
     case "BashOutput":
+    case "Shell":
+    case "WriteStdin":
       return "terminal";
     case "Edit":
+    case "MultiEdit":
     case "Write":
     case "NotebookEdit":
+    case "EditNotebook":
+    case "StrReplace":
       return "edit";
+    case "Delete":
+      return "trash";
     case "Skill":
       return "sparkle";
     case "Grep":
     case "Glob":
+    case "Find":
+    case "List":
       return "search";
     case "Agent":
     case "Task":
@@ -123,11 +143,18 @@ export function chipText(call: ToolCall): ChipText {
   if (call.action_verb) return { kind: "action", verb: call.action_verb, target: call.action_target ?? "" };
   const caption = (call.caption_label ?? "").trim();
   if (caption) return { kind: "note", text: caption };
-  const header = (call.header_label ?? "").replace(/^Tool:\s*/, "").trim();
-  return { kind: "note", text: header || call.tool_name };
+  return { kind: "note", text: normalizedToolNoun(call) };
 }
 
-/** The whole phrase as one string -- the hover title, where the row's truncation
+/** The tool a call came from, for the chip's tooltip, when the phrase does not already say it: a connected
+ *  service's tool (``mcp__<server>__<tool>``, the one naming every harness uses), whose phrase names the tool but
+ *  not the service. A built-in tool's phrase restates it ("edited" is Edit), and a tool with no verb of its own
+ *  reads as its name, so neither gets a second line. */
+function outsideToolName(call: ToolCall): string | null {
+  return call.tool_name.startsWith("mcp__") ? call.tool_name : null;
+}
+
+/** The whole phrase as one string -- the hover tooltip, where the row's truncation
  *  does not apply and the reader wants all of it. */
 function chipTitle(text: ChipText): string {
   return text.kind === "note" ? text.text : `${text.verb} ${text.target}`.trim();
@@ -165,7 +192,7 @@ const ROW_CLASS = "tool-chip-row -ml-1 flex flex-wrap items-center gap-1";
  *
  *  `max-w-[15rem]`: a chip carries a phrase, and one long one must not take a
  *  whole line of the row to itself. Past that width the target truncates and the
- *  hover title carries the rest. */
+ *  hover tooltip carries the rest. */
 const CHIP_BASE =
   "tool-chip inline-flex max-w-[15rem] cursor-pointer appearance-none items-center gap-1 rounded-sm border-0 " +
   "px-1 py-0.5 type-caption transition-colors duration-base ease-out focus-ring-gap " +
@@ -361,7 +388,7 @@ function renderOutput(entry: ChipEntry, marker: string, text: string): m.Vnode {
 }
 
 function entryIcon(entry: ChipEntry): IconName {
-  return entry.kind === "tool" ? toolIcon(entry.call.tool_name) : entry.icon;
+  return entry.kind === "tool" ? toolIcon(normalizedToolNoun(entry.call)) : entry.icon;
 }
 
 /** The panel's own title bar: which call this is, and the way out of it. */
@@ -382,7 +409,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
       "span",
       {
         class: "tool-chip-detail-title min-w-0 text-content-subtle",
-        title: entry.kind === "tool" ? entry.call.tool_name : undefined,
+        ...hoverTooltipAttrs(entry.kind === "tool" ? outsideToolName(entry.call) : null, "above"),
       },
       entry.kind === "tool" ? chipTitle(chipText(entry.call)) : entry.label,
     ),
@@ -396,7 +423,7 @@ function renderDetailHeader(entry: ChipEntry): m.Vnode {
         // to the glyph.
         extra: "tool-chip-detail-close -mr-1.5 ml-auto",
         "aria-label": "Close",
-        title: "Close",
+        ...hoverTooltipAttrs("Close", "above"),
         onclick: () => closeChip(entry),
       },
       m.trust(icon("close", { size: 16 })),
@@ -567,9 +594,10 @@ export const ToolChipGroup: m.Component<ToolChipGroupAttrs> = {
                   ? `${CHIP_BASE}${isRunning ? " tool-chip--running" : ""} ${tone} ${fill}`
                   : `${CHIP_BASE} ${chip.chipClass} ${tone} ${fill}`,
               "aria-pressed": isOpen ? "true" : "false",
-              // The untruncated phrase, plus the tool it came from, which the
-              // chip itself does not say anywhere.
-              title: chip.kind === "tool" ? `${chipTitle(chipText(chip.call))}\n${chip.call.tool_name}` : chip.label,
+              // The untruncated phrase, plus an outside tool's own name, which the chip does not say.
+              ...(chip.kind === "tool"
+                ? hoverTooltipAttrs(chipTitle(chipText(chip.call)), "above", { detail: outsideToolName(chip.call) })
+                : hoverTooltipAttrs(chip.label, "above")),
               key: id,
               onclick: () => {
                 // One open at a time: opening a chip closes whichever was open.

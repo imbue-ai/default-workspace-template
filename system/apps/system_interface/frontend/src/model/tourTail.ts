@@ -1,0 +1,118 @@
+/**
+ * The tail a tour card points at its target with (the new-onboarding spec, section 2.6), as a pure function of the
+ * edge it leaves the card's bubble from: a small triangle joined to the bubble, drawn in the bubble's own outline so
+ * the two read as one speech bubble. The bubble's outline is a band just inside its box; the tail is a box of its own
+ * over that edge, holding two shapes cut out of it: the fill, which covers the band where the tail joins, and the
+ * outline's two strokes, which run through the band and out to the tip. The outline's colour is a gradient turning
+ * about the bubble's middle, so the tail says where that middle is from its own corner, and the strokes are cut from
+ * the same sheet as the band they meet.
+ */
+
+import type { PopoverSide } from "@imbue/workspace-ui/src/components/popover";
+import type { Size } from "./tourPlacement";
+
+/** How far each side of its middle the tail joins the bubble's edge, and how far out its tip stands. */
+export const TOUR_TAIL_HALF_WIDTH_PX = 10;
+export const TOUR_TAIL_LENGTH_PX = 12;
+/** The width of the bubble's outline, and of the tail's strokes. */
+export const TOUR_OUTLINE_PX = 2;
+
+export interface TourTail {
+  /** The tail's box, from the bubble's top-left corner. */
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+  /** The two shapes, as ``clip-path`` polygons in the box's own coordinates. */
+  readonly fillClip: string;
+  readonly outlineClip: string;
+  /** The bubble's middle, from the box's top-left corner. */
+  readonly centreX: number;
+  readonly centreY: number;
+}
+
+/** A point of the tail before it is turned to its edge: ``along`` the edge from the tail's middle, and ``out`` from
+ *  the bubble's outer edge (negative inside it). */
+type TailPoint = readonly [along: number, out: number];
+
+/** Where the line through ``point`` with direction ``direction`` reaches ``out``, and where it crosses the tail's
+ *  middle. */
+function alongAt(point: TailPoint, direction: TailPoint, out: number): number {
+  return point[0] + ((out - point[1]) / direction[1]) * direction[0];
+}
+
+function outAtMiddle(point: TailPoint, direction: TailPoint): number {
+  return point[1] - (point[0] / direction[0]) * direction[1];
+}
+
+const HALF_STROKE = TOUR_OUTLINE_PX / 2;
+const SLANT_LENGTH = Math.hypot(TOUR_TAIL_HALF_WIDTH_PX, TOUR_TAIL_LENGTH_PX);
+/** Along the tail's left stroke, from the bubble's edge to the tip, and square to it, away from the tail. */
+const SLANT: TailPoint = [TOUR_TAIL_HALF_WIDTH_PX / SLANT_LENGTH, TOUR_TAIL_LENGTH_PX / SLANT_LENGTH];
+const OUTWARD: TailPoint = [-SLANT[1], SLANT[0]];
+/** Where the left stroke's middle line leaves the middle of the bubble's outline, and that stroke's two sides. */
+const STROKE_START: TailPoint = [-TOUR_TAIL_HALF_WIDTH_PX, -HALF_STROKE];
+const OUTER_SIDE: TailPoint = [STROKE_START[0] + OUTWARD[0] * HALF_STROKE, STROKE_START[1] + OUTWARD[1] * HALF_STROKE];
+const INNER_SIDE: TailPoint = [STROKE_START[0] - OUTWARD[0] * HALF_STROKE, STROKE_START[1] - OUTWARD[1] * HALF_STROKE];
+/** The strokes run from the inner edge of the bubble's outline, so they cross the whole of its band. */
+const OUTER_BASE = -alongAt(OUTER_SIDE, SLANT, -TOUR_OUTLINE_PX);
+const INNER_BASE = -alongAt(INNER_SIDE, SLANT, -TOUR_OUTLINE_PX);
+const MIDDLE_BASE = -alongAt(STROKE_START, SLANT, -TOUR_OUTLINE_PX);
+const OUTER_TIP = outAtMiddle(OUTER_SIDE, SLANT);
+const INNER_TIP = outAtMiddle(INNER_SIDE, SLANT);
+const MIDDLE_TIP = outAtMiddle(STROKE_START, SLANT);
+
+/** The outline: the two strokes as one shape, out along their outer sides and back along their inner ones. */
+const OUTLINE_POINTS: readonly TailPoint[] = [
+  [-OUTER_BASE, -TOUR_OUTLINE_PX],
+  [0, OUTER_TIP],
+  [OUTER_BASE, -TOUR_OUTLINE_PX],
+  [INNER_BASE, -TOUR_OUTLINE_PX],
+  [0, INNER_TIP],
+  [-INNER_BASE, -TOUR_OUTLINE_PX],
+];
+/** The fill: the triangle between the strokes' middle lines, so the strokes cover its edges. */
+const FILL_POINTS: readonly TailPoint[] = [
+  [-MIDDLE_BASE, -TOUR_OUTLINE_PX],
+  [0, MIDDLE_TIP],
+  [MIDDLE_BASE, -TOUR_OUTLINE_PX],
+];
+
+/** The tail's box, whole pixels: this far each side of its middle along the edge, and this far out of the bubble. */
+const REACH_ALONG = Math.ceil(OUTER_BASE);
+const REACH_OUT = Math.ceil(OUTER_TIP);
+const BOX_ALONG = 2 * REACH_ALONG;
+const BOX_ACROSS = REACH_OUT + TOUR_OUTLINE_PX;
+
+function polygon(points: readonly TailPoint[], turn: (point: TailPoint) => readonly [number, number]): string {
+  const corners = points.map((point) => {
+    const [x, y] = turn(point);
+    return `${x.toFixed(2)}px ${y.toFixed(2)}px`;
+  });
+  return `polygon(${corners.join(", ")})`;
+}
+
+/**
+ * The tail of a bubble of ``bubble``'s size whose card sits on ``side`` of its target, ``offset`` px along the edge
+ * that faces the target: a card below its target has its tail on its top edge, pointing up, and so on round.
+ */
+export function tourTail(side: PopoverSide, offset: number, bubble: Size): TourTail {
+  const isAlongX = side === "below" || side === "above";
+  const left = isAlongX ? offset - REACH_ALONG : side === "right" ? -REACH_OUT : bubble.width - TOUR_OUTLINE_PX;
+  const top = !isAlongX ? offset - REACH_ALONG : side === "below" ? -REACH_OUT : bubble.height - TOUR_OUTLINE_PX;
+  // A tail on the top or left edge points toward the box's start, so its tip is at that end of the box.
+  const across = ([, out]: TailPoint): number =>
+    side === "below" || side === "right" ? REACH_OUT - out : out + TOUR_OUTLINE_PX;
+  const turn = (point: TailPoint): readonly [number, number] =>
+    isAlongX ? [point[0] + REACH_ALONG, across(point)] : [across(point), point[0] + REACH_ALONG];
+  return {
+    left,
+    top,
+    width: isAlongX ? BOX_ALONG : BOX_ACROSS,
+    height: isAlongX ? BOX_ACROSS : BOX_ALONG,
+    fillClip: polygon(FILL_POINTS, turn),
+    outlineClip: polygon(OUTLINE_POINTS, turn),
+    centreX: bubble.width / 2 - left,
+    centreY: bubble.height / 2 - top,
+  };
+}

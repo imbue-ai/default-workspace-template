@@ -1,10 +1,13 @@
+import functools
 import json
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 from ai_integration.agy_exec import (
+    AGY_GEMINI_API_KEY_FILENAME,
     agy_completion_argv,
     agy_environment,
     agy_print_timeout_seconds,
@@ -12,9 +15,16 @@ from ai_integration.agy_exec import (
     agy_task_argv,
     link_agy_sign_in,
     parse_agy_output,
+    read_agy_gemini_api_key,
+    read_agy_gemini_base_url,
 )
 from ai_integration.data_types import AIUsage
 from ai_integration.errors import ProviderCallError, ProviderTimeoutError
+from ai_integration.testing import (
+    write_agy_gemini_api_key,
+    write_agy_gemini_base_url,
+    write_agy_sign_in,
+)
 
 _SUCCESS_ENVELOPE = {
     "conversation_id": "055a398f-db14-4c5f-abbb-1bf03f8120a7",
@@ -49,14 +59,41 @@ def test_completion_argv_pins_default_mode_with_strict_permissions() -> None:
 
 
 def test_task_argv_approves_every_tool() -> None:
-    argv = agy_task_argv(model=None, print_timeout_seconds=290.0)
+    argv = agy_task_argv(
+        model=None, print_timeout_seconds=290.0, is_on_gemini_key=False
+    )
 
-    assert "--dangerously-skip-permissions" in argv
-    assert not any(arg.startswith("--settings") for arg in argv)
-    assert "-p" not in argv and "--print" not in argv
+    assert argv == [
+        "agy",
+        "--output-format=json",
+        "--disable-slash-commands",
+        "--print-timeout=290.000s",
+        "--dangerously-skip-permissions",
+    ]
 
 
-@pytest.mark.parametrize("argv_builder", [agy_completion_argv, agy_task_argv])
+def test_task_argv_on_a_gemini_key_sets_only_the_gemini_model_provider() -> None:
+    argv = agy_task_argv(model=None, print_timeout_seconds=290.0, is_on_gemini_key=True)
+
+    assert argv == [
+        "agy",
+        "--output-format=json",
+        "--disable-slash-commands",
+        "--print-timeout=290.000s",
+        "--dangerously-skip-permissions",
+        '--settings={"modelProvider":"gemini"}',
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv_builder",
+    [
+        agy_completion_argv,
+        functools.partial(agy_task_argv, is_on_gemini_key=False),
+        functools.partial(agy_task_argv, is_on_gemini_key=True),
+    ],
+    ids=["completion", "task", "task-on-gemini-key"],
+)
 def test_argv_names_the_model_only_when_given(
     argv_builder: Callable[..., list[str]],
 ) -> None:
@@ -105,7 +142,11 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
     }
 
     environment = agy_environment(
-        Path("/tmp/agy_home_x"), Path("/tmp/agy_x/cwd"), base_environment
+        Path("/tmp/agy_home_x"),
+        Path("/tmp/agy_x/cwd"),
+        base_environment,
+        gemini_api_key=None,
+        gemini_base_url="https://proxy.example.invalid",
     )
 
     assert environment == {
@@ -114,6 +155,131 @@ def test_environment_sets_home_disables_auto_update_and_strips_other_google_cred
         "PWD": "/tmp/agy_x/cwd",
         "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
     }
+
+
+def test_environment_on_a_gemini_key_exports_that_key_in_place_of_an_ambient_one() -> (
+    None
+):
+    base_environment = {
+        "PATH": "/usr/bin",
+        "GEMINI_API_KEY": "ambient",
+        "GOOGLE_API_KEY": "ambient",
+    }
+
+    environment = agy_environment(
+        Path("/tmp/agy_home_x"),
+        Path("/tmp/agy_x/cwd"),
+        base_environment,
+        gemini_api_key=SecretStr("AIza-account-key-4417"),
+        gemini_base_url=None,
+    )
+
+    assert environment == {
+        "PATH": "/usr/bin",
+        "HOME": "/tmp/agy_home_x",
+        "PWD": "/tmp/agy_x/cwd",
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true",
+        "GEMINI_API_KEY": "AIza-account-key-4417",
+    }
+
+
+def test_environment_on_a_gemini_key_with_an_endpoint_exports_it_in_place_of_an_ambient_one() -> (
+    None
+):
+    base_environment = {
+        "PATH": "/usr/bin",
+        "GOOGLE_GEMINI_BASE_URL": "https://ambient.example.invalid",
+    }
+
+    environment = agy_environment(
+        Path("/tmp/agy_home_x"),
+        Path("/tmp/agy_x/cwd"),
+        base_environment,
+        gemini_api_key=SecretStr("sk-proxy-key-4418"),
+        gemini_base_url="http://127.0.0.1:4000",
+    )
+
+    assert environment["GEMINI_API_KEY"] == "sk-proxy-key-4418"
+    assert environment["GOOGLE_GEMINI_BASE_URL"] == "http://127.0.0.1:4000"
+
+
+def test_gemini_api_key_of_an_account_without_a_key_file_is_none(
+    tmp_path: Path,
+) -> None:
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_of_a_missing_account_folder_is_none(tmp_path: Path) -> None:
+    assert read_agy_gemini_api_key(tmp_path / "gone") is None
+
+
+@pytest.mark.parametrize("content", ["", " \n\t\n"])
+def test_gemini_api_key_of_a_blank_key_file_is_none(
+    content: str, tmp_path: Path
+) -> None:
+    (tmp_path / AGY_GEMINI_API_KEY_FILENAME).write_text(content)
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_of_a_key_file_that_is_not_utf8_is_none(tmp_path: Path) -> None:
+    (tmp_path / AGY_GEMINI_API_KEY_FILENAME).write_bytes(b"\xff\xfeAIza\n")
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_of_a_key_path_that_is_a_folder_is_none(tmp_path: Path) -> None:
+    (tmp_path / AGY_GEMINI_API_KEY_FILENAME).mkdir()
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_api_key_is_the_key_file_without_its_trailing_newline(
+    tmp_path: Path,
+) -> None:
+    write_agy_gemini_api_key(tmp_path, "AIza-account-key-5823")
+
+    api_key = read_agy_gemini_api_key(tmp_path)
+
+    assert api_key is not None
+    assert api_key.get_secret_value() == "AIza-account-key-5823"
+
+
+def test_a_google_sign_in_outranks_the_gemini_api_key(tmp_path: Path) -> None:
+    write_agy_gemini_api_key(tmp_path, "AIza-account-key-6091")
+    write_agy_sign_in(tmp_path)
+
+    assert read_agy_gemini_api_key(tmp_path) is None
+
+
+def test_gemini_base_url_is_the_endpoint_file_without_its_trailing_slash(
+    tmp_path: Path,
+) -> None:
+    write_agy_gemini_api_key(tmp_path, "sk-proxy-key-6092")
+    write_agy_gemini_base_url(tmp_path, "http://127.0.0.1:4000/")
+
+    assert read_agy_gemini_base_url(tmp_path) == "http://127.0.0.1:4000"
+
+
+def test_gemini_base_url_of_a_key_account_that_names_none_is_none(
+    tmp_path: Path,
+) -> None:
+    write_agy_gemini_api_key(tmp_path, "AIza-account-key-6093")
+
+    assert read_agy_gemini_base_url(tmp_path) is None
+
+
+@pytest.mark.parametrize("has_sign_in", [False, True], ids=["no-key", "google-sign-in"])
+def test_gemini_base_url_of_an_account_agy_runs_on_no_key_as_is_none(
+    tmp_path: Path, has_sign_in: bool
+) -> None:
+    """An endpoint left beside a sign-in, or with no key, names where nothing is sent."""
+    write_agy_gemini_base_url(tmp_path, "http://127.0.0.1:4000")
+    if has_sign_in:
+        write_agy_gemini_api_key(tmp_path, "sk-proxy-key-6094")
+        write_agy_sign_in(tmp_path)
+
+    assert read_agy_gemini_base_url(tmp_path) is None
 
 
 def test_the_home_holds_only_a_link_to_the_accounts_sign_in(tmp_path: Path) -> None:

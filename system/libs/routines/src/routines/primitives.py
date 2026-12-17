@@ -184,6 +184,8 @@ class RunOutcome(UpperCaseStrEnum):
     FAILED = auto()
     TIMED_OUT = auto()
     INTERRUPTED = auto()
+    # Stopped by the pause the workspace's update takes around its apply: not a failure, and run again after it.
+    PAUSED = auto()
 
 
 class RunWarning(UpperCaseStrEnum):

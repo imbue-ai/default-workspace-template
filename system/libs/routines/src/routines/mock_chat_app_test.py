@@ -1,12 +1,15 @@
+from collections.abc import Callable
 from datetime import timedelta
 
 from pydantic import Field
 
 from imbue.imbue_common.frozen_model import FrozenModel
 from routines.data_types import RecurrenceAnswer
+from routines.data_types import WakeInFlight
 from routines.errors import ChatAppError
 from routines.errors import ChatAppNoAnswerError
 from routines.interfaces import ChatAppInterface
+from routines.interfaces import StateStoreInterface
 from routines.primitives import ChatStatusWord
 from routines.primitives import RecurrenceRequestId
 from routines.primitives import RoutineId
@@ -65,6 +68,11 @@ class ScriptedChatApp(ChatAppInterface):
         default_factory=list, description="Every routine whose key it was asked to remove, refused ones included"
     )
     is_key_removal_refused: bool = Field(default=False, description="Whether key removals are refused")
+    on_reply: Callable[[], None] | None = Field(
+        default=None,
+        description="What the agent did just before its reply (a `routines report-failure`), run the first time "
+        "the reply is read",
+    )
 
     def script(self, chat_id: str, statuses: tuple[ChatStatusWord | None, ...], reply: str | None) -> None:
         self.chats[chat_id] = ScriptedChat(statuses=statuses, reply=reply)
@@ -97,7 +105,12 @@ class ScriptedChatApp(ChatAppInterface):
 
     def assistant_text_after(self, chat_id: str, cursor_event_id: str | None) -> str | None:
         chat = self.chats.get(chat_id)
-        return chat.reply if chat is not None else None
+        if chat is None or chat.reply is None:
+            return None
+        if self.on_reply is not None:
+            on_reply, self.on_reply = self.on_reply, None
+            on_reply()
+        return chat.reply
 
     def find_chat(self, routine_id: RoutineId) -> str | None:
         return self.findable.get(routine_id)
@@ -144,3 +157,17 @@ class BrokenChatApp(ScriptedChatApp):
         wait: timedelta,
     ) -> RecurrenceAnswer:
         raise OSError("the socket vanished")
+
+
+class RunWatchingChatApp(ScriptedChatApp):
+    """A scripted chat app that notes, at every status poll, which turn the watched routine's run in flight says it
+    waits on: what a pause would hand to the next run at that moment."""
+
+    states: StateStoreInterface = Field(frozen=True, description="The state the run is recorded in")
+    watched_routine_id: RoutineId = Field(frozen=True, description="The routine whose run is watched")
+    waits_seen: list[WakeInFlight | None] = Field(default_factory=list, description="The turn noted at each poll")
+
+    def chat_status(self, chat_id: str) -> ChatStatusWord | None:
+        current = self.states.read(self.watched_routine_id).current_run
+        self.waits_seen.append(current.wake if current is not None else None)
+        return super().chat_status(chat_id)

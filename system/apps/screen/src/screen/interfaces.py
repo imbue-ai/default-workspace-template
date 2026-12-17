@@ -8,6 +8,7 @@ from pydantic import SecretStr
 
 from imbue.imbue_common.enums import UpperCaseStrEnum
 from imbue.imbue_common.mutable_model import MutableModel
+from screen.data_types import ActiveWindow
 from screen.data_types import DisplayModes
 from screen.data_types import IceServersAnswer
 from screen.data_types import MediaCandidate
@@ -19,6 +20,7 @@ from screen.data_types import XWindow
 from screen.data_types import XWindowHints
 from screen.primitives import NekoSessionId
 from screen.primitives import NekoToken
+from screen.primitives import XPropertyValue
 from screen.primitives import XWindowId
 
 
@@ -55,17 +57,40 @@ class SupervisorInterface(MutableModel, ABC):
         """The program's pid while it runs, else None."""
 
 
+class DisplayConnectionInterface(MutableModel, ABC):
+    """One open connection to the X display, for what the service reads from it in-process. A read may raise
+    ``WindowToolError``, after which the connection is of no more use."""
+
+    @abstractmethod
+    def read_root_property(self, property_name: str) -> XPropertyValue | None:
+        """A property of the root window, or None when it is not set."""
+
+    @abstractmethod
+    def read_window_property(self, window_id: XWindowId, property_name: str) -> XPropertyValue | None:
+        """A property of a window, or None when the window does not set it; a window that is not there raises
+        ``WindowGoneError``, which leaves the connection usable."""
+
+    @abstractmethod
+    def close(self) -> None:
+        """Close the connection; never raises."""
+
+
 class WindowToolsInterface(MutableModel, ABC):
-    """What the service asks the display: the window list, the active window's title, a raise, a window's hints and
-    its maximizing. Every call may raise ``WindowToolError``."""
+    """What the service asks the display: the window list, the active window, a raise, a window's hints and its
+    maximizing. Every call but ``drop_connection`` may raise ``WindowToolError``."""
 
     @abstractmethod
     def list_windows(self) -> list[XWindow]:
         """Every managed X window on the display."""
 
     @abstractmethod
-    def active_window(self) -> XWindow | None:
-        """The frontmost window, or None when no window is active."""
+    def active_window(self) -> ActiveWindow | None:
+        """The frontmost window, or None when no window is active; asked every second, so it must start no process."""
+
+    @abstractmethod
+    def drop_connection(self) -> None:
+        """Let go of any connection kept to the display, whose X server ends with the stack; the next read opens
+        another. Never raises."""
 
     @abstractmethod
     def activate_window(self, window_id: XWindowId) -> None:

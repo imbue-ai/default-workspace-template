@@ -55,6 +55,8 @@ def test_a_record_written_before_the_resume_card_reads_with_nothing_to_resume(tm
         (4, "providers"),
         (5, "connect"),
         (10, "providers"),
+        # The card about durable work, dropped too, was the last before the closing card.
+        (11, "done"),
         (12, "done"),
         (13, None),
         (None, None),

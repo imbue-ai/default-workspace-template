@@ -37,7 +37,10 @@ what this workspace records about an app its agent built or installed, which
   text, sent or drafted, or with a mention of the person whose tray entry was
   clicked, or an `app_params` pair (`name`, `display_name`) naming the two
   distinct params the desktop fills with the app whose window's "Chat about
-  this app" button was pressed; `client_id`, `desktop_id`, and `window_path`
+  this app" button was pressed; a path with `app_params` may also name a
+  `text_param`, a third param, which the desktop fills with the text of an ask
+  from a page of that app (`shell:ask-agent`) and which does not make the path
+  a launcher row; `client_id`, `desktop_id`, and `window_path`
   are reserved for the shell's launch envelope and can name neither a param
   nor a preset; `open` is reserved for the root launch path the shell
   synthesizes for an app that declares none), `LaunchPathMethod`,
@@ -228,17 +231,25 @@ what this workspace records about an app its agent built or installed, which
   what the workspace declares about its packages: the uv workspace members and
   npm packages with their consumers (`python_consumers`, `npm_consumers`), the
   suites that run as their own pytest root, and what a `uv.lock` change
-  upgraded and who depends on it (`classify_lockfile_change`).
+  upgraded and who depends on it (`classify_lockfile_change`). It reads the npm
+  workspace through `app_manifest.npm_workspace`, the standard-library-only
+  reader `frontends.py` shares (the packages, each build's stamp, whether an
+  install matches the lockfile); update-self keeps a byte-identical copy, so an
+  edit goes to both (`system/scripts/update_self_mirrors_sync_test.py`).
   `scope.list_changed_files` is the diff both `footprint` and `select-tests`
   read, and `select_tests_for_pass_scope` selects from a pass scope file.
-- `app_manifest.user_apps`: `has_user_built_app(repo_root, registry)`, whether
-  the registry holds an app the workspace's user built: a row that is neither
-  `system` nor `internal`, registered by a package under `system/apps/` that
-  the root `pyproject.toml` does not list as a workspace member, under its
-  manifest's name. The template's own apps never count, and neither does an
+- `app_manifest.user_apps`: `user_built_app_names(repo_root, registry)`, the
+  apps the workspace's user built that the registry holds, and
+  `has_user_built_app(repo_root, registry)`, whether it holds any: a row that is neither
+  `system` nor `internal`, registered under its manifest's name by a package
+  under `system/apps/` that the root `pyproject.toml` does not list as a
+  workspace member, or by a directory there that an app record says this
+  workspace built (an app with a manifest and no package, such as a wrapped
+  server). The template's own apps never count, and neither does an
   app installed from someone else's repository (its record's `origin` is
   `installed`), a new app's mock frame or a preview: a frame's row belongs to
-  no package, and the app behind one is `internal` while the frame is up.
+  no package, and a new app is `internal` by its own manifest until it goes
+  real.
 - `app_manifest.primitives`: the validated string types (`AppName`,
   `DisplayName`, `KeybindingActionId` (the profile files' action id rule),
   `KeybindingActionLabel` (one line, at most 80 characters), `LaunchPathId`,
@@ -678,5 +689,5 @@ can print it without repeating an install or a build:
   tracked file written after the stamp in those trees. The stamp names the
   committed trees even when the build ran over uncommitted edits, so an edit
   reverted after the build shows only in the file's newer write. A workspace
-  package the bundle builds from that its stamp leaves out (the chat's
-  `workspace_voice`) counts the same way.
+  package the bundle builds from that its stamp leaves out counts the same
+  way.

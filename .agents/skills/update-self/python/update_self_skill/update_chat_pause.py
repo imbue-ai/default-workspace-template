@@ -122,6 +122,16 @@ MAIN_CHAT_ID_KEY = "chat_id"
 
 CommandRunner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 
+ROUTINES_PAUSE_SUBCOMMAND = "pause-for-update"
+
+ROUTINES_RESUME_SUBCOMMAND = "resume-after-update"
+
+# How click answers a subcommand it does not have: a checkout from before routines paused for updates.
+ROUTINES_USAGE_ERROR_EXIT = 2
+
+# A pause stops each run in flight, giving its runner and then its command a few seconds each.
+ROUTINES_STEP_TIMEOUT_SECONDS = 180.0
+
 
 class AgentListingError(Exception):
     """``mngr list`` could not say which agents exist, so nothing was paused."""
@@ -145,7 +155,7 @@ class ListedAgent:
     is_primary: bool
     is_chat: bool
     is_worker: bool
-    lead_agent_id: str
+    lead_agent: str
     chat_label: str
     # Carries a non-empty ``archived_at``: an earlier agent of its chat, or one ``mngr stop --archive`` stopped.
     is_archived: bool
@@ -269,13 +279,70 @@ def parse_agent_listing(stdout: str) -> list[ListedAgent]:
                 is_primary=values[f"labels.{PRIMARY_LABEL}"] == "true",
                 is_chat=values[f"labels.{CHAT_LABEL}"] == "true",
                 is_worker=values[f"labels.{WORKER_LABEL}"] == "true",
-                lead_agent_id=values[f"labels.{LEAD_AGENT_LABEL}"],
+                lead_agent=values[f"labels.{LEAD_AGENT_LABEL}"],
                 chat_label=values[f"labels.{CHAT_ID_LABEL}"],
                 is_archived=bool(values[f"labels.{ARCHIVED_AT_LABEL}"]),
                 recurrence_id=values[f"labels.{RECURRENCE_ID_LABEL}"],
             )
         )
     return agents
+
+
+@dataclass(frozen=True)
+class RoutinesStep:
+    """What pausing or resuming the workspace's routines printed, and what went wrong with it."""
+
+    lines: list[str]
+    problems: list[str]
+
+
+def pause_routines(run: CommandRunner, repo_root: Path) -> RoutinesStep:
+    """Pause the routines of the checkout at ``repo_root`` for the apply: no run starts until ``resume_routines``,
+    and every run in flight stops, to run again after. A checkout from before routines paused has nothing to
+    pause them with, and its runs go on as they always did."""
+    return _routines_step(
+        run, repo_root, ROUTINES_PAUSE_SUBCOMMAND, "pause the routines"
+    )
+
+
+def resume_routines(run: CommandRunner, repo_root: Path) -> RoutinesStep:
+    """Let the routines of the checkout at ``repo_root`` run again, the ones the pause stopped first."""
+    return _routines_step(
+        run, repo_root, ROUTINES_RESUME_SUBCOMMAND, "let the routines run again"
+    )
+
+
+def _routines_step(
+    run: CommandRunner, repo_root: Path, subcommand: str, what: str
+) -> RoutinesStep:
+    # In the checkout itself: its venv has the routines library, which takes its repo root from the directory.
+    # own-process: other-tier -- this script runs with no venv, from the staged copy, and the routines library it drives is the checkout's venv-tier code, whose own version decides how its runs stop and lifts its own pause
+    argv = (
+        "uv",
+        "run",
+        "--no-sync",
+        "--directory",
+        str(repo_root),
+        "routines",
+        subcommand,
+    )
+    result = run(argv, ROUTINES_STEP_TIMEOUT_SECONDS)
+    if result.returncode == ROUTINES_USAGE_ERROR_EXIT:
+        return RoutinesStep(
+            lines=[
+                "This workspace's routines predate pausing for an update; they were left running."
+            ],
+            problems=[],
+        )
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if result.returncode != 0:
+        detail = (
+            result.stderr.strip()
+            or result.stdout.strip()
+            or f"exit {result.returncode}"
+        )
+        return RoutinesStep(lines=lines, problems=[f"could not {what}: {detail}"])
+    return RoutinesStep(lines=lines, problems=[])
 
 
 def list_agents(run: CommandRunner) -> list[ListedAgent]:
@@ -360,25 +427,30 @@ def _is_the_leads_own(
         return True
     seen: set[str] = set()
     current = agent
-    while (
-        current.is_worker
-        and current.lead_agent_id
-        and current.lead_agent_id not in seen
-    ):
-        if current.lead_agent_id == lead.agent_id:
+    while current.is_worker and current.lead_agent and current.lead_agent not in seen:
+        # A launch names its lead's chat.
+        # CLEANUP: ``lead.agent_id`` matches a label from before launches stamped the chat, which names the launching
+        # agent; drop it once no workspace keeps a worker from before those stamps.
+        if current.lead_agent in (lead.agent_id, lead.chat_id):
             return True
-        seen.add(current.lead_agent_id)
-        parent = by_id.get(current.lead_agent_id)
+        seen.add(current.lead_agent)
+        parent = by_id.get(current.lead_agent)
         if parent is None:
             return False
+        # CLEANUP: a launch from before launches stamped the chat may name an agent the lead's chat ran on before
+        # its current one; drop this once no workspace keeps a worker from before those stamps.
+        if lead.chat_id and parent.chat_id == lead.chat_id:
+            return True
         current = parent
     return False
 
 
 def _lead_chat_id(worker: ListedAgent, agents: Sequence[ListedAgent]) -> str:
-    """The chat a worker's lead runs in: the lead's own chat, else the lead's id."""
-    lead = next((agent for agent in agents if agent.id == worker.lead_agent_id), None)
-    return lead.chat_id if lead is not None else worker.lead_agent_id
+    """The chat a worker's lead runs in, which its ``lead_agent`` label names."""
+    # CLEANUP: the lookup resolves a label from before launches stamped the chat, which names the launching agent,
+    # to that agent's chat; drop it once no workspace keeps a worker from before those stamps.
+    lead = next((agent for agent in agents if agent.id == worker.lead_agent), None)
+    return lead.chat_id if lead is not None else worker.lead_agent
 
 
 def select_pause_targets(
