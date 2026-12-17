@@ -229,13 +229,14 @@ def find_process_findings(
             f"{zombie.pid} {zombie.comm} (parent {zombie.parent_pid}: {zombie.parent_command})"
             for zombie in zombies[:_NAMED_PROCESSES]
         )
+        is_one = len(zombies) == 1
         findings.append(
             Finding(
                 key=NonEmptyStr("processes:zombies"),
                 kind=FindingKind.ZOMBIE_PROCESSES,
                 summary=NonEmptyStr(
-                    f"{len(zombies)} finished {'process was' if len(zombies) == 1 else 'processes were'} never "
-                    f"collected by {'its' if len(zombies) == 1 else 'their'} parent: {named}"
+                    f"{len(zombies)} finished {'process was' if is_one else 'processes were'} never "
+                    f"collected by {'its' if is_one else 'their'} parent: {named}"
                 ),
                 fingerprint=" ".join(f"{zombie.parent_pid}:{zombie.pid}" for zombie in zombies),
             )
