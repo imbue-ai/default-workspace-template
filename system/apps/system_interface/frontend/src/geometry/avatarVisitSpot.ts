@@ -11,15 +11,19 @@ import type { PixelRect, PixelSize } from "./frames";
 export const AVATAR_VISIT_LEFT_OF_WINDOW_PX = 16;
 export const AVATAR_VISIT_ABOVE_WINDOW_PX = 61;
 
+/** The least gap between the avatar's box and the backdrop's left edge. */
+export const AVATAR_VISIT_EDGE_GAP_PX = 8;
+
 /** The speech bubble at the avatar's right: its gap from the avatar's box, and its width. */
 export const AVATAR_SPEECH_GAP_PX = 9;
 export const AVATAR_SPEECH_WIDTH_PX = 230;
 
-/** Where the avatar's box is drawn while it visits the window drawn at ``window``, in backdrop pixels, kept from
- *  leaving the backdrop at the left. */
+/** Where the avatar's box is drawn while it visits the window drawn at ``window``, in backdrop pixels, kept a gap in
+ *  from the backdrop's left edge: the character fills its box's width, so at the edge its idling and its spin would
+ *  be cut. */
 export function avatarVisitRect(window: PixelRect, avatarSize: number): PixelRect {
   return {
-    x: Math.max(0, window.x - AVATAR_VISIT_LEFT_OF_WINDOW_PX),
+    x: Math.max(AVATAR_VISIT_EDGE_GAP_PX, window.x - AVATAR_VISIT_LEFT_OF_WINDOW_PX),
     y: window.y - AVATAR_VISIT_ABOVE_WINDOW_PX,
     width: avatarSize,
     height: avatarSize,

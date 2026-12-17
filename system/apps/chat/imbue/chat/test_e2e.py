@@ -6442,6 +6442,8 @@ def test_the_agents_first_work_opens_the_onboarding_checklist_at_the_bottom_left
 
 # What the avatar says as it visits the checklist the agent's work puts up (``CHECKLIST_VISIT_LINES``).
 _CHECKLIST_VISIT_LINES = ["Here are a few tips on how to use Studio, while you wait!", "Enjoy!"]
+# The least gap between the visiting avatar's box and the backdrop's left edge (``AVATAR_VISIT_EDGE_GAP_PX``).
+_AVATAR_VISIT_EDGE_GAP_PX = 8
 
 # Watches the shell's desktop from before the agent works, for every window that was not drawn then: how its chrome
 # and its page's box were first drawn, how it came on screen, and what the avatar did meanwhile. Every frame of the
@@ -6560,9 +6562,15 @@ def test_the_avatar_visits_the_checklist_the_agents_first_work_puts_up_says_its_
         assert speech.locator("a, button, input, select, textarea, [tabindex]").count() == 0
         page.screenshot(path=str(tmp_path / "avatar-visit-first-line.png"))
         # Over the window's top-left corner as the prototype puts it, hanging off its left edge, the bubble at its right.
+        # The checklist opens 16 px in from the backdrop's left, nearer than the avatar's 16 px overhang allows, so the
+        # avatar is kept the gap in from that edge, wholly inside the backdrop, where none of the character is cut.
+        backdrop = _box(page.locator("[data-backdrop-area]"))
         window_box = _box(page.locator(f'[data-window-id="{checklist_id}"]'))
         visiting = _box(page.locator("[data-avatar-away]"))
-        assert abs(visiting["left"] - (window_box["left"] - 16)) <= 1, (visiting, window_box)
+        assert abs(window_box["left"] - (backdrop["left"] + 16)) <= 1, (window_box, backdrop)
+        assert abs(visiting["left"] - (backdrop["left"] + _AVATAR_VISIT_EDGE_GAP_PX)) <= 1, (visiting, backdrop)
+        assert visiting["right"] <= backdrop["right"] and backdrop["top"] <= visiting["top"], (visiting, backdrop)
+        assert visiting["bottom"] <= backdrop["bottom"], (visiting, backdrop)
         assert abs(visiting["top"] - (window_box["top"] - 61)) <= 1, (visiting, window_box)
         bubble = _box(speech.locator("[data-avatar-speech-bubble]"))
         assert abs(bubble["left"] - (visiting["right"] + 9)) <= 1, (bubble, visiting)
