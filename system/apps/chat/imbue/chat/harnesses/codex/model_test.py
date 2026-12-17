@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ai_integration.codex_models import codex_model_options_path
 
 from imbue.chat.agent_discovery import AgentInfo
 from imbue.chat.harnesses.codex.account_models import AccountModelProbeError
@@ -26,7 +27,6 @@ from imbue.chat.harnesses.codex.model import CODEX_STATE_RELATIVE_PATH
 from imbue.chat.harnesses.codex.model import CodexModelResolver
 from imbue.chat.harnesses.codex.model import _bind_root_thread
 from imbue.chat.harnesses.codex.model import _subscribe_root_thread
-from imbue.chat.harnesses.codex.model import codex_model_options_path
 from imbue.chat.harnesses.codex.model import codex_model_to_option
 from imbue.chat.harnesses.codex.model import codex_models_to_options
 from imbue.chat.harnesses.codex.model import get_codex_model_options_path

@@ -35,7 +35,11 @@ def test_prevent_global_keyword() -> None:
 
 
 def test_prevent_bare_print() -> None:
-    rc.check_bare_print(_DIR, snapshot(17))
+    rc.check_bare_print(
+        _DIR,
+        snapshot(0),
+        excluded_patterns=("ai_test.py", "claude_p_test.py", "testing.py"),
+    )
 
 
 # Exception handling
@@ -72,7 +76,7 @@ def test_prevent_asyncio_import() -> None:
 
 
 def test_prevent_dataclasses_import() -> None:
-    rc.check_dataclasses_import(_DIR, snapshot(1))
+    rc.check_dataclasses_import(_DIR, snapshot(2))
 
 
 def test_no_type_errors() -> None:

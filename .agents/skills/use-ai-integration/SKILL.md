@@ -1,6 +1,6 @@
 ---
 name: use-ai-integration
-description: Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step. Covers the library that calls any of the workspace's signed-in AI accounts (Anthropic, OpenAI, Gemini, Opencode Go, OpenRouter, API keys), which account a call uses, what each account type supports from code, the three scenarios (one-shot completion, one-shot agentic task, full agent), and the cost and usage-limit model.
+description: Use when writing or reasoning about code that calls an AI model -- an AI-driven app or service, an AI integration, or a skill's scripted [ai-script] step. Covers the library that calls any of the workspace's signed-in AI accounts (Anthropic, OpenAI, Gemini, Grok, Opencode Go, OpenRouter, API keys), which account a call uses, what each account type supports from code, the three scenarios (one-shot completion, one-shot agentic task, full agent), and the cost and usage-limit model.
 metadata:
   author: imbue
 ---
@@ -14,8 +14,8 @@ is the how.
 
 One library does it: `ai_integration.ai` (in `system/libs/ai_integration`), with
 `complete()` and `run_task()`. Each call runs on one of the workspace's signed-in accounts:
-through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `pi`) on a
-sign-in or key, and through litellm on an Anthropic, OpenAI or Gemini API key.
+through the vendor's own CLI (`claude -p`, `codex exec`, `agy`, `grok -p`, `pi`)
+on a sign-in or key, and through litellm on an Anthropic, OpenAI or Gemini API key.
 Never hand-roll a litellm or CLI call: the library picks the account and its
 credential, keeps the child process from being mistaken for the agent that
 started it, keeps no transcript of the call, and reports how it was billed.
@@ -57,15 +57,13 @@ from a named constant at the top of the file, so the account it calls is
 chosen on purpose and in plain sight.
 
 With neither `account` nor `provider`, a call runs on the workspace's default
-account: the pinned default, else the oldest. Unlike a new chat, it never runs
-on an account for having been used last. The chat's own account and any
+account, which can be a Grok one: the pinned default, else the oldest. Unlike a
+new chat, it never picks the account used last. The chat's own account and any
 credential in the process environment are ignored, so a call can run on
-another account than its chat. Accounts are read on every call. Code cannot
-call a Grok account: the default passes over one, and a call naming one raises
-`UnsupportedProviderError`.
+another account than its chat. Accounts are read on every call.
 
 To stay on one provider, pass it: `provider="openai"` (or `anthropic`,
-`google` for Gemini, `opencode-go`, `openrouter`, `api-key`) runs on the pinned
+`google` for Gemini, `grok`, `opencode-go`, `openrouter`, `api-key`) runs on the pinned
 default if it is one of that provider's accounts, else the provider's oldest.
 A provider can hold a plan sign-in and a key (Anthropic, OpenAI, Gemini), and
 `api-key` holds keys of different vendors: to keep one account, pass
@@ -89,14 +87,15 @@ uv run --no-sync python -c "from ai_integration.ai import list_providers; [print
 | OpenAI: API key (also through a proxy) | litellm, no tools | `codex exec` on the key | `complete()` only | per token |
 | Gemini: Google sign-in | `agy`, an agent | `agy` | -- | the plan's usage limits |
 | Gemini: API key | litellm, no tools | `agy` on the key | `complete()` only | per token |
+| Grok: Grok Build sign-in | `grok -p`, no tools | `grok -p` | -- | the plan's usage limits |
 | Opencode Go | `pi`, no tools | `pi` | -- | the subscription |
 | OpenRouter, or a key added through the API key option | `pi`, no tools | `pi` | yes | per token |
 
 On a ChatGPT or Google sign-in a completion is an agent turn that can still
 read files (and, on a Google sign-in, fetch web pages), so untrusted text
 (emails, web pages, other people's messages) goes to an account whose
-`complete()` has no tools: Anthropic or a `pi` provider (`provider=`), or an
-OpenAI or Gemini key (`account=`).
+`complete()` has no tools: Anthropic, Grok or a `pi` provider (`provider=`), or
+an OpenAI or Gemini key (`account=`).
 
 Model ids, flags, billing caveats and what each CLI leaves in the account
 folder: [references/providers.md](references/providers.md).
@@ -119,8 +118,7 @@ folder: [references/providers.md](references/providers.md).
   published app that keeps this dependency runs only inside an Imbue Studio
   workspace.
 
-New code imports the library rather than copying `claude_p.py`; existing
-copies keep working.
+New code imports the library rather than copying `claude_p.py`.
 
 ## Scenario 1: one-shot completion
 
@@ -139,7 +137,7 @@ result = complete(
 print(result.text, result.billing, result.usage)
 ```
 
-- **Tools**: none on Anthropic, a `pi` account or an OpenAI or Gemini key; an
+- **Tools**: none on Anthropic, Grok, a `pi` account or an OpenAI or Gemini key; an
   agent on a ChatGPT or Google sign-in, where `system` only leads the prompt. A
   step that needs a tool, web search included, is scenario 2.
 - **Usage can be missing**: `result.usage` is `None` when the account's CLI
@@ -148,12 +146,13 @@ print(result.text, result.billing, result.usage)
   prompt text; the answer arrives whole.
 - **The model is set in the code**: a top-of-file constant beside the
   provider's, plus a `--model` override, independent of the chat's `/model`.
-  Each account type's default for `None` is in providers.md.
+- **Effort**: `effort=` (`"off"` to `"max"`), moved up to a level the account
+  takes (else its highest), reported in `result.effort`; `None` keeps the
+  model's own (`off` on `pi`). Levels: providers.md.
 - **Calls are synchronous.** Once a few items give good results, run a batch on
   a `concurrent.futures.ThreadPoolExecutor`: dozens of workers on an API key
-  through litellm, but a few on a CLI account (`claude -p`, `codex`, `agy`,
-  `pi`), where each worker is a whole agent process; measure, and back off on
-  rate limits.
+  through litellm, but a few on an account a CLI calls, where each worker is a
+  whole agent process; measure, and back off on rate limits.
 - **Structured output**: ask for JSON matching a pydantic model, validate it,
   and on a validation error retry once with the error appended to the prompt.
 - **Errors** (`ai_integration.errors`): every failure is an `AICallError`
@@ -181,16 +180,15 @@ result = run_task(
 It runs the account's CLI with every approval skipped, in `cwd` (by default
 the current directory) with file and shell access, so scope `instructions`
 tightly and never give it untrusted input. `instructions` layer on the CLI's
-default agent rather than replace it. On an Anthropic account the agent can
-search the web; on any other account, fetch the pages in code and pass their
+default agent rather than replace it. On an Anthropic or Grok account the
+agent can search the web; on any other account, fetch the pages in code and pass their
 text to `complete()`. Per-call overhead dominates, so **batch** items into
 fewer, larger calls rather than one call per item.
 
 ## Scenario 3: full agent
 
-A `launch-task` worker gives the run its own branch and worktree; scenario 2
-runs in the caller's own working directory. Launch the worker synchronously and collect its structured result -- do not wrap
-it; call the script directly:
+A `launch-task` worker gives the run its own branch and worktree. Launch it
+synchronously by calling the script directly, not wrapped:
 
 ```bash
 uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch-sync \
@@ -200,8 +198,7 @@ uv run --no-sync .agents/skills/launch-task/scripts/create_worker.py launch-sync
   --timeout 30m --result-json data/.apps/email-triage/fix-123/result.json
 ```
 
-It launches, waits for the worker's finish report in the foreground, writes a JSON
-result (`timed_out`, `type`, `name`, `body`, `branch`, `raw_report`,
+It waits for the worker's finish report, writes a JSON result (`timed_out`, `type`, `name`, `body`, `branch`, `raw_report`,
 `destroy_failed`) to `--result-json`, and destroys the worker and any
 sub-workers it launched (the `mngr/<name>` branch survives; a destroy that
 left something behind sets `destroy_failed` and exits non-zero, with the
@@ -262,8 +259,7 @@ Tell the user before turning on a volume flow, worded by `result.billing`:
   150 would take about 6 minutes and cost about $0.40 on your API key."
 
 Only when the user asks what a subscription flow would cost on a key,
-reprice `result.usage` with litellm's `cost_per_token` for a named model, as an
-estimate.
+estimate it by repricing `result.usage` with litellm's `cost_per_token`.
 
 See [references/billing-and-credentialing.md](references/billing-and-credentialing.md)
 for the billing buckets, whose use a plan sign-in covers, how credentials are

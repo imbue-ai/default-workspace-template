@@ -191,8 +191,8 @@ _AGY_OAUTH_TOKEN_RELATIVE_PARTS = (
     "antigravity-oauth-token",
 )
 # Kept in sync with AGY_GEMINI_API_KEY_FILENAME, GEMINI_API_KEY_ENV_VAR, AGY_GEMINI_BASE_URL_FILENAME,
-# GEMINI_BASE_URL_ENV_VAR and AGY_GEMINI_KEY_SETTINGS in ai_integration.harnesses.antigravity.runner,
-# which this script cannot import: it runs under a plain python3.
+# GEMINI_BASE_URL_ENV_VAR and AGY_GEMINI_KEY_SETTINGS in ai_integration's agy_exec.py, which this
+# script cannot import: it runs under a plain python3.
 _AGY_GEMINI_API_KEY_FILENAME = "gemini_api_key"
 _GEMINI_API_KEY_ENV_VAR = "GEMINI_API_KEY"
 _AGY_GEMINI_BASE_URL_FILENAME = "gemini_base_url"

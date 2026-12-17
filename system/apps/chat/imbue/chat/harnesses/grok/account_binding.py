@@ -2,16 +2,21 @@
 
 import os
 from pathlib import Path
+from typing import Final
 
-from ai_integration.harnesses.grok.runner import GROK_AUTH_FILENAME
-from ai_integration.harnesses.grok.runner import GROK_AUTH_PATH_ENV_VAR
-from ai_integration.harnesses.grok.runner import grok_account_environment
-from ai_integration.harnesses.grok.runner import grok_account_process_environment
+from ai_integration.grok_exec import GROK_AUTH_FILENAME
+from ai_integration.grok_exec import GROK_AUTH_PATH_ENV_VAR
+from ai_integration.grok_exec import is_ambient_grok_variable
 
 from imbue.chat.harnesses.account_binding import AccountBinding
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.account_binding import DefaultCreateBinding
+from imbue.mngr_grok.grok_config import build_pinned_grok_environment
 from imbue.mngr_grok.grok_config import write_pinned_grok_home_config
+
+# Off, `grok login` shows no menu and prints Cursor's sign-in page.
+_SIGN_IN_CHOOSER_ENV_VAR: Final = "GROK_SIGN_IN_CHOOSER"
+_NO_OPEN_BROWSER_ENV_VAR: Final = "NO_OPEN_BROWSER"
 
 
 def _auth_path(account_dir: Path) -> Path:
@@ -30,11 +35,17 @@ class GrokAccountBinding(AccountBinding):
 
     def cli_env(self, account_dir: Path) -> dict[str, str]:
         """The account folder as grok's home, on the isolation pins mngr sets on every grok it runs."""
-        return grok_account_environment(account_dir)
+        return {
+            **build_pinned_grok_environment(grok_home=account_dir, is_isolated_from_claude_config=True),
+            _SIGN_IN_CHOOSER_ENV_VAR: "false",
+            _NO_OPEN_BROWSER_ENV_VAR: "1",
+            **self.account_env(account_dir),
+        }
 
     def process_env(self, account_dir: Path) -> dict[str, str]:
         """``cli_env`` over this process's environment, less every variable grok would read in place of the account's."""
-        return grok_account_process_environment(account_dir, os.environ)
+        server_environment = {name: value for name, value in os.environ.items() if not is_ambient_grok_variable(name)}
+        return {**server_environment, **self.cli_env(account_dir)}
 
     def credential_paths(self, account_dir: Path) -> tuple[Path, ...]:
         return (_auth_path(account_dir),)

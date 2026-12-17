@@ -6,9 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from ai_integration.codex_models import codex_model_options_path
+from ai_integration.codex_models import write_codex_model_entries
+from ai_integration.data_types import AIEffort
 from ai_integration.errors import AICallError
 from ai_integration.errors import ProviderCallError
 from ai_integration.errors import ProviderTimeoutError
+from ai_integration.testing import codex_model_entry
 
 from imbue.chat.activity_state import ActivityState
 from imbue.chat.chat_seed import SeedRole
@@ -16,9 +20,7 @@ from imbue.chat.chat_seed import SeedTurn
 from imbue.chat.chat_settings import ChatSettings
 from imbue.chat.first_run_tree import FirstRunTreeStep
 from imbue.chat.harnesses.harness_type import HarnessType
-from imbue.chat.harnesses.mock_one_shot_test import ScriptedOneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotModelTier
+from imbue.chat.mock_completion_test import ScriptedCompletion
 from imbue.chat.models import ActiveAgentSnapshot
 from imbue.chat.models import ChatAccountBinding
 from imbue.chat.models import ChatSnapshot
@@ -31,6 +33,7 @@ from imbue.chat.primitives import ChatKind
 from imbue.chat.primitives import ChatStatus
 from imbue.chat.suggestion_generation import ConversationEnd
 from imbue.chat.suggestion_generation import FIXED_ONBOARDING_SUGGESTIONS_SECTION
+from imbue.chat.suggestion_generation import SUGGESTION_ANTHROPIC_MODEL
 from imbue.chat.suggestion_generation import SUGGESTION_GENERATION_SYSTEM_PROMPT
 from imbue.chat.suggestion_generation import SuggestionGenerator
 from imbue.chat.suggestion_generation import conversation_turns
@@ -38,6 +41,7 @@ from imbue.chat.suggestion_generation import parse_generated_suggestions
 from imbue.chat.suggestion_generation import read_conversation_end
 from imbue.chat.suggestion_generation import reason_chat_gets_no_suggestions
 from imbue.chat.suggestion_generation import suggestion_generation_prompt
+from imbue.chat.suggestion_generation import suggestion_model
 from imbue.chat.suggestion_store import ChatSuggestionStore
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
@@ -374,8 +378,7 @@ class _GenerationHarness:
         self.binding: ChatAccountBinding | None = ChatAccountBinding(
             harness=HarnessType.CLAUDE, account_dir=tmp_path / "account"
         )
-        self.completion = ScriptedOneShotCompletion(answers)
-        self.is_harness_answering_questions = True
+        self.completion = ScriptedCompletion(answers)
         # Where the chat's first conversation stands; None for a chat that is no first-run chat.
         self.tree_step: FirstRunTreeStep | None = None
         self.transcript_read_count = 0
@@ -389,7 +392,7 @@ class _GenerationHarness:
             get_chat_snapshot=lambda _chat_id: self.snapshot,
             read_tail_events=self._read_tail_events,
             resolve_chat_account_binding=lambda _chat_id: self.binding,
-            build_one_shot_completion=self._build_completion,
+            completion=self.completion,
             broadcast_suggestions_updated=self._push,
             get_first_run_tree_step=lambda _chat_id: self.tree_step,
             executor=InlineExecutor(),
@@ -402,9 +405,6 @@ class _GenerationHarness:
     def _push(self, chat_id: ChatId) -> None:
         self.pushed_chat_ids.append(chat_id)
         self.pending_reply_event_id_at_each_push.append(self.generator.get_pending_reply_event_id(chat_id))
-
-    def _build_completion(self, _harness: HarnessType) -> OneShotCompletion | None:
-        return self.completion if self.is_harness_answering_questions else None
 
     @property
     def chat_dir(self) -> Path:
@@ -445,9 +445,60 @@ def test_a_turns_end_stores_the_replies_a_mid_sized_model_suggests_and_tells_the
         '<turn speaker="user">\nBuild me a plant tracker\n</turn>\n'
         '<turn speaker="assistant">\nBuilt. Want reminders?\n</turn>'
     ]
-    assert harness.completion.model_tiers == [OneShotModelTier.MEDIUM]
-    assert harness.completion.thinking_token_allowances == [20_000]
+    assert harness.completion.accounts == ["account"]
+    assert harness.completion.efforts == [AIEffort.MEDIUM]
+    assert harness.completion.models == [SUGGESTION_ANTHROPIC_MODEL]
     assert harness.completion.timeouts_seconds == [120.0]
+
+
+@pytest.mark.parametrize("chat_harness", [HarnessType.CODEX, HarnessType.ANTIGRAVITY, HarnessType.PI_CODING])
+def test_a_chat_with_no_model_of_its_own_is_asked_at_medium_effort_on_the_model_its_account_picks(
+    tmp_path: Path, chat_harness: HarnessType
+) -> None:
+    harness = _GenerationHarness(tmp_path, [_TWO_SUGGESTIONS])
+    harness.binding = ChatAccountBinding(harness=chat_harness, account_dir=tmp_path / "accounts" / "acct-3")
+
+    harness.end_turn()
+
+    assert harness.completion.accounts == ["acct-3"]
+    assert harness.completion.efforts == [AIEffort.MEDIUM]
+    assert harness.completion.models == [None]
+    stored = harness.stored()
+    assert stored is not None and stored.source is SuggestionSource.GENERATED
+
+
+def test_a_codex_chats_suggestions_are_asked_of_the_newest_terra_model_its_account_lists(tmp_path: Path) -> None:
+    binding = ChatAccountBinding(harness=HarnessType.CODEX, account_dir=tmp_path / "accounts" / "acct-3")
+    write_codex_model_entries(
+        codex_model_options_path(binding.account_dir),
+        (
+            codex_model_entry("gpt-6.2-sol", is_default=True),
+            codex_model_entry("gpt-5.6-terra"),
+            codex_model_entry("gpt-6.1-terra"),
+            codex_model_entry("gpt-6-luna"),
+        ),
+    )
+
+    assert suggestion_model(binding) == "gpt-6.1-terra"
+
+
+def test_a_codex_chat_whose_account_lists_no_terra_model_has_none_of_its_own(tmp_path: Path) -> None:
+    binding = ChatAccountBinding(harness=HarnessType.CODEX, account_dir=tmp_path / "accounts" / "acct-3")
+    write_codex_model_entries(
+        codex_model_options_path(binding.account_dir), (codex_model_entry("gpt-6.2-sol", is_default=True),)
+    )
+
+    assert suggestion_model(binding) is None
+
+
+def test_a_claude_chat_whose_account_refuses_sonnet_is_asked_on_the_model_its_account_picks(tmp_path: Path) -> None:
+    harness = _GenerationHarness(tmp_path, [ProviderCallError("model not available"), _TWO_SUGGESTIONS])
+
+    harness.end_turn()
+
+    assert harness.completion.models == [SUGGESTION_ANTHROPIC_MODEL, None]
+    stored = harness.stored()
+    assert stored is not None and stored.source is SuggestionSource.GENERATED
 
 
 def test_a_set_replaces_the_one_an_earlier_reply_had(tmp_path: Path) -> None:
@@ -505,7 +556,10 @@ def test_an_answer_with_no_suggestions_tells_the_pages_nothing_when_no_set_was_s
 
 
 def test_a_failed_call_leaves_no_set_and_is_not_tried_again_for_the_same_reply(tmp_path: Path) -> None:
-    harness = _GenerationHarness(tmp_path, [ProviderCallError("claude -p exited 1"), _TWO_SUGGESTIONS])
+    harness = _GenerationHarness(
+        tmp_path,
+        [ProviderCallError("claude -p exited 1"), ProviderCallError("claude -p exited 1"), _TWO_SUGGESTIONS],
+    )
     harness.store_a_set_after("a0")
 
     harness.end_turn()
@@ -513,7 +567,7 @@ def test_a_failed_call_leaves_no_set_and_is_not_tried_again_for_the_same_reply(t
 
     assert harness.stored() is None
     assert harness.pushed_chat_ids == [_CHAT_ID]
-    assert len(harness.completion.prompts) == 1
+    assert harness.completion.models == [SUGGESTION_ANTHROPIC_MODEL, None]
 
 
 def test_the_next_reply_is_asked_about_after_a_failed_call(tmp_path: Path) -> None:
@@ -575,10 +629,6 @@ def _end_on_a_reply_that_says_nothing(harness: _GenerationHarness) -> None:
     harness.events.append(_assistant("a2", ""))
 
 
-def _run_on_a_harness_with_no_one_shot_call(harness: _GenerationHarness) -> None:
-    harness.is_harness_answering_questions = False
-
-
 def _lose_its_account(harness: _GenerationHarness) -> None:
     harness.binding = None
 
@@ -592,7 +642,6 @@ def _lose_its_account(harness: _GenerationHarness) -> None:
         _end_on_the_users_message,
         _end_on_a_provider_failure,
         _end_on_a_reply_that_says_nothing,
-        _run_on_a_harness_with_no_one_shot_call,
         _lose_its_account,
     ],
 )
@@ -792,9 +841,9 @@ def test_the_question_about_what_the_workspace_is_for_removes_the_start_set_and_
     assert harness.completion.prompts == []
 
 
-@pytest.mark.parametrize("arrange", [_switch_off, _run_on_a_harness_with_no_one_shot_call, _lose_its_account])
+@pytest.mark.parametrize("arrange", [_switch_off, _lose_its_account])
 def test_the_trees_fixed_replies_need_neither_the_switch_nor_a_model(tmp_path: Path, arrange: Any) -> None:
-    """The page hides a set while the switch is off, and the tree works on a harness that answers no questions."""
+    """The page hides a set while the switch is off, and the tree works on a chat with no account to ask on."""
     harness = _at_the_tree_step(tmp_path, FirstRunTreeStep.IDEAS, _IDEAS_REPLY)
     arrange(harness)
 

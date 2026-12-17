@@ -3,7 +3,6 @@ import atexit
 import os
 import signal
 import threading
-from collections.abc import Callable
 from collections.abc import Sequence
 from concurrent.futures import Executor
 from pathlib import Path
@@ -11,6 +10,7 @@ from types import FrameType
 from typing import Final
 
 import httpx
+from ai_integration.ai import complete
 from app_manifest.primitives import AppUrl
 from app_manifest.registry import register_app
 from flask import Flask
@@ -38,6 +38,7 @@ from imbue.chat.client_activity import report_provider_connected
 from imbue.chat.cloud_connections import CONNECTOR_CHOICE_FILENAME
 from imbue.chat.cloud_connections import ConnectorChoiceStore
 from imbue.chat.cloud_connections import record_connected_in_background
+from imbue.chat.completion import Completion
 from imbue.chat.config import Config
 from imbue.chat.config import load_config
 from imbue.chat.event_queues import AgentEventQueues
@@ -46,9 +47,6 @@ from imbue.chat.harnesses.auth_flows import AuthFlowService
 from imbue.chat.harnesses.auth_flows import reap_orphaned_auth_processes
 from imbue.chat.harnesses.binding import ensure_every_account_settings
 from imbue.chat.harnesses.claude.auth import ClaudeAuthService
-from imbue.chat.harnesses.harness_type import HarnessType
-from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.registry import build_one_shot_completion
 from imbue.chat.lounge import LoungeKeeper
 from imbue.chat.main_chat import MAIN_CHAT_FILENAME
 from imbue.chat.main_chat import MainChatStore
@@ -210,7 +208,7 @@ def build_production_state(
             clear_automatic_title=agent_manager.clear_automatic_title,
             has_placeholder_name=agent_manager.has_placeholder_name,
             rename_placeholder_named_chat=agent_manager.rename_placeholder_named_chat,
-            build_one_shot_completion=build_one_shot_completion,
+            completion=complete,
         ),
         # One long-lived service per app: it holds the in-flight sign-in PTY between the
         # start call and the polls that advance it. A successful re-auth restarts the live agents
@@ -261,13 +259,13 @@ def build_production_state(
     )
     # A secondary's chats are the live chat's, which works out their suggestions.
     if not is_secondary:
-        install_suggestion_generator(state, build_one_shot_completion, DaemonThreadExecutor())
+        install_suggestion_generator(state, complete, DaemonThreadExecutor())
     return state
 
 
 def install_suggestion_generator(
     state: ChatAppState,
-    build_completion: Callable[[HarnessType], OneShotCompletion | None],
+    completion: Completion,
     executor: Executor,
 ) -> None:
     """Give the app what works out a chat's next-step suggestions, and have it hear every turn's end.
@@ -281,7 +279,7 @@ def install_suggestion_generator(
         get_chat_snapshot=agent_manager.get_chat_snapshot,
         read_tail_events=lambda chat_id, limit: read_chat_tail_events(state, chat_id, limit),
         resolve_chat_account_binding=agent_manager.resolve_chat_account_binding,
-        build_one_shot_completion=build_completion,
+        completion=completion,
         broadcast_suggestions_updated=state.broadcaster.broadcast_suggestions_updated,
         get_first_run_tree_step=agent_manager.get_first_run_tree_step,
         executor=executor,

@@ -47,6 +47,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("account", _KEYWORD, True),
             _p("provider", _KEYWORD, True),
             _p("timeout_seconds", _KEYWORD, True),
+            _p("effort", _KEYWORD, True),
         ),
         "run_task": (
             _p("prompt", _POSITIONAL),
@@ -56,6 +57,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("provider", _KEYWORD, True),
             _p("cwd", _KEYWORD, True),
             _p("timeout_seconds", _KEYWORD, True),
+            _p("effort", _KEYWORD, True),
         ),
         "list_accounts": (),
         "list_providers": (),
@@ -92,6 +94,7 @@ _FROZEN_SIGNATURES: Final[Mapping[ModuleType, Mapping[str, tuple[_Parameter, ...
             _p("billing", _KEYWORD),
             _p("cost_usd", _KEYWORD),
             _p("raw", _KEYWORD),
+            _p("effort", _KEYWORD, True),
         ),
     },
 }
@@ -103,6 +106,7 @@ _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
             "ANTHROPIC": "anthropic",
             "OPENAI": "openai",
             "GOOGLE": "google",
+            "GROK": "grok",
             "OPENCODE_GO": "opencode-go",
             "OPENROUTER": "openrouter",
             "API_KEY": "api-key",
@@ -120,6 +124,15 @@ _FROZEN_ENUMS: Final[Mapping[ModuleType, Mapping[str, Mapping[str, str]]]] = {
             "API_ERROR": "api_error",
             "OVERLOADED": "overloaded",
         },
+        "AIEffort": {
+            "OFF": "off",
+            "MINIMAL": "minimal",
+            "LOW": "low",
+            "MEDIUM": "medium",
+            "HIGH": "high",
+            "XHIGH": "xhigh",
+            "MAX": "max",
+        },
     },
 }
 
@@ -132,6 +145,7 @@ _FROZEN_ERRORS: Final[Mapping[ModuleType, Mapping[str, frozenset[str]]]] = {
         "AccountAndProviderBothNamedError": frozenset({"AICallError", "ValueError"}),
         "EmptySystemPromptError": frozenset({"AICallError", "ValueError"}),
         "ModelRequiredError": frozenset({"AICallError"}),
+        "UnknownEffortError": frozenset({"AICallError", "ValueError"}),
         "ProviderCallError": frozenset({"AICallError"}),
         "ProviderUsageLimitError": frozenset({"ProviderCallError", "AICallError"}),
         "ProviderAuthError": frozenset({"ProviderCallError", "AICallError"}),

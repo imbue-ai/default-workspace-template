@@ -6,8 +6,6 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "imbue-common>=0.1.22,<0.2",
-    # The isolation pins mngr sets on every grok it runs, for the grok runner the chat's one-shot calls use.
-    "imbue-mngr-grok",
     "litellm>=1.88.1,<2",
     "openai>=2,<3",
     "pydantic>=2,<3",

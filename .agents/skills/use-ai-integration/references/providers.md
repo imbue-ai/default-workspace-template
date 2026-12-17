@@ -1,13 +1,49 @@
 # Account types in detail
 
 How the library calls each kind of account, what a call there can do, which
-model runs when `model` is `None`, and what the CLI leaves in the account
-folder. SKILL.md has the summary table.
+model runs when `model` is `None`, the effort levels each takes, and what the
+CLI leaves in the account folder. SKILL.md has the summary table.
 
+- [Effort](#effort)
 - [Anthropic](#anthropic)
 - [OpenAI](#openai)
 - [Gemini](#gemini)
+- [Grok](#grok)
 - [Opencode Go, OpenRouter, and keys added through the API key option](#opencode-go-openrouter-and-keys-added-through-the-api-key-option)
+
+## Effort
+
+`effort=` takes an `AIEffort` or its value, cheapest first: `off`, `minimal`,
+`low`, `medium`, `high`, `xhigh`, `max`; any other string raises
+`UnknownEffortError` before anything runs. Each way of calling a model takes
+some of the levels (the table below). A call runs at the level asked when it
+is taken, else at the next one up, else at the highest, and `result.effort`
+reports the level sent. `None` sends none,
+so the model runs at its own default and `result.effort` is `None`; a `pi`
+completion is the exception, run with thinking `off`.
+
+| Calls | Through | Levels | Sent as |
+|---|---|---|---|
+| `complete()` on an Anthropic sign-in; `run_task()` on any Anthropic account | `claude -p` | `off`, `low` to `max` | `--effort`; `off` is `CLAUDE_CODE_DISABLE_THINKING=1` with `--effort low` |
+| Any call on a ChatGPT sign-in; `run_task()` on an OpenAI key | `codex exec` | the model's own, as the account's model list names them; else `low` to `xhigh` | `-c model_reasoning_effort=` (`off` as `none`) |
+| Any call on a Google sign-in; `run_task()` on a Gemini key | `agy` | `low` to `high` | `--effort` |
+| Grok | `grok -p` | `low` to `high` | `--reasoning-effort` |
+| Opencode Go, OpenRouter, API key option | `pi` | `off` to `max` | `--thinking` |
+| `complete()` on an Anthropic, OpenAI or Gemini key | litellm | `off` to `max` on Anthropic, to `xhigh` on OpenAI, to `high` on Gemini, less what litellm's model map rules out | `reasoning_effort` (`off` as `none`) |
+
+- The CLI can move the level again for its model. Claude Code ignores
+  `--effort` on a model without effort levels (Haiku 4.5), where every level
+  from `low` up runs the same; pi fits `--thinking` to the model.
+- agy and grok take levels per model, and a model may refuse a level it lacks
+  or take none at all. `low` to `high` is what every model with levels in agy's
+  lists and in grok 2.0.13's default list takes, so a call there never sends
+  `xhigh` or `max`, even to a model that takes them.
+- litellm sends a model no effort when it does not know the model to take one
+  (such as `DEFAULT_GEMINI_API_MODEL` in litellm 1.93's own map), and then
+  `result.effort` is `None`; it sends `xhigh` and `max` only to a model its map
+  says takes them, or to one its map does not know.
+- More effort spends more output tokens: more of a plan's usage limits, or more
+  dollars on a key.
 
 ## Anthropic
 
@@ -30,8 +66,18 @@ folder. SKILL.md has the summary table.
 - **ChatGPT plan**: `codex exec` with `CODEX_HOME` set to the account folder.
   `complete()` runs from an empty directory in a read-only sandbox, with the
   account's config and rules ignored. It is still an agent that can run
-  commands that read files, and `system` only leads the prompt. Default model:
-  the account's own (`result.model` is `None`).
+  commands that read files, and `system` only leads the prompt.
+- **Default model on a ChatGPT plan**: `complete()` runs the newest model of
+  OpenAI's smallest families the account offers (`luna` or `mini`, e.g.
+  `gpt-6-luna`), else the account's own (`result.model` is `None`); when the
+  account refuses the small model, the call runs again on the account's own,
+  within the same `timeout_seconds`. `run_task()` runs the account's own. The
+  account's model list is the one kept in the account folder
+  (`minds_codex_model_options.json`). A folder that keeps none has its codex
+  asked for it (`codex app-server` with `CODEX_HOME` set to the folder, for up
+  to 30 seconds) by the first `complete()`, or the first `run_task()` naming an
+  effort, and the answer kept there; a folder whose codex fails to answer is
+  not asked again for five minutes.
 - **API key**: `complete()` calls litellm (default `DEFAULT_OPENAI_API_MODEL`);
   `run_task()` runs `codex exec` on the key, which reports no cost. Both send
   the key to the endpoint the account folder's `config.toml` names as
@@ -88,6 +134,40 @@ so `system` (or `instructions`) leads the prompt.
   `api_key`. `complete()` reports litellm's price as `result.cost_usd`; agy
   reports no cost, so on `run_task()` it is `None`.
 
+## Grok
+
+A Grok account is a Grok Build sign-in through Cursor: its folder holds grok's
+`auth.json` and the `config.toml` the chat seeds beside it, and an account
+without `auth.json` is signed out. Every call runs `grok -p --output-format json`
+with `GROK_HOME` set to a new temporary folder holding a copy of that
+`config.toml`, and `GROK_AUTH_PATH` naming the account's `auth.json`, which grok
+reads and refreshes in place. grok runs with the isolation pins mngr sets on
+every grok it runs (no Claude, Cursor or Codex config, changelog offline), with
+`GROK_SIGN_IN_CHOOSER=false` (a pasted key saved with the sign-in does not sign
+in), and without the calling process's `XAI_API_KEY`, `GROK_*`, `CURSOR_*` and
+`MNGR_AGENT_STATE_DIR`. The folder is deleted when the call ends, however it
+ends, with the session, logs and agent-host state grok saved under it. The
+prompt goes on standard input.
+
+- `complete()`: one turn with no tools (`--tools` and `--disallowed-tools` leave
+  none, web search off, `--max-turns 1`), `system` as the system prompt
+  (`--system-prompt-file`, a file beside the empty directory grok runs in), the
+  prompt sent as given (`--verbatim`). grok 2.0.15 ignored a replaced system
+  prompt on grok-4.7 over Cursor-managed inference, with a warning on stderr,
+  so `system` also leads the prompt.
+- `run_task()`: grok's default tools, web search included, each approved
+  (`--always-approve`), in `cwd`, with `instructions` leading the prompt. grok
+  has not trusted `cwd`, so it loads none of its `AGENTS.md`, project skills,
+  MCP servers or hooks: put what the task needs in `instructions`.
+- Only a turn that ended on `end_turn` answers: a refusal, a cut-off at the
+  token limit or the turn limit raises `ProviderCallError`.
+- Default model: the account's own; `result.model` is the model grok reports.
+  To choose one, pass an id from
+  `GROK_HOME=$(mktemp -d) GROK_AUTH_PATH=/home/user/.minds/accounts/<id>/auth.json grok models`
+  on a signed-in account.
+- Billing: the plan's usage limits, reported as `subscription`, with token
+  counts and no cost.
+
 ## Opencode Go, OpenRouter, and keys added through the API key option
 
 `pi` with `PI_CODING_AGENT_DIR` set to the account folder, `--provider` set to
@@ -97,9 +177,9 @@ call runs on that key alone. The prompt goes on standard input; pi drops its
 leading and trailing whitespace.
 
 - `complete()`: no tools, `system` in place of pi's own prompt (pi appends only
-  the working directory's path), thinking off, no session saved, and no
-  `AGENTS.md` or `CLAUDE.md`, extensions, skills or prompt templates, from an
-  empty directory. An empty `system` raises `EmptySystemPromptError`, since pi
+  the working directory's path), thinking `off` unless `effort` names a level,
+  no session saved, and no `AGENTS.md` or `CLAUDE.md`, extensions, skills or
+  prompt templates, from an empty directory. An empty `system` raises `EmptySystemPromptError`, since pi
   would run its coding-agent prompt instead.
 - `run_task()`: pi's default tools (read, bash, edit, write) and its coding
   prompt with `instructions` appended, in `cwd`, where it reads `AGENTS.md`.

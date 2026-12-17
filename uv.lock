@@ -123,7 +123,6 @@ version = "0.1.0"
 source = { editable = "system/libs/ai_integration" }
 dependencies = [
     { name = "imbue-common" },
-    { name = "imbue-mngr-grok" },
     { name = "litellm" },
     { name = "openai" },
     { name = "pydantic" },
@@ -137,7 +136,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "imbue-common", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fimbue_common&rev=e2d97bc76fdd6cdaa23cde4de2c5777518653e8c" },
-    { name = "imbue-mngr-grok", git = "https://github.com/imbue-ai/mngr?subdirectory=libs%2Fmngr_grok&rev=e2d97bc76fdd6cdaa23cde4de2c5777518653e8c" },
     { name = "litellm", specifier = ">=1.88.1,<2" },
     { name = "openai", specifier = ">=2,<3" },
     { name = "pydantic", specifier = ">=2,<3" },
@@ -5273,6 +5271,7 @@ dependencies = [
     { name = "markdown" },
     { name = "playwright" },
     { name = "supervisord-client" },
+    { name = "update-self-skill" },
     { name = "workspace-layout" },
 ]
 
@@ -5281,6 +5280,7 @@ requires-dist = [
     { name = "markdown", specifier = ">=3" },
     { name = "playwright", specifier = "==1.58.0" },
     { name = "supervisord-client", editable = "system/libs/supervisord_client" },
+    { name = "update-self-skill", editable = ".agents/skills/update-self/python" },
     { name = "workspace-layout", editable = "system/libs/workspace_layout" },
 ]
 

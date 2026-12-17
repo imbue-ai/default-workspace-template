@@ -2,9 +2,11 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from ai_integration.grok_exec import grok_environment
 
 from imbue.chat.harnesses.account_binding import BindingError
 from imbue.chat.harnesses.grok.account_binding import GrokAccountBinding
+from imbue.mngr_grok.grok_config import build_pinned_grok_environment
 
 
 def test_an_agent_is_bound_by_the_credential_file_alone(tmp_path: Path) -> None:
@@ -54,3 +56,13 @@ def test_seeding_pins_the_account_home_and_keeps_its_consent_answers(tmp_path: P
 def test_a_grok_agent_is_never_rebound_in_place(tmp_path: Path) -> None:
     with pytest.raises(BindingError):
         GrokAccountBinding().rebind_agent(tmp_path, tmp_path / "agent")
+
+
+def test_a_grok_the_ai_library_runs_has_every_pin_mngr_sets_on_an_isolated_grok(tmp_path: Path) -> None:
+    """ai_integration keeps its own copy of mngr's grok pins, since it must not import mngr; this holds the copy to them."""
+    grok_home = tmp_path / "home"
+
+    environment = grok_environment(tmp_path / "x1", grok_home, {})
+
+    pins = build_pinned_grok_environment(grok_home=grok_home, is_isolated_from_claude_config=True)
+    assert pins.items() <= environment.items()

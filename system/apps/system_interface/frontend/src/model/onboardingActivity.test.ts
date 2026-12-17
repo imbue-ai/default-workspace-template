@@ -30,12 +30,6 @@ describe("the body of an onboarding report", () => {
     expect(
       onboardingActivityBody("c1", { kind: "tour_card_shown", cardId: "agent", cardIndex: 0, cardCount: 10 }),
     ).toEqual({ kind: "tour_card_shown", client_id: "c1", card_id: "agent", card_index: 0, card_count: 10 });
-    expect(onboardingActivityBody("c1", { kind: "tour_paused", cardId: "agent", resumeCardId: "workspace" })).toEqual({
-      kind: "tour_paused",
-      client_id: "c1",
-      card_id: "agent",
-      resume_card_id: "workspace",
-    });
     expect(
       onboardingActivityBody("c1", {
         kind: "tour_ended",

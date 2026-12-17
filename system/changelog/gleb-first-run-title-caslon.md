@@ -1,0 +1,1 @@
+The shared stylesheet declares Caslon Ionic, the brand's display face, beside Diatype (`system/libs/workspace_ui/src/fonts.css`); a page loads the file only once it draws something in the face. No type role uses it: the first run's provider page sets its title in it, and the design system's document and allowlist say so.

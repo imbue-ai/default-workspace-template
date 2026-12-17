@@ -20,13 +20,15 @@ mirrored yet the file is absent, the reader returns ``None``, and the bar shows
 no slots at all.
 """
 
-import json
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from typing import Protocol
 
+from ai_integration.codex_models import codex_model_options_path
+from ai_integration.codex_models import read_codex_model_entries
+from ai_integration.codex_models import write_codex_model_entries
 from loguru import logger
 from pydantic import ValidationError
 
@@ -43,8 +45,6 @@ from imbue.chat.harnesses.model import PickerMode
 from imbue.chat.harnesses.model import SwitchMode
 from imbue.chat.harnesses.model import SwitchResult
 from imbue.imbue_common.frozen_model import FrozenModel
-from imbue.mngr.utils.file_utils import atomic_write
-from imbue.mngr.utils.file_utils import read_json_dict
 from imbue.mngr_codex.app_server_client import CodexAppServerClient
 from imbue.mngr_codex.app_server_client import CodexAppServerError
 from imbue.mngr_codex.app_server_client import CodexModel
@@ -111,24 +111,6 @@ def codex_models_to_options(models: tuple[CodexModel, ...]) -> tuple[ModelOption
     return tuple(codex_model_to_option(model) for model in models)
 
 
-# The codex-scoped sidecar that persists the RAW ``model/list`` result across a restart, so the
-# per-agent option set -- and thus the model chip -- resolves BEFORE the daemon reconnects. It sits
-# beside ``model_state.json`` under CODEX_HOME. RAW ``CodexModel`` entries are stored (NOT
-# mapped ``ModelOption``s); :func:`codex_models_to_options` maps them on READ. This keeps the
-# preserve-and-surface contract: the raw daemon source is retained and the derived options are
-# recomputed from it, so a later change to the mapping needs no refetch.
-CODEX_MODEL_OPTIONS_FILENAME: str = "minds_codex_model_options.json"
-
-
-def codex_model_options_path(codex_home: Path) -> Path:
-    """The model-options sidecar under ``codex_home``, whichever codex that home belongs to.
-
-    An agent has one, and so does an ACCOUNT: the account folder is itself a ``CODEX_HOME``, so the
-    set a probe of the account read is kept the same way the set an agent was offered is.
-    """
-    return codex_home / CODEX_MODEL_OPTIONS_FILENAME
-
-
 def get_codex_model_options_path(agent_state_dir: Path) -> Path:
     """The agent's model-options sidecar: ``<CODEX_HOME>/minds_codex_model_options.json``."""
     return codex_model_options_path(get_codex_home(agent_state_dir))
@@ -143,9 +125,8 @@ def write_codex_model_options(model_options_path: Path, models: tuple[CodexModel
     it would clobber a good sidecar (callers guard on ``if models``). A write failure is logged,
     never raised -- a stale sidecar is preferable to breaking the caller (the connect path / the
     picker endpoint), mirroring :func:`write_codex_model_state`."""
-    payload = {"models": [model.model_dump(by_alias=True) for model in models]}
     try:
-        atomic_write(model_options_path, json.dumps(payload))
+        write_codex_model_entries(model_options_path, [model.model_dump(by_alias=True) for model in models])
     except OSError as exc:
         logger.opt(exception=exc).warning("codex: failed to write model options to {}", model_options_path)
 
@@ -158,13 +139,8 @@ def read_codex_model_options(model_options_path: Path) -> tuple[CodexModel, ...]
     :func:`codex_models_to_options`. A missing/unparseable file yields ``()`` (the chip then falls
     back to rendering no slots), and any single entry that no longer matches the ``CodexModel`` shape is
     skipped rather than sinking the whole file -- so a daemon schema drift degrades gracefully."""
-    raw_models = read_json_dict(model_options_path).get("models")
-    if not isinstance(raw_models, list):
-        return ()
     models: list[CodexModel] = []
-    for entry in raw_models:
-        if not isinstance(entry, dict):
-            continue
+    for entry in read_codex_model_entries(model_options_path):
         try:
             models.append(CodexModel.model_validate(entry))
         except ValidationError as exc:

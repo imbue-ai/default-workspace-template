@@ -1,0 +1,1 @@
+The title of the first run's provider page ("Your cloud computer. Any AI, anytime.") is set in Caslon Ionic, the brand's display face, at 28px on a 34px line in the regular weight, as the titles of Imbue Studio's own first-run pages are. It was Diatype Bold at 24px on a 29px line. Where the face cannot be had the title falls back to the system's serif.

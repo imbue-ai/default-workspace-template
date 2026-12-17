@@ -25,6 +25,7 @@ from ai_integration.testing import (
     write_agy_gemini_base_url,
     write_agy_sign_in,
     write_ai_accounts,
+    write_grok_sign_in,
     write_pi_key,
 )
 
@@ -36,13 +37,9 @@ _OPENCODE_GO_ROW = ("c1", "opencode-go", "Opencode Go")
 _ANTHROPIC_KEY_OPTION_ROW = ("k1", "api-key", "Anthropic")
 _KEY_OPTION_ROW = ("k2", "api-key", "Groq")
 _UNKNOWN_ROW = ("x1", "future-lane", "Future")
-_GROK_ROW = ("x1", "grok", "Grok")
+_GROK_ROW = ("g2", "grok", "Grok")
 _ROWS_CODE_CANNOT_CALL = pytest.mark.parametrize(
-    "uncallable_row",
-    [
-        pytest.param(_UNKNOWN_ROW, id="unknown-lane"),
-        pytest.param(_GROK_ROW, id="grok"),
-    ],
+    "uncallable_row", [pytest.param(_UNKNOWN_ROW, id="unknown-lane")]
 )
 
 
@@ -119,7 +116,8 @@ def test_default_account_skips_an_account_code_cannot_call(
 
 
 @pytest.mark.parametrize(
-    "lane", ["anthropic", "openai", "google", "opencode-go", "openrouter", "api-key"]
+    "lane",
+    ["anthropic", "openai", "google", "grok", "opencode-go", "openrouter", "api-key"],
 )
 def test_each_lane_resolves_to_its_account_type(lane: str, tmp_path: Path) -> None:
     root = write_ai_accounts(tmp_path, [("acct", lane, "Mine")])
@@ -294,15 +292,15 @@ def test_list_ai_accounts_labels_accounts_as_the_chat_does(
     assert resolve_provider_account("openrouter", root).label == "OpenRouter (Pi)"
 
 
-def test_list_ai_accounts_lists_a_grok_account_with_its_harness_as_one_code_cannot_call(
+def test_list_ai_accounts_lists_a_signed_in_grok_account_as_a_subscription(
     tmp_path: Path, anthropic_snapshot_path: str
 ) -> None:
     root = write_ai_accounts(
         tmp_path / "accounts",
-        [_GROK_ROW, _ANTHROPIC_ROW],
-        mru="x1",
-        default_account="x1",
+        [_GROK_ROW, ("g3", "grok", "Grok"), _ANTHROPIC_ROW],
+        default_account="g2",
     )
+    write_grok_sign_in(root / "g2")
 
     listing = list_ai_accounts(root, anthropic_snapshot_path=anthropic_snapshot_path)
 
@@ -310,8 +308,9 @@ def test_list_ai_accounts_lists_a_grok_account_with_its_harness_as_one_code_cann
         (row.account_id, row.label, row.is_supported, row.is_default, row.billing)
         for row in listing
     ] == [
-        ("x1", "Grok (Grok Build)", False, False, None),
-        ("a1", "Anthropic (Claude Code)", True, True, AIBilling.SUBSCRIPTION),
+        ("g2", "Grok (Grok Build)", True, True, AIBilling.SUBSCRIPTION),
+        ("g3", "Grok 2 (Grok Build)", True, False, None),
+        ("a1", "Anthropic (Claude Code)", True, False, AIBilling.SUBSCRIPTION),
     ]
 
 
@@ -423,25 +422,23 @@ def test_unknown_provider_raises_unsupported_provider_naming_it(
 
     with pytest.raises(
         UnsupportedProviderError,
-        match=f"no provider called '{provider}'; pass one of anthropic, openai, google, opencode-go, openrouter, api-key",
+        match=f"no provider called '{provider}'; pass one of anthropic, openai, google, grok, opencode-go, openrouter, api-key",
     ) as raised:
         resolve_provider_account(provider, root)
 
     assert raised.value.lane == provider
 
 
-def test_grok_provider_raises_unsupported_provider_naming_it_as_one_code_cannot_call(
-    tmp_path: Path,
-) -> None:
+def test_grok_provider_resolves_to_the_grok_account(tmp_path: Path) -> None:
     root = write_ai_accounts(tmp_path, [_ANTHROPIC_ROW, _GROK_ROW])
 
-    with pytest.raises(
-        UnsupportedProviderError,
-        match="^Calling Grok from code is not supported yet; pass one of anthropic, openai, google, opencode-go, openrouter, api-key",
-    ) as raised:
-        resolve_provider_account("grok", root)
+    account = resolve_provider_account("grok", root)
 
-    assert raised.value.lane == "grok"
+    assert (account.account_id, account.provider, account.label) == (
+        "g2",
+        AIProvider.GROK,
+        "Grok (Grok Build)",
+    )
 
 
 def _listing_tuples(
@@ -1014,6 +1011,29 @@ def test_google_sign_in_outranks_a_gemini_api_key_in_the_same_account(
     assert credential.kind is AICredentialKind.GOOGLE_SIGN_IN
     assert credential.billing is AIBilling.SUBSCRIPTION
     assert credential.api_key is None
+
+
+def test_grok_sign_in_is_a_subscription_credential(tmp_path: Path) -> None:
+    account = _account(tmp_path, AIProvider.GROK)
+    write_grok_sign_in(account.account_dir)
+
+    credential = read_ai_credential(
+        account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+    )
+
+    assert credential.kind is AICredentialKind.GROK_SIGN_IN
+    assert credential.billing is AIBilling.SUBSCRIPTION
+    assert credential.api_key is None
+
+
+def test_grok_account_without_its_sign_in_is_signed_out(tmp_path: Path) -> None:
+    account = _account(tmp_path, AIProvider.GROK)
+    (account.account_dir / "config.toml").write_text("[cli]\n")
+
+    with pytest.raises(NoUsableAccountError, match="Grok account Mine is signed out"):
+        read_ai_credential(
+            account, anthropic_snapshot_path=str(tmp_path / "unused.env")
+        )
 
 
 def test_google_account_without_its_token_is_signed_out(tmp_path: Path) -> None:

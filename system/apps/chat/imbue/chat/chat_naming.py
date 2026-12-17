@@ -1,9 +1,10 @@
 """Naming a new chat from its first message with a short title ("Simple map app"), set once.
 
-A chat is minted as "Chat N". Its first message is sent to a small model on the account the
-chat runs on (the harness's ``OneShotCompletion``), outside the chat's transcript, and the
-answer replaces the minted name through the ordinary rename. The name is set once and never
-follows the chat as its topic drifts, so it stays where the user learned it. A chat whose
+A chat is minted as "Chat N". Its first message is sent, with thinking off, through
+ai_integration's ``complete()`` on the account the chat runs on (on Haiku for a Claude chat, else on
+the model ``complete()`` picks), outside the chat's transcript, and the answer replaces the minted
+name through the ordinary rename. The name is set once and never follows the chat as its topic
+drifts, so it stays where the user learned it. A chat whose
 opening message has no clear subject ("hi") keeps its minted name and is tried again on its
 next message, up to ``MAX_NAMING_ATTEMPTS`` messages. A seeded chat wearing an older Mind app's
 "Welcome" is named the same way from the first message the user sends in it; the main chat's
@@ -26,6 +27,8 @@ from pathlib import Path
 from typing import Any
 from typing import Final
 
+from ai_integration.ai import complete
+from ai_integration.data_types import AIEffort
 from ai_integration.errors import AICallError
 from loguru import logger as _loguru_logger
 from pydantic import Field
@@ -33,9 +36,9 @@ from pydantic import PrivateAttr
 from pydantic import ValidationError
 
 from imbue.chat.agent_discovery import AgentInfo
+from imbue.chat.completion import Completion
+from imbue.chat.completion import complete_on_model_or_default
 from imbue.chat.harnesses.harness_type import HarnessType
-from imbue.chat.harnesses.one_shot import OneShotCompletion
-from imbue.chat.harnesses.one_shot import OneShotModelTier
 from imbue.chat.models import AgentNameConflictError
 from imbue.chat.models import AgentRenameError
 from imbue.chat.models import ChatAccountBinding
@@ -64,6 +67,8 @@ _MAX_NAME_NUMBER: Final[int] = 9
 _MAX_PROMPT_CHARACTERS: Final[int] = 3000
 # How long one model may take over a name.
 _COMPLETION_TIMEOUT_SECONDS: Final[float] = 60.0
+# The Haiku a Claude chat's name is asked of, an id both claude -p and litellm take
+CHAT_NAMING_ANTHROPIC_MODEL: Final[str] = "claude-haiku-5-5"
 # How long a chat created with its first message may take to come up before naming gives up on it.
 _AGENT_WAIT_SECONDS: Final[float] = 600.0
 _AGENT_POLL_SECONDS: Final[float] = 2.0
@@ -146,6 +151,12 @@ class ChatNamingState(FrozenModel):
     is_settled: bool = Field(
         default=False, description="The chat has its name (this one or another) and is never named again"
     )
+
+
+@pure
+def naming_model(binding: ChatAccountBinding) -> str | None:
+    """The model a chat's name is asked of: Haiku for a Claude chat, else None for the one ai_integration picks."""
+    return CHAT_NAMING_ANTHROPIC_MODEL if binding.harness is HarnessType.CLAUDE else None
 
 
 @pure
@@ -255,7 +266,7 @@ class DaemonThreadExecutor(Executor):
         ObservableThread(
             target=_set_result_of_call,
             args=(future, fn, args, kwargs),
-            name="chat-one-shot",
+            name="chat-completion",
             on_failure=future.set_exception,
         ).start()
         return future
@@ -294,8 +305,8 @@ class ChatNamer(MutableModel):
     rename_placeholder_named_chat: Callable[[ChatId, str], bool] = Field(
         frozen=True, description="Renames a chat still wearing a placeholder name; False when it has another"
     )
-    build_one_shot_completion: Callable[[HarnessType], OneShotCompletion | None] = Field(
-        frozen=True, description="The harness's way to ask one question outside the chat, if it has one"
+    completion: Completion = Field(
+        default=complete, frozen=True, description="Asks a model one question on a chat's account"
     )
     agent_wait_seconds: float = Field(default=_AGENT_WAIT_SECONDS, frozen=True, description="See _AGENT_WAIT_SECONDS")
     executor: Executor = Field(
@@ -342,19 +353,17 @@ class ChatNamer(MutableModel):
         chat_dir = self.chat_files_root / chat_id
         if self._settle_if_named(chat_id, chat_dir):
             return
-        completion = self.build_one_shot_completion(binding.harness)
-        if completion is None:
-            return
 
         try:
-            answer = completion.complete(
-                binding.account_dir,
-                CHAT_NAMING_SYSTEM_PROMPT,
+            answer = complete_on_model_or_default(
+                self.completion,
                 chat_naming_prompt(message),
-                model_tier=OneShotModelTier.SMALL,
-                thinking_token_allowance=None,
+                system=CHAT_NAMING_SYSTEM_PROMPT,
+                model=naming_model(binding),
+                account=binding.account_dir.name,
+                effort=AIEffort.OFF,
                 timeout_seconds=_COMPLETION_TIMEOUT_SECONDS,
-            )
+            ).text
         except AICallError as e:
             logger.warning("Failed to generate a name for chat {}: {}", chat_id, e)
             self._record_attempt(chat_dir)
