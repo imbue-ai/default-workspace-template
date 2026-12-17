@@ -6964,9 +6964,7 @@ def _running_workspace_with_getting_started(tmp_path: Path) -> Generator[Running
             body_by_url={_CATALOG_URL: catalog_document(catalog_template_document(_CATALOG_TEMPLATE_SLUG))}
         ),
     )
-    getting_started = build_getting_started_app(
-        GETTING_STARTED_STATIC_DIRECTORY, catalog, SHELL_STATIC_DIRECTORY / "_static" / "app_contract.js"
-    )
+    getting_started = build_getting_started_app(GETTING_STARTED_STATIC_DIRECTORY, catalog)
     with serve_app(getting_started) as served:
         row = registry_row_toml(
             str(manifest.name),

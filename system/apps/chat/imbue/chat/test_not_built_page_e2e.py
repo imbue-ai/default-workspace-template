@@ -7,17 +7,17 @@ The stand-in greets the frame on its load event, as the shell does, so the page 
 from __future__ import annotations
 
 import contextlib
-import shutil
 from collections.abc import Generator
 from pathlib import Path
 from typing import Final
 
 import pytest
-from app_manifest.registry import SHELL_APP_CONTRACT_PATH
+from app_manifest.testing import serving_built_shell_modules
 from flask import Flask
 from playwright.sync_api import Page
 from playwright.sync_api import expect
 
+from imbue.app_sdk.shell_client import SHELL_URL_ENVIRONMENT_VARIABLE
 from imbue.chat.agent_manager import AgentManager
 from imbue.chat.server import create_application
 from imbue.chat.testing import build_test_state
@@ -25,16 +25,9 @@ from imbue.chat.testing import is_e2e_browser_installed
 from imbue.chat.ws_broadcaster import WebSocketBroadcaster
 from imbue.system_interface.testing import serve_app
 
-_REPO_ROOT: Final[Path] = Path(__file__).resolve().parents[5]
-_BUILT_CONTRACT: Final[Path] = _REPO_ROOT / SHELL_APP_CONTRACT_PATH
-
 pytestmark = [
     pytest.mark.browser,
     pytest.mark.skipif(not is_e2e_browser_installed(), reason="Playwright browsers not installed"),
-    pytest.mark.skipif(
-        not _BUILT_CONTRACT.is_file(),
-        reason="The shell's app contract is not built (run `npm run build` in system/); skipping e2e.",
-    ),
 ]
 
 # Under the suite's per-test timeout, so a page that never reports fails here rather than in a timeout's teardown.
@@ -67,17 +60,12 @@ frame.addEventListener("load", () => ({_GREET_FRAME})({"true" if can_report_bug 
 def _framed_chat_without_a_bundle(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, page: Page, can_report_bug: bool
 ) -> Generator[None, None, None]:
-    """A chat app whose static directory is empty, run from a repo root holding the shell's built contract, framed by
-    a stand-in shell that ``page`` shows."""
-    monkeypatch.chdir(tmp_path)
-    served_contract = tmp_path / SHELL_APP_CONTRACT_PATH
-    served_contract.parent.mkdir(parents=True)
-    shutil.copyfile(_BUILT_CONTRACT, served_contract)
-    # The page kit's stylesheet, which the shell builds beside the contract and the page's look comes from.
-    shutil.copyfile(_BUILT_CONTRACT.parent / "workspace_theme.css", served_contract.parent / "workspace_theme.css")
+    """A chat app whose static directory is empty, getting the shell's built contract and page kit from a stand-in
+    for the shell's files, framed by a stand-in shell page that ``page`` shows."""
     state = build_test_state(agent_manager=AgentManager.build(WebSocketBroadcaster()))
     state.static_directory = tmp_path / "static"
-    with serve_app(create_application(state)) as chat:
+    with serving_built_shell_modules() as shell_files_url, serve_app(create_application(state)) as chat:
+        monkeypatch.setenv(SHELL_URL_ENVIRONMENT_VARIABLE, shell_files_url)
         with serve_app(_stand_in_shell(f"{chat.http_url}/", can_report_bug)) as shell:
             # Another origin than the chat's, as the shell's is.
             page.goto(shell.http_url.replace("127.0.0.1", "localhost"))
