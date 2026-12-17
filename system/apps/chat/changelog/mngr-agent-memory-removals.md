@@ -1,0 +1,1 @@
+Added: the next message a person sends to an open chat carries a hidden note naming the memories the user removed since, so the agent treats them as forgotten: it stops acting on them, even where they come up earlier in the chat, and does not save them again. The page shows only the person's words.

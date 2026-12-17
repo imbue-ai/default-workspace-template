@@ -78,6 +78,15 @@ class MessageStampStore(MutableModel):
             self._stamps[chat_id] = stamp
             self._save_unlocked()
 
+    def record_if_later(self, chat_id: ChatId, at: float) -> None:
+        """Set the chat's stamp to ``at`` when it has none or an earlier one, comparing and writing under one lock."""
+        with self._lock:
+            stamp = self._stamps.get(chat_id)
+            if stamp is not None and stamp >= at:
+                return
+            self._stamps[chat_id] = at
+            self._save_unlocked()
+
     def forget(self, chat_id: ChatId) -> None:
         with self._lock:
             if chat_id not in self._stamps:

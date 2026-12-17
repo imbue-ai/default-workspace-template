@@ -17,6 +17,8 @@ Order of decision (:func:`classify_user_message`):
 0. A message opening with a seeded chat's context block is decided by what follows the block, classified as if
    the block were not there: the seed rides the first message delivered after it was left pending, which can be a
    verdict or a notice. Only when what follows is a genuine turn does the context-block detector below decide.
+   A message opening with the note naming the memories the user removed (``removed_memories.py``) is decided the
+   same way, and is otherwise the words behind the note.
 1. An explicit detector matches (stop hook, fleet, task-notification, background-task report,
    workspace-update note, account-switch note, skill, /welcome, a seeded chat's context block, the build-app
    request's block, model-bar traffic, a latchkey resolution, a secret-card resolution, reports merged into a turn
@@ -43,6 +45,7 @@ from imbue.chat.authors import is_unprefixable_input
 from imbue.chat.authors import split_author_prefix
 from imbue.chat.build_app_request import BUILD_APP_REQUEST_BLOCK
 from imbue.chat.harnesses.events import DisplayKind
+from imbue.chat.removed_memories import split_removed_memories_block
 from imbue.imbue_common.enums import LowerCaseStrEnum
 from imbue.imbue_common.frozen_model import FrozenModel
 from imbue.imbue_common.model_update import to_update
@@ -611,18 +614,19 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
     if seed is not None:
         # The seed rides the first message delivered after it was left pending, which need not be the user's own
         # words: what follows the block is classified as it would be without it.
-        behind_seed = content[seed.end() :]
-        decision_behind_seed = classify_user_message(behind_seed)
+        decision_behind_seed = _decision_behind_context(content[seed.end() :])
         if decision_behind_seed is not None:
-            is_bare_chip = (
-                decision_behind_seed.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP)
-                and decision_behind_seed.display_body is None
-            )
-            if is_bare_chip:
-                return decision_behind_seed.model_copy_update(
-                    to_update(decision_behind_seed.field_ref().display_body, behind_seed.strip())
-                )
             return decision_behind_seed
+    removed_memories_note = split_removed_memories_block(visible)
+    if removed_memories_note is not None:
+        # The note goes in front of whatever a person sends next, so what follows it is classified as it would be
+        # without it, and only the note's own words are never read as a detector's: an agent wrote its titles.
+        behind_note = content[len(removed_memories_note[0]) :]
+        decision_behind_note = _decision_behind_context(behind_note)
+        if decision_behind_note is not None:
+            return decision_behind_note
+        if behind_note.strip():
+            return MessageDisplay(display=DisplayKind.PROMPT_WITH_CONTEXT, display_body=behind_note.strip())
     decision: MessageDisplay | None = None
     for detect in _DETECTORS:
         decision = detect(visible)
@@ -646,6 +650,18 @@ def classify_user_message(content: str, *, is_meta: bool = False) -> MessageDisp
         if not spoken or not spoken.strip():
             return None
         decision = decision.model_copy_update(to_update(decision.field_ref().display_body, spoken))
+    return decision
+
+
+def _decision_behind_context(behind: str) -> MessageDisplay | None:
+    """The decision for what follows a context block the chat app put in front of a message, as it would be without
+    the block; a chip with no body of its own shows that text."""
+    decision = classify_user_message(behind)
+    if decision is None:
+        return None
+    is_bare_chip = decision.display in (DisplayKind.CHIP, DisplayKind.PERSON_CHIP) and decision.display_body is None
+    if is_bare_chip:
+        return decision.model_copy_update(to_update(decision.field_ref().display_body, behind.strip()))
     return decision
 
 

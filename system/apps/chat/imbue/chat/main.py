@@ -63,6 +63,8 @@ from imbue.chat.message_stamps import REPLY_STAMPS_KEY
 from imbue.chat.message_stamps import STAMPS_FILENAME
 from imbue.chat.recurring_chats import FileRecurringChatsStore
 from imbue.chat.recurring_chats import RECURRING_CHATS_FILENAME
+from imbue.chat.removed_memories import REMOVAL_NOTICE_STAMPS_FILENAME
+from imbue.chat.removed_memories import REMOVAL_NOTICE_STAMPS_KEY
 from imbue.chat.roster_client import RosterClient
 from imbue.chat.secret_requests import DEFAULT_SECRETS_DIRECTORY
 from imbue.chat.secret_requests import SECRET_REQUESTS_DIRNAME
@@ -165,6 +167,9 @@ def build_production_state(
         broadcaster,
         message_stamps=MessageStampStore(path=data_dir / STAMPS_FILENAME),
         reply_stamps=MessageStampStore(path=data_dir / REPLY_STAMPS_FILENAME, key=REPLY_STAMPS_KEY),
+        removal_notice_stamps=MessageStampStore(
+            path=data_dir / REMOVAL_NOTICE_STAMPS_FILENAME, key=REMOVAL_NOTICE_STAMPS_KEY
+        ),
         main_chat=MainChatStore(path=data_dir / MAIN_CHAT_FILENAME),
         # The main chat never sleeps; a secondary's chats are a preview's, so it wakes nothing.
         keeps_main_chat_awake=not is_secondary,

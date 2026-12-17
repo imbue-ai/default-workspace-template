@@ -1659,6 +1659,24 @@ A visitor sees each card's line with its title, but not the note's text, and can
 or remove nothing: the listing answers them with no texts or note ids and `is_read_only`, and the
 other routes refuse them `403`. A secondary chat answers every change with `403`.
 
+An agent in a chat that was already open still has a memory the user removed in its conversation,
+so the next message a person sends that chat (a send carrying the identity header, through the
+message route or an intake) carries a `<removed-memories>` block naming what the user removed
+since (`removed_memories.py`): at most 20 titles, newest first, then "and N more", and an ask not
+to save them again. It goes after a visitor's `[from: <name>]` prefix and before a build-app
+block, and the page shows the words behind it alone (`harnesses/message_display.py`), deciding
+what follows it as if it were not there, so a verdict behind it is still its request's answer.
+Which removals a chat has heard of is its own stamp (`last_told_of_removals.json`), set when the
+app creates the chat's agent (which reads the memory index as it starts, so a first message that
+rides the create needs no block), moved forward to just before the next agent's create when a
+switch or a recurrence commits (not when it is undone, and never back past a send held meanwhile),
+and moved when such a message is taken or held, never
+by a refused or withdrawn one; a chat without one counts from its last message, and a chat with
+neither, one this app never created or messaged, is told nothing. A script's, a routine's or another
+agent's send, the app's own notices, a slash command or bash input, a room's message and a
+secondary chat's send carry no block and move no stamp. Text handed back to a composer has the
+block taken off, as the build-app block is.
+
 ## Telling the shell a reply is under way
 
 A chat page tells the shell whether a reply is under way in the chat it shows

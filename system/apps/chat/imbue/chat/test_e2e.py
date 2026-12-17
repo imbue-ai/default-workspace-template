@@ -34,6 +34,7 @@ from typing import Final
 from uuid import uuid4
 
 import pytest
+from agent_memory.data_types import RemovedNote
 from agent_memory.paths import MemoryPaths
 from agent_memory.testing import every_file_text_under
 from agent_memory.testing import note_text
@@ -100,6 +101,7 @@ from imbue.chat.primitives import ChatId
 from imbue.chat.primitives import CreateTemplate
 from imbue.chat.recurring_chats import RecurrenceRecipe
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.removed_memories import with_removed_memories_block
 from imbue.chat.suggestions import ChatSuggestions
 from imbue.chat.suggestions import Suggestion
 from imbue.chat.suggestions import SuggestionSource
@@ -3577,13 +3579,19 @@ def test_a_send_still_unconfirmed_when_sent_again_asks_the_user_to_check_before_
 
 
 @pytest.mark.timeout(120, func_only=False)
+@pytest.mark.parametrize(
+    "is_landed_behind_removed_memories_note", [False, True], ids=["as_typed", "behind_removed_memories_note"]
+)
 def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_its_notice(
-    tmp_path: Path, page: Page
+    tmp_path: Path, page: Page, is_landed_behind_removed_memories_note: bool
 ) -> None:
     """A send still unconfirmed after the chat app sent it again goes back in the composer with its notice, and when
     the agent's turn for it reaches the transcript after all, the copy comes out of the composer and the notice
-    closes, so nothing is left to send a third time."""
+    closes, so nothing is left to send a third time. A person's message lands behind the note naming the memories the
+    user removed when there are any, and is matched by the words behind it."""
     text = "did you get this?"
+    removed = (RemovedNote(title="Tea", note_file="tea.md", removed_at=datetime.now(UTC)),)
+    landed = with_removed_memories_block(text, removed) if is_landed_behind_removed_memories_note else text
     sent: list[str] = []
     messenger = scripted_send_mngr_messenger(
         [SendFailureKind.SUBMISSION_UNCONFIRMED, SendFailureKind.SUBMISSION_UNCONFIRMED], sent
@@ -3599,7 +3607,7 @@ def test_an_unconfirmed_message_whose_turn_lands_leaves_the_composer_and_closes_
         expect(notice).to_contain_text("Your message may not have arrived", timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value(text)
 
-        _append_user_turn(server.session_file, "unconfirmed-u-landed", text)
+        _append_user_turn(server.session_file, "unconfirmed-u-landed", landed)
 
         expect(chat.locator(".composer-notice")).to_have_count(0, timeout=15000)
         expect(chat.locator(".message-input-textbox")).to_have_value("")

@@ -244,6 +244,7 @@ from imbue.chat.recurring_chats import RecurringChatKey
 from imbue.chat.recurring_chats import RecurringChatsFile
 from imbue.chat.recurring_chats import RecurringChatsStore
 from imbue.chat.recurring_chats import StartedRecurrenceAnswer
+from imbue.chat.removed_memories import REMOVAL_NOTICE_STAMPS_KEY
 from imbue.chat.secret_requests import SecretRequestStore
 from imbue.chat.server import create_application
 from imbue.chat.sign_in_notices import SIGN_IN_NEEDED_MESSAGE
@@ -3289,6 +3290,38 @@ def test_a_create_that_fails_again_after_the_sync_reports_the_failure(
     assert outcome is not None and not outcome.is_created
     assert outcome.error.startswith("mngr create exited with code 1")
     assert [line.split()[0] for line in argv_log.read_text().splitlines()] == ["create", "destroy", "create"]
+
+
+def test_a_failed_create_the_user_discards_takes_its_removals_stamp_with_it(
+    broadcaster: WebSocketBroadcaster,
+    git_work_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    false_binary: str,
+) -> None:
+    """The create stamped the chat as told of the removals before it ran; a chat that never landed keeps nothing."""
+    monkeypatch.setenv("MNGR_AGENT_ID", "test-agent-id")
+    monkeypatch.setenv("MNGR_AGENT_WORK_DIR", str(git_work_dir))
+    monkeypatch.setenv("MNGR_HOST_DIR", str(tmp_path))
+    stamps_path = tmp_path / "last_told_of_removals.json"
+    manager = AgentManager.build(
+        broadcaster,
+        mngr_binary=false_binary,
+        chat_files_root=tmp_path / "chats",
+        removal_notice_stamps=MessageStampStore(path=stamps_path, key=REMOVAL_NOTICE_STAMPS_KEY),
+    )
+    try:
+        created = manager.create_chat("Doomed chat")
+        outcome = manager.wait_for_chat_creation(created.chat_id, timeout=30.0)
+        assert outcome is not None and not outcome.is_created
+        assert manager.removals_heard_since(created.chat_id) is not None
+
+        assert manager.discard_provisional_chat(created.chat_id) is True
+
+        assert manager.removals_heard_since(created.chat_id) is None
+        assert MessageStampStore(path=stamps_path, key=REMOVAL_NOTICE_STAMPS_KEY).read() == {}
+    finally:
+        manager.stop()
 
 
 def test_a_waited_create_reports_the_failure_the_record_holds(
@@ -7149,6 +7182,29 @@ def test_message_stamps_follow_the_chats_they_stamp(broadcaster: WebSocketBroadc
         assert snapshot is not None and snapshot.last_messaged_at == stamps[chat_id]
         manager.remove_agent(str(chat.id))
         assert MessageStampStore(path=stamps_path).read() == {}
+    finally:
+        manager.stop()
+
+
+def test_a_destroyed_chats_removals_stamp_goes_with_it(broadcaster: WebSocketBroadcaster, tmp_path: Path) -> None:
+    """When a chat was last told of the memories the user removed is kept on disk until the chat is destroyed."""
+    stamps_path = tmp_path / "last_told_of_removals.json"
+    chat = _agent_details("chat", labels={"user_created": "true"})
+    chat_id = ChatId(str(chat.id))
+    manager = AgentManager.build(
+        broadcaster,
+        removal_notice_stamps=MessageStampStore(path=stamps_path, key=REMOVAL_NOTICE_STAMPS_KEY),
+    )
+    try:
+        manager._handle_observe_event(make_full_agent_state_event([chat]))
+        manager.record_told_of_removals(chat_id, 1000.0)
+        assert MessageStampStore(path=stamps_path, key=REMOVAL_NOTICE_STAMPS_KEY).read() == {chat_id: 1000.0}
+        assert manager.removals_heard_since(chat_id) == 1000.0
+
+        manager.remove_agent(str(chat.id))
+
+        assert MessageStampStore(path=stamps_path, key=REMOVAL_NOTICE_STAMPS_KEY).read() == {}
+        assert manager.removals_heard_since(chat_id) is None
     finally:
         manager.stop()
 
@@ -12505,6 +12561,8 @@ def test_a_keys_first_call_whose_create_fails_answers_failed_and_leaves_nothing_
     minted_id = create_argv[create_argv.index("--id") + 1]
     assert argv_lines[3] == f"destroy {minted_id} --force"
     assert not (tmp_path / "chats" / minted_id).exists()
+    # The create stamped the chat as told of the removals; a chat that was not made keeps no stamp.
+    assert manager.removals_heard_since(ChatId(minted_id)) is None
 
     assert answer_to_the_repeat == failed
     every_argv_line = argv_log.read_text().splitlines()
@@ -14065,8 +14123,10 @@ def test_the_resume_at_start_leaves_alone_a_replacement_the_pointer_file_names_a
     try:
         manager._resume_handoffs()
         wait_until_true(
-            lambda: (record := record_store.read(ChatId(ordinary_id))) is not None
-            and (record.handoff is None or record.handoff.phase is HandoffPhase.FAILED),
+            lambda: (
+                (record := record_store.read(ChatId(ordinary_id))) is not None
+                and (record.handoff is None or record.handoff.phase is HandoffPhase.FAILED)
+            ),
             15,
             "the user's switch to settle",
         )
@@ -14253,6 +14313,116 @@ def test_a_recurrence_stamps_the_chat_as_messaged_and_makes_no_account_the_most_
     assert before is not None and before.last_messaged_at is None
     assert after is not None and after.last_messaged_at is not None
     assert read_index().mru == chat.account_id
+
+
+def test_a_recurrence_stamps_the_chat_as_told_of_every_removal_made_before_its_next_agent_was_created(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next agent reads the memory index as it starts, so once the recurrence commits the chat counts from just
+    before that agent's create, which comes before the commit stamps the chat as messaged."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.record_told_of_removals(chat.chat_id, 1000.0)
+    try:
+        before_call = time.time()
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        told_at = chat.manager.removals_heard_since(chat.chat_id)
+        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert snapshot is not None and snapshot.last_messaged_at is not None
+    assert told_at is not None and before_call <= told_at < snapshot.last_messaged_at
+
+
+def test_a_recurrence_stamps_a_chat_that_had_no_removals_stamp_of_its_own(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chat from before removals were tracked, or one no person messages, gets its first stamp from the commit
+    rather than counting from when it was last messaged."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    try:
+        before_call = time.time()
+        _started(chat.manager.new_recurrence(_DIGEST_KEY, _digest_call()))
+        told_at = chat.manager.removals_heard_since(chat.chat_id)
+        snapshot = chat.manager.get_chat_snapshot(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert snapshot is not None and snapshot.last_messaged_at is not None
+    assert told_at is not None and before_call <= told_at < snapshot.last_messaged_at
+
+
+def test_a_recurrence_keeps_the_later_stamp_a_send_held_during_its_create_set(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A person's send held while the next agent is created already carries the removals up to its hold, so the
+    commit does not move the chat's stamp back to the create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    mngr.hold("create", "create ")
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        held_send_told_at = time.time()
+        chat.manager.record_told_of_removals(chat.chat_id, held_send_told_at)
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+        told_at = chat.manager.removals_heard_since(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert told_at == held_send_told_at
+
+
+def test_a_recurrence_whose_create_moment_was_lost_to_a_restart_counts_from_when_it_began(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restart between the next agent's create and the commit loses the moment kept in memory; the commit falls back
+    to when the record says the replacement began, which came before the create."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(broadcaster, tmp_path, monkeypatch, mngr)
+    chat.manager.record_told_of_removals(chat.chat_id, 1000.0)
+    mngr.hold("create", "create ")
+    before_call = time.time()
+    pool, answer = _start_recurrence_in_the_background(chat, _digest_call())
+    try:
+        _wait_until_logged(mngr, "create ")
+        record = chat.record_store.read(chat.chat_id)
+        with chat.manager._lock:
+            chat.manager._successor_create_requested_at_by_id.clear()
+        mngr.release("create")
+        _started(answer.result(timeout=30))
+        told_at = chat.manager.removals_heard_since(chat.chat_id)
+    finally:
+        pool.shutdown()
+        chat.manager.stop()
+
+    assert record is not None and record.handoff is not None
+    assert told_at is not None and told_at == record.handoff.started_at.timestamp()
+    assert before_call <= told_at
+
+
+def test_a_recurrence_that_is_undone_leaves_the_chats_removals_stamp_where_it_was(
+    broadcaster: WebSocketBroadcaster, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next agent never took the opening message, so the chat stays on the agent it had, which has not been told."""
+    mngr = write_scripted_mngr_binary(tmp_path)
+    chat = _recurring_chat(
+        broadcaster, tmp_path, monkeypatch, mngr, opening_acceptance_seconds=_SHORT_OPENING_ACCEPTANCE_SECONDS
+    )
+    call = _digest_call()
+    chat.sender.written_instead[f"recurrence-{call.request_id}"] = []
+    chat.manager.record_told_of_removals(chat.chat_id, 1000.0)
+    try:
+        _failed(chat.manager.new_recurrence(_DIGEST_KEY, call))
+        told_at = chat.manager.removals_heard_since(chat.chat_id)
+    finally:
+        chat.manager.stop()
+
+    assert told_at == 1000.0
 
 
 def _refuse_and_change_nothing(chat: _RecurringChat, mngr: ScriptedMngr, call: RecurrenceCall) -> RecurrenceRefused:
@@ -18202,8 +18372,10 @@ def test_a_users_handoff_left_in_flight_in_another_chat_is_resumed_at_the_start_
         is_held = False
         settled = _wait_until_no_call_in_flight(left.pointer_store)
         wait_until_true(
-            lambda: (record := left.record_store.read(ChatId(ordinary_id))) is not None
-            and (record.handoff is None or record.handoff.phase is HandoffPhase.FAILED),
+            lambda: (
+                (record := left.record_store.read(ChatId(ordinary_id))) is not None
+                and (record.handoff is None or record.handoff.phase is HandoffPhase.FAILED)
+            ),
             8,
             "the user's switch to settle",
         )

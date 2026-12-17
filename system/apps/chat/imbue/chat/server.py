@@ -26,6 +26,7 @@ from typing import assert_never
 from uuid import uuid4
 
 import httpx
+from agent_memory.data_types import RemovedNote
 from app_manifest.built_assets import send_built_asset
 from app_manifest.content_security_policy import attach_document_policy
 from app_manifest.manifest import describe_validation_error
@@ -116,7 +117,6 @@ from imbue.chat.authors import new_author_annotation
 from imbue.chat.authors import prefix_safe_name
 from imbue.chat.background_tasks import unreported_runner_ends_notice
 from imbue.chat.build_app_request import with_build_app_request_block
-from imbue.chat.build_app_request import without_build_app_request_block
 from imbue.chat.chat_autocompact import ChatAutocompactState
 from imbue.chat.chat_fast_mode import ChatFastModeState
 from imbue.chat.chat_handoffs import converging_detail
@@ -296,6 +296,8 @@ from imbue.chat.recurring_chats import FailedRecurrenceAnswer
 from imbue.chat.recurring_chats import InvalidRecurringChatKeyError
 from imbue.chat.recurring_chats import RecurrenceOutcome
 from imbue.chat.recurring_chats import RecurringChatKey
+from imbue.chat.removed_memories import with_removed_memories_block
+from imbue.chat.removed_memories import without_context_blocks
 from imbue.chat.request_helpers import answer_chat_app_error
 from imbue.chat.request_helpers import answer_disk_full
 from imbue.chat.request_helpers import handle_unhandled_exception
@@ -1261,7 +1263,7 @@ def _send_to_chat(
     # another provider: its agent still holds the credential it loaded, and would keep using it.
     is_refused_on_signed_out_account: bool,
     # What the agent is handed: the request's words, prefixed with the author for a sender other than the owner
-    # (``_attributed_delivery``). The stamp, the activity report, and the naming read the words alone.
+    # (``_attribution_for_chat``). The stamp, the activity report, and the naming read the words alone.
     delivered_text: str,
     # Whether the sender is the workspace's owner, for the activity report; None for a send no person's page made.
     is_sent_by_owner: bool | None,
@@ -1435,10 +1437,26 @@ class _AttributedSend(FrozenModel):
 
     delivered_text: str = Field(description="The words, prefixed with the author when the harness reads one")
     annotation: AuthorAnnotation | None = Field(description="The chat's record of the sender, written before delivery")
+    told_of_removals_at: float | None = Field(
+        description="When the memories the user removed were read for this send (epoch seconds): once the chat takes "
+        "it, its agent has heard of every removal up to then. None for a send that can carry no note of them"
+    )
+
+
+class _RemovalsToTell(FrozenModel):
+    """The memories the user removed that a person's message is to tell its chat's agent of."""
+
+    removed: tuple[RemovedNote, ...] = Field(description="The removals the chat has not heard of, newest first")
+    read_at: float = Field(description="When the removals were read, epoch seconds")
 
 
 def _attributed_send(
-    state: ChatAppState, message: str, message_id: str, identity: RequestIdentity, is_prefixed: bool
+    state: ChatAppState,
+    message: str,
+    message_id: str,
+    identity: RequestIdentity,
+    is_prefixed: bool,
+    removals: _RemovalsToTell | None,
 ) -> _AttributedSend:
     """The text the agent is handed for the sender ``identity`` vouches for (the multiplayer spec, sections 5.1 and
     5.3): the words as they are for the owner (under either key) and for a slash command or bash input, else prefixed
@@ -1450,18 +1468,25 @@ def _attributed_send(
 
     For an agent (not a room), the request for help building an app goes behind the block that asks for its
     scripted reply (``build_app_request.py``), after any prefix, since the page reads the words behind the prefix;
-    the annotation hashes the text as delivered, which is what the transcript records."""
+    the note naming the memories the user removed (``removals``, ``removed_memories.py``) goes between the two. The
+    annotation hashes the text as delivered, which is what the transcript records."""
     sender = participant_key_of(identity)
     display_name = prefix_safe_name(state.roster.display_name_of(sender, identity), sender)
     words = with_build_app_request_block(message) if is_prefixed else message
+    told_of_removals_at = None
+    if removals is not None:
+        words = with_removed_memories_block(words, removals.removed)
+        told_of_removals_at = removals.read_at
     if is_owner_participant(identity):
         annotation = (
             new_author_annotation(message_id, sender, display_name, words) if identity.is_header_present else None
         )
-        return _AttributedSend(delivered_text=words, annotation=annotation)
+        return _AttributedSend(delivered_text=words, annotation=annotation, told_of_removals_at=told_of_removals_at)
     delivered = author_prefix(display_name) + words if is_prefixed and not is_unprefixable_input(message) else words
     return _AttributedSend(
-        delivered_text=delivered, annotation=new_author_annotation(message_id, sender, display_name, delivered)
+        delivered_text=delivered,
+        annotation=new_author_annotation(message_id, sender, display_name, delivered),
+        told_of_removals_at=told_of_removals_at,
     )
 
 
@@ -1470,7 +1495,31 @@ def _attribution_for_chat(
 ) -> _AttributedSend:
     """The text the agent is handed for a send to an existing chat, and its annotation, for the harness the chat's
     state says the words are for; nothing is recorded yet."""
-    return _attributed_send(state, message, message_id, identity, _is_author_prefixed(state, chat_id, None))
+    is_prefixed = _is_author_prefixed(state, chat_id, None)
+    removals = _removals_to_tell(state, chat_id, message, identity) if is_prefixed else None
+    return _attributed_send(state, message, message_id, identity, is_prefixed, removals)
+
+
+def _removals_to_tell(
+    state: ChatAppState, chat_id: ChatId, message: str, identity: RequestIdentity
+) -> _RemovalsToTell | None:
+    """The memories the user removed since the chat's agent last heard of them, which a person's message to it
+    carries, counted from the chat's stamp; none for a chat this app never created an agent for nor messaged. None
+    for a send no proxy stamped (no person's), for a slash command or bash input, and in a preview, whose memory
+    folder is read-only and whose chats the live chat app tells."""
+    if not identity.is_header_present or is_unprefixable_input(message) or state.memory_folder.is_read_only:
+        return None
+    # Read before the removals, so one made meanwhile is told again rather than never.
+    read_at = time.time()
+    heard_since = state.agent_manager.removals_heard_since(chat_id)
+    if heard_since is None:
+        return _RemovalsToTell(removed=(), read_at=read_at)
+    try:
+        removed = state.memory_folder.removed_since(datetime.fromtimestamp(heard_since, timezone.utc))
+    except OSError as e:
+        logger.opt(exception=e).warning("Could not read the removed memories to tell chat {} of", chat_id)
+        return None
+    return _RemovalsToTell(removed=removed, read_at=read_at)
 
 
 def _recorded_delivery(state: ChatAppState, chat_id: ChatId, attributed: _AttributedSend) -> str:
@@ -1480,12 +1529,11 @@ def _recorded_delivery(state: ChatAppState, chat_id: ChatId, attributed: _Attrib
     return attributed.delivered_text
 
 
-def _attributed_delivery(
-    state: ChatAppState, chat_id: ChatId, message: str, message_id: str, identity: RequestIdentity
-) -> str:
-    """The text the agent is handed for a send to an existing chat, its annotation recorded before delivery, for
-    the harness the chat's state says the words are for."""
-    return _recorded_delivery(state, chat_id, _attribution_for_chat(state, chat_id, message, message_id, identity))
+def _note_told_of_removals(state: ChatAppState, chat_id: ChatId, attributed: _AttributedSend) -> None:
+    """Once the chat took a person's message, or holds it for the agent it will deliver it to, its agent has heard
+    of every removal read for it."""
+    if attributed.told_of_removals_at is not None:
+        state.agent_manager.record_told_of_removals(chat_id, attributed.told_of_removals_at)
 
 
 def _is_author_prefixed(state: ChatAppState, chat_id: ChatId, target_kind: ChatKind | None) -> bool:
@@ -1682,6 +1730,7 @@ def _send_message(
         if _hold_send_for_chat_being_created(
             state, parsed, send_message_request, delivered_text, message_id, request_identity()
         ):
+            _note_told_of_removals(state, parsed, attributed)
             return model_response(HeldSendResponse(status="held", phase=None), 202)
         # The create may have landed between the lookup and the hold, which then refuses.
         if _find_active_agent(chat_id) is None:
@@ -1709,6 +1758,7 @@ def _send_message(
             send_message_request.client_id,
             is_owner_participant(request_identity()),
         )
+        _note_told_of_removals(state, parsed, attributed)
     _act_on_accepted_send(state, ChatId(chat_id), message_id, send_message_request.message, request_identity())
     # A 202 tells the page to keep its "Sending" placeholder and the script that nothing needs
     # backing off.
@@ -2488,7 +2538,7 @@ def _shoulder_tap_atomic_endpoint(chat_id: str) -> Response:
             is_routine=outcome.status in _ROUTINE_TAP_FAILURE_STATUSES,
         )
     return model_response(
-        ShoulderTapAtomicResponse(status=outcome.status, block=without_build_app_request_block(outcome.block))
+        ShoulderTapAtomicResponse(status=outcome.status, block=without_context_blocks(outcome.block))
     )
 
 
@@ -2529,7 +2579,7 @@ def _drain_to_composer_endpoint(chat_id: str) -> Response:
         held = None if parsed is None else agent_manager.withdraw_sends_held_for_chat_being_created(parsed)
         if held is None:
             return _chat_not_found_response(chat_id)
-        return model_response(DrainToComposerResponse(block=without_build_app_request_block("\n".join(held))))
+        return model_response(DrainToComposerResponse(block=without_context_blocks("\n".join(held))))
     return _restart_chat_agent(chat_id, _stop_agent)
 
 
@@ -2543,7 +2593,7 @@ def _stop_agent(agent_info: AgentInfo) -> Response:
     # running: taking them back is the whole stop.
     connecting = agent_manager.withdraw_connecting_sends(agent_info.id)
     if connecting:
-        return model_response(DrainToComposerResponse(block=without_build_app_request_block("\n".join(connecting))))
+        return model_response(DrainToComposerResponse(block=without_context_blocks("\n".join(connecting))))
 
     try:
         block = get_state().drain_to_composer(agent_info, lambda: _restart_agent_process(agent_info.id))
@@ -2558,7 +2608,7 @@ def _stop_agent(agent_info: AgentInfo) -> Response:
     # A report the agent could not take goes to the composer rather than nowhere: it is the
     # only copy of that command's result.
     returned = "\n".join(part for part in (*undelivered, composer_block) if part)
-    return model_response(DrainToComposerResponse(block=without_build_app_request_block(returned)))
+    return model_response(DrainToComposerResponse(block=without_context_blocks(returned)))
 
 
 def _resend_background_task_report(agent_info: AgentInfo, report: str) -> bool:
@@ -2611,6 +2661,7 @@ def _switch_chat_endpoint(chat_id: str) -> Response:
             message_id,
             request_identity(),
             _is_author_prefixed(state, ChatId(chat_id), switch_request.kind),
+            removals=None,
         )
         if switch_request.message
         else None
@@ -2636,7 +2687,7 @@ def _switch_chat_endpoint(chat_id: str) -> Response:
     )
     agent_manager.record_message_sent(ChatId(chat_id))
     response = SwitchChatResponse(
-        status="converging", kind=kind, phase=phase, returned_block=without_build_app_request_block(returned_block)
+        status="converging", kind=kind, phase=phase, returned_block=without_context_blocks(returned_block)
     )
     return model_response(response, 202)
 
@@ -2657,7 +2708,7 @@ def _cancel_handoff_endpoint(chat_id: str) -> Response:
     except HandoffError as e:
         return _handoff_refusal(e)
     return model_response(
-        HandoffCancelResponse(status="cancelled", returned_block=without_build_app_request_block(returned_block))
+        HandoffCancelResponse(status="cancelled", returned_block=without_context_blocks(returned_block))
     )
 
 
@@ -2859,6 +2910,7 @@ def _run_create_chat() -> CreatedChat | Response:
             first_message_id,
             identity,
             is_prefixed=create_request.kind is not ChatKind.ROOM,
+            removals=None,
         )
         if create_request.message
         else None
@@ -3223,7 +3275,8 @@ def _deliver_intake_send(
         message=intake.message, message_id=message_id, client_id=intake.client_id, desktop_id=intake.desktop_id
     )
     _consider_naming_chat(state, chat_id, intake.message)
-    delivered_text = _attributed_delivery(state, chat_id, intake.message, message_id, identity)
+    attributed = _attribution_for_chat(state, chat_id, intake.message, message_id, identity)
+    delivered_text = _recorded_delivery(state, chat_id, attributed)
     accepted = _send_to_chat(
         state,
         chat_id,
@@ -3237,6 +3290,7 @@ def _deliver_intake_send(
         return accepted
     if not accepted.is_withdrawn:
         _advance_first_run_tree(state, chat_id, intake.message, intake.client_id, is_owner_participant(identity))
+        _note_told_of_removals(state, chat_id, attributed)
     _act_on_accepted_send(state, chat_id, message_id, intake.message, identity)
     return None
 
@@ -3253,10 +3307,13 @@ def _hold_intake_send_for_chat_being_created(
     send_message_request = SendMessageRequest(
         message=intake.message, message_id=message_id, client_id=intake.client_id, desktop_id=intake.desktop_id
     )
-    delivered_text = _attributed_delivery(state, chat_id, intake.message, message_id, identity)
-    return _hold_send_for_chat_being_created(
-        state, chat_id, send_message_request, delivered_text, message_id, identity
+    attributed = _attribution_for_chat(state, chat_id, intake.message, message_id, identity)
+    is_held = _hold_send_for_chat_being_created(
+        state, chat_id, send_message_request, _recorded_delivery(state, chat_id, attributed), message_id, identity
     )
+    if is_held:
+        _note_told_of_removals(state, chat_id, attributed)
+    return is_held
 
 
 def _log_undelivered_intake_send(
@@ -3355,7 +3412,7 @@ def _create_chat_with_intake_text(
     vouches for and raising the bubble a new chat's first message is due; the refusals are the create route's."""
     identity = request_identity()
     message_id = uuid4().hex
-    attributed = _attributed_send(state, intake.message, message_id, identity, is_prefixed=True)
+    attributed = _attributed_send(state, intake.message, message_id, identity, is_prefixed=True, removals=None)
     created = _created_or_refusal(
         lambda: state.agent_manager.create_chat(
             name, account_id=account, message=attributed.delivered_text, labels=labels, message_id=message_id

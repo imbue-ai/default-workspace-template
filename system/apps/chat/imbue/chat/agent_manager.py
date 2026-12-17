@@ -1946,6 +1946,9 @@ class AgentManager:
     # seconds after its create returns) until the stream reports one or omits it from enough
     # snapshots to say it never existed.
     _created_unobserved_by_id: dict[str, _CreatedAgentAwaitingObserve]
+    # When the create of each switch's or recurrence's next agent was about to run, epoch seconds, until the switch
+    # commits and the chat takes it as when it was last told of the removed memories.
+    _successor_create_requested_at_by_id: dict[str, float]
     # The session sweep's lifecycle: ``_session_sweep_stop`` ends the loop.
     _session_sweep_stop: threading.Event
     _session_sweep_thread: threading.Thread | None
@@ -2122,6 +2125,9 @@ class AgentManager:
     # When each chat's agent last finished a turn, kept on disk; with the message stamps, when the chat was last
     # active, which the chat list orders on and shows.
     _reply_stamps: MessageStampStore
+    # When each chat last took a person's message that carried, or could have carried, the note naming the memories
+    # the user removed (``removed_memories.py``); a chat with none counts from its last message.
+    _removal_notice_stamps: MessageStampStore
     # Which chat is the workspace's main chat (``main_chat.py``), kept on disk so a restart keeps it.
     _main_chat: MainChatStore
     # Whether the main chat's agent is started again whenever it is found stopped (the live chat app's).
@@ -2251,6 +2257,7 @@ class AgentManager:
         mngr_binary: str = _DEFAULT_MNGR_BINARY,
         message_stamps: MessageStampStore | None = None,
         reply_stamps: MessageStampStore | None = None,
+        removal_notice_stamps: MessageStampStore | None = None,
         main_chat: MainChatStore | None = None,
         keeps_main_chat_awake: bool = False,
         auto_open: AutoOpenReactor | None = None,
@@ -2275,7 +2282,8 @@ class AgentManager:
         mngr executable used for the agent-creation, rename, stop, and destroy
         commands. ``message_stamps`` remembers when each chat was
         last messaged; the default keeps that in memory only, so a real server
-        passes one backed by the chat app's data directory, as it does ``main_chat``, which
+        passes one backed by the chat app's data directory, as it does ``removal_notice_stamps``, when each chat was
+        last told of the memories the user removed, and ``main_chat``, which
         holds the workspace's main chat (``main_chat.py``). ``keeps_main_chat_awake`` starts the main chat's agent
         again whenever it is found stopped; the live chat app sets it, and a test that does not ask for it never
         runs ``mngr start``. ``auto_open``
@@ -2317,6 +2325,7 @@ class AgentManager:
         manager._seen_alive_agent_ids = set()
         manager._agents = {}
         manager._created_unobserved_by_id = {}
+        manager._successor_create_requested_at_by_id = {}
         manager._match_by_agent_id = {}
         manager._chat_record_store = chat_record_store if chat_record_store is not None else InMemoryChatRecordStore()
         manager._chat_record_by_id = manager._chat_record_store.read_all()
@@ -2405,6 +2414,9 @@ class AgentManager:
         manager._compaction_finished_at_by_agent = {}
         manager._message_stamps = message_stamps if message_stamps is not None else MessageStampStore(path=None)
         manager._reply_stamps = reply_stamps if reply_stamps is not None else MessageStampStore(path=None)
+        manager._removal_notice_stamps = (
+            removal_notice_stamps if removal_notice_stamps is not None else MessageStampStore(path=None)
+        )
         manager._main_chat = main_chat if main_chat is not None else MainChatStore(path=None)
         manager._keeps_main_chat_awake = keeps_main_chat_awake
         manager._main_chat_wake_started_at = {}
@@ -3728,6 +3740,21 @@ class AgentManager:
         """Stamp a chat as just-messaged for the OOM prioritizer's recency ranking (and on disk, for the next restart)."""
         self._oom_prioritizer.record_message(chat_id)
         self._message_stamps.record(chat_id)
+
+    def removals_heard_since(self, chat_id: ChatId) -> float | None:
+        """Since when (epoch seconds) the chat's agent has not been told of the memories the user removed: its stamp
+        (``record_told_of_removals``), else when it was last messaged; None for a chat this app never created an agent
+        for nor messaged."""
+        told_at = self._removal_notice_stamps.read().get(chat_id)
+        if told_at is not None:
+            return told_at
+        return self._message_stamps.read().get(chat_id)
+
+    def record_told_of_removals(self, chat_id: ChatId, at: float) -> None:
+        """Note that the chat's agent knows of every removal up to ``at``: a person's message the chat took told it
+        of the removals read then, or the agent's create was about to run then, and it read the memory index as it
+        started."""
+        self._removal_notice_stamps.record(chat_id, at)
 
     def restart_busy_reason_for_chat(self, chat_id: ChatId) -> str | None:
         """What the chat's active agent is in the middle of (``restart_busy_reason``); None when it is idle.
@@ -5168,6 +5195,8 @@ class AgentManager:
             self.remove_agent(agent_id)
         else:
             self._destroy_half_made_agent(chat_id, agent_id)
+            # Its failed create left no provisional chat for the discard below to forget the create's stamp with.
+            self._removal_notice_stamps.forget(chat_id)
         self.discard_provisional_chat(chat_id)
         with self._lock:
             # A chat discarded while it was still listed as being created waits here for its create to land, and
@@ -6553,10 +6582,15 @@ class AgentManager:
         self._created_unobserved_by_id[agent_state.id] = _CreatedAgentAwaitingObserve(agent=agent_state)
 
     def _build_successor_create_command(self, spec: SuccessorCreateSpec) -> list[str]:
-        """The successor's ``mngr create``: the same builder every chat create uses, plus its membership labels."""
+        """The successor's ``mngr create``: the same builder every chat create uses, plus its membership labels.
+
+        Built just before the create runs, so the moment is kept as when the successor started knowing every memory
+        the user had removed until then (it reads the memory index as it starts); the switch's commit stamps the
+        chat with it."""
         with self._lock:
             primary = self._agents.get(self._own_agent_id)
             primary_labels = dict(primary.labels) if primary else {}
+            self._successor_create_requested_at_by_id[spec.agent_id] = time.time()
         # The chat's fast mode travels with it: a successor starts fast when the chat would.
         role_templates = launch_role_templates(self.get_fast_mode_state(spec.chat_id).launches_fast)
         return _build_chat_create_command(
@@ -6576,10 +6610,41 @@ class AgentManager:
         )
 
     def _publish_switch(self, chat_id: ChatId, retiring_seq: int, append_successor: Callable[[], object]) -> None:
+        """Commit a switch's or a recurrence's successor (``ReplacementSteps.adopt_successor``): run the append, which
+        makes it the chat's agent, then stamp the chat as told of the removals up to the successor's create."""
         if self._switch_publisher is None:
-            append_successor()
+            self._append_successor_told_of_removals(chat_id, append_successor)
             return
-        self._switch_publisher(chat_id, retiring_seq, append_successor)
+        self._switch_publisher(
+            chat_id, retiring_seq, lambda: self._append_successor_told_of_removals(chat_id, append_successor)
+        )
+
+    def _append_successor_told_of_removals(self, chat_id: ChatId, append_successor: Callable[[], object]) -> object:
+        """Run the append of a switch's successor, then stamp the chat; answers what the append did."""
+        appended = append_successor()
+        self._note_successor_told_of_removals(chat_id)
+        return appended
+
+    def _note_successor_told_of_removals(self, chat_id: ChatId) -> None:
+        """Stamp the chat with when its new active agent's create was about to run, unless that agent is a room's.
+
+        A create that ran before this process started left no moment, so the switch's start, which came before it,
+        stands in. The stamp only moves forward: a person's send held during the create already told the agent of
+        the removals up to its hold, and moving the stamp back would tell them again."""
+        record = self._read_chat_record(chat_id)
+        if record is None:
+            return
+        successor = record.agents[-1]
+        with self._lock:
+            requested_at = self._successor_create_requested_at_by_id.pop(successor.agent_id, None)
+        if successor.harness is HarnessType.ROOM:
+            return
+        transition = record.converging
+        if requested_at is None and transition is not None:
+            requested_at = transition.started_at.timestamp()
+        if requested_at is None:
+            return
+        self._removal_notice_stamps.record_if_later(chat_id, requested_at)
 
     # Chat-level: the verbs (destroy, stop, rename, create).
 
@@ -6945,6 +7010,7 @@ class AgentManager:
         with self._lock:
             self._agents.pop(agent_id, None)
             self._created_unobserved_by_id.pop(agent_id, None)
+            self._successor_create_requested_at_by_id.pop(agent_id, None)
             self._match_by_agent_id.pop(agent_id, None)
             self._pending_permission_ids_by_agent.pop(agent_id, None)
             self._unrecorded_sends_by_agent.pop(agent_id, None)
@@ -7826,6 +7892,7 @@ class AgentManager:
                 if record is None or record.is_seed_only:
                     self._delete_record_locked(parsed)
         self._auto_open.forget(parsed)
+        self._removal_notice_stamps.forget(parsed)
         held_sends = self._provisional_as_shown(provisional).held_sends
         self._suggestions.forget(parsed)
         self._broadcaster.broadcast_provisional_chat_completed(
@@ -7941,7 +8008,11 @@ class AgentManager:
         recurrence and its number, 1. A program's title is fixed, so one another chat holds takes the first free
         number ("Updates 2") rather than refuse the create. A create that fails keeps no provisional chat, and the
         account is not recorded as the most recently used one.
+
+        An agent chat's create also stamps it as told of every memory the user removed until now
+        (``record_told_of_removals``): its agent reads the memory index as it starts.
         """
+        requested_at = time.time()
         extra_labels = dict(labels or {})
         account, harness = self._creation_target(kind, account_id, model_pick)
 
@@ -8156,6 +8227,8 @@ class AgentManager:
         canonical_name = canonical_agent_name(display_name)
         with self._lock:
             self._creation_settled_by_chat[launched_chat_id] = _CreationSettlement()
+        if harness is not HarnessType.ROOM:
+            self.record_told_of_removals(launched_chat_id, requested_at)
         self._launch_creation_thread(
             launched_chat_id,
             agent_id,
@@ -8676,6 +8749,7 @@ class AgentManager:
         self._oom_prioritizer.forget_chat(chat_id)
         self._message_stamps.forget(chat_id)
         self._reply_stamps.forget(chat_id)
+        self._removal_notice_stamps.forget(chat_id)
         self._auto_open.forget(chat_id)
         self._suggestions.forget(chat_id)
         with self._lock:

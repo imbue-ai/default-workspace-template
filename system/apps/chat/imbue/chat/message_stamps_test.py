@@ -25,6 +25,16 @@ def test_a_memory_only_store_and_an_unreadable_file_start_empty(tmp_path: Path) 
     assert MessageStampStore(path=path).read() == {}
 
 
+def test_record_if_later_writes_a_missing_or_earlier_stamp_and_keeps_a_later_one(tmp_path: Path) -> None:
+    path = tmp_path / "stamps.json"
+    store = MessageStampStore(path=path)
+    store.record_if_later(ChatId("agent-1"), at=200.0)
+    store.record_if_later(ChatId("agent-1"), at=100.0)
+    store.record(ChatId("agent-2"), at=100.0)
+    store.record_if_later(ChatId("agent-2"), at=300.0)
+    assert MessageStampStore(path=path).read() == {"agent-1": 200.0, "agent-2": 300.0}
+
+
 def test_stores_under_different_keys_read_only_their_own_stamps(tmp_path: Path) -> None:
     path = tmp_path / "stamps.json"
     MessageStampStore(path=path, key="replies").record(ChatId("agent-1"), at=100.0)

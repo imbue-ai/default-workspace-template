@@ -1,6 +1,6 @@
 # Agent memory: cards in chat and the Memory app
 
-Status: implemented except S9 and section 12 (telling open chats about removed memories), which the next pull request of this stack adds (designed 2026-12-16; bare index lines are turned into notes, decided 2026-12-17).
+Status: implemented (designed 2026-12-16; bare index lines are turned into notes, decided 2026-12-17).
 Audience: implementers of the `agent_memory` library (`system/libs/agent_memory`), the chat app's memory recorder, routes and cards (`system/apps/chat`), and the Memory app (`system/apps/memory`).
 
 Agents save memories as Markdown notes in `data/memories/`, with one line per note in `MEMORY.md`, the index each agent loads.
